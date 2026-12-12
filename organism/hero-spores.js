@@ -2876,6 +2876,7 @@ function createPreload() {
         firstImpact: S.firstImpactAt >= 0,
         firstImpactAt: S.firstImpactAt,
         impactAgeSeconds: S.firstImpactAt >= 0 ? Math.max(0, S.t - S.firstImpactAt) : 0,
+        falling: S.landings.some(L => L.state === 1 && S.t >= L.t0),
         pending: S.landings.some((L) => L.state < 2),
         released: S.released,
       };

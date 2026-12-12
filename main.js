@@ -79,6 +79,8 @@ import { createSceneNote, NOTE } from './journey/boot/scene-note.js';
 import { createHeroMode, growthView } from './journey/boot/hero-mode.js';
 import { createEntryQueue } from './journey/boot/entry-queue.js';
 import { createJourneyHandoff } from './journey/boot/handoff.js';
+import { heroSpores } from './organism/hero-spores.js';
+import { attachSoundscape } from './journey/audio/soundscape.js';
 import { attachHeroCues } from './hero-cues.js';
 // Fetch/parse the full journey graph during the quiet preparation frame. The
 // previous late import began only after the 7.6s hero timer and moved a whole
@@ -359,6 +361,9 @@ if (logoLink) {
 // Wired here with the other hero controls, before the scene is awaited: they
 // appear with the copy, so a press during loading answers at once, and the
 // handoff gives them the live rail as soon as it exists (hero-cues.js).
+const sound = CAPTURE === null && introAt === null
+  ? attachSoundscape(document.querySelector('.sound-toggle'), skipIntro ? null : () => heroSpores.preludeLandingStatus())
+  : null;
 const heroCues = attachHeroCues(document.querySelector('.ui .hero-cues'));
 
 /* THE ONE PLACE THIS FILE WAITS. Everything above runs on ~60 KB of
@@ -375,6 +380,7 @@ try {
     ...growthView(heroMode.viewFor(heroMode.current()), heroMode.current(),
       skipIntro ? 1 : (introAt === null ? 0 : Number(introAt))),
     container: document.getElementById('stage'),
+    soundscape: sound,
     tiltX: -0.14,
     bg: 0x1c160b,
     quiet: { x: -5.2, z: 4.2, rx: 4.8, rz: 3.4, strength: 0.7 },
@@ -485,6 +491,11 @@ if (sceneApi) {
   // (organism.js's documented semantics), so boot's real spine inherits this
   // position ahead of everything journey-side.
   sceneApi.addAnimator('journey', () => {});
+  if (sound) sceneApi.addAnimator('soundscape', () => {
+    const intro = sceneApi.intro;
+    if (intro.started && !intro.complete) sound.growth(intro);
+    sound.update(sceneApi.frame?.(), sceneApi.groundY);
+  });
   try { (await lensModuleP).createLens(sceneApi); }
   catch (err) { console.error('[glowshroom] lens failed to start — the grade will arrive with the journey instead', err); }
 }

@@ -103,7 +103,7 @@ PROXY.translate(0, 0.5, 0);
  *                 answer a pointer at all
  *    accept(ref)  has THIS body kindled (D16 — a pointer may not light a
  *                 member the reveal has not reached)
- *    onTap(hit)   a claimed tap, resolved: { ref, point, dir, touch }
+ *    onTap(hit)   a claimed tap, resolved: { ref, point, dir, touch, clientX }
  */
 export function createPicker(sceneApi, gate) {
   const root = new THREE.Group();     // detached on purpose — see header
@@ -176,7 +176,7 @@ export function createPicker(sceneApi, gate) {
       if (h) point = h.point;
     }
     gate.onTap({
-      ref: b.ref, point, dir: ray.ray.direction,
+      ref: b.ref, point, dir: ray.ray.direction, clientX: e.clientX,
       touch: e.pointerType === 'touch',
     });
   };

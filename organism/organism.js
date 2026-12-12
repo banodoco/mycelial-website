@@ -153,7 +153,7 @@ export async function createScene({ panX = 0, container = null,
                               tiltX = -0.05, camAzimuth = 0, leanZ = -0.03,
                               quiet = null, bg = 0x000000,
                               fov = 38, trackers = [], intro = 0,
-                              deferIntro = false } = {}) {
+                              deferIntro = false, soundscape = null } = {}) {
 
 let buildSliceStartedAt = performance.now();
 const yieldBuildFrame = async () => {
@@ -2198,6 +2198,7 @@ const TAP_ZETA = 0.14; // light damping: a few visible wobbles, settled in ~3s
       pulseT.value = 0;
       pulseP.value.set(1.4, 1.5, 1.2); // slow, short-range, gentle
       if (hit.point.y > 2.8) sporeSys.shedSpores(28); // cap taps rattle a few spores loose
+      soundscape?.contact(hit.point.y > 2.8 ? 'cap' : 'stem', e.clientX);
       tick();
       return;
     }
@@ -2211,6 +2212,7 @@ const TAP_ZETA = 0.14; // light damping: a few visible wobbles, settled in ~3s
     pulseC.value.copy(gp);
     pulseT.value = 0;
     pulseP.value.set(2.6, 0.33, 1.4); // fast, far-carrying swell through the web
+    soundscape?.contact('ground', e.clientX);
     tick();
   });
 }
@@ -2731,6 +2733,7 @@ return {
   /** Key measurements of the cap/stem geometry (world units), useful for framing a camera move
    *  against the specimen's actual shape rather than guessed constants. */
   consts: { CAP_Y, CAP_R },
+  groundY, soundscape,
   /** Ease a highlighted region ('spores' | 'stem' | 'ground') toward on/off; unknown names are ignored. */
   setHighlight: highlights.setHighlight,
   /** Start the touch wave from an arbitrary WORLD point — the same single wave

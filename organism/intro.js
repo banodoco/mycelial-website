@@ -370,6 +370,12 @@ export function setupIntro(ctx) {
       if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0));
       return Math.min(1, Math.max(0, introClock.elapsedMs() / (intro * 1000)));
     },
+    get growthStage() {
+      const p = this.growthProgress;
+      if (p >= GROWTH.spores[0]) return 'spores';
+      if (p >= GROWTH.gills[0]) return 'gills';
+      return p >= GROWTH.stem[0] ? 'stem' : null;
+    },
     get capStartProgress() { return GROWTH.gills[0]; },
     get started() { return introClock.started; },
     get complete() { return completed; },

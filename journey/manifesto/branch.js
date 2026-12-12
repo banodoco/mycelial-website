@@ -142,6 +142,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       const lead = i > 0 && isName(i - 1) && !isName(i) ? ' ' : '';
       const concept = concepts.get(i);
       const destination = destinations.get(i);
+      const strand = concept?.id || destination?.concept;
+      if (strand) span.setAttribute('data-strand', strand);
       const endsThread = concept?.id === 'kinship' && i === concept.end;
       const trail = i < words.length - 1 && !(isName(i) && !isName(i + 1)) ? ' ' : '';
       // A receding phrase arrives without the warm flush (mycelial.css).
@@ -168,7 +170,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
           ink.textContent = concept.ink || word;
         }
         const suffix = endsThread ? '' : concept.suffix || '';
-        if (inkWord(span, lead, [ink, suffix, endsThread ? '' : trail], `${concept.ink || word}${suffix}`)) inkList.push({ el: span, w: beat });
+        if (inkWord(span, lead, [ink, suffix, endsThread ? '' : trail], `${concept.ink || word}${suffix}`))
+          inkList.push({ el: span, w: beat, accent: !concept.offset && strand });
       } else if (destination) {
         if (i === destination.start) {
           const link = document.createElement('a');
@@ -193,7 +196,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
         ink.className = 'manifesto-link-ink' + (destination.concept ? ` manifesto-concept concept-${destination.concept} concept-organism` : '');
         const text = word.match(/^[A-Za-z]+/)?.[0] || word;
         ink.textContent = text;
-        if (inkWord(span, lead + (i > destination.start ? ' ' : ''), [ink], text)) inkList.push({ el: span, w: beat });
+        if (inkWord(span, lead + (i > destination.start ? ' ' : ''), [ink], text))
+          inkList.push({ el: span, w: beat, accent: i === destination.start && strand });
       } else {
         if (inkWord(span, lead, [word + trail], word)) inkList.push({ el: span, w: beat });
         else span.textContent = `${lead}${word}${trail}`;
@@ -692,7 +696,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       const elapsed = (now - run.t0) / 1000;
       while (run.next < run.words.length
         && run.words[run.next].w * WORD_STAGGER_SECONDS - run.lateness - elapsed < INK_LEAD_SECONDS) {
-        const { el } = run.words[run.next++];
+        const { el, w, accent } = run.words[run.next++];
+        if (accent) sceneApi.soundscape?.highlight(accent, w * WORD_STAGGER_SECONDS - run.lateness - elapsed);
         el.style.setProperty('--act', `${elapsed}s`);
         el.classList.add('is-arriving');
       }

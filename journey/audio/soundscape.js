@@ -1,0 +1,309 @@
+import { createColony } from './score.js';
+
+const preference = 'mycelial.sound';
+const playbackGain = 0.46;
+const panAt = x => Math.min(0.6, Math.max(-0.6, (x / window.innerWidth - 0.5) * 1.2));
+const controls = 'a[href], button, .j-hotzone, [data-strand]';
+
+// These are the camera coordinates used to render the Gills study. Measure
+// movement from the last audible pose, including blended and reversed flights.
+// Orbit and approach have direction. A seek or resumed tab has no velocity.
+export function cameraMix(previous, pose, seconds, soilY) {
+  const h = pose.y - soilY;
+  const height = h < 0.4 ? -Math.min(1, (0.4 - h) / 1.44) : Math.max(0, Math.min(1, (h - 2.8) / 6));
+  if (!previous || seconds <= 0 || seconds > 0.6) return { height, turn: 0, approach: 0, climb: 0 };
+  const turn = previous.fwdX * pose.fwdZ - previous.fwdZ * pose.fwdX;
+  const approach = (pose.x - previous.x) * pose.fwdX + (pose.z - previous.z) * pose.fwdZ;
+  return {
+    height,
+    turn: Math.tanh(0.76 * turn / seconds),
+    approach: Math.tanh(approach / (6 * seconds)),
+    climb: Math.tanh((pose.y - previous.y) / (3 * seconds)),
+  };
+}
+
+// On a long ascent let the first movement breathe, then leave the sky
+// quiet for reading. A new descent gets its own, slightly different breath.
+export function windEnvelope(seconds) {
+  return Math.exp(-Math.max(0, seconds - 0.48) / 0.34);
+}
+
+// Read the final mix on a parallel tap. The five strokes cover the kick,
+// low strings, voice, upper harmonics and fine grain, from left to right.
+function soundMeter(button) {
+  const paths = [...button.querySelectorAll('svg path:not(.mute-slash)')];
+  const still = paths.map(p => p.getAttribute('d'));
+  const edges = [35, 118, 245, 520, 1300, 6000];
+  const floor = [-60, -66, -68, -74, -92];
+  const travel = [6, 9, 12, 9, 6];
+  const range = [16, 20, 18, 19, 25];
+  const levels = new Float32Array(paths.length);
+  let connected, analyser, bins, edgesInBins, frame, lastTime;
+
+  function draw(time) {
+    analyser.getFloatFrequencyData(bins);
+    // Ease into each hit and let go more slowly. Cap the elapsed time
+    // so one long frame cannot snap a bar across its full range.
+    const dt = Math.min(40, Math.max(0, time - lastTime));
+    const attack = 1 - Math.exp(-dt / 75);
+    const release = 1 - Math.exp(-dt / 190);
+    lastTime = time;
+    for (let i = 0; i < paths.length; i++) {
+      let db = floor[i];
+      for (let j = edgesInBins[i]; j < edgesInBins[i + 1]; j++) db = Math.max(db, bins[j]);
+      const target = Math.min(1, (db - floor[i]) / range[i]);
+      const delta = target - levels[i];
+      levels[i] += delta * (delta > 0 ? attack : release);
+      const half = 1 + Math.round(levels[i] * travel[i] * 2) / 4;
+      const d = `M${3 + 4.5 * i} ${12 - half}v${2 * half}`;
+      if (paths[i].getAttribute('d') !== d) paths[i].setAttribute('d', d);
+    }
+    frame = requestAnimationFrame(draw);
+  }
+
+  return source => {
+    if (source === connected || paths.length !== 5) return;
+    if (source) {
+      const ctx = source.context;
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = ctx.sampleRate > 64000 ? 4096 : 2048;
+      analyser.smoothingTimeConstant = 0;
+      bins = new Float32Array(analyser.frequencyBinCount);
+      edgesInBins = edges.map(hz => Math.min(bins.length, Math.ceil(hz * analyser.fftSize / ctx.sampleRate)));
+      connected = source;
+      connected.connect(analyser);
+      lastTime = performance.now();
+      frame = requestAnimationFrame(draw);
+    } else if (analyser) {
+      cancelAnimationFrame(frame);
+      connected.disconnect(analyser);
+      connected = null;
+      analyser = null;
+      levels.fill(0);
+      paths.forEach((p, i) => p.setAttribute('d', still[i]));
+    }
+  };
+}
+
+export function attachSoundscape(button, landingStatus) {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!button || !Audio) return null;
+  const meter = soundMeter(button);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener('change', paint);
+  let enabled = true;
+  try { enabled = localStorage.getItem(preference) !== 'off'; } catch {}
+  let ctx, score, timer, pauseTimer, previous, pending, mix;
+  let sampledAt = -1;
+  let liveIntro, heardStage;
+  let sky = 0, windStart, windDuration;
+  const audible = () => enabled && score && ctx.state === 'running' && !document.hidden;
+
+  function paint() {
+    const playing = !!audible();
+    button.setAttribute('aria-pressed', String(playing));
+    button.dataset.action = playing ? 'Mute sound' : enabled ? 'Play sound' : 'Enable sound';
+    button.classList.toggle('waiting', enabled && !playing);
+    button.classList.toggle('playing', playing);
+    meter(playing && !reduced.matches ? score.output : null);
+  }
+
+  function pause() {
+    meter(null);
+    clearInterval(timer);
+    timer = null;
+    clearTimeout(pauseTimer);
+    pending = previous = mix = null;
+    sampledAt = -1;
+    if (!score) return;
+    if (sky) score.endReading();
+    score.volume(0, ctx.currentTime, 0.018);
+    const suspend = () => ctx.suspend().catch(() => {});
+    if (document.hidden) suspend();
+    else pauseTimer = setTimeout(suspend, 145);
+  }
+
+  function failed() {
+    enabled = false;
+    clearInterval(timer);
+    button.hidden = true;
+    ctx?.close().catch(() => {});
+  }
+
+  function stateChanged() {
+    if (enabled && !document.hidden && ctx.state === 'running' && !timer) {
+      try {
+        // Only the room and grain are seeded per visit. Resuming a muted
+        // or backgrounded page keeps its existing voices and clock.
+        score ??= createColony(ctx, Math.floor(Math.random() * 2 ** 32));
+        score.volume(playbackGain, ctx.currentTime, 0.026);
+        // Audio can start between slow WebGL frames. Read the growth clock
+        // now and give the output fade a short lead over the first strike.
+        if (liveIntro && !liveIntro.complete) growth(liveIntro, 0.035);
+        const schedule = () => score.schedule(ctx.currentTime + 1.6);
+        schedule();
+        timer = setInterval(schedule, 500);
+      } catch { failed(); }
+    }
+    paint();
+  }
+
+  // Try autoplay without building the synth or running a scheduler while
+  // the browser is waiting for activation. Resume on the gesture itself.
+  function start(gesture = false) {
+    if (!enabled || document.hidden) return;
+    clearTimeout(pauseTimer);
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        ctx.onstatechange = stateChanged;
+      }
+      if (ctx.state !== 'running' && (gesture || score)) ctx.resume().catch(paint);
+      stateChanged();
+    } catch { failed(); }
+  }
+
+  function gesture(event) {
+    if (!event.isTrusted || button.contains(event.target) || !enabled || audible()) return;
+    if (event.type === 'keydown' && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
+    if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+    start(true);
+  }
+
+  function cue(event) {
+    if (!event.isTrusted || !audible()) return;
+    const target = event.target.closest?.(controls);
+    if (!target || target === button || target.closest('[inert], [aria-disabled="true"]')) return;
+    if (event.type === 'pointerover' && (event.pointerType === 'touch' || target.contains(event.relatedTarget))) return;
+    if (event.type === 'focusin' && !target.matches(':focus-visible')) return;
+    const pan = event.clientX ? panAt(event.clientX) : 0;
+    const strand = target.dataset.strand || target.querySelector('[data-strand]')?.dataset.strand;
+    if (strand) {
+      score.word(strand, true, pan);
+      return;
+    }
+    const id = target.dataset.node || target.dataset.chapter || target.getAttribute('href') || target.className;
+    score.cue(event.type === 'click', pan, String(id));
+  }
+
+  button.addEventListener('click', () => {
+    enabled = !audible();
+    try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}
+    if (enabled) start(true);
+    else pause();
+    paint();
+  });
+  for (const type of ['pointerdown', 'pointerup', 'keydown', 'click'])
+    document.addEventListener(type, gesture, true);
+  for (const type of ['pointerover', 'focusin', 'click'])
+    document.addEventListener(type, cue, true);
+  const restore = () => start();
+  document.addEventListener('visibilitychange', () => document.hidden ? pause() : restore());
+  window.addEventListener('pagehide', pause);
+  window.addEventListener('pageshow', restore);
+  button.hidden = false;
+  paint();
+  start();
+
+  // The prelude can arrive before the first scene frame. Sample its worker
+  // mirror only until impact. Never replay a landing after a late unlock.
+  const preludeDeadline = performance.now() + 30000;
+  let fell = false;
+  function followSpore() {
+    if (!landingStatus || performance.now() > preludeDeadline) return;
+    const state = landingStatus();
+    if (state.firstImpact) {
+      if (audible() && state.impactAgeSeconds < 0.25) score.grow('land');
+      landingStatus = null;
+      return;
+    }
+    if (!fell && state.falling) {
+      fell = true;
+      if (audible()) score.grow('fall');
+    }
+    setTimeout(followSpore, 65);
+  }
+  if (landingStatus) followSpore();
+
+  function growth(intro, lead = 0) {
+    landingStatus = null;
+    liveIntro = intro;
+    if (!audible()) return;
+    const stage = intro.growthStage;
+    if (!stage || stage === heardStage) return;
+    heardStage = stage;
+    score.grow(stage, ctx.currentTime + lead);
+  }
+
+  const revealed = new Set();
+  let chapter;
+  function present(id, hotspots, manifesto, dt) {
+    const direction = manifesto?.active ? (manifesto.returning ? -1 : 1) : 0;
+    if (direction !== sky) {
+      if (sky === 1) score?.endReading();
+      sky = direction;
+      windStart = null;
+      windDuration = 0.88 + 0.24 * Math.random();
+    }
+    if (chapter !== id) {
+      chapter = id;
+      revealed.clear();
+    }
+    if (sky || !['inspire', 'equip', 'connect'].includes(id)) return;
+    for (const h of hotspots) {
+      if (h.chapter !== id || revealed.has(h.id)) continue;
+      // A small screen can suppress the label while the actual hub still
+      // lights. In that case follow the ember's own reveal.
+      const shown = h.ariaShown && h.a >= 0.2;
+      if (!shown && (h.placeable || (h.reveal?.() ?? 0) < 0.78)) continue;
+      revealed.add(h.id);
+      if (dt > 0 && audible()) score.arrive(h.id, Number.isFinite(h.sx) ? panAt(h.sx) : 0);
+    }
+  }
+
+  function bloom(index, tier, x) {
+    if (audible() && !sky) score.bloom(index, tier, Math.max(-0.65, Math.min(0.65, x * 0.65)));
+  }
+
+  function highlight(strand, delay) {
+    if (audible() && sky === 1 && delay > -0.15)
+      score.word(strand, false, 0, ctx.currentTime + Math.max(0, delay));
+  }
+
+  // A field mushroom can claim a provisional floor hit later in the same
+  // pointerup. Only play the final contact, alongside its first painted wave.
+  function contact(kind, x, body) {
+    if (enabled && ctx && !document.hidden) pending = { kind, x, body };
+  }
+
+  function update(frame, groundY) {
+    if (!audible()) return;
+    if (pending) {
+      const { kind, x, body } = pending;
+      score.touch(kind, panAt(x), body);
+      pending = null;
+    }
+    const now = ctx.currentTime;
+    if (!frame || now - sampledAt < 1 / 30) return;
+    const pose = frame.cameraPose;
+    const next = cameraMix(previous, pose, frame.dt > 0 ? now - sampledAt : 0, groundY(pose.x, pose.z));
+    next.wind = 1;
+    if (sky) {
+      if (windStart == null && Math.abs(next.climb) + Math.abs(next.approach) + Math.abs(next.turn) > 0.08)
+        windStart = now;
+      if (windStart != null) next.wind = windEnvelope((now - windStart) / windDuration);
+    }
+    previous = pose;
+    sampledAt = now;
+    // Ignore tiny idle camera drift. Compare with the last *written* values
+    // so even very slow movements eventually reach the audio graph.
+    if (mix && Math.abs(next.wind - mix.wind) < 0.002
+        && Math.abs(next.height - mix.height) < 0.002
+        && Math.abs(next.turn - mix.turn) < 0.005
+        && Math.abs(next.climb - mix.climb) < 0.005
+        && Math.abs(next.approach - mix.approach) < 0.005) return;
+    mix = next;
+    score.listen(mix.height, mix.turn, mix.approach, mix.climb, now, mix.wind);
+  }
+  return { contact, update, growth, present, bloom, highlight };
+}

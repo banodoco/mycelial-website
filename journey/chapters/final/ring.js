@@ -268,6 +268,7 @@ export function createFinalRing(sceneApi, uniforms) {
   // Batched (species) bodies that can be poked: each carries a §10c tap
   // ring-down state and the member ID its vertices were stamped with.
   const pokeMembers = [];
+  const blooms = [];
   let nextBodyId = 1;         // 0 is the WebGL generic-attribute default
   // The picker's gate + the poke's answer are defined below §POINTER RESPONSE;
   // this closure is what lets the picker resolve a tap synchronously inside
@@ -509,6 +510,7 @@ export function createFinalRing(sceneApi, uniforms) {
     // this body's seat on the canopy: the soil point it stands on, its size
     // (which sets how far out its strands leave the stipe's footprint) and
     // the threshold it kindles at, so the ground under it can kindle with it
+    if (sceneApi.soundscape && pickable) blooms.push({ body, tier: T, index: seats.length });
     seats.push({ x: m.x, z: m.z, gy: m.gy, s, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal, tier: T });
 
     memberStats.push({
@@ -1172,7 +1174,7 @@ export function createFinalRing(sceneApi, uniforms) {
     return s;
   }
 
-  function respond({ ref, point, dir, touch }) {
+  function respond({ ref, point, dir, touch, clientX }) {
     // 1. MECHANICS. A clone resolves the impulse in its OWN frame (root-local,
     //    hero units) and rings its own scene-graph pivot. A batched body has no
     //    node, so its impulse is taken in WORLD axes with the lever arm scaled
@@ -1220,6 +1222,7 @@ export function createFinalRing(sceneApi, uniforms) {
     // 3. SPORES. §10c's own cap test (y > 2.8 in hero units), applied in hero
     //    units on every body whatever its size.
     if (localY > 2.8) shed.burst(ref.x, ref.gy, ref.z, ref.s);
+    sceneApi.soundscape?.contact(localY > 2.8 ? 'cap' : 'stem', clientX, ref);
     // 4. HAPTIC. One soft tick where the platform offers one.
     if (touch && navigator.vibrate) navigator.vibrate(6);
   }
@@ -1260,6 +1263,19 @@ export function createFinalRing(sceneApi, uniforms) {
     driveWobble(dt);
     shed.update(t, dt);
     clones.update(t, dt, uniforms);
+    // Match the exact illumination gate used for pokes, including each
+    // clone's own growth window. Retire a seat after its first reveal,
+    // even if it appeared during a silent seek or while sound was off.
+    if (active && uniforms.uAmount.value > 0) {
+      for (let i = blooms.length - 1; i >= 0; i--) {
+        const { body, tier, index } = blooms[i];
+        if (!lit(body, pull)) continue;
+        blooms.splice(i, 1);
+        if (dt <= 0 || body.root?.visible === false) continue;
+        const pos = sceneApi.steadyProject(_r.set(body.x, body.gy + 3 * body.s, body.z));
+        sceneApi.soundscape.bloom(index, tier, pos.x);
+      }
+    }
   }
 
   return {

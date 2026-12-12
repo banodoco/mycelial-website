@@ -590,6 +590,21 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 
 }
 
+/* The desktop verse normally lets the pointer pass through it. Only the
+   revealed accents should catch a touch, and links own their own readiness. */
+.j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown.is-settled [data-strand]:not(a *),
+.j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown [data-strand].is-arriving:not(a *) {
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown [data-strand]:not(a *) { pointer-events: auto; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .j-manifesto-line.shown [data-strand]:hover .manifesto-concept {
+    text-shadow: 0 0 9px currentColor, 0 1px 12px rgba(0, 0, 0, .62) !important;
+  }
+}
+
 /* Related words share a colour, but each slow swell starts on its own reveal beat. */
 .manifesto-concept.concept-sun,
 .manifesto-chapter-link.concept-sun {
@@ -984,9 +999,9 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   .j-rail, .j-rail:not(.j-rail-column) { transition: none; }
 }
 
-/* Static links are already readable, so they have a quiet solid underline.
-   In the animated manifesto, draw the same-colour line only after the
-   complete closing paragraph has settled. Paint only: no layout movement. */
+/* Static links keep their solid underline. In the journey, paintChapterLinks
+   enables each word as it becomes readable. Start its underline on that same
+   beat, independent of hover and the rest of the paragraph. */
 .manifesto-chapter-link {
   pointer-events: auto;
   color: inherit;
@@ -1006,12 +1021,9 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   background-repeat: no-repeat;
   background-position: left bottom;
   background-size: 0% 1px;
-  --link-draw-delay: .15s;
 }
-.j-manifesto .manifesto-chapter-link:nth-of-type(2) { --link-draw-delay: .85s; }
-.j-manifesto .manifesto-chapter-link:nth-of-type(3) { --link-draw-delay: 1.55s; }
-.j-manifesto.is-open .j-manifesto-line.shown.is-settled .manifesto-chapter-link {
-  animation: manifesto-link-draw .55s cubic-bezier(.22, 1, .36, 1) var(--link-draw-delay) both;
+.j-manifesto.is-open .j-manifesto-line.shown .manifesto-chapter-link[aria-disabled="false"] {
+  animation: manifesto-link-draw 1.18s cubic-bezier(.36, 0, .25, 1) .06s both;
 }
 @keyframes manifesto-link-draw {
   from { background-size: 0% 1px; }
@@ -1043,8 +1055,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (prefers-reduced-motion: reduce) {
   .manifesto-chapter-link,
   .manifesto-chapter-link.is-tinted .manifesto-concept { transition: none; }
-  .j-manifesto.is-open .j-manifesto-line.shown .manifesto-chapter-link,
-  .j-manifesto.is-open .j-manifesto-line.shown.is-settled .manifesto-chapter-link {
+  .j-manifesto.is-open .j-manifesto-line.shown .manifesto-chapter-link[aria-disabled="false"] {
     animation: none;
     background-size: 100% 1px;
   }
@@ -1249,5 +1260,57 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
     text-shadow: 0 0 5px var(--ink-halo), var(--ink-glow);
     animation-name: j-manifesto-fx-both;
     animation-duration: calc(var(--fx-d) * var(--k-gold));
+  }
+}
+
+/* The sound control mirrors the menu ring, clear of the chapter row. */
+.sound-toggle:not([hidden]) {
+  position: fixed;
+  z-index: 4;
+  right: max(3.4rem, env(safe-area-inset-right));
+  bottom: calc(var(--visible-bottom, 0px) + max(2.1rem, env(safe-area-inset-bottom)));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgb(217 164 65 / 65%);
+  border-radius: 50%;
+  color: #e6bd6e;
+  background: rgb(12 7 2 / 64%);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color .25s, border-color .25s, background .25s;
+}
+body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
+.sound-toggle svg { width: 20px; height: 20px; pointer-events: none; }
+.sound-toggle::before {
+  content: attr(data-action);
+  position: absolute;
+  right: calc(100% + 12px);
+  white-space: nowrap;
+  font: 500 10px var(--mycelial-body);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  text-shadow: 0 0 6px var(--bg), 0 0 12px var(--bg);
+  opacity: 0;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+.sound-toggle:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 4px; }
+.sound-toggle.waiting::before,
+.sound-toggle:focus-visible::before { opacity: 1; }
+.sound-toggle.waiting::before { pointer-events: auto; }
+.sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
+.sound-toggle[aria-pressed="false"] path:not(.mute-slash) { opacity: .43; }
+@media (hover: hover) and (pointer: fine) {
+  .sound-toggle:hover { color: var(--parchment); background: #191005; border-color: var(--gold-bright); }
+  .sound-toggle:hover::before { opacity: 1; }
+}
+@media (max-width: 700px), (max-height: 480px) {
+  .sound-toggle::before { bottom: 5px; }
+  .sound-toggle:not([hidden]) {
+    right: max(6vw, env(safe-area-inset-right));
+    bottom: calc(var(--visible-bottom, 0px) + max(6px, env(safe-area-inset-bottom)));
   }
 }

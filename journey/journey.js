@@ -1875,6 +1875,7 @@ export function boot(opts = {}) {
         railFlight: transition.railFlight,
         travelP: frame.presentedP,
         departureOpacity }));
+    sceneApi.soundscape?.present(ch.id, ui.hotspots, manifestoBranch, frame.dt);
 
     /* THE RIDE WRITES NOTHING (2026-08-11, Hannah's brief). A chapter change
        used to replaceState `#/<chapter>` from right here, every time the

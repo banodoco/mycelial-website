@@ -1,0 +1,577 @@
+// A small, continuously running family of voices. No chapter switches.
+// All timing is on the AudioContext clock. The same graph can render offline.
+// Each project keeps the same fundamental on arrival, hover and touch.
+// The second number is the answering partial: some open up, others fold in.
+const projects = new Map([
+  ['arca', [1.25, 1.5]], ['tworp', [1.5, 2]], ['artcompute', [2, 1.125]],
+  ['agent', [1.875, 0.8]], ['app', [2.5, 0.75]],
+  ['hivemind', [2.25, 4 / 3]], ['discord', [1.5, 0.75]], ['ados', [2, 1.5]],
+]);
+const strands = new Map([
+  ['passage', 2.25], ['soil', 1.5], ['sun', 2.5], ['synthesis', 2],
+  ['hollow', 0.75], ['vitality', 1.875], ['kinship', 1.25], ['imagination', 3],
+]);
+
+export function createColony(ctx, seed = 8723, variation = Math.random) {
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+  // Humanise only the foreground. Gestures must never advance the music's seed.
+  const vary = spread => 1 + (2 * variation() - 1) * spread;
+  const tune = () => 2 ** ((variation() * 14 - 7) / 1200);
+  const root = 146.8324,
+    beat = 60 / 94;
+  const now = ctx.currentTime;
+  function gain(out, v = 1) {
+    const n = ctx.createGain();
+    n.gain.value = v;
+    if (out) n.connect(out);
+    return n;
+  }
+  function pan(out, x) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = x;
+    p.connect(out);
+    return p;
+  }
+  function filter(out, type, hz, q = 0.65) {
+    const n = ctx.createBiquadFilter();
+    n.type = type;
+    n.frequency.value = hz;
+    n.Q.value = q;
+    n.connect(out);
+    return n;
+  }
+  function osc(out, hz, t, duration) {
+    const o = ctx.createOscillator();
+    o.frequency.value = hz;
+    if (out) o.connect(out);
+    o.start(t);
+    if (duration) o.stop(t + duration);
+    return o;
+  }
+  function curve(param, start, duration, fn) {
+    const v = new Float32Array(80);
+    for (let i = 0; i < v.length; i++) v[i] = fn(i / (v.length - 1));
+    param.setValueCurveAtTime(v, start, duration);
+  }
+  const master = gain(ctx.destination, 0);
+  // At 0 dB the shelf is transparent. The camera keeps its own lowpass
+  // throughout the brief loss of high frequencies in the machines stanza.
+  const hush = filter(master, 'highshelf', 320);
+  const ceiling = filter(hush, 'lowpass', 5500, -3);
+  const room = gain(ceiling);
+  // Keep the membrane hits and electrical impulses close to the listener.
+  // Only a little of each reaches the long room shared by the singing caps.
+  const bed = gain(room, 1);
+  const close = gain(ceiling);
+  close.connect(gain(room, 0.13));
+  const rhythm = gain(close);
+  const reflected = gain(ceiling, 0.18);
+  const reverb = ctx.createConvolver();
+  const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 3), ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = ir.getChannelData(c);
+    let s = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      s = 0.72 * s + 0.28 * (2 * random() - 1);
+      data[i] = s * (1 - Math.exp(-t * 40)) * Math.exp(-2.2 * t);
+    }
+  }
+  reverb.buffer = ir;
+  room.connect(reverb);
+  reverb.connect(reflected);
+  for (const [pos, delay] of [
+    [-0.7, beat * 0.75],
+    [0.7, beat * 1.25],
+  ]) {
+    const echo = ctx.createDelay(2);
+    echo.delayTime.value = delay;
+    const dark = filter(echo, 'lowpass', 1900, -5);
+    room.connect(dark);
+    echo.connect(gain(dark, 0.24));
+    echo.connect(gain(pan(ceiling, pos), 0.073));
+    echo.connect(gain(reverb, 0.25));
+  }
+  const tissue = gain(bed, 1),
+    roots = gain(bed, 1),
+    dust = gain(bed, 1);
+  const seats = [-0.63, 0.04, 0.62];
+  const caps = seats.map((x) => pan(tissue, x));
+  const noise = ctx.createBuffer(1, 2 * ctx.sampleRate, ctx.sampleRate);
+  const a = noise.getChannelData(0);
+  for (let i = 0; i < a.length; i++) a[i] = 2 * random() - 1;
+  function air(out, time, duration, rand = random) {
+    const n = ctx.createBufferSource();
+    n.buffer = noise;
+    n.loop = true;
+    n.connect(out);
+    n.start(time, rand() * 1.7);
+    if (duration) n.stop(time + duration);
+  }
+  // The root stays in the room between strikes. The kick gently displaces
+  // both this floor and the ringing part of the bass, then lets them return.
+  const resonance = gain(tissue);
+  const contact = gain(resonance);
+  osc(gain(resonance, 0.017), root / 2, now);
+  osc(gain(resonance, 0.008), root, now);
+
+  // A rounded impulse that settles quickly onto its pitch.
+  function bead(out, hz, t, amp, decay, bend = 1) {
+    const env = gain(out, 0),
+      tone = osc(env, hz, t, decay + 0.05);
+    tone.frequency.setValueAtTime(hz * bend, t);
+    tone.frequency.exponentialRampToValueAtTime(hz, t + 0.055);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(amp, t + Math.min(0.018, decay * 0.04));
+    env.gain.exponentialRampToValueAtTime(0.000008, t + decay);
+  }
+  // The strike loses tension in the first 60 ms. Its second mode carries
+  // the beat on small speakers that can't reproduce the low fundamental.
+  function drum(out, hz, t, level) {
+    const env = gain(out, 0);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.004);
+    env.gain.exponentialRampToValueAtTime(level * 0.38, t + 0.092);
+    env.gain.exponentialRampToValueAtTime(0.00001, t + 0.43);
+    for (const mode of [1, 2.03]) {
+      const pitch = hz * mode;
+      const tone = osc(mode === 1 ? env : gain(env, 0.36), pitch, t, 0.44);
+      tone.frequency.setValueAtTime(pitch * 2.7, t);
+      tone.frequency.setTargetAtTime(pitch, t, 0.018);
+    }
+  }
+
+  // A short FM pluck. The sidebands close first, leaving a warmer pitched
+  // centre. The extra brightness on the attack separates signals from pads.
+  function spark(out, hz, t, level, length, edge = 0.85) {
+    const env = gain(out, 0);
+    const tone = osc(env, hz, t, length);
+    const depth = gain(tone.frequency, 0);
+    osc(depth, hz * 2.01, t, length);
+    depth.gain.setValueAtTime(hz * edge, t);
+    depth.gain.setTargetAtTime(0, t, 0.033);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(level * 0.32, t + length * 0.34);
+    env.gain.exponentialRampToValueAtTime(0.00001, t + length);
+  }
+
+  // The bow excites the same series of partials for the strings, growth
+  // and project swells. Less energy at the bridge keeps short swells soft.
+  function stringWave(edge) {
+    const partials = [0, 1, 0.56, 0.38, 0.17, 0.24, 0.13, 0.09, 0.11, 0.07, 0.045, 0.03, 0.02];
+    return ctx.createPeriodicWave(new Float32Array(partials.length),
+      Float32Array.from(partials, (v, k) => k <= 1 ? v : v * edge));
+  }
+  const bowed = stringWave(1), soft = stringWave(0.38);
+  const players = [
+    { out: pan(tissue, 0.36), cents: -3, rate: 4.7 },
+    { out: pan(tissue, -0.5), cents: 3, rate: 5.4 },
+    { out: pan(tissue, -0.12), cents: -5, rate: 5.1 },
+  ];
+  function bow(player, ratio, t, beats, level) {
+    const { out, cents, rate } = players[player];
+    const duration = beat * beats;
+    const env = gain(out, 0);
+    const bridge = filter(env, 'lowpass', 900, -3);
+    const tone = osc(bridge, root * ratio, t, duration);
+    tone.setPeriodicWave(bowed);
+    // Bow pressure opens the high end. Vibrato emerges after the attack,
+    // with an independent hand speed for each player.
+    const pressure = x => Math.sin(Math.PI * x) ** 0.82;
+    curve(env.gain, t, duration, x => level * pressure(x) * (1.17 - 0.34 * x));
+    curve(bridge.frequency, t, duration, x => 720 + 2050 * pressure(x) ** 2);
+    const depth = gain(tone.detune, 0);
+    curve(depth.gain, t, duration, x => 12 * pressure(x) * (1 - Math.exp(-x * 9)));
+    const vibrato = osc(depth, rate, t, duration);
+    vibrato.frequency.setValueAtTime(rate, t);
+    vibrato.frequency.linearRampToValueAtTime(rate + 0.36, t + duration);
+    tone.detune.setValueAtTime(cents - 12, t);
+    tone.detune.setTargetAtTime(cents, t, 0.105);
+    const hair = filter(bridge, 'bandpass', 2150, 1.7);
+    air(gain(hair, 0.17), t, duration);
+  }
+
+  // One instrument. Each partial of the struck bass can keep ringing as
+  // part of a vowel. There is no separate melody clock. The fourth partial
+  // of A and the third of D are the same A, so the voice can stay still
+  // even as the bass moves underneath it.
+  const sides = [-0.46, 0.46].map(x => pan(contact, x));
+  function pluck(hz, t, hold, accentAt = Infinity) {
+    const length = hold + beat * 0.85;
+    // Open from "oo" to "ah" and back over eight bars. Move two broad
+    // bands of emphasis through the harmonics, leaving pitch alone.
+    for (let k = 1; k <= 10; k++) {
+      const pitch = hz * k;
+      const strike = gain(rhythm, 0);
+      const tone = osc(strike, pitch, t, length);
+      const strength = 0.063 / k ** 1.17;
+      strike.gain.setValueAtTime(0, t);
+      strike.gain.linearRampToValueAtTime(strength, t + 0.006);
+      strike.gain.exponentialRampToValueAtTime(0.000001, t + 0.73 / Math.sqrt(k));
+      const ring = gain(k === 1 ? resonance : sides[k % 2], 0);
+      tone.connect(ring);
+      curve(ring.gain, t, length, x => {
+        const elapsed = x * length;
+        const phase = (t + elapsed - downbeat) / (32 * beat);
+        const open = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
+        const low = (pitch - root * (1.55 + 2.45 * open)) / hz;
+        const high = (pitch - root * (6 + 1.8 * open)) / hz;
+        const level = k === 1 ? 0.012 : 0.031 * Math.exp(-1.3 * low ** 2)
+          + 0.006 * Math.exp(-0.75 * high ** 2) + (k === 2 ? 0.013 : 0.003 / k);
+        const decay = Math.cos(clamp((elapsed - hold) / (length - hold)) * Math.PI / 2) ** 2;
+        const bloom = (1 - Math.exp(-elapsed / 0.12)) * decay;
+        // The offbeat accents re-articulate the ringing string.
+        const pulse = elapsed < accentAt ? 0 : Math.exp(-(elapsed - accentAt) / 0.092);
+        return level * bloom * (0.8 + 0.55 * pulse);
+      });
+    }
+  }
+
+  // The two-bar drums stay put. The bass asks the same question three
+  // times, landing a little low, a little high, then leaving a space.
+  const endings = [7 / 8, 9 / 8, 0];
+  // Stretch the bass phrase to three times its length. The viola takes
+  // A–D, the violins share its A harmonic and carry the changing ending.
+  // Leave the third ending empty, just as the plucked line does.
+  function strings(index, t) {
+    const slot = index % 48;
+    const ending = endings[Math.floor(index / 48) % endings.length];
+    if (slot === 3) bow(0, 1.5, t, 4.25, 0.020);
+    if (slot === 10) bow(1, 3, t, 6.75, 0.015);
+    if (slot === 19) bow(2, 3, t, 4.5, 0.011);
+    if (slot === 24) bow(0, 2, t, ending ? 3.75 : 5, 0.021);
+    if (slot === 36 && ending) bow(1, 2 * ending, t, 3.5, 0.019);
+  }
+  const lanes = seats.map(x => pan(rhythm, x));
+  const grain = lanes.map((out, i) => filter(out, 'bandpass', 2350 + i * 620, 1.4));
+  function step(index, t) {
+    strings(index, t);
+    const n = index % 16;
+    const bar = Math.floor(index / 16);
+    const lane = (bar + n) % 3;
+    if (n === 0 || n === 8 || n === (bar % 2 ? 11 : 6)) {
+      drum(rhythm, root / 2, t, n === 0 ? 0.109 : n === 8 ? 0.085 : 0.06);
+      resonance.gain.setTargetAtTime(0.54, t, 0.012);
+      resonance.gain.setTargetAtTime(1, t + 0.06, beat * 0.23);
+    }
+    if (n === 4 || n === 12) {
+      spark(lanes[1], root * 1.5, t, 0.034, 0.17, 2.3);
+      bead(rhythm, root, t + 0.013, 0.043, 0.34, 1.36);
+    }
+    const ending = endings[bar % endings.length];
+    if (n === 3) pluck(root * 0.75, t, beat * 1.75, beat);
+    if (n === 10) pluck(root, t, beat * (ending ? 1 : 1.75), bar % 2 ? beat * 0.75 : Infinity);
+    if (n === 14 && ending) pluck(root * ending, t, beat);
+    if (n % 4 === 2 || (n === 15 && bar % 2)) {
+      const env = gain(grain[lane], 0);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(n === 6 ? 0.049 : 0.029, t + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.083);
+      air(env, t, 0.09, () => (index * 0.618034) % 1);
+    }
+  }
+
+  const intervals = [2, 1.5, 2.25, 1.25, 1.875, 1.5, 2.5, 2.25];
+  const downbeat = now + 0.14;
+  let count = 0;
+  function schedule(until) {
+    // Drop missed subdivisions after a long frame without shifting the bar.
+    count = Math.max(count, Math.ceil((ctx.currentTime - downbeat) * 4 / beat));
+    while (downbeat + count * beat / 4 < until) {
+      step(count, downbeat + count * beat / 4 + (count % 2 ? 0.012 : 0));
+      count++;
+    }
+  }
+
+  // Keep the pluck crisp. Only the lowest three partials ring beyond the
+  // strike. The cap can sustain a stronger octave than the project notes,
+  // which need to leave space for the next arrival.
+  const strengths = [1, 0.52, 0.32, 0.13, 0.18, 0.065];
+  const decay = [1.76, 1.55, 0.94];
+  const shortTail = [0.16, 0.27, 0.14];
+  const capTail = [0.22, 0.43, 0.20];
+  function pick(out, ratio, t, amp, len, sustain = 1, tail = shortTail) {
+    const hz = root * ratio * tune();
+    for (const [k, strength] of strengths.entries()) {
+      const life = len / Math.sqrt(1 + k * 0.82);
+      const ring = len * (decay[k] ?? 0) * sustain;
+      const body = gain(out, 0);
+      const string = osc(body, hz * (k + 1), t, life + ring);
+      string.detune.setValueAtTime(27, t);
+      string.detune.setTargetAtTime(0, t, 0.019);
+      const peak = amp * strength;
+      body.gain.setValueAtTime(0, t);
+      body.gain.linearRampToValueAtTime(peak, t + 0.006);
+      body.gain.exponentialRampToValueAtTime(peak * (k === 1 ? 0.5 : 0.24), t + 0.32 * life);
+      if (ring) {
+        const release = t + life * 0.67;
+        body.gain.exponentialRampToValueAtTime(peak * tail[k], release);
+        body.gain.exponentialRampToValueAtTime(peak * 0.012, release + ring * 0.55);
+      }
+      body.gain.exponentialRampToValueAtTime(0.000005, t + life + ring);
+    }
+  }
+
+  let last = -2;
+  const lastContact = new WeakMap();
+  const hero = { s: 1 };
+  function touch(kind, position, body = hero, t = ctx.currentTime) {
+    if (t - last < 0.17) return;
+    last = t;
+    const base = root * tune();
+    const length = vary(0.13);
+    if (kind === 'ground') {
+      // The floor wave travels farther than a body tap. Let its overtones
+      // answer across the stereo field on the colony's pulse.
+      bead(pan(roots, position), base / 2, t, 0.094 * vary(0.09), 1.4 * length, 1.6);
+      bead(pan(roots, position * 0.4), base, t + length * beat / 8, 0.036, 1.35);
+      bead(pan(roots, -position), base * 1.5, t + length * beat / 4, 0.021, 1.4);
+      return;
+    }
+    // A touch opens the very same harmonics already ringing on the page.
+    // Repeated contacts extend the response without stacking extra voices.
+    contact.gain.cancelScheduledValues(t);
+    contact.gain.setTargetAtTime(1.48, t, 0.07);
+    contact.gain.setTargetAtTime(1, t + beat * 0.6, beat * 1.4);
+    const recovery = clamp((t - (lastContact.get(body) ?? -10)) / 1.65, 0.32, 1) * vary(0.09);
+    lastContact.set(body, t);
+    const pitch = body.s < 0.65 ? 2.25 : body.s > 1.1 ? 1.5 : 2;
+    const trunk = kind === 'stem';
+    const hz = base * pitch * (trunk ? 0.75 : 1);
+    bead(pan(tissue, position), hz / 2, t, 0.086 * recovery, 1.15 * length, 1 + 0.42 * recovery);
+    if (trunk) {
+      bead(pan(tissue, position), hz, t + 0.046 * length, 0.03 * recovery, 0.9 * length);
+      return;
+    }
+    pick(pan(tissue, position), pitch, t + 0.016, 0.049 * recovery, beat * length, 1.28, capTail);
+  }
+
+  // A soft-edged voice. The pitch opens towards the parent note as a
+  // second ridge comes into focus, then the two drift apart a few cents.
+  function open(out, ratio, t, level, duration, partial = 2) {
+    const hz = root * ratio * tune();
+    const len = duration * vary(0.12);
+    const amp = level * vary(0.1);
+    const env = gain(out, 0);
+    curve(env.gain, t, len, x => amp * Math.sin(Math.PI * x) ** 1.4 * (1.7 - 1.5 * x));
+    const o = osc(env, hz, t, len);
+    o.setPeriodicWave(soft);
+    o.detune.setValueAtTime(-36 * vary(0.4), t);
+    o.detune.setTargetAtTime(0, t, len * 0.14);
+    const overtone = gain(env, 0);
+    curve(overtone.gain, t, len, x => 0.45 * Math.sin(Math.PI * x * x) ** 2);
+    osc(overtone, hz * partial * tune(), t, len);
+  }
+
+  // Leave the beat intact, but briefly make space in the sustained tones.
+  function accent(t, floor = 0.65) {
+    bed.gain.cancelScheduledValues(t);
+    bed.gain.setTargetAtTime(floor, t, 0.016);
+    bed.gain.setTargetAtTime(1, t + 0.115, 0.14);
+  }
+
+  let nextGrowth = -1;
+  function grow(stage, t = ctx.currentTime) {
+    // Separate attacks if a slow frame delivers multiple growth cues together.
+    t = Math.max(t, nextGrowth);
+    nextGrowth = t + beat / 16;
+    accent(t);
+    if (stage === 'fall') {
+      const out = pan(close, -0.28);
+      out.pan.linearRampToValueAtTime(0, t + 0.7);
+      const env = gain(out, 0);
+      curve(env.gain, t, 0.72, x => 0.026 * Math.sin(Math.PI * x) ** 2);
+      const drop = osc(env, root * 4.5, t, 0.72);
+      drop.frequency.setValueAtTime(root * 4.5, t);
+      drop.frequency.exponentialRampToValueAtTime(root * 3, t + 0.71);
+    } else if (stage === 'land') {
+      drum(close, root / 2, t, 0.144);
+      spark(close, root * 3, t + 0.043, 0.054, 0.41);
+    } else if (stage === 'stem') {
+      // The first stalk pulls a pulse up in octaves, from soil to throat.
+      drum(close, root * 0.75, t, 0.118);
+      pick(close, 1, t, 0.072, beat * 1.4, 0.42);
+      open(close, 2, t + beat / 3, 0.021, beat * 1.94, 1.5);
+    } else if (stage === 'gills') {
+      drum(close, root, t, 0.091);
+      pick(pan(close, 0.19), 3, t + 0.04, 0.048, beat * 1.55);
+    } else if (stage === 'spores') {
+      open(close, 3, t, 0.029, 1.25, 1.5);
+      for (const [i, ratio] of [4, 4.5, 6, 8].entries())
+        spark(pan(close, (i - 1.5) * 0.37), root * ratio, t + i * beat / 4, 0.039 - i * 0.006, 0.49);
+    }
+  }
+
+  let nextProject = -1;
+  function arrive(id, position, t = ctx.currentTime) {
+    const notes = projects.get(id);
+    if (!notes) return;
+    // A slow frame can reveal a whole group together.
+    t = Math.max(t, nextProject);
+    nextProject = t + beat / 4;
+    accent(t);
+    const out = pan(close, position);
+    pick(out, notes[0] * 2, t, 0.057, 0.57, 0.65);
+  }
+
+  let lastBloom = -1;
+  function bloom(index, tier, position, t = ctx.currentTime) {
+    // Keep the near ring legible. Distant bodies share a much quieter,
+    // higher register which blends into a single shimmer at speed.
+    const dense = t - lastBloom < 0.085;
+    lastBloom = t;
+    const level = [0.016, 0.014, 0.012, 0.005, 0.0025][tier] * (dense ? 0.6 : 1);
+    const ratio = intervals[index % intervals.length] * (tier < 3 ? 2 : 3);
+    const start = t + variation() * (dense ? 0.095 : 0.035);
+    if (tier < 3) open(pan(dust, position), ratio, start, level, 0.76, 1.5);
+    else {
+      // Many distant caps can light on the same frame. Give each a single
+      // partial and reuse the three stereo seats instead of creating pans.
+      const seat = position < -0.2 ? 0 : position > 0.2 ? 2 : 1;
+      const env = gain(caps[seat], 0);
+      env.gain.setTargetAtTime(level, start, 0.045);
+      env.gain.setTargetAtTime(0, start + 0.11, 0.066);
+      osc(env, root * ratio * tune(), start, 0.56);
+    }
+  }
+
+  // One gesture for each phrase. Only the first word starts it. Hovering
+  // across the letters afterwards answers with a single quiet note.
+  function strokes(out, t) {
+    // Brush across the three strand colours, then flick up on "strokes".
+    const sweep = pan(out, -0.55);
+    sweep.pan.setValueAtTime(-0.55, t);
+    sweep.pan.linearRampToValueAtTime(0.58, t + 0.38);
+    const brush = filter(sweep, 'bandpass', 530, 2.2);
+    brush.frequency.setValueAtTime(530, t);
+    brush.frequency.exponentialRampToValueAtTime(2300, t + 0.26);
+    brush.frequency.exponentialRampToValueAtTime(960, t + 0.49);
+    const grain = gain(brush, 0);
+    curve(grain.gain, t, 0.49, x => 0.073 * Math.sin(Math.PI * x) ** 2);
+    air(grain, t, 0.49, variation);
+    for (const [i, colour] of ['passage', 'soil', 'sun'].entries()) {
+      const hz = root * strands.get(colour) * 2 * tune();
+      spark(sweep, hz, t + i * 0.11, 0.043, 0.41, 0.9);
+    }
+    bead(sweep, root * 7.5, t + 0.31, 0.017, 0.72, 0.84);
+  }
+
+  function machines(out, t) {
+    // Let the treble drain away under a regular, nearly motionless hum.
+    // The automatic release leaves the next line clear even on a slow frame.
+    hush.gain.cancelScheduledValues(t);
+    hush.gain.setTargetAtTime(-8.5, t, 0.25);
+    hush.gain.setTargetAtTime(0, t + 1.82, 0.39);
+    const motor = gain(out, 0);
+    curve(motor.gain, t, 2.72, x =>
+      0.027 * Math.sin(Math.PI * x) ** 0.7 * (0.83 + 0.17 * Math.cos(x * Math.PI * 32)));
+    osc(motor, root * 0.75, t, 2.72);
+    osc(gain(motor, 0.54), root * 1.5 + 1.6, t, 2.72);
+    for (let i = 0; i < 6; i++)
+      bead(out, root, t + i * 0.22, 0.032, 0.29, 1.04);
+  }
+
+  function vitality(out, t) {
+    // A pulse branches outwards, gathering speed into "creative life".
+    drum(out, root * 0.75, t, 0.044);
+    for (const [delay, ratio, side] of [[0, 1.5, -0.1], [0.29, 3, 0.22],
+      [0.5, 2.25, -0.35], [0.64, 4.5, 0.46]]) {
+      spark(pan(out, side), root * ratio * tune(), t + delay, 0.034, 0.44, 0.56);
+    }
+    open(pan(out, -0.34), 2, t + 0.55, 0.034, 1.34, 1.5);
+    open(pan(out, 0.34), 3, t + 0.65, 0.025, 1.12, 1.5);
+  }
+
+  let verse, wordAt = -1, responseAt = -1;
+  function endReading(t = ctx.currentTime) {
+    hush.gain.cancelScheduledValues(t);
+    hush.gain.setTargetAtTime(0, t, 0.065);
+    verse?.gain.setTargetAtTime(0, t, 0.04);
+    verse = null;
+    wordAt = responseAt = -1;
+  }
+
+  function word(strand, interaction, position, t = ctx.currentTime) {
+    const ratio = strands.get(strand);
+    if (!ratio) return;
+    // The closing links are just 330 ms apart. A pointer crossing one
+    // must not suppress the next authored beat.
+    if (interaction) {
+      if (t - responseAt < 0.35 || t - wordAt < 0.27) return;
+      responseAt = t;
+    } else {
+      if (t - wordAt < 0.23) return;
+      wordAt = t;
+    }
+    // Keep the words behind the beat. Their own gain and gentle roll-off
+    // leave the project, growth and navigation gestures at full presence.
+    verse ??= gain(filter(close, 'lowpass', 2400, -4), 0.53);
+    const out = pan(verse, position);
+    const hz = root * ratio * 2 * tune();
+    if (interaction) {
+      bead(out, hz, t, 0.026, 0.73 * vary(0.2), 1.012);
+      return;
+    }
+    accent(t, 0.91);
+    if (strand === 'synthesis') strokes(out, t);
+    else if (strand === 'hollow') machines(out, t);
+    else if (strand === 'vitality') vitality(out, t);
+    else {
+      spark(out, hz, t, 0.048 * vary(0.08), 0.48, 0.66);
+      open(out, ratio, t, 0.025, 0.82, 1.5);
+    }
+  }
+
+  let hoverAt = -1, pressAt = -1;
+  function cue(press, position, id, t = ctx.currentTime) {
+    let degree = 0;
+    for (const char of id) degree = (degree + char.charCodeAt(0)) % intervals.length;
+    const notes = projects.get(id);
+    const hz = root * (notes?.[0] ?? intervals[degree]) * tune();
+    const length = vary(0.16);
+    if (press) {
+      if (t - pressAt < 0.1) return;
+      pressAt = t;
+      bead(pan(tissue, position), hz, t, 0.039 * vary(0.1), 0.86 * length, 1.11);
+      bead(pan(dust, position), hz * (notes?.[1] ?? 2), t + 0.045 * length, 0.014, 0.96);
+    } else {
+      if (t - hoverAt < 0.19 || t - pressAt < 0.22 || t - last < 0.22) return;
+      hoverAt = t;
+      bead(pan(dust, position), hz * 2, t, 0.016 * vary(0.12), 0.83 * length, 1.016);
+    }
+  }
+
+  const drift = pan(room, 0),
+    wind = gain(drift, 0);
+  const silk = filter(wind, 'bandpass', 720, 1.18);
+  air(silk, now);
+  const brush = filter(gain(drift, 0.021), 'bandpass', 370, 1.38);
+  air(brush, now);
+  // Height is signed (soil -1, cap 0, air 1). Turning, approach and climb
+  // are signed independent inputs. Small gain changes, no track switching.
+  function listen(height, turn = 0, approach = 0, climb = 0, t = ctx.currentTime, windLevel = 1) {
+    const under = clamp(-height),
+      lift = clamp(height);
+    const slew = (param, v, tau = 0.22) => param.setTargetAtTime(v, t, tau);
+    slew(ceiling.frequency, 5400 * Math.pow(0.19, under) * (1 + 0.5 * lift));
+    slew(tissue.gain, 1 - 0.1 * under - 0.14 * lift + 0.1 * approach);
+    slew(roots.gain, 1 + 0.35 * under - 0.21 * lift);
+    slew(dust.gain, 1 - 0.24 * under + 0.22 * lift);
+    slew(reflected.gain, 0.18 + 0.066 * lift - 0.051 * under - 0.035 * approach, 0.53);
+    slew(rhythm.gain, 1 - 0.24 * lift + 0.12 * Math.abs(turn) + 0.09 * approach);
+    for (let i = 0; i < 3; i++)
+      slew(caps[i].pan, clamp(seats[i] * (1 + 0.25 * lift - 0.3 * under) - 0.2 * turn, -0.96, 0.96), 0.17);
+    slew(drift.pan, 0.68 * turn, 0.14);
+    slew(silk.frequency, 800 + 430 * climb + 150 * approach, 0.16);
+    slew(wind.gain, 0.092 * windLevel * clamp(0.65 * Math.abs(turn) + 0.7 * Math.abs(approach) + Math.abs(climb)), 0.13);
+  }
+  function volume(v, t = ctx.currentTime, s = 0.18) {
+    master.gain.setTargetAtTime(v, t, s);
+  }
+  return { schedule, listen, touch, cue, grow, bloom, arrive, word, endReading, volume, output: master };
+}
