@@ -591,7 +591,8 @@
     document.body.appendChild(canvas);
     ctx.defer(() => { if (flight === f) stopFlight(); });
     f.raf = requestAnimationFrame(() => {
-      if (flight !== f || !ctx.isTransitionCurrent()) return stopFlight();
+      if (flight !== f) return;
+      if (!ctx.isTransitionCurrent()) return stopFlight();
       const core = window.AstridCoreGeometry?.();
       // Slide 5 can still be sliding into place: measure its final viewport
       // coordinates, not the transient transform on this first frame.
@@ -623,7 +624,8 @@
       });
       let first = null;
       const draw = () => {
-        if (flight !== f || !ctx.isTransitionCurrent() || motionOff() || innerWidth !== w || innerHeight !== h) return stopFlight();
+        if (flight !== f) return;
+        if (!ctx.isTransitionCurrent() || motionOff() || innerWidth !== w || innerHeight !== h) return stopFlight();
         const t = ctx.now();
         if (first === null) first = t;
         const elapsed = Math.min(back ? 2.1 : 1.85, (t - first) / 1000), e = back ? Math.max(0, 1.85 - elapsed) : elapsed;
@@ -727,9 +729,9 @@
     ensureAvatar();
     running = true;
     layout();
-    // Reduced motion uses direct navigation (back is false), but it still
-    // needs the same finished conversation on a return from the stack.
-    if (motionOff() || (ctx?.from === 5 && (ctx?.back || ctx?.dir < 0))) {
+    // A rapid step can arrive from Core as well as Stack. Show the complete
+    // editor immediately, then let the usual reading hold and replay run.
+    if (motionOff() || ctx?.superseded || (ctx?.from === 5 && (ctx?.back || ctx?.dir < 0))) {
       settledState(); td = beatTimes(BEATS[BEATS.length - 1]).done; eventIndex = events.findIndex((event) => event.at > td); wait = 0;
       entryCompletion?.(ctx, 'completed'); wake(); return;
     }

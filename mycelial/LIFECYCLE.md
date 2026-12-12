@@ -24,6 +24,16 @@ they survive settlement, refresh on layout, and retire when that visit exits.
 Replacement aborts the old visit without drawing its abandoned
 endpoint. Shared-wheel replacement retains its rendered position.
 
+An ordinary step from rest plays its full animation. If a viewer steps again
+during a turn, the controller aborts the old visit and selects the next slide
+relative to the most recent destination. It also treats subsequent steps
+within `BURST_MS` of an interruption as part of the same burst. A replacement
+has `superseded`, `direct` and `rest` set and must be able to paint the whole
+scene immediately. During the first paint `data-deck-snap` suppresses fades.
+The shared wheel can retarget its active morph between slides 9–11. That case
+uses `superseded` with `direct` false and restores the text immediately while
+the illustration continues. Its old visit still loses ownership.
+
 Scene participants may implement `restore(context, claim)` to synchronously
 restore their canonical terminal picture and retire temporary artifacts. This
 must preserve existing-visit media position, open cards, tour/chat progress and
@@ -93,11 +103,22 @@ range-capable project server in a separate terminal:
 PORT=8240 python3 serve.py
 ```
 
+For interruption coverage, run the following check with Python Playwright,
+Pillow and Chromium installed. Use `--chromium /path/to/chromium` to choose
+the executable or `--cycles 1` for a shorter run. It checks each requested
+destination, inspects text pixels during the 7→6 return, and checks for
+stray presentation layers and missing pictures after navigation.
+
+```sh
+python3 tools/deck/check-rapid-navigation.py http://127.0.0.1:8240/mycelial/index.html
+```
+
 Run these checks sequentially against that server:
 
 ```sh
 node tools/deck/check-canonical-paint.mjs http://127.0.0.1:8240/mycelial/index.html
 node tools/deck/check-controller-lifecycle.mjs http://127.0.0.1:8240/mycelial/index.html
+node tools/deck/check-url-history.mjs http://127.0.0.1:8240/mycelial/index.html
 node tools/deck/check-scenes-1-3.mjs http://127.0.0.1:8240/mycelial/index.html
 node tools/deck/check-scenes-4-7.mjs http://127.0.0.1:8240/mycelial/index.html
 node tools/deck/check-scenes-8-11.mjs http://127.0.0.1:8240/mycelial/index.html
@@ -112,8 +133,8 @@ These reproduce the integrated macOS/headless Chrome checks using port 8240;
 Chrome path, and those scripts and the copy lifecycle script write screenshots
 to `/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs`. They overwrite files at that location and must be adapted before use on a
 machine without those paths. The copy lifecycle and
-parity scripts accept `CHROMIUM_PATH`; the remaining checks have their own
-browser discovery. The controller fixture loads the actual inline controller
+parity scripts, controller lifecycle, URL history and stress checks accept
+`CHROMIUM_PATH`. The remaining checks have their own browser discovery. The controller fixture loads the actual inline controller
 with isolated scene/network participants; real-scene checks remain separate.
 
 The integrated checks passed on the P1–P5 candidate in headless Chrome,
@@ -130,7 +151,7 @@ was limited to selected headless Chrome captures.
 Chromium and WebKit phone emulation. It uses keyboard navigation, per-frame
 canonical paint checks, and screenshot pixel differences against an opacity-zero
 control, including repeated entry, direct/reduced entry, resize interruption,
-queued return, playback and Stack return. `check-slide3-copy.mjs` now checks canonical identity, opacity animation and
+interrupted return, playback and Stack return. `check-slide3-copy.mjs` now checks canonical identity, opacity animation and
 copy owner cleanup across three viewports; `check-demo-core-return.mjs` checks
 three keyboard entries per engine and opaque canonical panels between visits.
 Their obsolete clone-parity and reverse-morph assertions have been retired. Emulated

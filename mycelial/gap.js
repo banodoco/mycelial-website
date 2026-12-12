@@ -435,7 +435,9 @@
     const mine = pack;
     if (!mine) return;
     Promise.all(runs.map((a) => a.finished)).then(() => { if (pack === mine) settle(); }, () => {});
-    ctx.defer(() => { if (pack === mine) scatter(); });
+    // This layer lives on body, outside the inactive slide's visibility rules.
+    // A replacement may already show the real chart, so retire its copies now.
+    ctx.defer(() => { if (pack === mine) settle(); });
   };
   // Back from slide 4: the tools set off home as soon as slide 4 starts to come apart, timed to settle as the ring
   // lands (core.js gives the time to its landing, and the moment its flight begins, to keep them to it).

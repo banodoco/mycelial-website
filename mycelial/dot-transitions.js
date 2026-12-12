@@ -895,12 +895,24 @@
     overlays.set(el, overlay);
     return overlay;
   };
+  // The text stays put while its mask animates. Read the box and any
+  // connector positions together, before changing inherited ink styles.
+  // A new reveal or gather takes fresh measurements. Resize retires the tween.
+  const connectorBoxes = (content) => [...content.querySelectorAll('.story-brace, .story-bridge')]
+    .map(svg => ({ svg, rect: svg.getBoundingClientRect() }));
+  const tweenBox = (el, context) => {
+    const box = context.geometry?.box(el) || el.getBoundingClientRect();
+    if (!el.matches('.as-copy')) return box;
+    const { left, right, top, bottom, width, height } = box;
+    return { left, right, top, bottom, width, height, connectors: connectorBoxes(el) };
+  };
   // All copy mask and visibility writes pass through this one function.
   const paintCopy = (el, at, r, hidden = false, bounds = null) => {
     if (stableCopy(el)) {
       // Animate glyph/gradient ink on a stable, opaque semantic tree. No
       // opacity layer, clone, mask or visibility swap participates.
       const content = copyContent(el), kind = inkOf(el);
+      const connectors = kind === 'as' && at ? bounds?.connectors || connectorBoxes(content) : null;
       if (at) masks.set(el, { at: { ...at }, r });
       else masks.delete(el);
       const alpha = at ? String(clamp(r / reach(el, at, bounds))) : hidden ? '0' : '1';
@@ -924,12 +936,10 @@
       if (kind === 'as') {
         // SVG braces cannot clip text like glyphs: reveal them using the same
         // node-centred radial mask, in their own coordinate system.
-        content.querySelectorAll('.story-brace, .story-bridge').forEach((svg) => {
-          if (!at) {
-            svg.style.maskImage = svg.style.webkitMaskImage = '';
-            return;
-          }
-          const rect = svg.getBoundingClientRect();
+        if (!at) content.querySelectorAll('.story-brace, .story-bridge').forEach((svg) => {
+          svg.style.maskImage = svg.style.webkitMaskImage = '';
+        });
+        connectors?.forEach(({ svg, rect }) => {
           if (!rect.width || !rect.height) return;
           const x = at.x - rect.left, y = at.y - rect.top;
           const value = `radial-gradient(circle at ${x.toFixed(1)}px ${y.toFixed(1)}px, #000 ${Math.max(0, r - SOFT).toFixed(1)}px, transparent ${Math.max(0.01, r).toFixed(1)}px)`;
@@ -1062,7 +1072,7 @@
   const copyExtra = (context) => {
     if (!(context?.dir > 0) || context.direct || context.rest) return 0;
     if (context.from === 0 && context.to === 1) return 1500;
-    // Slide 4's words start when they did and take a second longer to arrive.
+    // Slide 4's words take a second longer to arrive.
     if (context.from === 2 && context.to === 3) return 1000;
     // Slide 8 too: a second more on screen, on its 1.3× arrival clock.
     if (context.from === 6 && context.to === 7) return 1300;
@@ -1078,29 +1088,13 @@
   const unwinding = (context) => context?.dir < 0 && !context.direct;
   const UNWIND = 3; // how many times longer than the gather its reverse takes
   const unwindMs = () => GATHER * UNWIND * (window.deckPace?.() || 1);
-  // On a step back the words land with the picture. Each reverse picture's length on
-  // the deck clock (ms from the turn's start to its landing), by the slide stepped back
-  // from: measured, and the same within a few percent on phone and desktop screens.
-  const REVERSE_PICTURE = [0, 2240, 1965, 3320, 2250, 3860, 4720, 2725, 2700, 1640, 1620];
-  const UNWIND_FLOOR = 700; // wall ms: the shortest the unwind may be squeezed to when the words had to wait
-  // Step-backs set by eye where landing together is not what reads best, by the slide stepped
-  // back from, in ms on screen: when the unwind starts, how long it takes, and (free) whether it
-  // may start while the picture is still passing over the words' place.
-  const UNWIND_TUNE = {
-    10: { start: 0, length: 670, free: true }, // 11→10: from the start of the wheel's return, as long as before
-    9: { start: 0, length: 1200, free: true }, // 10→9: with the wheel's return, not after it
-    8: { start: 1470, length: 700 },           // 9→8: as the picture above arrives
-    7: { start: 370, length: 785, free: true }, // 8→7: half a second sooner, as long as before
-    4: { start: 680, length: 660, free: true }, // 5→4: half a second sooner, as long as before
-  };
-  const landings = new WeakMap(); // navigation → { at: deck time its reverse picture lands, length: a tuned unwind (deck ms) }
-  const pictureLands = (context) => unwinding(context) && context.to === context.from - 1 ? REVERSE_PICTURE[context.from] || 0 : 0;
-  // As long as the full unwind when there is room for it before the landing; shorter,
-  // down to the floor, when the picture kept the words waiting past that point.
+  // Keep short reverse reveals in wall milliseconds, indexed by the
+  // departing slide. A long picture return (especially 7→6) should never
+  // postpone the start of the words just to synchronize the two endings.
+  const REVERSE_LENGTH = { 10: 670, 8: 700, 7: 785, 4: 660 };
   const unwindFor = (context) => {
-    const full = unwindMs(), landing = landings.get(context);
-    if (!landing) return full;
-    return landing.length || clamp(landing.at - context.now(), UNWIND_FLOOR * (window.deckPace?.() || 1), full);
+    const length = REVERSE_LENGTH[context.from];
+    return length ? length * (window.deckPace?.() || 1) : unwindMs();
   };
   const revealDuration = (slide, at, context) => unwinding(context) ? unwindMs()
     : Math.max(0, ...textOf(slide).map((el) => clamp(reach(el, at, context?.geometry?.box(el)) / 0.62, 1100, 1600) + copyExtra(context)));
@@ -1196,12 +1190,12 @@
     state.phase = 'revealing';
     const tw = [];
     for (const el of textOf(s)) {
-      const bounds = context.geometry?.box(el);
+      const bounds = tweenBox(el, context);
       // Where the third slide's copy is set right-aligned beside its chart, it
       // spreads from its upper right. Stacked above the chart and left-aligned
       // (a phone), it spreads from the node at its top left like every other slide.
       const origin = el.matches('.gap-copy') && context.from === 1 && getComputedStyle(el).textAlign === 'right'
-        ? { x: (bounds || el.getBoundingClientRect()).right, y: at.y }
+        ? { x: bounds.right, y: at.y }
         : at;
       copy.paint(el, origin, 0, bounds, state);
       const far = reach(el, origin, bounds);
@@ -1220,7 +1214,7 @@
       const run = tween(motion?.duration || duration, motion?.ease || (back ? easeUnwind : seep), (k) => {
         if (!s.classList.contains('on')) return;
         if (copyStates.get(s) !== state) return;
-        copy.paint(el, origin, k * far, context.geometry?.box(el), state);
+        copy.paint(el, origin, k * far, context.geometry?.box(el) || bounds, state);
       }, delay, context);
       tw.push(run);
     }
@@ -1239,14 +1233,14 @@
     const state = copy.gather(s, context);
     if (!state) return tw;
     for (const el of textOf(s)) {
-      const bounds = context.geometry?.box(el);
+      const bounds = tweenBox(el, context);
       const saved = masks.get(el), centre = saved?.at || at, far = saved?.r ?? reach(el, at, bounds);
       copy.paint(el, centre, far, bounds, state);
       for (const p of spots(el, 6, bounds)) {
         hypha(wander(p, at), { width: 0.6, alpha: 0.3, depth: 1, fade: 0.7, rest: 0, duration: 0.38, owner: context });
       }
       const run = tween(GATHER, easeIn, (k) => {
-        if (copyStates.get(s) === state && !s.classList.contains('on')) copy.paint(el, centre, (1 - k) * far, context.geometry?.box(el), state);
+        if (copyStates.get(s) === state && !s.classList.contains('on')) copy.paint(el, centre, (1 - k) * far, context.geometry?.box(el) || bounds, state);
       }, 0, context);
       tw.push(run);
     }
@@ -1264,6 +1258,14 @@
     let k = OVERLAP;
     for (const el of textOf(s)) { const far = reach(el, from, context.geometry?.box(el)); while (k < 1 && (1 - easeIn(k)) * far > d) k += 0.02; }
     return Math.min(1, k) * GATHER;
+  };
+  // Start the reveal by the end of the outgoing gather, unless the scene
+  // actually needs the space. The final phone layout has cards travelling
+  // across the text, so its early, gentle reveal still gets a head start.
+  const revealStart = (context, overlapMs, gentleFinal) => {
+    if (unwinding(context)) return context.to >= 8 ? 0 : overlapMs;
+    if (gentleFinal && innerWidth <= 760 && innerHeight > innerWidth) return 1100;
+    return [2, 3, 5].includes(context.to) ? GATHER : overlapMs;
   };
   let current = null, visit = null;
   const finishNetwork = (context) => {
@@ -1581,7 +1583,7 @@
       window.deckArrived(context);
       if (still) finishNetwork(context);
     }
-    if (still || (context.direct && !context.intro)) { // direct loads also need the network at this slide's full reach
+    if (still || context.superseded || (context.direct && !context.intro)) { // direct loads also need the network at this slide's full reach
       sprawl(levelOf(targetSlide), anchor);
       ripen();
       if (targetSlide === lastSlide()) crown(anchor, true);
@@ -1639,18 +1641,11 @@
     // glow into which it folds on the return trip.
     const wheelGlow = next === lastSlide() && prev === deck().at(-2) && glow(1);
     if (wheelGlow) crown(to, false, wheelGlow);
-    // Give these pictures a moment to establish themselves before their copy grows.
-    const pictureLead = context.dir > 0 && [2, 3, 5].includes(context.to) ? 800 : 0;
     const gentleFinal = context.from === slides.length - 2 && context.to === slides.length - 1 && context.dir > 0 && !context.rest;
-    // Upright cards cross the copy later. Bound their head start as well, so
-    // the slow reveal begins about a second before its former visible onset.
-    const finalLead = gentleFinal && innerWidth <= 760 && innerHeight > innerWidth ? 1100 : 0;
-    // A step back: start the unwind so that it ends as the reverse picture lands.
-    const lands = pictureLands(context), tune = lands ? UNWIND_TUNE[context.from] : null;
-    const onScreen = window.deckPace?.() || 1; // deck ms per ms on screen, for this turn
-    if (lands) landings.set(context, { at: started + lands, length: tune ? tune.length * onScreen : 0 });
-    let early = tune ? tune.start * onScreen
-      : Math.max(overlap(prev, from, to, context), pictureLead, finalLead, lands ? lands - unwindMs() : 0);
+    const early = revealStart(context, overlap(prev, from, to, context), gentleFinal);
+    // Only the wheel has a deliberately overlapping copy reveal. Elsewhere
+    // wait for the real clearance signal, including the 5→4 editor exit.
+    const canOverlap = gentleFinal || (unwinding(context) && context.to >= 8);
     // The original hold also bounds recovery for the longer final reveal.
     const revealAt = Math.max(started + early, context.textDeadline);
     const copyVisit = copy.hide(next, context, to, Math.max(0, revealAt - context.now()) + revealDuration(next, to, context) + 400);
@@ -1716,7 +1711,7 @@
       elapsed = context.now() - started;
       if (textDue && elapsed >= early) {
         textDue = false;
-        if (gentleFinal || tune?.free) grow();
+        if (canOverlap) grow();
         else context.textReady.then((result) => { if (result === 'completed' && context.isCurrent() && !context.terminal) grow(); });
       }
       if (travelDue || textDue) {
@@ -1725,18 +1720,6 @@
       }
     };
     timers.push(window.deckLater(advanceTurn, Math.max(0, Math.min(early, 340) - (context.now() - started)), context));
-    // The expected landing is only a forecast. A picture that finishes sooner (or had no
-    // reverse to play) never leaves the words waiting on it.
-    if (lands) {
-      const landed = (event) => {
-        if (event.detail?.generation !== context.generation || event.detail.phase !== 'entry') return;
-        // Its landing is now known, not forecast: words still to come follow at once, in the short unwind.
-        landings.get(context).at = context.now();
-        if (textDue && !tune) { early = 0; advanceTurn(); }
-      };
-      window.addEventListener('deck-phase', landed);
-      context.transitionDefer(() => window.removeEventListener('deck-phase', landed));
-    }
   };
 
   // Selection is output from the controller; it is no longer observed here.
@@ -1755,7 +1738,9 @@
     }
     endOpening();
     html.classList.remove('dt-font-wait');
-    if (context.direct) {
+    // A wheel reversal retargets the existing picture, but its copy must
+    // not rewind to a zero-radius mask while the previous words are hidden.
+    if (context.direct || context.superseded) {
       settle(false, context.from === null, context);
       finishNetwork(context);
       if (document.fonts?.status === 'loading') document.fonts.ready.then(() => {

@@ -1,5 +1,4 @@
-/* global turn, pendingTurns -- the deck controller's script-scope state (mycelial/index.html), read by the injected recorder */
-// Injected before deck scripts. DOM samples use the deck's own turn/queue state.
+// Injected before deck scripts. Sample the live visit and the visible slide.
 (() => {
   const lab = window.__lab = { buf: [], inputs: [], longtasks: [], shifts: [], costs: [], gaps: [] };
   const eventTypes = ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'keydown', 'keyup', 'click'];
@@ -45,11 +44,16 @@
         for (const el of candidates[i]) if (visible(el)) ghosts.push({ slide: i + 1, selector: selector(el) });
       });
       const signature = styles.map(s => `${s.opacity}/${s.visibility}`).join(','); stable = signature === lastOpacity ? stable + 1 : 0; lastOpacity = signature;
-      const busy = typeof turn !== 'undefined' && !!turn;
-      const queued = typeof pendingTurns !== 'undefined' ? pendingTurns.length : null;
+      const busy = !window.deckNav?.terminal || !slides[active]?.hasAttribute('data-settled');
       const moving = document.getAnimations().some(a => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
-      lab.buf.push({ t, active: active + 1, busy, queued, stable, moving, slides: styles, ghosts,
-        flags: flags.filter(x => visible(x)).length, flagsTotal: flags.length, cards: cards.filter(x => visible(x)).length,
+      const visibleFlags = flags.filter(x => visible(x)), visibleCards = cards.filter(x => visible(x));
+      // A wide layout replaces the selected flag with its matching open card.
+      // Count each layer once, including on phones where both can be visible.
+      const layers = flags.filter(flag => visibleFlags.includes(flag) ||
+        (flag.getAttribute('aria-expanded') === 'true' &&
+          visibleCards.some(card => card.id === flag.getAttribute('aria-controls') && card.classList.contains('is-open'))));
+      lab.buf.push({ t, active: active + 1, busy, stable, moving, slides: styles, ghosts,
+        flags: visibleFlags.length, flagsTotal: flags.length, cards: visibleCards.length, layers: layers.length,
         text: headlines.map(h => visible(h, true)) });
     } catch (e) { lab.error = String(e); }
     lab.costs.push(performance.now() - start);
@@ -63,7 +67,7 @@
     while (performance.now() - start < timeout) {
       await new Promise(r => setTimeout(r, 50));
       const s = lab.buf[lab.buf.length - 1];
-      if (s && s.t >= start && !s.busy && s.queued === 0 && s.stable >= 4 && !s.moving) return { timedOut: false, ms: performance.now() - start, sample: s };
+      if (s && s.t >= start && !s.busy && s.stable >= 4 && !s.moving) return { timedOut: false, ms: performance.now() - start, sample: s };
     }
     return { timedOut: true, ms: performance.now() - start, sample: lab.buf[lab.buf.length - 1] || null };
   };

@@ -45,8 +45,8 @@ function fixture(debug=false){
   vm.runInContext([
     section('  const stableCopy =','  const lines ='),
     section('  const copyTrace =','  // Keep the real copy'),
-    section('  const paintCopy =','  // These forward arrivals'),
-    'this.api={copy,copyStates,copyTrace,cancelOverlay,paintCopy,removeOverlay};'
+    section('  const connectorBoxes =','  // These forward arrivals'),
+    'this.api={copy,copyStates,copyTrace,cancelOverlay,paintCopy,removeOverlay,tweenBox};'
   ].join('\n'),context);
   const api=context.api;
   function navigate(to,from=null){
@@ -184,10 +184,49 @@ test('no registry-driven endpoint or CSS force-visible escape hatch remains',()=
   // The wheel's real copy is never masked: only a disposable clone can be.
   assert.doesNotMatch(source,/liveCopy|overlays\.set\(el, surface\)/);assert.match(html,/\.fw-host \.fw-spreading h1 em,/);
 });
-test('renderer, coordinates, final grouping and reveal duration remain the restored version',()=>{
+test('a moving ink edge measures its text and connector boxes once per tween',()=>{
+  const f=fixture(),slide=new Element('slide'),root=new Element('as-copy',slide);
+  const brace=new Element('story-brace',root),bridge=new Element('story-bridge',root);
+  for(const node of [root,brace,bridge]){
+    node.reads=0;
+    node.getBoundingClientRect=()=>{node.reads++;return Element.prototype.getBoundingClientRect();};
+  }
+  for(const visit of [1,2]){
+    const bounds=f.tweenBox(root,{});
+    for(const radius of [0,20,100,200])f.paintCopy(root,origin,radius,false,bounds);
+    for(const svg of [brace,bridge])assert.match(svg.style.maskImage,/transparent 200.0px/);
+    f.paintCopy(root,null,0);
+    for(const node of [root,brace,bridge])assert.equal(node.reads,visit);
+    for(const svg of [brace,bridge])assert.equal(svg.style.maskImage,'');
+  }
+});
+test('copy starts with the handoff and keeps its authored reveal lengths',()=>{
+  const context={window:{deckPace:()=>1.6},innerWidth:1280,innerHeight:800};
+  vm.runInNewContext([
+    section('  const copyExtra =','  const textTweens ='),
+    section('  const GATHER =','  const gather ='),
+    section('  const revealStart =','  let current = null, visit ='),
+    'this.api={copyExtra,unwindFor,revealStart,GATHER};'
+  ].join('\n'),context);
+  const {copyExtra,unwindFor,revealStart,GATHER}=context.api;
+  for(const [index,length] of [1200,1200,1200,660,1200,1200,785,700,1200,670].entries()){
+    const back={dir:-1,from:index+1,to:index};
+    assert.equal(revealStart(back,320,false),index>=8?0:320);
+    assert.equal(unwindFor(back),length*1.6);
+  }
+  for(const [from,extra] of [1500,0,1000,500,500,2000,1300,0,0,0].entries()){
+    const forward={dir:1,from,to:from+1};
+    assert.ok(revealStart(forward,320,from===9)<=GATHER);
+    assert.equal(copyExtra(forward),extra);
+    assert.equal(copyExtra({...forward,direct:true}),0);
+    assert.equal(copyExtra({...forward,rest:true}),0);
+  }
+  context.innerWidth=390;
+  assert.equal(revealStart({dir:1,from:9,to:10},320,true),1100);
+});
+test('renderer, coordinates and final grouping remain the restored version',()=>{
   const hash=s=>createHash('sha256').update(s).digest('hex');
   assert.equal(hash(section('  const textOf =','  const place = (p)')),'09188a673d65a59b6fb7c657a56f9ce2a61619b5be9a18746a749649811dcba0');
-  assert.equal(hash(section('  const copyExtra =','  const textTweens =')),'285a9f03dda6cda0ebf9ec0870dcc931ff6f6f5faec6551d9d9f9e7f99d1189b');
   assert.match(source,/const GATHER = 400;/);assert.match(source,/const SOFT = 150;/);
   assert.match(source,/const x = at\.x - b\.left, y = at\.y - b\.top;/);
 });

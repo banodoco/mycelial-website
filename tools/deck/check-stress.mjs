@@ -1,4 +1,3 @@
-/* global turn, pendingTurns */ // Controller lexical state read inside browser evaluate callbacks.
 // Standing stranger checks, ported from edges/tools-src/stress.mjs (A–L).
 // Uses the worktree's existing playwright-core; no extra packages or helper files.
 // JSON goes to stdout, progress to stderr. Exit: 0 pass, 1 failure, 2 bad arguments.
@@ -138,10 +137,8 @@ async function run(browser, id, description, action, options = {}) {
     page.on('pageerror', e => rec.errors.push(`page: ${e.message}`));
     page.on('console', m => { if (m.type() === 'error') rec.errors.push(`console: ${m.text()}`); });
     const check = async (label, expected) => {
-      // Adjacent presses now queue. Inspect only after every requested hand-off
-      // and the target slide's own entry have completed.
-      await page.waitForFunction(() => !turn && pendingTurns.length === 0,
-        null, { timeout: 90000 });
+      await page.waitForFunction(() => document.querySelector('.slide.on[data-settled], .slide.on[data-deck-failed]'),
+        null, { timeout: 30000 });
       await sleep(400);
       const first = await deadline(snapshot(page), 'Inspect first landing');
       await sleep(250);
@@ -305,7 +302,7 @@ async function withBrowser(type, options, action) {
   finally { if (browser) await browser.close(); }
 }
 try {
-  await withBrowser(chromium, { channel: 'chrome' }, desktop);
+  await withBrowser(chromium, process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }, desktop);
   if (skipWebkit || !existsSync(webkit.executablePath())) {
     results.webkit = { skipped: true, reason: skipWebkit ? '--skip-webkit' : 'Playwright WebKit executable is not installed' };
   } else await withBrowser(webkit, {}, touch);

@@ -255,6 +255,13 @@
     transition: opacity 0.6s ease, transform 0.6s ease; transform: translateY(12px);
   }
   .slide.on { opacity: 1; pointer-events: auto; transform: none; }
+  /* A replacement has no outgoing slide underneath it. Paint the incoming
+     picture, text and detached wheel immediately, then restore transitions
+     for the visit's interactions once this first frame has been painted. */
+  html[data-deck-snap] .slide.on, html[data-deck-snap] .slide.on *,
+  html[data-deck-snap] .fw, html[data-deck-snap] .fw-cards {
+    transition-duration: 0s !important; transition-delay: 0s !important;
+  }
   /* Paint ownership is independent of opacity. Retired slides retain measurable
      geometry, but neither their subtree nor composited media may stay visible. */
   .slide:not(.on):not([data-deck-present]), .slide:not(.on):not([data-deck-present]) * { visibility: hidden !important; }
@@ -2273,22 +2280,14 @@
   let initialized = false, booted = false, turnController = null, generation = 0;
   window.deckNav = null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pendingTurns = [];
   let turn = null, pace = 1;
-  let backlogDeadline = 0;
-  // Speed follows the viewer: only what they have pressed past is hurried. A press while the deck is at rest
-  // always gets the full turn. A press while a turn is still playing hurries everything already on its way (hurry()),
-  // and the turn it asks for plays at the viewer's own tempo: about as long as the gap since their previous press.
-  const BACK_PACE = 1.6; // A step back replays motion the viewer has just seen: a little quicker, every part still shown.
-  const FLICK_PACE = 4; // The least a pressed-past turn is hurried, and the most a turn asked for mid-turn is.
-  const TEMPO_MS = 3000; // About a turn's length at full speed; a turn asked for mid-turn plays in about the press gap.
-  const STILL_PACE = 16; // With animations off, whatever still moves on a landing finishes in a blink.
-  let lastPressAt = -Infinity;
-  const paceFor = (dir) => {
-    const now = performance.now(), gap = now - lastPressAt, full = dir < 0 ? BACK_PACE : 1;
-    lastPressAt = now;
-    return !turn && !pendingTurns.length ? full : Math.min(FLICK_PACE, Math.max(full, TEMPO_MS / gap));
-  };
+  const BACK_PACE = 1.6;
+  const MORPH_PACE = 4; // Only the shared wheel can retarget its current picture mid-flight.
+  const STILL_PACE = 16; // Finish an in-flight turn when the viewer switches off motion.
+  // An interrupted step can settle in the very same task. Keep the rest of
+  // that burst direct too, so every other press doesn't start a full scene.
+  const BURST_MS = 450;
+  let burstTimer = 0;
   // Animations off: the viewer's switch (remembered), or the system's reduced motion. Every turn then lands at rest.
   let motionOff = reduced;
   try { motionOff = reduced || localStorage.getItem('deck-motion') === 'off'; } catch {}
@@ -2307,23 +2306,6 @@
   };
   window.addEventListener('deck-motion', finishMotion);
   dispatchEvent(new Event('deck-motion')); // apply a saved off state to slide scripts that started before this controller
-  // Virtual milliseconds through the network arrival and the picture's entry,
-  // with room for the longest node path. The final queued turn is not in this
-  // budget: it STARTS by the deadline, then plays at its chosen step pace.
-  const turnBudgets = [3200, 4300, 4000, 5600, 3400, 5000, 5600, 4000, 4000, 3200, 3200];
-  const hurry = () => {
-    if (!turn || !pendingTurns.length) { setPace(turn?.basePace || 1); return; }
-    const elapsed = window.deckNow() - turn.started;
-    let remaining = Math.max(250, turn.budget - elapsed), target = i;
-    for (const queued of pendingTurns.slice(0, -1)) {
-      target += queued.dir;
-      remaining += turnBudgets[target];
-    }
-    // Leave a few frames per hand-off for timers, arrival and layout. At 16×
-    // even the short stage morphs still have several painted frames.
-    const available = Math.max(100, backlogDeadline - performance.now() - pendingTurns.length * 48);
-    setPace(Math.min(STILL_PACE, Math.max(FLICK_PACE, turn.basePace, remaining / available)));
-  };
   // One semantic timeline for timers and scene stages. Integrate before changing
   // pace or pause state: a delayed callback must never throw elapsed time away.
   let timeline = 0, timelineAt = performance.now();
@@ -2377,7 +2359,8 @@
       const target = animation.effect?.target;
       if (!(target instanceof Element) || !target.closest('.slide, .dt-dot, .dt-net, .dt-mark, .dt-name, .ac-seed, .gp-run')) continue;
       if (!pacedAnimations.has(animation)) pacedAnimations.set(animation, animation.playbackRate);
-      animation.playbackRate = pacedAnimations.get(animation) * pace;
+      const rate = pacedAnimations.get(animation) * pace;
+      if (animation.playbackRate !== rate) animation.playbackRate = rate;
     }
     if (!animationRaf) animationRaf = requestAnimationFrame(syncAnimations);
   };
@@ -2385,25 +2368,22 @@
     if (pace === value) return;
     window.deckNow();
     pace = value;
-    showMotion();
     if (value === 1) { if (animationRaf) cancelAnimationFrame(animationRaf); syncAnimations(); }
     else if (!animationRaf) animationRaf = requestAnimationFrame(syncAnimations);
   };
-  // The motion ring reads the live pace: hidden at the turn's own pace (a back's included), filling as the deck hurries,
-  // full when animations are off. A click or tap is the switch, remembered for this viewer.
+  // Keep the motion switch available on touch screens during repeated steps.
   const motionBtn = document.getElementById('motion'), motionTip = motionBtn.querySelector('span');
   const pointerWord = matchMedia('(hover: hover)').matches ? 'click' : 'tap';
   const showMotion = () => {
-    const own = window.deckNav?.dir < 0 ? BACK_PACE : 1;
-    const frost = motionOff ? 1 : Math.min(.8, .8 * Math.log(Math.max(1, pace / own)) / Math.log(STILL_PACE));
-    const hurrying = !motionOff && frost >= .12; // about 1.5× its own pace
+    const hurrying = !motionOff && !!burstTimer;
+    const frost = motionOff ? 1 : hurrying ? .5 : 0;
     // Fading out after a hurry it keeps its fill; switched back on (or merely hovered) it is an empty ring.
     if (motionOff || hurrying || !motionBtn.classList.contains('is-shown')) motionBtn.style.setProperty('--frost', frost.toFixed(3));
     motionBtn.classList.toggle('is-shown', hurrying);
     motionBtn.classList.toggle('is-off', motionOff);
     motionBtn.setAttribute('aria-pressed', String(motionOff));
     motionTip.textContent = motionOff ? (reduced ? 'Animations off, as your system asks' : `Animations off · ${pointerWord} to turn on`)
-      : hurrying ? 'Animations sped up to keep pace' : `Animations on · ${pointerWord} to turn off`;
+      : `Animations on · ${pointerWord} to turn off`;
   };
   let toldTimer = 0;
   motionBtn.addEventListener('click', (e) => {
@@ -2412,7 +2392,7 @@
     if (!reduced) {
       motionOff = !motionOff;
       try { if (motionOff) localStorage.setItem('deck-motion', 'off'); else localStorage.removeItem('deck-motion'); } catch {}
-      if (motionOff && turn) { turn.basePace = STILL_PACE; setPace(STILL_PACE); } // the turn in flight finishes at once
+      if (motionOff && turn) setPace(STILL_PACE);
       document.documentElement.classList.toggle('deck-motion-off', motionOff);
       dispatchEvent(new Event('deck-motion'));
     }
@@ -2436,15 +2416,6 @@
   };
   // End only transition work. The selected visit remains current for ambient,
   // media and interaction work until the next navigation aborts its signal.
-  const releaseQueue = () => {
-    setPace(1);
-    if (pendingTurns.length) queueMicrotask(() => {
-      if (turn || !pendingTurns.length) return;
-      const next = pendingTurns.shift();
-      startTurn(i + next.dir, next.mode, next.pace);
-      hurry();
-    });
-  };
   const finishTurn = () => {
     if (transactionDepth || !turn || turn.finishing || !turn.network || !turn.entry || !turn.textReady) return;
     window.deckTransaction('finish', turn.context);
@@ -2459,7 +2430,7 @@
     }
     turn[phase] = true;
     dispatchEvent(new CustomEvent('deck-phase', { detail: { generation: context.generation, phase } }));
-    finishTurn(); hurry();
+    finishTurn();
     return true;
   };
   window.deckTurnDone = (slideEl, context) => completePhase('network', slideEl, context);
@@ -2655,7 +2626,7 @@
       if (!geometryOnly || errors.length) {
         if (currentTurn) { currentTurn.finishing = true; clearTimeout(currentTurn.watchdog); }
         if (turn?.context === context) turn = null;
-        releaseQueue();
+        setPace(1);
       }
     } else if (errors.length) {
       console.error('Deck transition cleanup failed', errors);
@@ -2712,11 +2683,10 @@
   addEventListener('resize', scheduleResize);
   window.visualViewport?.addEventListener('resize', scheduleResize);
 
-  // stepPace: an arrow, a click, a swipe or the back button, one slide at a time (never a jump), at the pace paceFor() chose.
   if (window.__deckDebug) Object.defineProperty(window.__deckDebug, 'controller', { get: () => {
     const context = turn?.context || window.deckNav;
     return { index: i, generation, paused: paused(), now: window.deckNow(), pace,
-      pending: pendingTurns.length, turnsStarted: generation, layoutGeneration, laidOut, failure: lastFailure,
+      pending: 0, turnsStarted: generation, layoutGeneration, laidOut, failure: lastFailure,
       turn: context ? { generation: context.generation, from: context.from, to: context.to, dir: context.dir,
         back: context.back, rest: context.rest, direct: context.direct, superseded: context.superseded,
         terminal: context.terminal, network: turn?.network ?? null, entry: turn?.entry ?? null,
@@ -2772,7 +2742,7 @@
     const context = Object.freeze({ generation: ++generation, from, to, dir,
       direct: from === null || !stepped,
       intro: from === null && to === 0 && !location.hash && !motionOff,
-      rest: motionOff || (dir < 0 && !reversePair), back, signal: turnController.signal,
+      rest: motionOff || (superseded && !stepped) || (dir < 0 && !reversePair), back, signal: turnController.signal,
       now: window.deckNow, isCurrent: () => window.deckNav === context && !context.signal.aborted,
       get terminal() { return terminal; },
       isTransitionCurrent: () => context.isCurrent() && !terminal,
@@ -2857,17 +2827,26 @@
       }
     }, { once: true });
     window.deckNav = context;
-    const basePace = motionOff && !reduced ? STILL_PACE : stepPace || 1;
-    turn = { context, arrive, to, dir: stepped ? dir : 0, basePace, network: false, entry: false, textReady: false,
-      entryRequested: reduced && !scenes.has(to), scenePending: 0, reverseExitPending: false, watchdog: null, watchdogDeadline: 0, recovering: false, started: window.deckNow(),
-      budget: from === null ? 6500 : turnBudgets[to] };
+    turn = { context, arrive, network: false, entry: false, textReady: false,
+      entryRequested: reduced && !scenes.has(to), scenePending: 0, reverseExitPending: false,
+      watchdog: null, watchdogDeadline: 0, recovering: false, started: window.deckNow() };
     if (window.__deckDebug) turn.debugWallStarted = Date.now();
     textReady.then((result) => {
       if (result !== 'completed' || turn?.context !== context || !context.isTransitionCurrent()) return;
       turn.textReady = true;
       finishTurn();
     });
-    setPace(basePace);
+    setPace(stepPace || 1);
+    if (superseded) {
+      // The first paint belongs to the visit. Direct entry can finish before
+      // that paint, and a subsequent navigation must revoke the old callback.
+      document.documentElement.setAttribute('data-deck-snap', '');
+      let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(release); });
+      const release = context.defer(() => {
+        cancelAnimationFrame(frame);
+        document.documentElement.removeAttribute('data-deck-snap');
+      });
+    }
     document.documentElement.dataset.dir = String(dir);
     i = to;
     initialized = true;
@@ -2883,34 +2862,24 @@
     turn.watchdog = watchTurn(context, from === null ? 18000 : 12000);
     dispatchScenes(context);
   };
-  const go = (n, historyMode = 'push') => {
-    const to = Math.max(0, Math.min(slides.length - 1, n));
-    lastPressAt = -Infinity;
-    if (initialized && to === i) { pendingTurns.length = 0; setPace(1); return; }
-    pendingTurns.length = 0;
-    setPace(1);
-    startTurn(to, historyMode);
-  };
+  const go = (n, historyMode = 'push') => startTurn(n, historyMode, 0, !!turn || !!burstTimer);
   const step = (dir, mode = 'push') => {
-    if (!slides.length || reduced) { go(i + dir, mode); return; }
-    const target = i + pendingTurns.reduce((n, queued) => n + queued.dir, 0) + dir;
-    if (target < 0 || target >= slides.length) return;
-    const pace = paceFor(dir);
-    if (!turn && !pendingTurns.length) { startTurn(i + dir, mode, pace); return; }
-    // A shared scene can continue from its current rendered position instead
-    // of replaying obsolete queued stages when a newer destination is requested.
+    const target = i + dir;
+    if (!booted || target < 0 || target >= slides.length) return;
+    if (motionOff) { go(target, mode); return; }
+    if (!turn && !burstTimer) { startTurn(target, mode, dir < 0 ? BACK_PACE : 1); return; }
+
+    // i always names the latest destination. Revoke the old visit now and
+    // enter the next slide at rest, without replaying intermediate requests.
+    // The shared wheel alone can morph from its already painted geometry.
     const scene = turn && scenes.get(turn.context.from);
-    if (scene?.supersede && scene === scenes.get(turn.context.to) && scene === scenes.get(target)) {
-      pendingTurns.length = 0;
-      startTurn(target, mode, pace, true);
-      return;
-    }
-    pendingTurns.push({ dir, mode, pace });
-    backlogDeadline = performance.now() + 1500;
-    hurry();
+    const morph = scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target);
+    clearTimeout(burstTimer);
+    burstTimer = setTimeout(() => { burstTimer = 0; showMotion(); }, BURST_MS);
+    showMotion();
+    startTurn(target, mode, morph ? MORPH_PACE : 0, true);
   };
   const toggleOv = (on = !ov.classList.contains('on')) => {
-    if (on) { pendingTurns.length = 0; setPace(1); }
     window.deckNow();
     ov.classList.toggle('on', on);
     document.documentElement.classList.toggle('deck-overview-open', on);
@@ -3005,7 +2974,7 @@
     const saved = Number.isInteger(history.state?.deckSlide) ? history.state.deckSlide : initialized ? i + 1 : 1;
     const to = Math.max(0, Math.min(slides.length - 1, (fragment ?? saved) - 1));
     // Browser history traversal may emit both popstate and hashchange. The
-    // second notification must not clear a new turn's queue or reset its pace.
+    // second notification must not restart a new turn or reset its pace.
     if (initialized && to === i) { storeSlideLocation(); return; }
     go(to, 'replace');
   };

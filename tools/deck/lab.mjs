@@ -159,14 +159,14 @@ try {
       const s = c.sample;
       if (s.active !== c.expectedSlide) failures.push(`${c.label}: expected slide ${c.expectedSlide}, active ${s.active}`);
       if (assertions.includes('ghosts=0') && s.ghosts.length) failures.push(`${c.label}: ${s.ghosts.length} ghosts`);
-      if (assertions.includes('slide6cards=all') && s.active === 6 && (s.flagsTotal !== 5 || s.flags !== 5)) failures.push(`${c.label}: ${s.flags}/${s.flagsTotal} flags`);
+      if (assertions.includes('slide6cards=all') && s.active === 6 && (s.flagsTotal !== 5 || s.layers !== 5)) failures.push(`${c.label}: ${s.layers}/${s.flagsTotal} layers`);
       if (assertions.includes('text=visible') && [9, 10].includes(s.active) && !s.text[s.active - 9]) failures.push(`${c.label}: slide ${s.active} text hidden`);
     }
     const samples = data.buf, arrivals = [];
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i]; if (![6, 9, 10].includes(s.active) || (i && samples[i - 1].active === s.active)) continue;
       let end = i + 1; while (end < samples.length && samples[end].active === s.active) end++;
-      const segment = samples.slice(i, end), visible = segment.find(x => s.active === 6 ? x.flags === 5 : x.text[s.active - 9]);
+      const segment = samples.slice(i, end), visible = segment.find(x => s.active === 6 ? x.layers === 5 : x.text[s.active - 9]);
       let ghostSince = null, maxGhost = 0;
       for (const x of segment) { const ghost = s.active === 6 ? x.ghosts.some(g => g.slide === 5) : x.ghosts.length > 0; if (ghost && ghostSince === null) ghostSince = x.t; if (!ghost && ghostSince !== null) { maxGhost = Math.max(maxGhost, x.t - ghostSince); ghostSince = null; } }
       if (ghostSince !== null) maxGhost = Math.max(maxGhost, segment.at(-1).t - ghostSince);

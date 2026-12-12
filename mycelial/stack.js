@@ -113,7 +113,9 @@
   // the content out at its size on screen (hairlines stay a whole device pixel), which is the look it had there.
   // WebKit lays a zoomed box out differently on a phone (its smallest type is held up), so there, and in other
   // engines, the plane is scaled, which is the look it had there.
-  const ZOOM = /\bChrome\//.test(navigator.userAgent);
+  // Use Chromium's brand when available. At small phone scales its transform
+  // fallback can paint the plane but miss taps on it.
+  const ZOOM = navigator.userAgentData?.brands?.some(b => b.brand === 'Chromium') || /\bChrome\//.test(navigator.userAgent);
   // ?stack=scaled (and the debug panel's "st big") lays the world out the former way, scene px scaled by k, to compare.
   let scaledWorld = /[?&]stack=scaled\b/.test(location.search);
   const world = document.createElement('div');
@@ -241,8 +243,6 @@
         box(gh, s); gh.style.transform = el.style.transform; gh.style.opacity = s.g.toFixed(3);
         if (i === 3) stretch(gh.firstChild, s.w * wk, s.h * wk, gh.dataset.w, gh.dataset.h);
         else fit(gh.firstChild, s.w * wk, s.h * wk, gh.dataset.w, gh.dataset.h);
-        const scroll = ghostScrolls[i];
-        if (scroll && !scroll.ready) { scroll.sync(); scroll.ready = true; }
       }
     }
     Object.assign(was, s, { ambient, stretchChat });
@@ -316,7 +316,6 @@
     // The whole picture's extent in scene px: labels, planes and roots.
     const cw = PL.map((p) => edgesOf(settledOf(p)));
     const callXw = right ? Math.max(...cw.map((c) => c.rm.x)) + 40 : Math.min(...cw.map((c) => c.lm.x)) - 40; // the flags' column
-    const h1 = slide.querySelector('h1').getBoundingClientRect();
     // On a desktop the cards open in a column beside the flags, right of the stack (the text top left); snug, the
     // same, with the narrower card and a narrower margin to its right. Stacked, in a slot below the stack and above the
     // footer. On a phone on its side the column is narrower and a card opens over the flags, which keep their places.
@@ -325,10 +324,14 @@
     const cw0 = view.mobile ? Math.min(W - 32, CARDW_SLOT) : low ? CARDW_L : snug ? CARDW_S : CARDW;
     const slotL = (W - cw0) / 2; // under the stack, the card's slot is centred
     cards.forEach((c) => { c.style.width = `${cw0}px`; });
+    // Measure together, before resizing the world and positioning its controls.
+    const h1 = slide.querySelector('h1').getBoundingClientRect();
     const ch = cards.map((c) => c.offsetHeight);
+    const flagW = Math.max(...flags.map((f) => f.offsetWidth));
+    const flagPitch = view.mobile ? flags[0].offsetHeight + 2 : 0;
     const slotH = view.mobile ? Math.max(...ch) : 0;
     const naturalSlotT = view.mobile ? H - 70 - slotH : h1.bottom + 12;
-    const slotT = view.mobile ? Math.max(naturalSlotT, h1.bottom + 144) : naturalSlotT;
+    const slotT = view.mobile ? Math.max(naturalSlotT, h1.bottom + Math.max(144, flags.length * flagPitch + 8)) : naturalSlotT;
     const compact = view.mobile && slotT > naturalSlotT;
     // Short browser viewports scroll the existing composition rather than
     // producing a negative scale. Normal phone/desktop geometry is unchanged.
@@ -345,7 +348,7 @@
       t: Math.min(...cw.map((c) => Math.min(c.fl.y, c.fr.y))) - HEADROOM, b: Math.max(cw[4].nl.y, cw[4].nr.y) + ROOTS };
     // The flags stay readable in screen pixels: include their measured width once in the mobile fit,
     // then centre flags, leaders and planes together rather than pinning labels to the viewport edge.
-    const mobileFlagW = view.mobile ? Math.max(...flags.map((f) => f.offsetWidth)) : 0;
+    const mobileFlagW = view.mobile ? flagW : 0;
     const k = Math.max(0.01, Math.min((Rg.r - Rg.l - mobileFlagW) / (box.r - box.l), (Rg.b - Rg.t) / (box.b - box.t)));
     view.k = k;
     view.ox = (Rg.l + Rg.r + mobileFlagW) / 2 - ((box.l + box.r) / 2) * k;
@@ -374,7 +377,16 @@
     // The guide's ways between the flags: back along a leader, down the plane's outer edge, across to the
     // next plane, along its edge and out to its flag; from the foundation it climbs the far outer thread home.
     const E = right ? { m: 'rm', n: 'nr', f: 'fr' } : { m: 'lm', n: 'nl', f: 'fl' }; // the flags' side: mid, near and far corners
-    const A = corners.map((c) => [callX - 3 * out, c[E.m].y]), Ed = corners.map((c) => [c[E.m].x + 8 * k * out, c[E.m].y]);
+    // On compact phones the stack shrinks while the flags keep their size.
+    // Separate overlapping buttons within the space above the card, and
+    // keep the guide's endpoints on the newly positioned leaders.
+    const baseY = corners.map((c) => c[E.m].y);
+    if (view.mobile) {
+      for (let i = 1; i < baseY.length; i++) baseY[i] = Math.max(baseY[i], baseY[i - 1] + flagPitch);
+      baseY[baseY.length - 1] = Math.min(baseY.at(-1), slotT - 4 - flagPitch / 2);
+      for (let i = baseY.length - 2; i >= 0; i--) baseY[i] = Math.min(baseY[i], baseY[i + 1] - flagPitch);
+    }
+    const A = baseY.map((y) => [callX - 3 * out, y]), Ed = corners.map((c) => [c[E.m].x + 8 * k * out, c[E.m].y]);
     const xy = (p) => [p.x, p.y];
     const ways = corners.map((c, i) => polyline(i < corners.length - 1
       ? [A[i], Ed[i], xy(c[E.n]), xy(corners[i + 1][E.f]), Ed[i + 1], A[i + 1]]
@@ -399,8 +411,8 @@
       const q = (j + 0.5) / 15, x = lerp(base.nl.x, base.nr.x, q) + (R() - 0.5) * 20 * k, y = lerp(base.nl.y, base.nr.y, q) - 4 * k;
       grow(x, y, Math.PI / 2 + (q - 0.5) * 1.5 + (R() - 0.5) * 0.5, (40 + R() * 62) * k, 0, R() * 0.35);
     }
-    geo = { corners, rest: corners, rootDy: 0, callX, roots, ways, anchors: A, base: corners.map((c) => c[E.m].y), ch, H, E, out };
-    const pts = corners.flatMap((c) => [c.nl, c.nr, c.fl, c.fr]), flagW = Math.max(...flags.map((f) => f.offsetWidth));
+    geo = { corners, rest: corners, rootDy: 0, callX, roots, ways, anchors: A, base: baseY, ch, H, E, out };
+    const pts = corners.flatMap((c) => [c.nl, c.nr, c.fl, c.fr]);
     const hx0 = right ? Math.min(...pts.map((p) => p.x)) - 12 : callX - flagW - 10, hx1 = right ? callX + flagW + 10 : Math.max(...pts.map((p) => p.x)) + 12;
     const hy0 = Math.min(...pts.map((p) => p.y)) - 12, hy1 = Math.max(...pts.map((p) => p.y)) + ROOTS * k;
     Object.assign(hit.style, { left: `${hx0.toFixed(0)}px`, top: `${hy0.toFixed(0)}px`, width: `${(hx1 - hx0).toFixed(0)}px`, height: `${(hy1 - hy0).toFixed(0)}px` });
@@ -606,7 +618,7 @@
   const ghostScrolls = PL.map(() => null);
   const retireGhosts = () => ghosts.forEach((gh, i) => {
     if (!gh) return;
-    ghostScrolls[i]?.observer.disconnect(); ghostScrolls[i] = null;
+    ghostScrolls[i]?.disconnect(); ghostScrolls[i] = null;
     gh.remove(); gh.replaceChildren(); gh.removeAttribute('style');
     ghostCanvases[i].forEach(c => { c.width = c.height = 1; });
     delete gh.dataset.w; delete gh.dataset.h; delete shown[i].g;
@@ -614,8 +626,8 @@
   const clearGhosts = () => {
     const release = snapshotRelease;
     snapshotRelease = null;
-    if (release) release(); else retireGhosts();
-    endCarry();
+    if (release) release();
+    else { retireGhosts(); endCarry(); }
   };
   const hideAll = () => {
     clearGhosts();
@@ -628,9 +640,12 @@
     vis.sh = 0; vis.lb = PL.map(() => 0); vis.rt = 0;
     syncFlagVisibility();
     show(-1);
-    // Commit the hidden style before re-enabling the reveal's transitions.
-    void root.offsetWidth;
-    flags.forEach((flag) => { flag.style.transition = ''; });
+    // Only an arriving stack needs to commit this state before the next
+    // reveal. On departure clearResidue will reset transitions on re-entry.
+    if (slide.classList.contains('on')) {
+      void root.offsetWidth;
+      flags.forEach((flag) => { flag.style.transition = ''; });
+    }
     draw();
   };
   const settleAll = () => {
@@ -663,6 +678,7 @@
     const q = (sel) => { const el = demo.querySelector(sel); const r = el && el.getBoundingClientRect(); return r && r.width > 4 && r.height > 4 ? r : null; };
     const at = Object.keys(SRC).map(Number), rects = at.map((i) => q(SRC[i]));
     if (rects.some((r) => !r)) return null;
+    const crossesCopy = ctx.back ? foldClearance(ctx, at, rects) : null;
     // Each panel exactly as it stands: a deep copy styled by slide 5's own rules (its root's classes and
     // custom properties), its canvas pixels copied, its entry animations not replayed.
     at.forEach((i, j) => {
@@ -700,7 +716,6 @@
       wrap.appendChild(c);
       gh.replaceChildren(wrap);
       gh.dataset.w = r.width; gh.dataset.h = r.height;
-      world.insertBefore(gh, slabs[i].nextSibling);
       const sourceMessages = src.querySelector('.as-msgs'), messages = c.querySelector('.as-msgs');
       if (sourceMessages && messages) {
         // cloneNode copies the finished conversation, but not its viewport.
@@ -714,15 +729,19 @@
           const target = bottom ? end : top;
           if (Math.abs(messages.scrollTop - target) > .5) messages.scrollTop = target;
         };
+        // The first display:none → block change also notifies before paint.
+        // Reading scroll metrics in applyPlanes would force layout mid-frame.
         const observer = new ResizeObserver(sync);
         observer.observe(messages);
         [...messages.children].forEach((row) => observer.observe(row));
-        ghostScrolls[i] = { observer, sync, ready: false };
+        ghostScrolls[i] = observer;
       }
     });
     snapshotRelease = ctx.transitionDefer(() => { retireGhosts(); endCarry(); });
     takePicture(demo.querySelector(SRC[0]), rects[0]);
-    return { planes: Object.fromEntries(at.map((i, j) => [i, toWorld(rects[j])])) };
+    // Keep clones detached until all editor, image and scroll reads are done.
+    at.forEach((i) => world.insertBefore(ghosts[i], slabs[i].nextSibling));
+    return { planes: Object.fromEntries(at.map((i, j) => [i, toWorld(rects[j])])), crossesCopy };
   };
   // The player's picture leaves its copy for the carry layer: its rect in the player, placed as slide 5 draws it
   // (demo.js: 16:9, 0.86 of the screen's fit, centred), and its pixels; and the plane's own picture box to land in.
@@ -1176,7 +1195,7 @@
     b.t0 = t - b.e * 1000;
     stepBuild(t);
     stepHead();
-    if (foldTextRelease && !foldCrossesCopy(b.ctx)) releaseFoldText();
+    if (foldTextRelease && !b.src.crossesCopy()) releaseFoldText();
     return true;
   };
   const repaintGhosts = () => Object.keys(SRC).forEach((i) => {
@@ -1210,6 +1229,7 @@
     if (motionOff() && slide.classList.contains('on') && activeCtx) {
       const ctx = activeCtx;
       if (raf) cancelAnimationFrame(raf); raf = 0;
+      video.pause(); playRequest = null; pausedVideos = [];
       running = true; paused = false; build = null; amb = null;
       clearGhosts(); layout(); softenNet(ctx, true); settleAll(); stepHead();
       flags.forEach((f) => { f.tabIndex = 0; });
@@ -1426,13 +1446,22 @@
     collapsed: (ctx) => collapseSource?.ctx === ctx ? collapseSource.completed : Promise.resolve('completed'),
     ready: (ctx) => { if (collapseSource?.ctx === ctx) collapseSource.copy.remove(); },
   };
-  // Bound each folding panel's remaining travel by its current and editor rectangles.
-  const foldCrossesCopy = (ctx) => {
-    const copy = ctx.copyRects();
-    return Object.entries(SRC).some(([i, selector]) => {
-      const a = planes[i].getBoundingClientRect(), b = demo.querySelector(selector).getBoundingClientRect();
-      const swept = { left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) };
-      return copy.some((r) => swept.left < r.right && swept.right > r.left && swept.top < r.bottom && swept.bottom > r.top);
+  // The text and editor are fixed for the duration of a fold (resize ends
+  // it). Capture them together after the editor has landed. Project each
+  // moving corner with the thread renderer's geometry instead of forcing
+  // the browser to lay out the newly written panels on every frame.
+  const foldClearance = (ctx, indices, rects) => {
+    const copy = ctx.copyRects(), origin = root.getBoundingClientRect();
+    return () => indices.some((i, j) => {
+      const { left, right, top, bottom } = rects[j], s = st[i];
+      let l = left, r = right, t = top, b = bottom;
+      for (const x of [-s.w / 2, s.w / 2]) for (const y of [-s.h / 2, s.h / 2]) {
+        const p = toS(projW(s, x, y));
+        // Allow for subpixel rounding of the applied size and rotation.
+        l = Math.min(l, origin.left + p.x - 1); r = Math.max(r, origin.left + p.x + 1);
+        t = Math.min(t, origin.top + p.y - 1); b = Math.max(b, origin.top + p.y + 1);
+      }
+      return copy.some((c) => l < c.right && r > c.left && t < c.bottom && b > c.top);
     });
   };
   const sceneExit = (ctx) => {
@@ -1481,10 +1510,9 @@
       return undefined;
     }
     const promise = makeCompletion(ctx, (fn) => { reverseCompletion = fn; }, () => abortFold());
-    if (foldCrossesCopy(ctx)) {
-      // Fold clock reaches zero, then any remaining editor fade completes.
-      foldTextRelease = ctx.holdText(() => endFold(), (FROM5.end + Math.max(0, FOLD_FADE - FOLD_SHOW) + 0.3) * 1000);
-    }
+    // Declare the hold synchronously. The first fold frame releases it
+    // immediately when the panels already clear the incoming heading.
+    foldTextRelease = ctx.holdText(() => endFold(), (FROM5.end + Math.max(0, FOLD_FADE - FOLD_SHOW) + 0.3) * 1000);
     fold(ctx);
     return promise;
   };

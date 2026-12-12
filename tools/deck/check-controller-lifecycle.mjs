@@ -52,7 +52,7 @@ window.deckRegisterNetwork({
   finish(ctx) { f.events.push(['copy',ctx.to]); return true; }
 });
 window.deckBoot();`;
-const browser = await chromium.launch({channel:'chrome',headless:true});
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' });
 const page = await browser.newPage({viewport:{width:1200,height:800}});
 const failures=[];
 page.on('pageerror',error=>failures.push(error.message));
@@ -142,12 +142,28 @@ try {
   assert.equal(await page.evaluate(()=>fixture.events.filter(e=>e[0]==='obsolete write').length),0);
   result.cases.push('navigation before debounce and reentrant navigation during layout win over old endpoint');
 
-  await page.evaluate(()=>{fixture.pending=true;});await nav(8);
-  await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
-  assert.ok(await page.evaluate(()=>window.__deckDebug.controller.pending)>0);
-  await page.evaluate(()=>{fixture.pending=false;window.deckTransaction('recover');});
-  await page.waitForFunction(()=>window.__deckDebug.controller.pending===0 && document.querySelector('.slide.on').hasAttribute('data-settled'));
-  result.cases.push('queued/hurried navigation released after endpoint');
+  // Don't resolve either abandoned scene. Both requests must take effect before
+  // any earlier promise, recovery timer or animation can finish.
+  await page.evaluate(()=>{fixture.pending=true;});await nav(5);
+  await page.evaluate(()=>{fixture.interrupted = [{ ctx: fixture.context, complete: fixture.complete }];});
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(()=>fixture.context.to),5);
+  await page.evaluate(()=>{fixture.interrupted.push({ ctx: fixture.context, complete: fixture.complete });});
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await page.evaluate(()=>({
+    target: fixture.context.to, rest: fixture.context.rest, direct: fixture.context.direct,
+    cancelled: fixture.interrupted.every(({ctx})=>ctx.signal.aborted && ctx.terminal),
+    current: fixture.context.isTransitionCurrent(),
+  })),{target:4,rest:true,direct:true,cancelled:true,current:true});
+  await page.evaluate(()=>{
+    fixture.interrupted.forEach(({complete})=>complete('completed'));
+    fixture.late.slice(0,-1).forEach(fn=>fn());
+  });
+  assert.equal(await page.evaluate(()=>fixture.context.isTransitionCurrent()),true);
+  assert.equal(await page.evaluate(()=>fixture.events.filter(e=>e[0]==='obsolete write').length),0);
+  await page.evaluate(()=>{fixture.pending=false;fixture.complete('completed');});await settled();
+  assert.equal(await page.evaluate(()=>window.deckNav.to),4);
+  result.cases.push('interrupted steps select immediately and ignore late completions');
 
   await page.evaluate(()=>{fixture.pending=true;});await nav(2);
   await page.evaluate(()=>{

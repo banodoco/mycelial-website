@@ -308,11 +308,17 @@
   const FLIGHT_START = 0.95 - FLY.charge - FLY.travel; // scene clock when the mink leaves the stack
   const STACK_ARRIVAL_STRETCH = (END - FLIGHT_START + 0.75) / (END - FLIGHT_START);
   const inLens = () => ({ x: lens.c.x + M.LENS.x * cell, y: lens.c.y + M.LENS.y * cell }); // her centre, optically centred in the lens
+  // Use the same curve for drawing and for checking clearance. On an upright
+  // return the text sits above both ends, so the arc must stay below it too.
+  const control = (f, start, end) => ({
+    x: (start.x + end.x) / 2,
+    y: Math.max(f.ceil ?? -Infinity, Math.min(start.y, end.y) - 140 * k),
+  });
   // Sample the remaining quadratic flight, including the mink and its trailing glow.
   const flightCrossesCopy = (ctx, f, q0, q1) => {
     const b = root.getBoundingClientRect(), end = inLens(), u = Math.max(f.c, cell);
     const start = { x: f.x + 11.5 * f.c, y: f.y + 10 * f.c };
-    const cp = { x: (start.x + end.x) / 2, y: Math.min(start.y, end.y) - 140 * k };
+    const cp = control(f, start, end);
     const rects = ctx.copyRects(), pad = Math.max(12 * u, 17 * u);
     for (let i = 0; i <= 40; i++) {
       const q = q0 + (q1 - q0) * i / 40, v = 1 - q;
@@ -457,7 +463,7 @@
     if (h < T2) { // the flight: an arc across into the lens, a trail of light behind her
       const q = 0.5 - 0.5 * Math.cos(Math.PI * clamp((h - T1) / FLY.travel)); // a gentle sine ease for travel
       const u = u0 + (u1 - u0) * (1 - (1 - q) ** 2);
-      const s0 = { x: f.x + 11.5 * u0, y: f.y + 10 * u0 }, cp = { x: (s0.x + end.x) / 2, y: Math.min(s0.y, end.y) - 140 * k };
+      const s0 = { x: f.x + 11.5 * u0, y: f.y + 10 * u0 }, cp = control(f, s0, end);
       const pos = (t) => { const v = 1 - t; return { x: v * v * s0.x + 2 * v * t * cp.x + t * t * end.x, y: v * v * s0.y + 2 * v * t * cp.y + t * t * end.y }; };
       for (let j = 12; j >= 1; j--) { // the trail
         const t = f.back ? Math.min(1, q + j * 0.022) : Math.max(0, q - j * 0.022), p = pos(t), a = (1 - j / 13) * 0.55; // behind her, either way
@@ -578,6 +584,16 @@
     reverseCtx.present(stackSlide, 'dt-return');
     unflying = { ctx, flight: fly.flight, last: window.deckNow?.() ?? performance.now(), raf: 0 };
     const u = unflying;
+    if (portraitFlow) {
+      // The stack's words replace the fan above the lens. During the first
+      // beat, let that fan fade and move the lens just clear of the last line.
+      // Keep the landing fixed in viewport coordinates as the canvas moves.
+      const bottom = Math.max(0, ...ctx.copyRects().map((rect) => rect.bottom - b.top));
+      const offset = Math.max(0, bottom + 16 - (lens.c.y - lens.h / 2));
+      u.clearance = { bottom, offset, progress: 0 };
+      fly.y -= offset;
+      fly.ceil = bottom - offset + 17 * Math.max(u0, cell) + 1;
+    }
     u.raf = requestAnimationFrame((now) => unstep(u, now));
     return true;
   };
@@ -587,6 +603,14 @@
     const clock = window.deckNow?.() ?? now;
     const dt = Math.max(0, (clock - (u.last || clock)) / 1000);
     u.last = clock;
+    const clearance = u.clearance;
+    if (clearance && clearance.progress < 1) {
+      clearance.progress = clamp(clearance.progress + dt / 0.4);
+      const q = smooth(clearance.progress), dy = q * clearance.offset;
+      const edge = clearance.bottom - dy;
+      root.style.transform = `translateY(${dy}px)`;
+      root.style.maskImage = `linear-gradient(rgba(0,0,0,${1 - q}) ${edge}px, #000 ${edge + 16}px)`;
+    }
     const h = ta - fly.t0;
     // The picture ungrows a little quicker than it grew (as a second visit would); her flight keeps its own time.
     ta -= h > lead(fly) + FLY.travel + FLY.land ? dt / 0.7 : dt;
@@ -596,7 +620,7 @@
     if (hn <= 0) { endUnfly(); return; }
     // A frame that throws ends the step back at its endpoint; it must not leave the stack held, small and unseen,
     // behind a loop that has stopped.
-    try { draw(); checkFlightText(reverseCtx); }
+    try { draw(); if (!clearance || clearance.progress === 1) checkFlightText(reverseCtx); }
     catch (error) { window.deckReportSceneFault?.('pays', 'unfly', error, u.ctx); endUnfly(); return; }
     u.raf = requestAnimationFrame((now) => unstep(u, now));
   };
@@ -605,6 +629,7 @@
     if (!u || u.ctx !== owner) return;
     unflying = null;
     if (u.raf) cancelAnimationFrame(u.raf);
+    if (u.clearance) root.style.transform = root.style.maskImage = '';
     fly = null;
     u.flight?.release();
     u.ctx.present(slide, 'dt-rewound', 'dt-rewind dt-over');
@@ -651,7 +676,7 @@
     if (ctx.to === 5 && ctx.back && !motionOff() && !fly && lens && ta >= END) {
       const promise = completion(ctx, (fn) => { reverseFinish = fn; }, () => endUnfly(ctx));
       const path = flightGeometry();
-      if (path && flightCrossesCopy(ctx, path, 0, 1)) {
+      if (path && (portraitFlow || flightCrossesCopy(ctx, path, 0, 1))) {
         // Unfly accelerates the ungrowing portion by 0.7, then reverses the flight and the unfold at normal speed.
         const ungrow = END - FLIGHT_START - FLY.charge - FLY.travel - FLY.land;
         const duration = ungrow * 0.7 + gather() + FLY.travel + FLY.land;

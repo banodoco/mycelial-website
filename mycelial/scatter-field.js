@@ -1304,8 +1304,13 @@
     layout();if(mode==='rest')arrive();draw();wake();
   }
   function leave(ctx){
-    stop();inspection=null;pinned=false;hide();revealConclusion(false);
-    mode=still()?'inactive':ctx?.to===0?'exit-collage':ctx?.to===2?'exit-gap':'inactive';
+    stop();visit=ctx;inspection=null;pinned=false;hide();revealConclusion(false);
+    mode=still()||ctx?.direct?'inactive':ctx?.to===0?'exit-collage':ctx?.to===2?'exit-gap':'inactive';
+    // Only the original departure can keep drawing the grid fade between scenes.
+    if(mode.startsWith('exit'))ctx.defer?.(()=>{
+      if(visit!==ctx||!mode.startsWith('exit'))return;
+      stop();mode='inactive';draw();
+    });
     start=last=now();artwork=[];draw();wake();
   }
   function restore(ctx){
