@@ -1,0 +1,1 @@
+const DESKTOP=Object.freeze({far:.055,head:.55,tip:.032});const PHONE=Object.freeze({far:.038,head:.95,tip:.046});export function connectLightProfile(phone){return phone?PHONE:DESKTOP}export function connectHubWelcome(reveal,phone){if(!phone||reveal<=.72||reveal>=1)return 0;const phase=(reveal-.72)/.28;return Math.sin(Math.PI*phase)**2}

@@ -1,3 +1,4 @@
+import { claimInput, releaseInput } from '../ownership.js';
 import { createColony } from './score.js';
 
 const preference = 'mycelial.sound';
@@ -96,6 +97,7 @@ export function attachSoundscape(button, landingStatus) {
   let enabled = true;
   try { enabled = localStorage.getItem(preference) !== 'off'; } catch {}
   let ctx, score, timer, pauseTimer, previous, pending, mix;
+  let explicitPlay = false, usingPlayback = false;
   let sampledAt = -1;
   let liveIntro, heardStage;
   let sky = 0, windStart, windDuration;
@@ -110,7 +112,24 @@ export function attachSoundscape(button, landingStatus) {
     meter(playing && !reduced.matches ? score.output : null);
   }
 
+  // On iOS, Web Audio in the default session can run silently with the
+  // ringer off. Only an explicit Play should claim the media channel, which
+  // may interrupt audio from another app. Leave other session types alone.
+  function playbackSession(active) {
+    try {
+      const session = navigator.audioSession;
+      if (active && session?.type === 'auto') {
+        session.type = 'playback';
+        usingPlayback = true;
+      } else if (!active && usingPlayback) {
+        if (session?.type === 'playback') session.type = 'auto';
+        usingPlayback = false;
+      }
+    } catch { /* The host may not allow changing the audio session. */ }
+  }
+
   function pause() {
+    playbackSession(false);
     meter(null);
     clearInterval(timer);
     timer = null;
@@ -126,8 +145,10 @@ export function attachSoundscape(button, landingStatus) {
   }
 
   function failed() {
+    playbackSession(false);
     enabled = false;
     clearInterval(timer);
+    releaseInput(button);
     button.hidden = true;
     ctx?.close().catch(() => {});
   }
@@ -155,12 +176,18 @@ export function attachSoundscape(button, landingStatus) {
   function start(gesture = false) {
     if (!enabled || document.hidden) return;
     clearTimeout(pauseTimer);
+    if (explicitPlay) playbackSession(true);
     try {
       if (!ctx) {
         ctx = new Audio();
         ctx.onstatechange = stateChanged;
       }
-      if (ctx.state !== 'running' && (gesture || score)) ctx.resume().catch(paint);
+      if (ctx.state !== 'running' && (gesture || score)) {
+        ctx.resume().then(stateChanged, () => {
+          if (ctx.state !== 'running') playbackSession(false);
+          paint();
+        });
+      }
       stateChanged();
     } catch { failed(); }
   }
@@ -190,12 +217,13 @@ export function attachSoundscape(button, landingStatus) {
 
   button.addEventListener('click', () => {
     enabled = !audible();
+    explicitPlay = enabled;
     try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}
     if (enabled) start(true);
     else pause();
     paint();
   });
-  for (const type of ['pointerdown', 'pointerup', 'keydown', 'click'])
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'])
     document.addEventListener(type, gesture, true);
   for (const type of ['pointerover', 'focusin', 'click'])
     document.addEventListener(type, cue, true);
@@ -203,6 +231,9 @@ export function attachSoundscape(button, landingStatus) {
   document.addEventListener('visibilitychange', () => document.hidden ? pause() : restore());
   window.addEventListener('pagehide', pause);
   window.addEventListener('pageshow', restore);
+  // The intro and journey capture touchmove and can cancel the native click.
+  // Leave contacts that start on this button with the browser.
+  claimInput(button);
   button.hidden = false;
   paint();
   start();

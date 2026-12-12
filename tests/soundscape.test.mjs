@@ -144,6 +144,76 @@ test('sound follows the live scene and waits for activation when autoplay is blo
   assert.deepEqual(errors, []);
 });
 
+test('a phone tap starts sound beside the menu without moving the journey', async t => {
+  const browser = await chromium.launch({ executablePath,
+    args: ['--enable-unsafe-swiftshader', '--autoplay-policy=document-user-activation-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+  const url = new URL('?nointro=1&nowarm=1', process.env.TEST_URL || 'http://localhost:8137/');
+  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.journey, null, { timeout: 90000 });
+  await page.evaluate(() => window.sceneApi.setRenderEnabled(false));
+  const sound = page.locator('.sound-toggle');
+  const box = await sound.boundingBox();
+  const menu = await page.locator('.j-rail-menu').boundingBox();
+  const logo = await page.locator('.ui .logo').boundingBox();
+  assert.equal(box.y, menu.y);
+  assert.ok(box.width >= 44 && box.height >= 44);
+  assert.ok(logo.x + logo.width < box.x && box.x + box.width < menu.x);
+  // A small movement beginning on the control must stay with the browser.
+  const allowed = await sound.evaluate(button => {
+    const { x, y } = button.getBoundingClientRect();
+    return ['touchstart', 'touchmove', 'touchend'].map((type, i) => {
+      const touch = new Touch({ identifier: 1, target: button, clientX: x + 20, clientY: y + 20 + i });
+      return button.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
+        touches: i === 2 ? [] : [touch], changedTouches: [touch] }));
+    });
+  });
+  assert.deepEqual(allowed, [true, true, true]);
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+  await sound.tap();
+  await page.waitForSelector('.sound-toggle.playing');
+  assert.equal(await page.evaluate(() => window.journey.chapter), 'mission');
+  await sound.tap();
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+});
+
+test('only explicit play requests the media session and releases it on mute or page hide', async t => {
+  const browser = await chromium.launch({ executablePath,
+    args: ['--autoplay-policy=document-user-activation-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ hasTouch: true });
+  await page.goto(new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/').href);
+  await page.addScriptTag({ type: 'module', content: `
+    import { attachSoundscape } from '/journey/audio/soundscape.js';
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
+    document.body.innerHTML = '<button hidden>Sound</button>';
+    attachSoundscape(document.querySelector('button'));
+  ` });
+  const button = page.locator('button');
+  const session = () => page.evaluate(() => navigator.audioSession.type);
+  await button.waitFor();
+  await page.touchscreen.tap(200, 200);
+  await page.waitForSelector('button.playing');
+  assert.equal(await session(), 'auto');
+  await button.tap();
+  await button.tap();
+  await page.waitForSelector('button.playing');
+  assert.equal(await session(), 'playback');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await session(), 'auto');
+  await page.waitForSelector('button.waiting');
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+  await page.waitForSelector('button.playing');
+  assert.equal(await session(), 'playback');
+  await button.tap();
+  assert.equal(await session(), 'auto');
+  await page.evaluate(() => { navigator.audioSession.type = 'play-and-record'; });
+  await button.tap();
+  await page.waitForSelector('button.playing');
+  assert.equal(await session(), 'play-and-record');
+});
+
 test('permitted autoplay and the distinct, bounded foreground voices', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());

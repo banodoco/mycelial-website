@@ -1307,11 +1307,14 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   .sound-toggle:hover { color: var(--parchment); background: #191005; border-color: var(--gold-bright); }
   .sound-toggle:hover::before { opacity: 1; }
 }
-@media (max-width: 700px), (max-height: 480px) {
-  .sound-toggle::before { bottom: 5px; }
+/* Pair the two rings above the journey on phones. A floating label here
+   would cover the wordmark or the reader's back button. */
+@media (max-width: 720px), (max-height: 480px), (orientation: portrait) and (max-width: 900px) {
+  .sound-toggle::before { display: none; }
   .sound-toggle:not([hidden]) {
-    right: max(6vw, env(safe-area-inset-right));
-    bottom: calc(var(--visible-bottom, 0px) + max(6px, env(safe-area-inset-bottom)));
+    top: var(--menu-ring-top);
+    right: calc(var(--menu-ring-right) + 44px + 10px);
+    bottom: auto;
   }
 }
 
@@ -1369,6 +1372,11 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     content: ''; position: fixed; inset: auto 0 var(--visible-bottom, 0px); height: 4.5rem;
     background: linear-gradient(transparent, #0d0703ef 75%); z-index: 2; pointer-events: none;
   }
+}
+@media (max-width: 480px) {
+  /* Centre Back between the single home ring and the two action rings. */
+  .j-ownership-bar { padding-right: 54px; }
+  .j-ownership-back { padding-inline: .25rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .j-ownership-article:not([hidden]) { animation: ownership-enter .42s ease-out; }

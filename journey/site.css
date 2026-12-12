@@ -5242,14 +5242,15 @@ body.j-manifesto-open .j-manifesto {
    The mobile block lives HERE, after the base rule, because an earlier
    ≤620 override was silently losing this cascade — measured live with the
    desktop inset on a 430px frame. */
+:root { --menu-ring-top: 2.1rem; --menu-ring-right: 3.4rem; }
 .j-rail .j-rail-menu,
 .j-rail:not(.j-rail-column) .j-rail-menu,
 .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-menu {
   position: fixed;
   inset: auto;
   /* 2.1rem = 33.6px = the logo ink's own top at 1440x900. */
-  top: 2.1rem;
-  right: 3.4rem;
+  top: var(--menu-ring-top);
+  right: var(--menu-ring-right);
   z-index: 5;
   display: flex;
   align-items: center;
@@ -5311,21 +5312,12 @@ body.j-manifesto-open .j-manifesto {
    Landscape ≤900 keeps the desktop nav padding, so it keeps the desktop
    seat — hence orientation: portrait here, same band as hero.css's rule. */
 @media (min-width: 621px) and (max-width: 900px) and (orientation: portrait) {
-  .j-rail .j-rail-menu,
-  .j-rail:not(.j-rail-column) .j-rail-menu,
-  .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-menu {
-    top: 24px;
-  }
+  :root { --menu-ring-top: 24px; }
 }
 
 @media (max-width: 620px) and (orientation: portrait) {
-  .j-rail .j-rail-menu,
-  .j-rail:not(.j-rail-column) .j-rail-menu,
-  .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-menu {
-    /* logo INK top 20.8px at 430x932 — the ring's top sits on it. */
-    top: 20.8px;
-    right: 6vw;
-  }
+  /* logo ink top at 430x932 */
+  :root { --menu-ring-top: 20.8px; --menu-ring-right: 6vw; }
   .j-rail .j-rail-menu .j-rail-mark,
   .j-rail:not(.j-rail-column) .j-rail-menu .j-rail-mark,
   .j-rail .j-rail-menu .j-sym,
