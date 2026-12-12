@@ -376,6 +376,7 @@
     ctx.clearRect(0, 0, w, h);
     let paint = null;
     for (const o of dust) {
+      if (rewind && collage.inert) break;
       travel(o, dz);
       const q = place(o);
       if (q.a <= 0) continue;
@@ -428,7 +429,11 @@
       motes = left;
       ctx.globalAlpha = 1;
     }
-    if (rewind) stepRewind();
+    if (rewind) {
+      const globe = collage.inert;
+      stepRewind();
+      if (globe) return;
+    }
     named.sort((a, b) => b.z - a.z);
     ctx.lineWidth = 1;
     for (const n of named) {
@@ -572,7 +577,7 @@
     const fieldBox=root.getBoundingClientRect();
     const stride=Math.max(1,Math.ceil(motes.length/1350));
     root.filamentArtwork=motes.filter((m,i)=>i%stride===0).map((m,i)=>({
-      id:i,x:m.sx0+base.left-fieldBox.left,y:m.sy0+base.top-fieldBox.top,
+      id:i,angle:m.angle,x:m.sx0+base.left-fieldBox.left,y:m.sy0+base.top-fieldBox.top,
       color:m.inks[0],size:Math.min(5,Math.max(1.1,m.cw*.65)),delay:m.delay,
     }));
     root.filamentSuppressMotes=!!window.FilamentField;
@@ -641,7 +646,7 @@
   // dissolve then reads only a film that is playing. (Once the ring has arrived and settled, so its arrival never drops a frame.)
   const STILL = 64, stills = new Map();
   const readStills = () => {
-    if (!collage.faces || !collageSlide.classList.contains('on')) return;
+    if (collage.inert || !collage.faces || !collageSlide.classList.contains('on')) return;
     const todo = collage.faces().filter((f) => {
       const img = f.tile.querySelector('img');
       return img.complete && img.naturalWidth && stills.get(f.tile)?.src !== img.currentSrc + getComputedStyle(img).objectPosition + f.aspect;
@@ -670,6 +675,15 @@
   };
   const bounds = (q) => [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
   const tileMotes = (base) => {
+    const globe = collage.globeParticles?.();
+    if (globe) {
+      const inks = [inksOf(151, 110, 67), inksOf(206, 155, 87), inksOf(248, 214, 159)];
+      return globe.map(({ x, y, size, depth, angle }, i) => ({
+        sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
+        x: 0, y: 0, z: 2, age: 0, angle,
+        inks: inks[i % 3], delay: 0.06 + (1 - depth) * 0.31 + (i % 11) * 0.016,
+      }));
+    }
     const motes = [];
     const faces = facesOf().map((f) => { const quad = [f.at(0, 0), f.at(1, 0), f.at(1, 1), f.at(0, 1)]; return { ...f, quad, box: bounds(quad) }; });
     for (const f of faces) {
@@ -747,7 +761,13 @@
     shift = { x: mid.x - cx, y: mid.y - cy, k: 1 };
     aim();
     motes = tileMotes(base);
-    motes.forEach((m, i) => { m.z0 = m.z; const p = grid[i % grid.length]; if (p) m.grid = { x: p.x - base.left, y: p.y - base.top }; });
+    // Match each globe point to its bearing on the workflow ring.
+    motes.forEach((m, i) => {
+      m.z0 = m.z;
+      const index = m.angle == null ? i : Math.round((1 + m.angle / (2 * Math.PI)) * grid.length);
+      const p = grid[index % grid.length];
+      if (p) m.grid = { x: p.x - base.left, y: p.y - base.top };
+    });
     const A = Math.max(...motes.map((m) => m.delay + 0.9)), landed = A - Math.min(...motes.map((m) => m.delay));
     shift.k = k0; // where the vanishing point is now (home, unless it is still drifting there)
     aim();
@@ -953,6 +973,11 @@
   const root=document.querySelector('[data-scatter-field]');
   if(!root)return;
   const slide=root.closest('.slide'), oldCanvas=root.querySelector('.sf-dust');
+  // The workflow and the older grid use the same film sampling and reverse flight.
+  if (slide.querySelector('.workflow') && window.installDeckWorkflow) {
+    window.FilamentField = window.installDeckWorkflow(root);
+    return;
+  }
   const originalSnapshot=root.snapshot?.bind(root);
   const canvas=document.createElement('canvas');
   canvas.className='ff-canvas';canvas.setAttribute('aria-hidden','true');

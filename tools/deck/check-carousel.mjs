@@ -9,7 +9,7 @@ const instrumented=source.replace('  relayout();\n  syncMotion();', `
   window.__carousel = () => ({angle, turn:turn && {...turn}, timer, arrival:!!arrival, playing:tiles.indexOf(playing), held:held(), still,
     videos:tiles.map(t=>{const v=t.querySelector('video');return {time:v.currentTime,paused:v.paused,ended:v.ended,live:t.classList.contains('is-live'),loaded:!!v.firstElementChild};})});
   relayout();\n  syncMotion();`);
-const browser=await chromium.launch({channel:'chrome',headless:true});
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'}),headless:true});
 const cases=[], errors=[];
 async function make({stall=false,reduced=false,mobile=false,touch=true}={}) {
   const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:800},hasTouch:touch,isMobile:mobile,reducedMotion:reduced?'reduce':'no-preference'});
@@ -45,13 +45,12 @@ try {
   assert.equal(hovered.angle,idle.angle,'side hover never selects a card');
   assert.equal(hovered.timer,idle.timer,'pointer entry does not pause or reschedule relay');
   cases.push({case:'side hover leaves selection and original relay deadline intact'});
-  const mark=p.locator('.vc-fn button'),markBox=await mark.boundingBox();
-  await p.mouse.move(markBox.x+markBox.width/2,markBox.y+markBox.height/2);await p.waitForTimeout(300);
-  assert.equal(await p.locator('.vc-note.is-open').count(),1,'footnote still reveals its note on hover');
-  assert.equal((await state(p)).timer,idle.timer,'footnote hover never pauses or reschedules relay');
+  const explore=p.locator('.lens-next');
+  await explore.hover();await p.waitForTimeout(300);
+  assert.equal((await state(p)).timer,idle.timer,'hovering Explore leaves the relay deadline intact');
   assert.equal((await state(p)).angle,idle.angle);
   await p.mouse.move(side.x,side.y);await p.waitForTimeout(300);
-  cases.push({case:'footnote hover reveals note without changing carousel deadline or selection'});
+  cases.push({case:'Explore hover preserves carousel deadline and selection'});
   await p.waitForTimeout(4600);
   await tap(p,1);await landed(p,1);await release(p);
   const landedAt=Date.now();
@@ -61,11 +60,17 @@ try {
   assert(elapsed>=6400 && elapsed<14000,`fallback advances once after full hold: ${elapsed}`);
   await p.waitForFunction(()=>!window.__carousel().turn);assert.equal((await state(p)).playing,2);
   cases.push({case:'real tap near old fallback; full wall-clock hold; one automatic advance',elapsedMs:elapsed});
-  await mark.click();assert.equal(await p.locator('.vc-note.is-open').count(),1);
-  assert.equal((await state(p)).timer,0,'explicit pinned footnote can hold relay');
-  await p.keyboard.press('Escape');assert.equal(await p.locator('.vc-note.is-open').count(),0);
-  assert((await state(p)).timer>0,'closing explicit note resumes relay');
-  cases.push({case:'explicit footnote click pins readable note and holds relay; Escape closes and resumes'});
+  await explore.click();
+  await p.waitForSelector('.vis.is-world:not(.is-crossing)');
+  assert.equal((await state(p)).timer,0,'the globe suspends the carousel relay');
+  assert.equal(await p.locator('.world-forecast:visible').count(),1);
+  await explore.click();
+  await p.waitForSelector('.world[data-mode="2"]');
+  assert.equal((await state(p)).timer,0);
+  await explore.click();
+  await p.waitForSelector('.vis:not(.is-world):not(.is-crossing)');
+  await p.waitForFunction(()=>window.__carousel().timer>0);
+  cases.push({case:'Explore suspends the relay until returning to creative'});
   await p.close();
 
   // A real media preview and real rapid direction changes, using visible card hit targets.

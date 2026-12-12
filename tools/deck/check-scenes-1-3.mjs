@@ -44,10 +44,15 @@ try {
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-scatter.png'});
   await go(1); await settled(1);
   assert.equal(await page.locator('.gp-dot.is-open').count(), 0, 'departed chart must retire its open detail after the existing exit tail');
-  await page.locator('.slide.on .vc-fn button').evaluate(el => el.click());
-  assert.equal(await page.locator('.slide.on .vc-note.is-open').count(), 1);
+  await page.locator('.slide.on .lens-next').click();
+  await page.waitForSelector('.vis.is-world:not(.is-crossing)');
+  const economic = await page.locator('.vc-copy .body').innerText();
   await page.setViewportSize({width:960,height:640}); await wait(500);
-  assert.equal(await page.locator('.slide.on .vc-note.is-open').count(), 1);
+  assert.equal(await page.locator('.world-forecast:visible').count(),1);
+  assert.equal(await page.locator('.vc-copy .body').innerText(),economic);
+  await page.hover('.lens-trigger');
+  await page.getByRole('menuitem',{name:'creative'}).click();
+  await page.waitForSelector('.vis:not(.is-world):not(.is-crossing)');
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-collage.png'});
   // Force the actual collage layout to fail, then retry the same viewport size.
   await page.evaluate(() => { const vis = document.querySelector('.slide.on .vis'); Object.defineProperty(vis, 'clientWidth', { configurable:true, get:()=>0 }); });

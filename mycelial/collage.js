@@ -123,7 +123,7 @@
   // The words' lines, each one box however many inline pieces it has (its em, a link), let down by dy.
   const lineBoxes = (dy) => {
     const out = [];
-    for (const el of text.querySelectorAll('.num, h1, .body')) {
+    for (const el of text.querySelectorAll('.num, h1, .body, .lens-next')) {
       const range = document.createRange();
       range.selectNodeContents(el);
       for (const r of range.getClientRects()) {
@@ -159,23 +159,20 @@
   // The subtitle's share of the ring's height (see layout): computed from its unfitted measure, taken once per layout
   // before anything is fitted, so its own growth never feeds back into the layout; a change too small to see keeps
   // the last fit, so a pixel's rounding never sets it rocking.
-  const FIT = ['--sub-gap', '--sub-lh', '--sub-size'];
-  let fitted = { gap: 0, lh: 0, size: 1 };
-  const capacity = (base, maxGrow) => base.fs * 1.8 + base.lines * base.fs * (1.55 * (maxGrow - 1) + 0.12 * maxGrow);
+  const FIT = ['--sub-lh', '--sub-size'];
+  let fitted = { lh: 0, size: 1 };
+  const capacity = (base, maxGrow) => base.lines * base.fs * (1.55 * (maxGrow - 1) + 0.12 * maxGrow);
   const fitWords = (target, base, maxGrow) => {
-    let gap = 0, lh = 0, size = 1, extra = target - base.h;
+    let lh = 0, size = 1, extra = target - base.h;
     if (extra > 2 && base.lines) {
       const { fs, lines } = base;
-      gap = Math.min(extra * 0.35, fs * 1.8);
-      extra -= gap;
       size = clamp(1 + extra / (lines * fs * 1.55), 1, maxGrow);
       extra -= (size - 1) * lines * fs * 1.55;
       lh = clamp(extra / (lines * fs * size), 0, 0.12);
     }
-    if (Math.abs(gap - fitted.gap) < 1.5 && Math.abs(size - fitted.size) < 0.006 && Math.abs(lh - fitted.lh) < 0.006) ({ gap, lh, size } = fitted);
-    fitted = { gap, lh, size };
-    if (!gap && !lh && size === 1) return;
-    slide.style.setProperty('--sub-gap', `${gap.toFixed(1)}px`);
+    if (Math.abs(size - fitted.size) < 0.006 && Math.abs(lh - fitted.lh) < 0.006) ({ lh, size } = fitted);
+    fitted = { lh, size };
+    if (!lh && size === 1) return;
     slide.style.setProperty('--sub-lh', (1.55 + lh).toFixed(3));
     slide.style.setProperty('--sub-size', size.toFixed(3));
   };
@@ -236,11 +233,8 @@
     G.k = Math.max(1, under2 ? kUnder : kBeside);
     const frontTop = () => G.cy + G.k * (G.H - 1) * G.front; // in the ring's box
     const frontLeft = () => left + G.cx - G.k * (W1 / 2) * G.front;
-    // Beside the ring the words span its height, the label level with the cards at the back and the subtitle's last
-    // line with the front card's foot: the subtitle takes the room (fitWords), in a little more space after the
-    // headline, a slightly larger size (its measure is in ems, so its lines break as before, and it never grows into
-    // the front card) and, last, a little looser leading. So the ring's middle stands level with the middle of the
-    // words as they will be once fitted.
+    // Align the ring with the text block. Only size and leading can grow,
+    // keeping the space between the heading and supporting line consistent.
     const tall2 = () => G.k * (G.H * G.front - crown);
     const maxGrow = () => (base.subW ? clamp((frontLeft() - 24 - base.subLeft) / base.subW, 1, 1.2) : 1);
     const wordsH = () => Math.max(tb.height, Math.min(tall2(), tb.height + capacity(base, maxGrow())));
@@ -278,7 +272,7 @@
       capTop = clamp(sole + ringDrop + (footer - sole - ringDrop) * (2 / 3) - capH / 2, base, Math.max(base, Math.min(footer - capH - 10, base + innerHeight * 0.07)));
     }
     slide.style.setProperty('--text-shift', `${drop.toFixed(1)}px`);
-    if (under2) fitted = { gap: 0, lh: 0, size: 1 };
+    if (under2) fitted = { lh: 0, size: 1 };
     else fitWords(tall2(), base, maxGrow());
     box = { left, top, width: G.k * rw, height: G.k * rh };
     // The ring's box reaches a little past the ring, so the mask on it (below) never clips the cards' shadows or the
@@ -302,6 +296,17 @@
     root.classList.toggle('is-small', cw < 200); // a narrow card names its film on two short lines
     // The label: centred under the ring, as wide as the room either side of its middle allows.
     const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, vis.clientWidth - mid - 8, 300);
+    // Fit the visible sphere into the space beside or below the copy. Keep the
+    // same centre in both modes, with room for the Economic forecast below.
+    const worldLeft = under2 ? 0 : words.right;
+    const worldTop = under2 ? Math.max(0, tb.bottom - vb.top) : 0;
+    const worldWidth = vis.clientWidth - worldLeft;
+    const forecast = innerHeight <= 490 || innerWidth <= 375 ? 50 : 68;
+    const worldHeight = Math.max(1, Math.min(vis.clientHeight, footer - vb.top) - worldTop - forecast);
+    vis.style.setProperty('--world-x', `${worldLeft + worldWidth / 2}px`);
+    vis.style.setProperty('--world-y', `${worldTop + worldHeight / 2}px`);
+    vis.style.setProperty('--world-width', `${worldWidth}px`);
+    vis.style.setProperty('--world-diameter', `${Math.min(worldWidth * 0.84, worldHeight * 0.91)}px`);
     vis.style.setProperty('--ring-x', `${mid.toFixed(1)}px`);
     vis.style.setProperty('--ring-half', `${Math.max(120, half).toFixed(1)}px`);
     vis.style.setProperty('--ring-foot', `${capTop.toFixed(1)}px`);
@@ -365,12 +370,11 @@
   // ---- The front film plays --------------------------------------------------------------------------------------
   // The film at the front plays while slide 1 is on (with motion on). The relay pauses whenever the carousel is
   // paused: frozen where it is under the player, in a hidden tab or under the overview; held, its card keeping its
-  // state, while focus is on the ring or the note was explicitly opened. Hover only reveals the note.
-  const allowed = () => !still && slide.classList.contains('on');
+  // state, while focus is on the ring.
+  const allowed = () => !root.inert && !still && slide.classList.contains('on');
   const frozen = () => !!open || document.hidden || overviewOpen();
-  let focusIn = false, noteHeld = false;
-  const noteOpen = () => noteHeld && !!slide.querySelector('.vc-note.is-open');
-  const paused = () => focusIn || noteOpen() || frozen();
+  let focusIn = false;
+  const paused = () => focusIn || frozen();
   const load = (tile) => {
     const v = tile.querySelector('video');
     if (v.firstElementChild) return;
@@ -512,7 +516,7 @@
     turnTo(target, 1100 + 650 * Math.min(2, Math.abs(target - angle) / STEP), turn ? speed : 0);
     // The selected film gets its own hold after landing; the previous film owns no deadline.
   };
-  const active = () => slide.classList.contains('on') && !overviewOpen() && !document.hidden;
+  const active = () => !root.inert && slide.classList.contains('on') && !overviewOpen() && !document.hidden;
   const held = () => paused() || drag || arrival || slide.classList.contains('vc-dissolve') || opening();
   const wake = () => { if (!raf && active()) raf = requestAnimationFrame(frame); };
   const frame = (t) => {
@@ -710,6 +714,19 @@
     sync();
     syncPause();
   };
+  // A globe borrows the films. Stop the carousel clock and decoder while it owns them.
+  root.setGlobe = (selected, index) => {
+    root.inert = selected;
+    if (!selected && Number.isInteger(index)) {
+      land();
+      angle = wrap(-index * STEP);
+      turn = null;
+      speed = 0;
+      pose();
+    }
+    syncMotion();
+  };
+  root.frontFilm = () => frontOf(angle);
   const sceneEnter = (ctx) => {
     if (stale) relayout();
     if (!(ctx.from === 1 && ctx.back) && !opening()) {
@@ -756,84 +773,6 @@
     if (still) { clearTimeout(wheelEnd); wheelEnd = 0; cancelRest(); land(); turn = null; speed = 0; angle = nearest(angle); pose(); }
     syncMotion();
   });
-
-  // ---- The subtitle's note -----------------------------------------------------------------------------------
-  // The ¹ after "create." opens a small card: on a mouse resting on it (and on the card, while the pointer
-  // crosses to it), on a click or a tap, or on keyboard focus.
-  const mark = sub?.querySelector('.vc-fn button'), note = slide.querySelector('.vc-note');
-  if (mark && note) {
-    let shut = 0;
-    // Just over the mark, centred on it as far as the screen allows, its notch pointing down at the figure and its
-    // edge between two lines of the words (just over the mark's line); under that line instead where there is no
-    // room above (a short window, a phone).
-    const word = (() => { const r = document.createRange(), t = mark.closest('sup').previousSibling; r.setStart(t, Math.max(0, t.length - 7)); r.setEnd(t, t.length); return r; })();
-    const place = () => {
-      const m = mark.getBoundingClientRect(), s0 = slide.getBoundingClientRect(), w = note.offsetWidth, h = note.offsetHeight;
-      const line = word.getBoundingClientRect(), lead = (parseFloat(getComputedStyle(sub).lineHeight) - line.height) / 2;
-      const mid = m.left + m.width / 2, x = clamp(mid - w / 2, 16, innerWidth - 16 - w);
-      const over = Math.min(m.top, line.top - lead) - 4, under = line.bottom + lead + 4;
-      const below = over - 7 - h < 10;
-      const y = below ? under + 7 : over - 7 - h;
-      note.classList.toggle('is-below', below);
-      note.style.setProperty('--notch', `${clamp(mid - x, 14, w - 14).toFixed(1)}px`);
-      note.style.left = `${(x - s0.left).toFixed(1)}px`;
-      note.style.top = `${(y - s0.top).toFixed(1)}px`;
-    };
-    let pinned = false, keyed = false, via = 'mouse';
-    const show = (on, hold = pinned || keyed) => {
-      clearTimeout(shut);
-      if (on && !slide.classList.contains('on')) return;
-      if (on) place(); else pinned = keyed = false;
-      noteHeld = on && hold;
-      note.classList.toggle('is-open', on);
-      mark.setAttribute('aria-expanded', String(on));
-      syncPause();
-    };
-    const later = () => { clearTimeout(shut); if (!pinned) shut = setTimeout(() => show(false), 260); };
-    // A mouse resting on the mark opens it, and crossing to the card keeps it open; a click pins it open.
-    mark.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') show(true); });
-    mark.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') later(); });
-    note.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') clearTimeout(shut); });
-    note.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') later(); });
-    mark.addEventListener('pointerdown', (e) => { via = e.pointerType; });
-    // A click or tap on the mark (or Enter) opens it, or closes it if a tap or a key had opened it; neither the
-    // mark nor the card turns the slide.
-    mark.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const was = mark.getAttribute('aria-expanded') === 'true';
-      if (e.detail > 0 && via === 'mouse') { show(true, true); pinned = true; } else { show(!was, true); pinned = !was; }
-      via = 'mouse';
-    });
-    note.addEventListener('click', (e) => e.stopPropagation());
-    note.addEventListener('focusin', () => { noteHeld = true; syncPause(); });
-    // From the keyboard: focus opens it, Tab goes on into its link and from there on to the ring.
-    let hush = false;
-    mark.addEventListener('focus', () => { if (!hush && mark.matches(':focus-visible')) { show(true, true); keyed = true; } });
-    mark.addEventListener('blur', (e) => { if (keyed && !note.contains(e.relatedTarget)) show(false); });
-    const link = note.querySelector('a');
-    addEventListener('keydown', (e) => {
-      if (!note.classList.contains('is-open')) return;
-      if (e.key !== 'Tab') return;
-      if (document.activeElement === mark && !e.shiftKey) { e.preventDefault(); link.focus({ preventScroll: true }); }
-      else if (document.activeElement === link) {
-        e.preventDefault();
-        if (e.shiftKey) { mark.focus({ preventScroll: true }); return; }
-        show(false);
-        tiles[0].focus({ preventScroll: true });
-      }
-    });
-    window.deckOverlay?.register({
-      isOpen: () => note.classList.contains('is-open'),
-      contains: (target) => note.contains(target) || mark.contains(target),
-      close: (reason) => {
-        const returnFocus = reason === 'escape' && (mark.contains(document.activeElement) || note.contains(document.activeElement));
-        show(false);
-        if (returnFocus) { hush = true; mark.focus({ preventScroll: true }); hush = false; }
-      },
-    });
-    new MutationObserver(() => { if (!slide.classList.contains('on')) show(false); }).observe(slide, { attributes: true, attributeFilter: ['class'] });
-    window.deckOnResize(() => { if (note.classList.contains('is-open')) place(); });
-  }
 
   // ---- The player, built once ------------------------------------------------------------------------------------
   const box2 = document.createElement('div');

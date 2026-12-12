@@ -58,7 +58,9 @@ test('preserves artwork sampling, both directions, and chart snapshot contract',
     /const grid = root\.snapshot/,/rewind && m\.grid \? m\.grid : q/,/root\.snapshot=snapshot/])assert.match(source,pattern);
   assert.match(page,/class="slide sf-host ff-layout"/);assert.match(page,/data-gap/);assert.match(page,/\.ff-hit:focus-visible/);
   assert.doesNotMatch(page,/Illustrative journeys ·/);assert.match(addon,/explicitly illustrative/);
-  assert.match(page,/limits the output of the ecosystem as a whole/);
+  assert.equal(page.match(/id="workflow-summary"/g)?.length,1,'one summary for the current example');
+  assert.match(page,/aria-describedby="workflow-summary"/);
+  assert.doesNotMatch(page,/class="wf-consequence"|limits the output of the ecosystem as a whole/);
   assert.match(page,/\.sf-host\.ff-layout \.sf-whisper, \.sf-host\.ff-layout \.sf-card, \.sf-host\.ff-layout \.sf-legend/);
   assert.doesNotMatch(page,/\.sf\.ff-active \.sf-legend/);
   assert.match(page,/\.sf-host\.ff-layout:not\(\.on\) > \.ff-conclusion,/);

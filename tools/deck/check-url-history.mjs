@@ -27,7 +27,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
     assert.equal(current.search,root.search,`${label}: query preserved`);cases.push(label);return current;
   };
   try {
-    for (const [hash,n,wanted] of [['#2',2,'#2'],['#0',1,'#1'],['#-4',1,'#1'],['#99',11,'#11'],['#999999999999999999999999',11,'#11'],['#002',2,'#2'],['#2.5',1,'#2.5'],['#2-notes',1,'#2-notes'],['#help',1,'#help'],['',1,'#1']]) {
+    for (const [hash,n,wanted] of [['#2',2,'#2'],['#0',1,'#1'],['#-4',1,'#1'],['#99',11,'#11'],['#999999999999999999999999',11,'#11'],['#002',2,'#2'],['#2.5',1,'#2.5'],['#2-notes',1,'#2-notes'],['#help',1,'#help'],['',1,'']]) {
       await load(root.href+hash);
       await check(n,wanted,`load ${hash||'bare'} -> ${wanted}, slide ${n}`);
     }

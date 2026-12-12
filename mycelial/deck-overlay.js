@@ -387,7 +387,7 @@
   window.addEventListener('touchstart', event => {
     const point = event.touches[0];
     touch = point ? { x: point.clientX, y: point.clientY,
-      interactive: !!event.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .vc-note, .st-card, .st-flag, .as-note-card') } : null;
+      interactive: !!event.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag, .as-note-card') } : null;
   }, { capture: true, passive: true });
   window.addEventListener('touchend', event => {
     if (!touch) return;

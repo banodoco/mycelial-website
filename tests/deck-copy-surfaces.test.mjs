@@ -93,7 +93,7 @@ for(const [i,n] of [9,10,11,1].entries()){
 }
 test('opening copy preserves live heading and control nodes through layout and recovery',()=>{
   const f=fixture(),ctx=f.navigate(3),s=f.slides[3],root=s.roots[0],heading=s.heading;
-  const footnote=new Element('vc-fn',root),button=new Element('button',footnote);
+  const button=new Element('lens-next',root);
   const state=f.copy.hide(s,ctx,origin,900);
   // Responsive CSS can change while the opening owns the reveal. Paint must
   // keep using those live nodes, without a frozen copy to swap at the endpoint.
@@ -104,7 +104,7 @@ test('opening copy preserves live heading and control nodes through layout and r
   }
   [...f.timers.values()][0].fn();
   assert.deepEqual(f.recoveries,['recover']);assert.ok(clean(root));
-  assert.equal(s.heading,heading);assert.equal(footnote.children[0],button);
+  assert.equal(s.heading,heading);assert.ok(root.children.includes(button));
   assert.equal(heading.style.fontSize,'25.6px');assert.equal(heading.style.width,'327px');
   assert.equal(button.removed,false);assert.equal(f.overlays.size,0);
 });

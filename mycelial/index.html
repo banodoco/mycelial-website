@@ -296,9 +296,9 @@
      phone's earlier font size or width until the reveal swaps it for live copy. */
   .vc-copy { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .vc-host .vc-spreading .num, .vc-host .vc-spreading .num .act,
-  .vc-host .vc-spreading h1, .vc-host .vc-spreading h1 .nb, .vc-host .vc-spreading h1 em,
+  .vc-host .vc-spreading h1, .vc-host .vc-spreading h1 .lens-trigger, .vc-host .vc-spreading h1 .nb, .vc-host .vc-spreading h1 em,
   .vc-host .vc-spreading .body, .vc-host .vc-spreading .body .nb, .vc-host .vc-spreading .body b,
-  .vc-host .vc-spreading .vc-fn button {
+  .vc-host .vc-spreading .lens-next {
     color: transparent; -webkit-text-fill-color: transparent;
     -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
     background-image: radial-gradient(circle at var(--vc-x, 0px) var(--vc-y, 0px),
@@ -308,9 +308,9 @@
   .vc-host .vc-spreading .num .act, .vc-host .vc-spreading .body { --vc-ink: 184 169 143; }
   .vc-host .vc-spreading h1, .vc-host .vc-spreading .body b { --vc-ink: 239 230 214; }
   .vc-host .vc-spreading h1 em { --vc-ink: 224 175 102; }
-  .vc-host .vc-spreading .vc-fn button { --vc-ink: 240 198 126; text-shadow: none; transition: none; }
+  .vc-host .vc-spreading .lens-next { --vc-ink: 240 198 126; text-shadow: none; transition: none; }
   /* The subtitle: quieter and smaller than the headline, set in even lines. */
-  .vc-host .split .body { max-width: 23em; text-wrap: balance; }
+  .vc-host .split .body { max-width: 18em; text-wrap: balance; }
   /* If a critical font cannot load, keep the chosen fallback for this document.
      A font arriving after the startup deadline must not rewrap visible copy. */
   html.dt-type-fallback .slide :is(h1, .num, .body),
@@ -322,8 +322,8 @@
      them up past the slide's top. */
   @media (min-width: 761px) and (min-height: 501px) {
     .vc-host .split h1 { font-size: clamp(1.9rem, min(3.6vw, 7vh), 6rem); } /* growing on with a large screen, as the ring does */
-    /* The deck's body size, which collage.js may let grow a little (and loosen, and space) to span the ring. */
-    .vc-host .split .body { margin-top: calc(clamp(.9rem, 2.6vh, 1.5rem) + var(--sub-gap, 0px));
+    /* The deck's body size, which collage.js may let grow a little to span the ring. */
+    .vc-host .split .body { margin-top: clamp(1rem, 2.6vh, 1.6rem);
       font-size: calc(clamp(1.05rem, min(1.35vw, 2.75vh), 1.5rem) * var(--sub-size, 1)); line-height: var(--sub-lh, 1.55); }
   }
   .vc-host .vis { position: absolute; inset: 0; z-index: 1; display: block; overflow: clip; pointer-events: none;
@@ -374,38 +374,6 @@
   .vc.is-small .vc-name b, .vc.is-small .vc-name span { display: block; overflow: hidden; text-overflow: ellipsis; }
   .vc.is-small .vc-name i { display: none; }
   .vc.is-small .vc-name span { font-size: .86em; }
-  /* The subtitle's note: a quiet gold ¹ that opens a small card in the raise slide's hover-card language, just over
-     the mark (collage.js places it). */
-  .vc-fn { font-size: 1em; line-height: 0; vertical-align: baseline; }
-  .vc-fn button { all: unset; position: relative; margin-left: .12em; vertical-align: .78em; cursor: pointer;
-    font: 500 .65em/1 "EB Garamond", serif; font-variant-numeric: lining-nums; color: #f0c67e;
-    transition: color .25s ease, text-shadow .25s ease; }
-  /* A comfortable target, round the figure without taking any room in the line. */
-  .vc-fn button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; translate: -50% -50%; border-radius: 50%; }
-  .vc-fn button[aria-expanded="true"], .vc-fn button:focus-visible { color: #ffd991; text-shadow: 0 0 8px #ffd99188; }
-  @media (hover: hover) { .vc-fn button:hover { color: #ffd991; text-shadow: 0 0 8px #ffd99188; } }
-  .vc-fn button:focus-visible { outline: none; text-decoration: underline 1px #f0c67e99; text-underline-offset: 3px; }
-  .vc-note { position: absolute; left: 0; top: 0; z-index: 6; box-sizing: border-box; width: min(19.5rem, calc(100vw - 32px)); padding: .95rem 1.05rem 1rem;
-    background: #14100c; border: 1px solid #f0c8772e; border-radius: 7px;
-    /* a soft halo of the ground round it, so the words it stands over fade out at its edges rather than being cut */
-    box-shadow: 0 0 26px 16px rgb(13 10 7 / .82), 0 0 34px #e0ab5e14, 0 14px 40px #000c;
-    font: 400 .93rem/1.42 "EB Garamond", serif; color: #cbbfa9; text-align: left;
-    opacity: 0; visibility: hidden; translate: 0 5px; transition: opacity .18s ease, translate .18s ease, visibility 0s linear .18s; }
-  .vc-note.is-below { translate: 0 -5px; }
-  .vc-note.is-open { opacity: 1; visibility: visible; translate: none; transition: opacity .18s ease, translate .2s cubic-bezier(.2, .7, .2, 1), visibility 0s; }
-  /* Its notch, pointing at the figure (collage.js sets --notch). */
-  .vc-note::after { content: ""; position: absolute; left: var(--notch, 50%); bottom: -6px; width: 10px; height: 10px; box-sizing: border-box;
-    background: #14100c; border: solid #f0c8772e; border-width: 0 1px 1px 0; translate: -50% 0; rotate: 45deg; }
-  .vc-note.is-below::after { bottom: auto; top: -6px; border-width: 1px 0 0 1px; }
-  .vc-note svg { display: block; width: 100%; height: auto; overflow: visible; margin-bottom: .7rem; }
-  .vc-note svg text { font: italic 400 11.5px "EB Garamond", serif; fill: #a39684; }
-  .vc-note svg .big { font: italic 500 14.5px "Cormorant Garamond", serif; fill: #f0c67e; }
-  .vc-note svg .tag { font: normal 400 7.5px "DM Sans", system-ui, sans-serif; letter-spacing: .26em; fill: #8f826f; }
-  .vc-note p { margin: 0 0 .55rem; text-wrap: pretty; }
-  .vc-note a { position: relative; font: italic 500 .95rem/1.2 "Cormorant Garamond", serif; color: #f0c67e; text-decoration: none; letter-spacing: .02em; }
-  .vc-note a::after { content: ""; position: absolute; inset: -9px -5px; }
-  .vc-note a:focus-visible { color: #ffe3a8; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; outline: none; }
-  @media (hover: hover) { .vc-note a:hover { color: #ffe3a8; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } }
   /* Under the ring: what these films are. */
   .vc-host .vc-label { position: absolute; top: var(--ring-foot, 80%); left: calc(var(--ring-x, 50%) - var(--ring-half, 40%)); width: calc(2 * var(--ring-half, 40%));
     margin: 0; pointer-events: auto; }
@@ -1913,7 +1881,7 @@
     .st-flag { font-size: 15px; padding: 4px 9px; }
     .as-host .as-pill { display: none; }
     .vc-host { padding-top: 26px; padding-bottom: 60px; }
-    .vc-host .split .body { max-width: 48vw; font-size: .82rem; line-height: 1.3; }
+    .vc-host .split .body { max-width: min(18em, 48vw); font-size: .82rem; line-height: 1.3; }
     .gap-host .split { grid-template-columns: minmax(0, 44vw) minmax(0, 1fr); gap: 4vw; }
     .gap-host .gp { --d: 18px; }
   }
@@ -2011,6 +1979,7 @@
   @media (prefers-reduced-motion:reduce){.ff-conclusion{transition:none!important}}
 
 </style>
+<link rel="stylesheet" href="opening.css">
 </head>
 <body>
 <main class="deck" id="deck">
@@ -2019,10 +1988,21 @@
     <div class="num">01<span class="act">The opportunity</span></div>
     <div class="split">
       <div class="vc-copy">
-        <h1><span class="nb">Open-source</span> AI has unimaginable creative potential <em>waiting to be unlocked.</em></h1>
-        <div class="body">From the fields to the factories to the computer, each technological revolution has transformed what people spend their lives doing. AI is ushering in the next chapter&nbsp;— one defined by unprecedented opportunities to create.<sup class="vc-fn"><button type="button" aria-expanded="false" aria-controls="vc-note" aria-label="Note: the creator economy">1</button></sup> <span class="nb">Open source</span> gives everyone a part in building that future.</div>
+        <h1><span class="nb">Open-source</span> AI has unimaginable <button type="button" class="lens-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="lens-menu">creative</button> potential <em>waiting to be unlocked.</em></h1>
+        <div class="body" aria-live="polite" aria-atomic="true">The next artistic renaissance could begin on a laptop.</div>
+        <button type="button" class="lens-next">Explore economic potential</button>
       </div>
       <div class="vis">
+        <div class="world" inert hidden>
+          <div class="world-stage">
+            <canvas class="earth" role="img"></canvas><div class="world-pins"></div>
+            <div class="world-tip" hidden><div class="world-clip"></div><div class="world-title"></div><div class="world-by"></div></div>
+          </div>
+          <a class="world-forecast" href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">
+            <svg viewBox="0 0 58 24" aria-hidden="true"><rect y="3" width="28" height="6" rx="1" fill="#dca762"/><rect x=".5" y="15" width="53" height="6" rx="1" fill="none" stroke="#dca762" stroke-dasharray="3 2"/></svg>
+            <span>The creator economy could reach <em>$480B by 2027.</em><small>Up from $250B in 2023 · Goldman Sachs Research ↗</small></span>
+          </a>
+        </div>
         <div class="vc" data-collage>
           <button class="vc-tile" type="button" data-film="731a60e7e584d380918dd3c3503276d5" data-at="6" data-page="https://arcagidan.com/submissions/entry/590bc5e0-62b5-4649-9da0-676e0057df4f" data-preview="../assets/cards/arca/everyone-all-at-once-preview.mp4" data-square="50% 50%" data-title="Everyone All at Once" data-artist="VisualFrisson" aria-label="Play Everyone All at Once by VisualFrisson"><picture><source type="image/avif" srcset="../assets/cards/arca/everyone-all-at-once.avif"><img src="../assets/cards/arca/everyone-all-at-once.jpg" width="848" height="476" alt="" decoding="async"></picture><video muted playsinline preload="none"></video></button>
           <button class="vc-tile" type="button" data-film="062116e31ef01a199790f1fc3c94d96d" data-at="63.25" data-focus="42% 50%" data-page="https://arcagidan.com/submissions/entry/ec26de7e-c088-41b1-b943-826e15db6900" data-preview="../assets/cards/arca/sliver-of-light-preview.mp4" data-square="50% 38%" data-title="Sliver of Light" data-artist="Calvin Herbst" aria-label="Play Sliver of Light by Calvin Herbst"><picture><source type="image/avif" srcset="../assets/cards/arca/sliver-of-light.avif"><img src="../assets/cards/arca/sliver-of-light.jpg" width="404" height="718" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
@@ -2035,23 +2015,15 @@
         <p class="vc-label">Recipients of the last <a href="https://arcagidan.com/" target="_blank" rel="noopener">Arca Gidan Prize</a>, our open-source AI art competition</p>
       </div>
     </div>
-    <!-- The subtitle's note (collage.js opens it from the ¹ after "create."): figures from Goldman Sachs
-         Research's "The creator economy could approach half a trillion dollars by 2027" (19 April 2023). -->
-    <div class="vc-note" id="vc-note" role="note" aria-label="The creator economy">
-      <svg viewBox="0 0 252 66" aria-hidden="true">
-        <text class="tag" x="0" y="7">THE CREATOR ECONOMY</text>
-        <rect x="0" y="17" width="68" height="13" rx="1.5" fill="#e0ab5e"/>
-        <text x="76" y="27.5"><tspan class="big">$250B</tspan> · 2023</text>
-        <rect x=".5" y="44.5" width="130" height="13" rx="1.5" fill="none" stroke="#e0ab5e" stroke-width="1" stroke-dasharray="3 2.5"/>
-        <text x="139" y="55"><tspan class="big">$480B</tspan> · 2027, projected</text>
-      </svg>
-      <p>About 50 million people worldwide earn from what they create — a number Goldman Sachs expects to grow 10–20% a year.</p>
-      <a href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">Goldman Sachs Research, Apr 2023 ↗</a>
+    <div id="lens-menu" role="menu" aria-label="Explore potential" hidden>
+      <button role="menuitem" tabindex="-1">creative</button>
+      <button role="menuitem" tabindex="-1" data-summary="In the creator economy, artists can hire each other across borders.">economic</button>
+      <button role="menuitem" tabindex="-1" data-summary="One film can spark a movement that anyone, anywhere can join.">cultural</button>
     </div>
   </section>
 
   <section class="slide sf-host ff-layout" data-v="f">
-    <div class="sf" data-scatter-field aria-label="An orbiting field of specialist upscalers, LoRAs, tools, LUTs, workflows, Q&A threads and practical guides">
+    <div class="sf" data-scatter-field aria-hidden="true">
       <div class="sf-stage"><canvas class="sf-dust" aria-hidden="true"></canvas></div>
       <div class="sf-whisper" aria-hidden="true"><span class="sf-where"></span><span class="sf-name"></span></div>
       <div class="sf-whisper" aria-hidden="true"><span class="sf-where"></span><span class="sf-name"></span></div>
@@ -2062,10 +2034,170 @@
     <div class="split">
       <div>
         <h1>But its capabilities are inaccessible <em>and scattered across thousands of repos and threads.</em></h1>
+        <p class="body wf-copy" id="workflow-summary"></p>
       </div>
-      <div class="vis" aria-hidden="true"></div>
     </div>
-    <div class="ff-conclusion" aria-hidden="true"><p>This friction inhibits people’s creativity <em>and limits the output of the ecosystem as a whole.</em></p></div>
+    <div class="workflow-box">
+      <div id="route" class="workflow" role="group" aria-label="Follow the artist’s project" aria-describedby="workflow-summary">
+       <svg viewBox="0 0 600 600" aria-hidden="true">
+        <defs>
+         <path id="track" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1"/>
+         <radialGradient id="warm"><stop stop-color="#f8c179" stop-opacity=".33"/><stop offset="1" stop-color="#ef994d" stop-opacity="0"/></radialGradient>
+        </defs>
+        <g fill="none">
+         <path id="remaining" d="M416 416A164 164 0 0 1 184 184" stroke-dasharray="2 6" stroke="#88735a" stroke-width="1.2" opacity=".62"/>
+         <use href="#track" stroke="#e9b46b" stroke-opacity=".09" stroke-width="6" style="filter:blur(3px)"/>
+         <use href="#track" stroke="#94714a" stroke-width="1.3"/>
+         <path id="progress" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1" stroke="#eabe80" stroke-linecap="round" stroke-width="2.1" stroke-dasharray="1"/>
+         <path d="M175 175l-21-21m271 21l21-21m-21 271l21 21m-271-21l-21 21" stroke="#967451" stroke-width="1.1"/>
+        </g>
+        <g id="traveler"><circle r="13" fill="url(#warm)"/><circle r="3" fill="#ffdb9d"/></g>
+        <g id="nodes">
+         <g transform="translate(184 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
+         <g transform="translate(416 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
+         <g transform="translate(416 416)">
+           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
+           <g class="result-mark"><circle r="10"/><path d="M-3.5 -3.5L3.5 3.5M-3.5 3.5L3.5 -3.5"/></g>
+         </g>
+         <g transform="translate(184 416)">
+           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
+           <g class="result-mark"><circle r="10"/><path d="M-5 0L-1 4L5 -4"/></g>
+         </g>
+        </g>
+       </svg>
+       <div class="step nw"><button type="button" aria-label="Starting point"><span></span></button></div>
+       <div class="step ne"><button type="button" aria-label="Tool"><span></span></button></div>
+       <div class="step se"><button type="button" aria-label="Obstacle"><span></span></button></div>
+       <div class="step sw"><button type="button" aria-label="Unfinished result"><span></span></button><a id="example" target="_blank" rel="noopener"></a></div>
+       <div class="inside">
+        <svg class="study" viewBox="0 0 150 88" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <g class="pose-study">
+            <path opacity=".36" d="M17 56Q48 2 114 10M32 79Q78 74 122 80" stroke-dasharray="2 5"/>
+            <g opacity=".26" transform="translate(-29 7) rotate(-17 76 41) scale(.93)">
+              <circle cx="78" cy="14" r="5"/>
+              <path d="M48 43Q63 34 71 24L81 23Q91 26 104 18M71 24Q68 35 73 43L80 42L81 23M73 43L58 58L48 76M80 42L88 60L83 76"/>
+            </g>
+            <g opacity=".44" transform="translate(-16 4) rotate(-9 76 41) scale(.96)">
+              <circle cx="78" cy="14" r="5"/>
+              <path d="M42 35Q59 34 71 24L81 23Q97 22 107 9M71 24Q68 35 73 43L80 42L81 23M73 43L56 52L38 64M80 42L82 57L78 76"/>
+            </g>
+            <g stroke="currentColor">
+              <ellipse cx="84" cy="15" rx="5.3" ry="6.1" transform="rotate(22 84 15)" fill="currentColor" />
+              <path d="M80 19L77 22Q60 22 45 13M84 23L98 17L111 3M74 24Q76 30 67 38L76 42Q75 34 84 23M68 39L48 43L25 39M74 43L79 59L76 78L85 78" stroke-width="2.4"/>
+              <path d="M45 13L40 9M25 39L19 36M65 37Q64 44 54 49Q66 48 78 55L77 42Z" fill="currentColor" fill-opacity=".4"/>
+            </g>
+          </g>
+          <g class="drawing-study">
+            <rect x="28" y="12" width="48" height="61" rx="2" transform="rotate(-15 52 42)" stroke-opacity=".44" fill="#21170d"/>
+            <rect x="76" y="12" width="48" height="61" rx="2" transform="rotate(14 100 42)" stroke-opacity=".62" fill="#21170d"/>
+            <path opacity=".65" d="M28 52Q37 44 39 29Q52 39 36 53M111 55Q110 36 123 31Q126 46 111 55"/>
+            <rect x="49" y="7" width="53" height="70" rx="2" fill="#231910"/>
+            <path d="M70 69C76 57 70 43 79 32M74 56Q55 52 57 36Q72 37 74 56ZM74 49Q81 34 95 35Q89 50 74 49ZM77 36Q72 21 86 15Q89 25 77 36Z"/>
+            <path opacity=".65" d="M61 41L74 56M90 39L75 48M77 36L83 23M72 63Q81 52 91 56Q83 66 72 63Z"/>
+          </g>
+          <g class="loop-study">
+            <path opacity=".35" d="M26 21H9V67H26M124 21H141V67H124M11 54L26 40M124 46L139 57"/>
+            <rect x="29" y="13" width="92" height="62" rx="3" fill="#1e150f"/>
+            <path d="M33 18H117M33 70H117" stroke-dasharray="4 6" stroke-width="3"/>
+            <circle cx="84" cy="39" r="10" fill="currentColor"/>
+            <path d="M30 58L53 33L73 50L85 43L95 48L108 38L120 49V63H30Z" fill="#382616"/>
+            <path d="M30 62L60 45L78 57L99 47L120 59" stroke="currentColor"/>
+          </g>
+          <g class="restore-study">
+            <rect x="26" y="12" width="98" height="64" rx="4"/>
+            <g class="develop">
+              <circle cx="92" cy="31" r="10" fill="currentColor" fill-opacity=".7"/>
+              <path d="M27 62Q50 40 77 53T123 48M27 70Q66 39 123 67" fill="#241b13"/>
+              <path d="M49 59V42L61 32L73 42V54M46 44L61 30L76 44M58 56V46H64V54"/>
+              <path d="M35 55V36M31 48L35 33L40 48ZM107 53V38M101 49L107 32L113 49Z"/>
+            </g>
+            <path class="sweep" d="M32 10V78" stroke-width="2.4"/>
+            <path d="M16 28V18H21M129 18H134V28M16 60V70H21M129 70H134V60" opacity=".45"/>
+          </g>
+          <g class="sprites-study">
+            <path opacity=".36" d="M31 44H119M75 5V83" stroke-dasharray="3 4"/>
+            <g fill="currentColor" fill-opacity=".16">
+              <path class="gem" d="M41 18L48 10H63L70 18L55 37ZM41 18H70M48 10L50 18L55 37L61 18L63 10"/>
+              <path class="gem" d="M84 17L94 10L107 17L94 38ZM84 17H107M94 10L100 17L94 38"/>
+              <path class="gem" d="M42 60L55 51L68 60L55 76ZM42 60L55 67L68 60M55 51V67"/>
+              <path class="gem" d="M81 64L87 55H103L110 64L103 74H87ZM87 55L103 74M103 55L87 74M81 64H110"/>
+            </g>
+          </g>
+          <g class="light-study">
+            <path class="beam" d="M109 19L57 25L50 56L80 73Z" fill="currentColor" fill-opacity=".13" stroke="none"/>
+            <g class="lamp">
+              <circle cx="109" cy="19" r="7" fill="currentColor"/>
+              <path d="M109 4V8M109 30V34M94 19H98M120 19H124M98 8L101 11M117 27L120 30M98 30L101 27M117 11L120 8"/>
+            </g>
+            <path d="M23 77Q26 68 45 63L47 53Q32 37 41 22C48 9 75 10 77 31L82 42L76 44L74 55Q72 58 64 56L65 64Q85 69 89 77Z" fill="#231911"/>
+            <path d="M46 52Q56 42 54 31Q68 32 72 19M66 35L71 34M65 56L60 54M34 69Q55 80 75 68" opacity=".65"/>
+          </g>
+          <g class="grade-study">
+            <g class="swatch">
+              <rect x="20" y="20" width="32" height="48" rx="3" fill="#674238"/>
+              <path d="M21 57L36 39L52 55M21 62H51"/><circle cx="41" cy="32" r="4"/>
+            </g>
+            <g class="swatch">
+              <rect x="59" y="14" width="32" height="60" rx="3" fill="#5a4730"/>
+              <path d="M60 57L76 39L91 55M60 62H90"/><circle cx="80" cy="32" r="4"/>
+            </g>
+            <g class="swatch">
+              <rect x="98" y="20" width="32" height="48" rx="3" fill="#344940"/>
+              <path d="M99 57L115 39L130 55M99 62H129"/><circle cx="119" cy="32" r="4"/>
+            </g>
+          </g>
+          <g class="swap-study">
+            <g class="depart">
+              <path d="M16 69Q20 59 32 56V51C21 40 22 17 42 17C62 17 63 40 52 51V56Q64 59 68 69Z"/>
+              <path d="M26 30Q38 32 44 24Q49 30 58 30M35 37H37M47 37H49M39 45Q42 47 45 45"/>
+            </g>
+            <g class="arrive">
+              <path d="M91 46Q84 7 110 12Q134 11 128 46L135 58H119L133 71H83L97 58H84Z" fill="currentColor" fill-opacity=".13"/>
+              <path d="M94 33L108 21L123 33Q123 51 108 54Q94 51 94 33ZM102 36H104M113 36H115M105 44Q108 47 111 44"/>
+            </g>
+            <path class="trace" pathLength="1" d="M63 27Q73 17 84 26L84 19M84 26L77 26"/>
+          </g>
+          <g class="dolly-study">
+            <path d="M21 30V13H39M111 13H129V30M21 58V75H39M111 75H129V58" opacity=".8"/>
+            <g class="recede">
+              <circle cx="84" cy="32" r="10" fill="currentColor" fill-opacity=".65"/>
+              <path d="M24 63L51 28L79 59L98 38L126 63M40 43L49 40L55 45L61 40M63 65Q88 56 109 63"/>
+              <path d="M32 63L48 52L71 63M79 51L85 48L96 56L105 51" opacity=".55"/>
+            </g>
+            <rect class="recede" x="48" y="27" width="54" height="35" rx="1" stroke-dasharray="3 4" opacity=".38"/>
+          </g>
+          <g class="stripes-study">
+            <rect x="29" y="11" width="92" height="66" rx="3"/>
+            <circle cx="71" cy="40" r="20" fill="currentColor" fill-opacity=".25"/>
+            <path d="M30 64Q53 37 80 53T120 50M30 68Q78 45 120 67" fill="#261b15"/>
+            <path class="bars" opacity=".84" d="M32 21H118M32 30H118M32 39H118M32 48H118M32 57H118M32 66H118" stroke-width="2.5"/>
+          </g>
+          <g class="mask-study">
+            <path class="bracket" d="M37 33V17H53M84 17H100V33M37 54V70H53M84 70H100V54" stroke-width="2.5"/>
+            <g class="slip">
+              <path d="M70 34C71 6 109 8 110 34Q111 61 90 65Q69 61 70 34Z" fill="currentColor" fill-opacity=".14"/>
+              <path d="M71 30Q80 32 94 23Q101 29 109 29M79 38H83M97 38H101M85 51Q90 54 95 51"/>
+            </g>
+            <path d="M49 39H60M41 47H60M53 55H63" opacity=".5"/>
+          </g>
+          <g class="repair-study">
+            <path d="M12 19H138M12 69H138" stroke-dasharray="5 6" stroke-width="3"/>
+            <rect x="12" y="25" width="38" height="38" rx="2" opacity=".6"/>
+            <rect x="100" y="25" width="38" height="38" rx="2" opacity=".6"/>
+            <circle cx="30" cy="51" r="6"/><circle cx="120" cy="51" r="6"/>
+            <g class="insert">
+              <rect x="56" y="25" width="38" height="38" rx="2" fill="currentColor" fill-opacity=".12"/>
+              <circle cx="75" cy="38" r="6" fill="currentColor"/>
+            </g>
+            <path class="trace" pathLength="1" d="M37 46Q75 16 113 46" opacity=".55"/>
+          </g>
+        </svg>
+        <p id="goal" aria-live="polite"></p>
+        </div>
+        <button class="wf-arrow wf-prev" type="button" aria-label="Previous example"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M14 2L2 14l12 12"/></svg></button>
+        <button class="wf-arrow wf-next" type="button" aria-label="Next example"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M2 2l12 12L2 26"/></svg></button>
+      </div>
+    </div>
   </section>
 
   <section class="slide gap-host" data-v="f">
@@ -3049,7 +3181,7 @@
     if (e.type === 'touchstart') {
       suppressClickUntil = 0;
       const t = e.touches.length === 1 && e.touches[0];
-      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .vc-note, .st-card, .st-flag') } : null;
+      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag') } : null;
     } else if (e.type === 'touchcancel') {
       touch = null;
     } else if (e.type === 'touchend') {
@@ -3065,6 +3197,7 @@
     } else {
       const selected = selectedOnMouseup || !!getSelection()?.toString().trim();
       selectedOnMouseup = false;
+      if (e.target.closest?.('.lens-trigger, .lens-next, #lens-menu, .world, .workflow-box')) return;
       if (!selected) step(e.clientX < innerWidth / 3 ? -1 : 1);
     }
   };
@@ -3089,8 +3222,11 @@
   // parsing fragments such as #2.5 or #2-notes as slide 2.
   const slideFragment = () => /^#-?\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : null;
   const storeSlideLocation = () => {
-    const foreign = location.hash && slideFragment() === null;
-    const fragment = foreign ? location.hash : `#${i + 1}`;
+    const number = slideFragment();
+    const foreign = location.hash && number === null;
+    // Keep an explicit #1 deep link, but leave the ordinary opening URL clean.
+    const bare = i === 0 && (!location.hash || number > 1);
+    const fragment = foreign ? location.hash : bare ? '' : `#${i + 1}`;
     const url = `${location.pathname}${location.search}${fragment}`;
     if (history.state?.deckSlide !== i + 1 || location.hash !== fragment) {
       // Replacing the current entry keeps arrow navigation out of browser Back
@@ -3194,8 +3330,10 @@
   };
 </script>
 <script src="deck-overlay.js"></script>
+<script src="workflow.js"></script>
 <script src="scatter-field.js"></script>
 <script src="collage.js"></script>
+<script src="potential.js"></script>
 <script src="dot-transitions.js"></script>
 <script src="gap.js"></script>
 <script src="mink.js"></script>
