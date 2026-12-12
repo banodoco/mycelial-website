@@ -370,9 +370,13 @@ export function manifestoViewFrame(pose, aspect) {
   const h = Math.hypot(fx, fz), rx = -fz/h, rz = fx/h;
   const ux = -fy*rz, uy = fx*rz-fz*rx, uz = fy*rx;
   const c = Math.cos(pose.roll || 0), s = Math.sin(pose.roll || 0);
+  // Every body is tested against the same phone frames. Compute the
+  // expanded frustum and the two plane lengths once per camera sample.
+  const tangent = Math.tan(pose.fov*Math.PI/360);
+  const tx = tangent*aspect*1.12, ty = tangent*1.12;
   return { p, fx, fy, fz, rx: rx*c-ux*s, ry: -uy*s, rz: rz*c-uz*s,
     ux: ux*c+rx*s, uy: uy*c, uz: uz*c+rz*s,
-    tangent: Math.tan(pose.fov*Math.PI/360), aspect };
+    tangent, aspect, tx, ty, planeX: Math.hypot(1, tx), planeY: Math.hypot(1, ty) };
 }
 // A conservative body bound, rather than its centre: caps crossing a frame
 // edge must remain admitted. Runtime culling uses the actual tissue bounds.
@@ -380,10 +384,9 @@ export function aerialBodyInView(body, frame) {
   const x = body.x-frame.p.x, y = body.gy+body.s*1.8-frame.p.y, z = body.z-frame.p.z;
   const depth = x*frame.fx+y*frame.fy+z*frame.fz;
   const radius = body.s*4 + 1;
-  const tx = frame.tangent*frame.aspect*1.12, ty = frame.tangent*1.12;
   return depth + radius > 0
-    && Math.abs(x*frame.rx+y*frame.ry+z*frame.rz) <= depth*tx+radius*Math.hypot(1, tx)
-    && Math.abs(x*frame.ux+y*frame.uy+z*frame.uz) <= depth*ty+radius*Math.hypot(1, ty);
+    && Math.abs(x*frame.rx+y*frame.ry+z*frame.rz) <= depth*frame.tx+radius*frame.planeX
+    && Math.abs(x*frame.ux+y*frame.uy+z*frame.uz) <= depth*frame.ty+radius*frame.planeY;
 }
 /** planAerialReveals as a RESUMABLE job (2026-11, warm queue): the same
  *  arithmetic in the same order, cut into steps — the camera frames, the

@@ -113,6 +113,26 @@ await settle(slow);
 assert.equal(slow.starts, 1, 'a late journey never replays growth');
 assert.equal(slow.activations, 1, 'a late journey activates as soon as it is ready');
 
+// A fast chapter press while the loader is parked gets a paint, then
+// resumes before the 100 ms passive poll. A superseding Home still wins.
+for (const home of [false, true]) {
+  const parked = harness();
+  await parked.tick(120); await parked.tick(1500); await parked.tick(120);
+  assert.equal(parked.starts, 1);
+  parked.load(); parked.ready(); await parked.tick();
+  parked.navigate();
+  if (home) parked.navigate('mission', false);
+  await parked.tick();
+  assert.equal(parked.boots, 0, 'a press does not flush all preparation in the input frame');
+  await parked.tick();
+  assert.equal(parked.activations, home ? 0 : 1, 'only a pending fast request wakes the parked loader');
+  assert.equal(parked.accelerations, home ? 0 : 1);
+  if (home) parked.intro.complete = true;
+  await parked.tick(120); await settle(parked);
+  assert.equal(parked.activations, 1);
+  assert.equal(parked.pendingTimers, 0, 'a completed wait retires its timer');
+}
+
 const landing = harness({ landed: false });
 landing.load(); landing.ready();
 await settle(landing); await landing.tick(100);

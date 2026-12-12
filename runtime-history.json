@@ -52,6 +52,7 @@
     {"hash": "f7ac8027974085066a7914b73e514183c27bd7a048506d4d8a9835a92477be35", "date": "2026-11-25T01:05:45Z", "release": true, "label": "fine-tune mobile framing, Inspire and manifesto strands"},
     {"hash": "3bab847827a41ea6b6a049af772fd9af9b4b637d3c0c313502fb1a2a07f125ab", "date": "2026-11-25T01:11:53Z", "release": true, "label": "Inspire welcome follows visible text"},
     {"hash": "3d33177a666e4d092c5b9bf6140c14f162c563fb411e1e7d32f6e0429b03741c", "date": "2026-11-25T13:24:00Z", "release": true, "label": "Updated Mycelial manifesto"},
-    {"hash": "f003a6f9a793cca7008dd8da4aa367c20cdb1b448d72d971fd5ddff3b2ddd926", "date": "2026-12-12T00:42:52Z", "release": true, "label": ""}
+    {"hash": "f003a6f9a793cca7008dd8da4aa367c20cdb1b448d72d971fd5ddff3b2ddd926", "date": "2026-12-12T00:42:52Z", "release": true, "label": ""},
+    {"hash": "93017d073210c29d525ae36a870fca6ebf90238153aee76bcb5c1f1064f32add", "date": "2026-12-12T01:07:07Z", "release": true, "label": ""}
   ]
 }

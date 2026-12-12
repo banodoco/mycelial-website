@@ -12,7 +12,7 @@ Share a deck link as `<origin>/deck/angel?key=<key>`. Develop the deck in
 `mycelial/` as before; production maps it to `/deck/angel/` and keeps the
 source `/mycelial/` view for local development only.
 
-There is no compilation step. Deployment packages the explicit public
+Railway needs only Python. Deployment packages the explicit public
 allowlist in **[deploy/public-files.json](deploy/public-files.json)**; the
 authoritative boundary and local inspection workflow are documented in
 **[PUBLIC-DEPLOY.md](PUBLIC-DEPLOY.md)**. For regenerating derived artifacts (geometry
@@ -22,14 +22,21 @@ bake, favicons, captures) BEFORE shipping, see **[BUILDING.md](BUILDING.md)** �
 ## Release command
 
 The current Pages preview at `https://banodoco.github.io/Banodoco-website/`
-deploys `preview/true-union` directly. Before publishing runtime changes, run
-`npm run runtime:build`, then `npm run runtime:check` and
-`node tools/test-runtime-release.mjs --browser`. Stage `runtime-release.js`
-and the new `runtime/<sha256>/` directory along with the source changes.
-Keep every older release directory: cached entry maps and open tabs still
-refer to those exact URLs. A release is about 10 MB before HTTP compression;
-the builder preserves native ESM, original source bytes, workers, baked
-geometry, and the portrait sprite.
+deploys `preview/true-union` directly. Before publishing changes to the runtime, contributor data or the four
+homepage stylesheets, run `npm ci` if dependencies changed, then
+`npm run runtime:build`, `npm run runtime:check` and
+`node tools/test-runtime-release.mjs --browser`. Stage the changed source,
+`assets/contributor-portraits/pool.js`, `deploy/compact/`, `runtime-release.js`,
+`runtime-history.json` and any new `runtime/<sha256>/` directory. Keep every
+older release directory so cached entry maps and open tabs can load their
+original dependencies.
+
+The builder extracts only the four portrait fields used on the homepage.
+It compacts application JavaScript with esbuild before hashing the native
+module tree. Vendored code, baked geometry and the portrait sprite retain
+their original bytes. The Python packager serves the compact CSS at its
+existing URLs, so a CSS-only change keeps the same JS snapshot. Pages and
+local source mode continue to use the readable stylesheets.
 
 `runtime-release.js` installs the import map before the two inline module
 entries run. Its only mutable pointer selects one immutable directory, so
@@ -103,7 +110,9 @@ when that boundary is incomplete or leaks an excluded path.
   server gives its JS, JSON, geometry and portrait assets one year of
   immutable caching. The HTML and `runtime-release.js` stay uncached so the
   next navigation picks up any new build. Unversioned brand and Mycelial
-  font files revalidate. Source mode keeps its no-store policy.
+  font files revalidate. Public card artwork, preview clips, fonts and the
+  Discord fallback can be reused for five minutes. Source mode keeps its
+  no-store policy.
 - Keep gzip enabled for text and raw geometry. The four chapter binaries
   total 6.26 MB and transfer as 2.02 MB with gzip. A proxy should preserve
   `Vary: Accept-Encoding` and leave byte ranges uncompressed.
@@ -128,7 +137,8 @@ survives them. It does **not** touch `ORIGIN` bytes anywhere else in the
 ~224 selected files: several shipped comments happen to spell "ORIGINAL",
 and a broad, undeclared replace across the whole artifact would mangle
 those into `<origin>AL`. `verify()` enforces both halves — every other
-selected file must be byte-for-byte identical to its source, and a
+selected file must match its input (the checked compact output for the
+four stylesheets listed in `compactStyles`), and a
 placeholder file renamed out of the manifest's selection fails the build
 instead of shipping unsubstituted. The source checkout is never rewritten.
 Railway supplies `https://www.banodoco.ai`; local artifact inspection must
@@ -212,6 +222,9 @@ Use the release server's cache rules above. To measure a cold and repeat
 visit with the real release map, run `TEST_URL=http://127.0.0.1:8137 node tools/profile-journey.mjs`
 against the packaged server. The default profile uses a 412 × 780 viewport,
 6 Mbps down and 60 ms latency. Set `MBPS=0` for an unthrottled run.
+Use `--aerial` to sample the opening and early animation, or `--endpoint` to
+count instanced shell triangles at the final pose. Add `--portrait` to
+measure at 390 × 844.
 See [the startup and aerial investigation](docs/polish/loading-and-aerial.md)
 for interpretation and limitations.
 

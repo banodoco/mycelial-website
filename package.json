@@ -7,8 +7,8 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "runtime:build": "node tools/build-runtime-release.mjs",
-    "runtime:check": "node tools/build-runtime-release.mjs --check",
+    "runtime:build": "node tools/build-portrait-pool.mjs && node tools/build-runtime-release.mjs",
+    "runtime:check": "node tools/build-portrait-pool.mjs --check && node tools/build-runtime-release.mjs --check",
     "test:runtime": "node tools/test-runtime-release.mjs",
     "lint": "eslint .",
     "cycles": "node tools/check-cycles.mjs",
@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "esbuild": "0.28.2",
     "eslint": "10.8.1",
     "globals": "17.11.0",
     "madge": "8.0.0",

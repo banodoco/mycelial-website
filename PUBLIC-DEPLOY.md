@@ -9,8 +9,8 @@ verifies the exact allowlisted file set, representative required URLs,
 forbidden paths, `ORIGIN` substitution restricted to the five files
 DEPLOY.md's "Artifact-only origin substitution" section declares
 (`index.html`, `static/index.html`, `ownership/index.html`, `404.html`,
-`sitemap.xml`), a byte-for-byte match against the source checkout for every
-other selected file, a deployed revision marker, and that the declared
+`sitemap.xml`), a byte-for-byte match against the selected input for every
+other file, a deployed revision marker, and that the declared
 placeholder set is still a subset of what the manifest actually selects (so
 a rename fails the build instead of shipping unsubstituted).
 `tools/release.sh` invokes that artifact/scene check once after the developer
@@ -25,6 +25,12 @@ captures/baked geometry, and the locally hosted Three.js modules.
 runtime data and is public even though lint correctly classifies it as generated.
 The Three.js tree is public vendor code and remains excluded from application
 lint/scanning.
+
+The four `compactStyles` entries select generated stylesheets from
+`deploy/compact/` at the original asset paths. The packager verifies both
+the original and the compact CSS checksums. The manifest and private
+build directory stay outside the artifact. The current JS snapshot is
+hashed after minification and verified against a separate source digest.
 
 The allowlist also ships `runtime-release.js`, `runtime-source.js`, and all
 retained `runtime/<sha256>/` snapshots. The Node builder checks the current

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'espree';
+import { transformSync } from 'esbuild';
 
 const ENTRIES = ['main.js', 'organism/hero-spores.js', 'organism/hero-spores-worker.js', 'hero-deco.js'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -215,11 +216,52 @@ export function verifyRetainedReleases(root) {
   }
 }
 
+// Keep ESM, import.meta, native workers, identifiers and CSS URLs intact.
+// Only remove whitespace and non-legal comments, one source at a time.
+function compact(bytes, sourcefile, loader) {
+  return Buffer.from(transformSync(bytes, {
+    sourcefile, loader, minifyWhitespace: true, legalComments: 'inline', charset: 'utf8',
+  }).code);
+}
+
+// A stylesheet uses its original URL in production. Keep it outside the JS
+// snapshot so a CSS edit doesn't invalidate that entire graph. The Python
+// packager can check both inputs and outputs without Node on the server.
+function compactArtifacts(root, sources, hash) {
+  const { compactStyles } = JSON.parse(readFileSync(resolve(root, 'deploy/public-files.json')));
+  const outputs = new Map();
+  const styles = {};
+  for (const path of compactStyles) {
+    if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.css$/.test(path)) throw new Error(`Invalid compact stylesheet: ${path}`);
+    const source = readFileSync(resolve(root, path));
+    const css = compact(source, path, 'css');
+    styles[path] = { sourceSha256: sha256(source), sha256: sha256(css) };
+    outputs.set(path, css);
+  }
+  const manifest = { version: 1, hash, sourceHash: releaseHash(sources), styles };
+  outputs.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
+  return outputs;
+}
+
 export function buildRuntimeRelease({ root, check = false }) {
-  const files = collectRuntime(root);
+  const sources = collectRuntime(root);
+  const files = new Map(sources);
+  for (const [path, bytes] of sources) {
+    if (path.endsWith('.js') && !path.startsWith('vendor/')) files.set(path, compact(bytes, path, 'js'));
+  }
   const hash = releaseHash(files);
+  const artifacts = compactArtifacts(root, sources, hash);
   const base = `./runtime/${hash}/`;
   const destination = resolve(root, 'runtime', hash);
+  for (const [path, bytes] of artifacts) {
+    const target = resolve(root, 'deploy/compact', path);
+    if (existsSync(target) && readFileSync(target).equals(bytes)) continue;
+    if (check) throw new Error(`Compact artifact is stale: ${path}; run npm run runtime:build`);
+    mkdirSync(dirname(target), { recursive: true });
+    const temporary = `${target}.${process.pid}.tmp`;
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, target);
+  }
   if (check) {
     verifyRetainedReleases(root);
     const bootstrap = runtimeBootstrap(base, runtimeHistory(root, hash, { check: true }).releases);

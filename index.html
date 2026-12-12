@@ -221,8 +221,8 @@
       <a class="logo" href="#/mission" aria-label="Mycelial home">
         <span class="wordmark-window"><span class="wordmark">Mycelial</span></span>
         <span class="mushroom-mark" aria-hidden="true">
-          <img class="mushroom-flat" src="./assets/brand/mycelial-mark.png" alt="">
-          <img class="mushroom-glow" src="./assets/brand/mycelial-mark.png" alt="">
+          <img class="mushroom-flat" src="./assets/brand/mycelial-mark-256.png" alt="">
+          <img class="mushroom-glow" src="./assets/brand/mycelial-mark-256.png" alt="">
         </span>
       </a>
     </nav>
@@ -233,21 +233,9 @@
          copy's actual entry animation instead of appearing after chapter/GPU
          preparation.
 
-         IT ANSWERS A PRESS. The shell used to be `inert`, so between the hero
-         copy's reveal and the live rail's arrival the only navigation on the
-         page looked available and was not: measured on this host, a press on
-         Connect at the moment the copy became legible was swallowed with no
-         effect at all, and the window it was swallowed in was 1.7s at
-         1440x900, 6.7s at 430x932 and longer than 25s under a 6x CPU / 400kbps
-         cold load, because the live rail cannot exist until main.js's whole
-         static graph (three.js and the organism) has arrived. The barrier
-         script below hands a press to the same entry queue the CTA, the logo
-         and the two hero callouts already use while the journey is preparing
-         (journey/boot/entry-queue.js) — so the shell is now a control that
-         holds the visitor's intent, not a picture of one. The slots stay out
-         of the tab order (aria-hidden, and no focusable child): the shell is
-         removed at the swap, and a focusable element that vanishes under a
-         keyboard visitor is a worse promise than none. -->
+         The shell is visual only. Keep it inert and out of the tab order
+         through the swap. The live rail unlocks after GPU preparation.
+         Explicit chapter requests from other controls use entry-queue.js. -->
     <nav class="j-rail j-rail-preboot on is-loading" data-layout="mission" aria-hidden="true" aria-busy="true" inert>
       <div class="j-rail-inner">
         <ul class="j-rail-list">
@@ -300,8 +288,10 @@
   </div>
 
   <script>
-    // Keep this optional classic script's parser-time ordering inside the release.
-    document.write('<script src="' + (window.__runtimeBase || './') + 'hero-deco.js"><\/script>');
+    // The variant switcher is also available on ?deco=off.
+    if (new URLSearchParams(location.search).has('deco')) {
+      document.write('<script src="' + (window.__runtimeBase || './') + 'hero-deco.js"><\/script>');
+    }
   </script>
 
   <!-- COLD-LOAD ENTRY BARRIER. Linked stylesheets block this parser point, and

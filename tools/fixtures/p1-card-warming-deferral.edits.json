@@ -1,6 +1,34 @@
 {
- "note": "journey/cards/index.js edits made by the 2026-11 card-warming deferral (hitch pass P1). Reversing them (shipped -> previous) yields the bytes the U01b/U01c move proofs pin. Generated from git diff, not retyped.",
+ "note": "Reverse the connection and motion preference changes first, then the 2026-11 card-warming deferral. Generated from git diff. The historical U01b/U01c fixtures remain byte-exact.",
  "edits": [
+  {
+   "shipped": "// not depend on the registry.\nimport { CARD_ASSETS, REDUCE } from './runtime.js';\n\n",
+   "previous": "// not depend on the registry.\nimport { CARD_ASSETS } from './runtime.js';\n\n"
+  },
+  {
+   "shipped": "\n// The journey registers these tasks after activation. Posters are useful\n// even when motion is off. The seven optional clips cost ~2.94 MB and the\n// card builders can always request them on demand.\nconst WARM_FONTS = ['Eubergine', 'Geosans Light', 'Pilowlava', 'Monoton', 'Sixtyfour', 'Rubik Glitch'];\n",
+   "previous": "\n/* ---- idle-time warming (Hannah, 2026-08-18: assets \"always loaded before\n   we need them but not in a silly way where they'll slow down the site\").\n   This module is imported when the journey tier lazily boots — after the\n   hero's first paint, which is the budget that must not move. From there,\n   everything a first hover needs is warmed ONE ASSET PER IDLE SLICE,\n   lightest first: fonts (~60KB, so no swap-flash on first reveal), then\n   the still images (~370KB), then the heavy hover media (ADOS trailer\n   loops, Arca videos — ~1.6MB) last, so they are usually cached before\n   anyone reaches Connect. fetch() primes the HTTP cache (a no-op under\n   the dev server's no-store, real caching in production); fonts warm\n   through document.fonts so the faces are genuinely parsed. Slow\n   connections simply stop warming when hovers start competing — idle\n   slices yield to real work by construction.\n\n   U01a (2026-08-21): this used to fire purely as an import-time side\n   effect (`setTimeout(warmCardAssets, 1500)` sitting bare at module scope)\n   with no way to stop it short of never importing the module. It now has\n   one named owner, `startCardWarming`, which does exactly what that timer\n   did and hands back a cancel handle. The module STILL starts warming on\n   import when `document` exists — behavior preservation is the point of\n   this change, not removing the self-start — it just now routes through\n   the owner so a later caller (main.js / the journey facade) can adopt an\n   explicit call site and actually stop it. See tools/test-card-warming.mjs\n   for the ordering/pacing/asset-set/cancel proof. */\nconst WARM_FONTS = ['Eubergine', 'Geosans Light', 'Pilowlava', 'Monoton', 'Sixtyfour', 'Rubik Glitch'];\n"
+  },
+  {
+   "shipped": "\n// Returns cancelCardWarming(): idempotent, safe to call before the 1500ms\n",
+   "previous": "\n// startCardWarming() — the sole owner of the warming cascade. Behavior is\n// byte-for-byte identical to the old bare `setTimeout(warmCardAssets, 1500)`:\n// same 1500ms delay, same fonts -> light -> heavy order, same one-job-per-\n// idle-slice pacing, same requestIdleCallback/setTimeout(400) fallback, same\n// asset set. `overrides` exists ONLY so tests can inject clock/idle/fetch/\n// document doubles without a browser; every default resolves to the real\n// ambient global, so a call with no arguments (the only way this is called\n// today) is indistinguishable from the old code.\n//\n// Returns cancelCardWarming(): idempotent, safe to call before the 1500ms\n"
+  },
+  {
+   "shipped": "// they cannot outbid anything the page is still loading. Without `enqueue`\n// the timer cascade below uses the same policy.\nexport function startCardWarming(overrides = {}) {\n",
+   "previous": "// they cannot outbid anything the page is still loading. Without `enqueue`\n// the original timer cascade below runs unchanged (the tests' contract).\nexport function startCardWarming(overrides = {}) {\n"
+  },
+  {
+   "shipped": "\n  const connection = overrides.connection ?? globalThis.navigator?.connection;\n  if (connection?.saveData) return () => {};\n  const skipVideo = (overrides.reduceMotion ?? REDUCE.matches)\n    || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);\n  const media = skipVideo ? WARM_LIGHT : [...WARM_LIGHT, ...WARM_HEAVY];\n  let cancelled = false;\n",
+   "previous": "\n  let cancelled = false;\n"
+  },
+  {
+   "shipped": "    overrides.enqueue(() => { if (!cancelled) for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); });\n    for (const p of media) {\n      overrides.enqueue(() => { if (!cancelled) fetchFn(`${CARD_ASSETS}/${p}`, { priority: 'low' }).catch(() => {}); });\n",
+   "previous": "    overrides.enqueue(() => { if (!cancelled) for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); });\n    for (const p of [...WARM_LIGHT, ...WARM_HEAVY]) {\n      overrides.enqueue(() => { if (!cancelled) fetchFn(`${CARD_ASSETS}/${p}`, { priority: 'low' }).catch(() => {}); });\n"
+  },
+  {
+   "shipped": "      () => { for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); },\n      ...media.map((path) => () =>\n        fetchFn(`${CARD_ASSETS}/${path}`).catch(() => {})),\n",
+   "previous": "      () => { for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); },\n      ...[...WARM_LIGHT, ...WARM_HEAVY].map((path) => () =>\n        fetchFn(`${CARD_ASSETS}/${path}`).catch(() => {})),\n"
+  },
   {
    "shipped": "//\n// `overrides.enqueue(job)` (2026-11, hitch pass P1): the production caller.\n// The journey's rest-time warm queue (journey.js warmHiddenChapters) passes\n// it once the journey is interactive, and each job runs in one of its idle\n// slices, never during a flight. Media fetches then ask for low priority so\n// they cannot outbid anything the page is still loading. Without `enqueue`\n// the original timer cascade below runs unchanged (the tests' contract).\n",
    "previous": ""

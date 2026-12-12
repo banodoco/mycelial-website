@@ -61,6 +61,8 @@ export const DECLARED_EXTERNALS = new Set([
   // portrait-remix.js's mutators by AST; it is a devDependency (ESLint's own
   // parser, already in node_modules), not part of the analyzed source tree.
   'espree',
+  // tools/build-runtime-release.mjs compacts production JS and CSS.
+  'esbuild',
 ]);
 
 /**

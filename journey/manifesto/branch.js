@@ -476,7 +476,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
      slow ease, and the oldest lines dissolve through the box's top edge
      (`.is-lifted`'s mask). The text rises with the camera instead of asking
      the visitor to scroll a box. Measured when the count, viewport, or text layout changes; per frame
-     it is two number compares. */
+     the reveal and admission counts are enough. */
   let liftKey = '';
   function liftColumn() {
     if (window.innerWidth > 720) {
@@ -530,14 +530,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       lines.style.setProperty('--reading-pad-bottom', '0px');
       return;
     }
-    const first = lineEls[0].getBoundingClientRect().height;
-    // Centre the opening paragraph. Later copy enters at the bottom,
-    // retaining the preceding text above without padding for future copy.
-    const last = withAdmittedLayout(() => lineEls[admittedLines - 1].getBoundingClientRect().height);
-    readingTopPadding = readingInsetRetired ? 0
-      : Math.max(0, Math.max(24, (lines.clientHeight - first) / 2) - readingInsetConsumed);
+    // The opening paragraph is admitted and shown on the same beat.
+    // Later paragraphs always get a fixed bottom inset. Leave the one
+    // temporary layout of hidden text to followParagraph's target read.
+    const inset = readingInsetRetired ? 0
+      : Math.max(24, (lines.clientHeight - lineEls[0].getBoundingClientRect().height) / 2);
+    readingTopPadding = Math.max(0, inset - readingInsetConsumed);
     lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
-    lines.style.setProperty('--reading-pad-bottom', `${admittedLines === 1 ? Math.max(24, (lines.clientHeight - last) / 2) : 12}px`);
+    lines.style.setProperty('--reading-pad-bottom', `${admittedLines === 1 ? inset : 12}px`);
   }
   // The opening inset centres the first paragraph, but is not permanent
   // scrollable content. Consume it as the reader moves past it, subtracting
@@ -621,8 +621,10 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   const readingInputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
   readingInputs.forEach(type => panel.addEventListener(type, stopReadingFollow, { passive: true }));
   function updateReadingEdges() {
-    root.classList.toggle('has-reading-above', scrollReading && lines.scrollTop > 2);
-    root.classList.toggle('has-reading-below', scrollReading && lines.scrollTop + lines.clientHeight < lines.scrollHeight - 2);
+    const top = scrollReading ? lines.scrollTop : 0;
+    const below = scrollReading && top + lines.clientHeight < lines.scrollHeight - 2;
+    root.classList.toggle('has-reading-above', top > 2);
+    root.classList.toggle('has-reading-below', below);
   }
   function onReadingScroll() {
     consumeReadingInset();
@@ -719,11 +721,18 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     if (on) settleAfter(root, 2.6 + [...CONTENT.manifesto.title].length * 0.07);
     else unsettle(root);
   }
+  function countDue(times) {
+    let count = 0;
+    for (const time of times) if (elapsed >= time) count++;
+    return count;
+  }
   function paintLines(count, admitted = count) {
     paintChapterLinks();
     const next = Math.max(0, Math.min(sentences.length, count));
     const nextAdmitted = Math.max(next, Math.min(sentences.length, admitted));
-    if (next === shownLines && nextAdmitted === admittedLines && lineEls.length) { liftColumn(); return; }
+    // Resize and font reflow have their own observer. Camera ticks between
+    // reading beats don't need to rewrite the lift or read viewport size.
+    if (next === shownLines && nextAdmitted === admittedLines && lineEls.length) return;
     const previous = shownLines;
     const layoutChanged = nextAdmitted !== admittedLines;
     shownLines = next;
@@ -975,8 +984,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
         seatLight = smoother(elapsed / SEAT_IN_SECONDS);
         u = Math.min(1, elapsed / cameraSeconds);
         showTitle(elapsed >= TITLE_SECONDS);
-        paintLines(readingStarts.filter(s => elapsed >= s).length,
-          readingAdmissions.filter(s => elapsed >= s).length);
+        const count = countDue(readingStarts);
+        paintLines(count, readingAdmissions === readingStarts ? count : countDue(readingAdmissions));
         updateReadingFollow();
         if (u >= 1) direction = 0;
       } else {

@@ -43,13 +43,17 @@ DYNAMIC_IMPORT = re.compile(
 )
 
 
-def verify_runtime_release(root: Path) -> None:
+def verify_runtime_release(root: Path) -> dict:
     """Check committed release bytes without requiring Node in the host image."""
     bootstrap = (root / "runtime-release.js").read_text(encoding="utf-8")
     match = re.search(r'const base = "\./runtime/([a-f0-9]{64})/";', bootstrap)
     if not match:
         raise ValueError("invalid runtime release entry; run npm run runtime:build")
     current = match.group(1)
+    compact = json.loads((root / "deploy/compact/manifest.json").read_text(encoding="utf-8"))
+    if compact.get("version") != 1 or compact.get("hash") != current:
+        raise ValueError("compact manifest disagrees with current runtime; run npm run runtime:build")
+    sources = hashlib.sha256()
     runtime = root / "runtime"
     for release in runtime.iterdir():
         if not release.is_dir() or not re.fullmatch(r"[a-f0-9]{64}", release.name):
@@ -67,12 +71,16 @@ def verify_runtime_release(root: Path) -> None:
             if checksum != entry["sha256"]:
                 raise ValueError(f"modified immutable runtime: {release.name}/{relative}")
             digest.update(entry["path"].encode() + b"\0" + checksum.encode() + b"\n")
-            if release.name == current and (root / relative).read_bytes() != data:
-                raise ValueError(f"runtime release is stale: {relative}; run npm run runtime:build")
+            if release.name == current:
+                source_checksum = hashlib.sha256((root / relative).read_bytes()).hexdigest()
+                sources.update(entry["path"].encode() + b"\0" + source_checksum.encode() + b"\n")
         if digest.hexdigest() != release.name:
             raise ValueError(f"runtime release hash mismatch: {release.name}")
     if not (runtime / current / "main.js").is_file():
         raise ValueError("current runtime release is absent")
+    if sources.hexdigest() != compact.get("sourceHash"):
+        raise ValueError("runtime sources are stale; run npm run runtime:build")
+    return compact["styles"]
 
 
 def matches(path: str, patterns: list[str]) -> bool:
@@ -81,7 +89,7 @@ def matches(path: str, patterns: list[str]) -> bool:
                for pattern in patterns)
 
 
-def selected_files(config: dict) -> list[tuple[Path, Path]]:
+def selected_files(config: dict, styles: dict) -> list[tuple[Path, Path]]:
     selected: dict[str, Path] = {}
     for relative in config["files"]:
         selected[relative] = ROOT / relative
@@ -105,6 +113,18 @@ def selected_files(config: dict) -> list[tuple[Path, Path]]:
     missing = [relative for relative, source in selected.items() if not source.is_file()]
     if missing:
         raise ValueError("allowlisted files are missing: " + ", ".join(missing))
+    # Only substitute checked, pre-built styles at already allowlisted URLs.
+    # This preserves relative asset paths and the byte-for-byte copy check.
+    if set(styles) != set(config["compactStyles"]):
+        raise ValueError("compact stylesheet list is stale; run npm run runtime:build")
+    for relative, entry in styles.items():
+        if relative not in selected or not relative.endswith(".css"):
+            raise ValueError(f"unexpected compact stylesheet: {relative}")
+        output = ROOT / "deploy/compact" / relative
+        if (output.is_symlink() or hashlib.sha256(output.read_bytes()).hexdigest() != entry["sha256"]
+                or hashlib.sha256(selected[relative].read_bytes()).hexdigest() != entry["sourceSha256"]):
+            raise ValueError(f"compact stylesheet is stale: {relative}; run npm run runtime:build")
+        selected[relative] = output
     return [(source, Path(relative)) for relative, source in sorted(selected.items())]
 
 
@@ -238,9 +258,9 @@ def main() -> int:
         raise ValueError(f"destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
 
-    verify_runtime_release(ROOT)
+    styles = verify_runtime_release(ROOT)
     config = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    copied = selected_files(config)
+    copied = selected_files(config, styles)
     validate_placeholder_declaration(copied)
     for source, relative in copied:
         target = destination / relative

@@ -18,7 +18,14 @@
 // malformed array (dealFor()'s output is always a well-formed CONTRIBUTOR_
 // POOL slice), so this is latent, not exploitable via the shipped path —
 // see test-portrait-perturbation.mjs P1 for the mutated-input proof.
+import assert from 'node:assert/strict';
+import { CONTRIBUTOR_POOL } from '../content/contributors.js';
+import { CONTRIBUTOR_POOL as published } from '../assets/contributor-portraits/pool.js';
 import { dealerModule, createLedger } from './test-portrait-harness.mjs';
+
+// The same random seed must resolve to the same face and copy across builds.
+assert.deepEqual(published, CONTRIBUTOR_POOL.map(({ name, role, sprite, blurb }) =>
+  ({ name, role, sprite, blurb })), 'Regenerate the portrait pool with node tools/build-portrait-pool.mjs');
 
 const L = createLedger('portrait dealer');
 const { createPortraitDealer } = dealerModule;

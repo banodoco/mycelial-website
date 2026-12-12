@@ -1,5 +1,45 @@
 # Mycelial startup and Manifesto performance
 
+## December follow-up
+
+The packaged runtime `93017d07` keeps the original intro timing. The table compares it with `f003a6f9` from `a8cdf60`. Both ran in a fresh Chromium context on a 412 × 780 viewport at 6 Mbps with 60 ms latency and software WebGL. Each column represents one cold visit and its reload. Timings vary with CPU contention. Transfers exclude the HTML and later idle work.
+
+| Measurement | Previous | Updated |
+| --- | ---: | ---: |
+| Cold subresources | 5.80 MB | 3.43 MB |
+| Reload subresources | 159 KB | 57 KB |
+| First contentful paint | 0.69 s | 0.43 s |
+| Live spores | 1.46 s | 0.84 s |
+| Last geometry response | 8.84 s | 5.43 s |
+| Journey GPU ready | 9.75 s | 7.45 s |
+| Automatic activation | 16.65 s | 15.67 s |
+
+All four baked chapters loaded. Most of the byte savings came from the 69 KB header logo, the compact application scripts and styles, and a 120-entry portrait list that avoids parsing the full ownership history. The normal homepage also skips an optional parser-blocking decoration script. The three offscreen shell warm-up draws retain the same viewport, clipping and buffers, with shading limited to a central 16 × 16 patch.
+
+The first rail is a visual placeholder. The live rail unlocks after the ready promise resolves. Where an explicit chapter request reaches the entry queue during growth, parked preparation can now resume after a paint without waiting for the next 100 ms poll. The automatic activation measurement includes the prelude and growth. It does not measure a tap.
+
+After activation the server allows five minutes of reuse for public card media. Chromium transferred 44,526 bytes for an idle poster fetch and zero for the subsequent image. The site skips all speculative card work with Save-Data and skips the 2.94 MB of optional videos on slow connections or with reduced motion.
+
+### Aerial rendering
+
+The distant shell grid changed from 1.25 to 2 px. The closer bodies, strands and points retain their previous detail. The geometry stays fixed during travel. At a fixed desktop endpoint, 1,578 of 1,296,000 pixels (0.12%) changed by at least 8 of 255 in any RGB channel in the grid experiment before post-processing. The 3 px alternative saved more triangles but changed 2,252 pixels, so the 2 px setting retains more detail.
+
+| Instanced colony shell triangles | Previous | Updated |
+| --- | ---: | ---: |
+| Desktop 1440 × 900, 6 near and 318 far | 6,951,354 | 3,767,220 |
+| Portrait 390 × 844, 19 far | 402,857 | 212,610 |
+
+The opening eight seconds of a direct desktop visit still showed multi-second frame gaps on software WebGL. The synchronous click took 81 ms before and 78 ms in the candidate with the same aerial code. This is too little evidence to infer a frame-rate gain. A physical phone and an integrated GPU are the next useful tests, especially for the last half of the climb and the return. Check moving silhouettes and compare frame gaps after a direct jump and after resting at Purpose.
+
+The commands below count geometry at a fixed reduced-motion pose with continuous drawing paused. Use `--aerial` for actual motion.
+
+```sh
+TEST_URL=http://127.0.0.1:8137 node tools/profile-journey.mjs --endpoint
+TEST_URL=http://127.0.0.1:8137 node tools/profile-journey.mjs --endpoint --portrait
+```
+
+## Initial investigation
+
 Compared the packaged homepage at `32d36e8` with local runtime `f003a6f9`. Both ran through the Railway packaging command and Python server. No production traffic or field telemetry was measured.
 
 ## What was slowing down startup
@@ -34,7 +74,7 @@ In the direct desktop path the first press plans the flight, measures the whole 
 - Connected cap construction fell from a median 54 ms to 24 ms in the same CPU runs. It now reuses a typed lookup table and abandons over-budget candidates early. Triangle deduplication and ground endpoint preparation also allocate fewer temporary arrays. At the reduced-motion desktop endpoint the compared index and ground owner buffers matched byte for byte across 34 arrays.
 - At 800 × 520 with the full intro the click still took 234 ms versus 225 ms originally. Both software-rendered flights showed multi-second frame gaps. There is no evidence here of a sustained frame-rate improvement.
 
-## Where to invest next
+## Priorities identified in the initial tests
 
 1. **Measure the flight on real GPUs.** The 1440 × 900 endpoint submitted 324 bodies with about 6.95 million triangles, 860,000 line segments and 273,000 points for the instanced layers alone. Compare direct entry, immediate entry from Purpose and a rested entry. Record frame gaps and GPU time separately. If vertex work dominates, test a simpler distant shell against fixed-frame captures. Reducing pixel ratio alone cannot reduce triangle count.
 2. **Reduce the first-visit logo cost.** The 1.24 MB, 1254 × 1254 PNG appears at about 61 CSS pixels on desktop. Test a 192 or 256 px derivative against the source at several device pixel ratios. Revalidation now helps repeat visits only.

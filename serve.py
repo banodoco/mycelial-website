@@ -302,8 +302,15 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         # Unversioned artwork and fonts must revalidate after a deploy.
         revalidate = (RUNTIME_MODE == 'release' and self._status in (200, 304)
                       and request_path.startswith(('/assets/brand/', '/assets/fonts/mycelial/')))
+        # Reuse idle card downloads on hover. These URLs are unversioned,
+        # so cap freshness at five minutes and leave scripts out.
+        card_media = (RUNTIME_MODE == 'release' and self._status in (200, 206, 304)
+                      and request_path.startswith('/assets/cards/')
+                      and request_path.endswith(('.jpg', '.png', '.avif', '.webp', '.mp4', '.woff2', '/discord/fallback.json')))
         if immutable:
             self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+        elif card_media:
+            self.send_header('Cache-Control', 'public, max-age=300')
         elif revalidate:
             self.send_header('Cache-Control', 'no-cache')
         elif getattr(self, '_deck_response', False) or request_path.startswith('/deck/'):
@@ -315,7 +322,7 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         # Compressed responses differ by Accept-Encoding; directory URLs serve index.html.
         if request_path.endswith('/') or self.compressible(request_path):
             self.send_header('Vary', 'Accept-Encoding')
-        if not (immutable or revalidate):
+        if not (immutable or revalidate or card_media):
             self.send_header('Pragma', 'no-cache')
             self.send_header('Expires', '0')
         super().end_headers()

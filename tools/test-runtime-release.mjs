@@ -13,8 +13,11 @@ const write = (path, data) => {
   writeFileSync(join(root, path), data);
 };
 try {
+  write('deploy/public-files.json', '{"compactStyles":["journey/site.css"]}');
+  const css = '/*! legal */ /* remove */ .fixture { background-image: url("../sample.png"); }';
+  write('journey/site.css', css);
   write('main.js', "import './organism/hero-spores.js'; import {value} from './shared.js'; import {three} from 'three'; window.releaseValue=value; window.threeValue=three;");
-  write('shared.js', "export const value='A';");
+  write('shared.js', "/*! legal */ /* remove */ export const value = 'A';");
   write('hero-deco.js', '// Optional classic entry fixture.');
   write('organism/hero-spores.js', 'window.singletonCount=(window.singletonCount||0)+1;');
   write('organism/hero-spores-worker.js', "import {value} from '../shared.js'; self.postMessage(value);");
@@ -24,8 +27,33 @@ try {
   write('static/geom/fixture.bin', geometry);
   write('static/geom/manifest.json', '{"version":1,"chapters":{"fixture":{"file":"fixture.bin"}}}');
   write('assets/brand/mycelial-mark.png', 'logo');
+  write('assets/cards/arca/poster.jpg', 'poster');
+  write('assets/cards/arca/preview.mp4', 'preview');
+  write('assets/cards/arca/script.js', '// script');
   const a = buildRuntimeRelease({ root });
   const bootstrapA = readFileSync(join(root, 'runtime-release.js'), 'utf8');
+  assert.equal(buildRuntimeRelease({ root, check: true }).hash, a.hash);
+  const output = path => readFileSync(join(root, path), 'utf8');
+  const jsA = output(join(a.base, 'shared.js'));
+  assert.match(jsA, /legal/);
+  assert.doesNotMatch(jsA, /remove/);
+  assert.equal(output(join(a.base, 'vendor/three/three.module.js')), output('vendor/three/three.module.js'));
+  const compactCSS = 'deploy/compact/journey/site.css';
+  assert.match(output(compactCSS), /legal/);
+  assert.match(output(compactCSS), /\.\.\/sample\.png/);
+  assert.doesNotMatch(output(compactCSS), /remove/);
+  assert.equal(output('journey/site.css'), css);
+  write(compactCSS, 'tampered');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
+  buildRuntimeRelease({ root });
+  write('journey/site.css', css + 'h1 {color:red}');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
+  assert.equal(buildRuntimeRelease({ root }).hash, a.hash);
+  assert.equal(output('runtime-release.js'), bootstrapA);
+  assert.match(output(compactCSS), /color:red/);
+  write('shared.js', output('shared.js') + '// comment-only edit');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
+  assert.equal(buildRuntimeRelease({ root }).hash, a.hash);
   assert.equal(buildRuntimeRelease({ root, check: true }).hash, a.hash);
   const maps = [];
   const window = {};
@@ -39,8 +67,8 @@ try {
   assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
   const b = buildRuntimeRelease({ root });
   assert.notEqual(a.hash, b.hash);
-  assert.equal(readFileSync(join(root, a.base, 'shared.js'), 'utf8'), "export const value='A';");
-  assert.equal(readFileSync(join(root, b.base, 'shared.js'), 'utf8'), "export const value='B';");
+  assert.equal(output(join(a.base, 'shared.js')), jsA);
+  assert.match(output(join(b.base, 'shared.js')), /export const value=["']B["']/);
   verifyRetainedReleases(root);
   // ?rt= override: a unique retained prefix selects that snapshot; anything
   // else keeps the live base and says why. Nothing outside runtime/<listed>/.
@@ -131,6 +159,15 @@ try {
       const recheck = await get('assets/brand/mycelial-mark.png', { 'If-Modified-Since': logo.headers.get('last-modified') });
       assert.equal(recheck.status, 304);
 
+      const cardPolicy = mode === 'release' ? 'public, max-age=300' : fresh;
+      const poster = await get('assets/cards/arca/poster.jpg');
+      assert.equal(poster.headers.get('cache-control'), cardPolicy);
+      const clip = await get('assets/cards/arca/preview.mp4', { Range: 'bytes=1-4' });
+      assert.equal(clip.status, 206);
+      assert.equal(clip.headers.get('cache-control'), cardPolicy);
+      assert.equal(await clip.text(), 'revi');
+      assert.equal((await get('assets/cards/arca/script.js')).headers.get('cache-control'), fresh);
+      assert.equal((await get('assets/cards/arca/missing.jpg')).headers.get('cache-control'), fresh);
       const bin = b.base + 'static/geom/fixture.bin';
       const packed = await get(bin, { 'Accept-Encoding': 'gzip' });
       assert.equal(packed.headers.get('cache-control'), policy);

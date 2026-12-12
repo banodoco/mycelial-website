@@ -690,7 +690,10 @@ async function lateContinuationScenario(ownerFactory) {
     imports: text.split('\n').map((l) => (l.match(/^import\s+.*?\s+from\s+'([^']+)';/) || [])[1]).filter(Boolean),
     exports: text.split('\n').map((l) => (l.match(/^export\s+(?:function|const|class)\s+([A-Za-z_$][\w$]*)/) || [])[1]).filter(Boolean),
   });
-  const pinnedEdges = moduleEdges(pinned);
+  // The homepage consumes a generated projection of the ledger. Only this
+  // data import moved. Continue checking every import and export in order.
+  const pinnedEdges = moduleEdges(pinned.replace(
+    "'../../../content/contributors.js'", "'../../../assets/contributor-portraits/pool.js'"));
   // D45/D94 — a manifest read back empty is not evidence of agreement. The
   // pinned side is the one that can rot silently (a `git show` that returned
   // something unparseable still returns a string), so its arity is pinned to
@@ -698,7 +701,7 @@ async function lateContinuationScenario(ownerFactory) {
   if (pinnedEdges.imports.length !== 3 || pinnedEdges.exports.length !== 1) {
     throw new Error(`5b: the pinned commit's module edges no longer parse — got ${JSON.stringify(pinnedEdges)}`);
   }
-  L.same('5b: portrait-deal.js\'s module edges are the pinned starting commit\'s — same three imports, same one export. It still cannot reach anything that owns a GPU resource (it does not import THREE), so there is nothing to compose ownership around',
+  L.same('5b: portrait-deal.js keeps its pinned module edges with the portrait-only data source',
     moduleEdges(source), pinnedEdges);
 
   /* 5-CTL — the direction --prove-failure cannot test. The sweep below shows

@@ -59,10 +59,25 @@ function renderShellVariants(sceneApi) {
   const target = sceneApi.composer && sceneApi.composer.readBuffer;
   if (!target) return;
   const previous = r.getRenderTarget();
+  // These three invisible draws need the real render path (including
+  // clipping), but only a small patch needs shading. Three reads the
+  // target's scissor when binding it. Keep the viewport, camera, shaders
+  // and vertex uploads identical, and leave the composer passes out.
+  const scissor = target.scissor?.clone();
+  const scissorTest = target.scissorTest;
   try {
+    if (scissor) {
+      const w = Math.min(16, target.width), h = Math.min(16, target.height);
+      target.scissor.set(Math.floor((target.width - w) / 2), Math.floor((target.height - h) / 2), w, h);
+      target.scissorTest = true;
+    }
     r.setRenderTarget(target);
     intro.eachShellVariant(() => r.render(sceneApi.scene, sceneApi.camera));
   } finally {
+    if (scissor) {
+      target.scissor.copy(scissor);
+      target.scissorTest = scissorTest;
+    }
     r.setRenderTarget(previous);
   }
 }

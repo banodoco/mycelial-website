@@ -39,16 +39,18 @@ const LOD_STRIDE = { lines: 8, points: 3, mesh: 1 };
      FAR  — every other body draws the same layers, thinned again: strands
             by FAR_THIN more (light compensated the same way, so a pixel's
             glow holds), and the opaque shells through a CLUSTERED
-            index — their own vertices welded on a grid of FAR_CELL_PX of
-            the largest far body's height, which keeps the silhouette and
-            occlusion to well under a pixel and drops most triangles.
+            index. Its grid is sized against the tallest far body. Both
+            tiers keep the same index throughout the flight so a cap
+            cannot pop between silhouettes as the camera moves.
    The sparks are NOT thinned further: a quarter of them at four times the
    light read as a coarse speckle on the far caps in the side-by-side
    comparison, where thinner strands did not. Same buffers, same
    materials' shaders (no new programs), only new indices. */
 const NEAR_PX = 70;
 const FAR_THIN = 1;
-const FAR_CELL_PX = 1.25;
+// At 1440 × 900 this drops the settled colony from 6.95M triangles at
+// 1.25 px to 3.77M. Keep the finer cap edges of 2 px over a 3 px grid.
+const FAR_CELL_PX = 2;
 const BODY_HEIGHT = 3.6;         // a body's height in hero units (stem foot to cap top)
 
 /** An index over a triangle mesh with its vertices welded on a `cell` grid:
@@ -62,17 +64,21 @@ function clusteredIndex(source, cell) {
   const count = base ? base.length : position.count;
   const rep = new Int32Array(position.count).fill(-1);
   const cells = new Map();
-  const key = (i) => `${Math.floor(position.getX(i) / cell)},${Math.floor(position.getY(i) / cell)},${Math.floor(position.getZ(i) / cell)}`;
   const at = (i) => {
     if (rep[i] < 0) {
-      const k = key(i);
+      // As in connectedLineIndex, pack three signed coordinates exactly.
+      // Avoid allocating a string per vertex on the first flight.
+      const x = Math.floor(position.getX(i) / cell), y = Math.floor(position.getY(i) / cell), z = Math.floor(position.getZ(i) / cell);
+      const k = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 32768
+        ? (x * 65536 + y) * 65536 + z : `${x},${y},${z}`;
       let r = cells.get(k);
       if (r === undefined) { r = i; cells.set(k, r); }
       rep[i] = r;
     }
     return rep[i];
   };
-  const out = new Uint32Array(count);
+  // Reserve 0xffff for WebGL's fixed primitive restart index.
+  const out = position.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
   const seen = new Set();
   let o = 0;
   for (let t = 0; t + 2 < count; t += 3) {
@@ -143,8 +149,7 @@ export function createAerialColony(sceneApi, seats, time = { value: 0 }) {
   const viewProjection = new THREE.Matrix4(), worldBody = new THREE.Sphere();
   let cullView = false;
   let purposeMode = false;
-  // the welding grid, in hero units: FAR_CELL_PX of the tallest a far body
-  // can be (NEAR_PX) — so a weld never spans more than ~1 px on screen
+  // Convert the target grid spacing at the near/far cutoff to hero units.
   const farCell = BODY_HEIGHT * FAR_CELL_PX / NEAR_PX;
   // ONLY ARRIVED BODIES ARE DRAWN. A body before its window is already dark
   // (colonyArrival() = 0 discards every fragment) but still paid its full
@@ -899,8 +904,7 @@ ${seatRetirementGLSL}
         });
         ids.sort((a, b) => plan[a*2] - plan[b*2]);
         for (const tier of tiers) {
-          // Background caps are small; use the same detailed line/point
-          // geometry with subpixel shell welding, not sparse rim proxies.
+          // Background caps share the far shells and full light layers.
           const mine = tier.name === 'far' ? ids : [];
           tier.bodyIds = Int32Array.from(mine);
           tier.starts = Float32Array.from(mine.map(i => plan[i*2]));

@@ -1,6 +1,6 @@
 import * as H from '../../lib/helpers.js';
 import { PORTRAIT_SPRITE } from '../../../assets/contributor-portraits/manifest.js';
-import { CONTRIBUTOR_POOL } from '../../../content/contributors.js';
+import { CONTRIBUTOR_POOL } from '../../../assets/contributor-portraits/pool.js';
 
 const V_STRIDE = [7, 9, 3, 11, 13, 17, 19];
 const V_OFFSET = [3, 11, 5, 17, 2, 13, 8];

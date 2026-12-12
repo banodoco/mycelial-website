@@ -25,8 +25,8 @@
  *                   being built; the hero has not started drawing.
  *     INTRO-LIVE    `introReleased` — the specimen's 5.4s draw is
  *                   running. Reached by releaseIntro().
- *     FAST-DEPART   `fastHandoffStarted` — a gesture or a queued entry
- *                   asked to leave early; the intro is accelerating.
+ *     FAST-DEPART   `fastHandoffStarted` — a chapter request asked to
+ *                   leave early; the intro is accelerating.
  *     ACTIVE        `journeyActive` — the journey owns input. Terminal.
  *     FALLBACK      preparation threw; the hero scene is live, the orbit
  *                   camera is handed back and the visitor is pointed at
@@ -174,7 +174,6 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   let railRevealTimer = null;
   let preludeReleaseTimer = null;
   let preludeLandingPoll = null;
-  let growthWaitTimer = null;
   let resolveGrowthWait = null;
   let bootInput = null;
   let pendingTouch = null;
@@ -361,9 +360,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     cancelPreludeWait();
     clearTimeout(activationTimer);
     clearTimeout(railRevealTimer);
-    clearTimeout(growthWaitTimer);
     resolveGrowthWait?.();
-    resolveGrowthWait = null;
     entryQueue.whenRequested(null);
     entryQueue.take();
     stopIntroInputCapture();
@@ -478,8 +475,21 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     requestAnimationFrame(activateWhenIntroComplete);
   }
 
+  const nextTask = () => new Promise(resolve =>
+    requestAnimationFrame(() => setTimeout(resolve, 0)));
+
   function beginFastHandoff() {
-    if (journeyFailed || !wantsFastEntry() || !readyState || fastHandoffStarted) return;
+    if (journeyFailed || !wantsFastEntry() || fastHandoffStarted) return;
+    if (!readyState) {
+      // An explicit press can arrive while a chapter is parked behind
+      // growth. Give the press a paint, then resume without waiting up to
+      // 100 ms for the poll. Home can supersede the press in that frame.
+      const resume = resolveGrowthWait;
+      if (resume) nextTask().then(() => {
+        if (resume === resolveGrowthWait && wantsFastEntry()) resume();
+      });
+      return;
+    }
     fastHandoffStarted = true;
     cancelPreludeWait();
     clearTimeout(activationTimer);
@@ -501,18 +511,23 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
 
   /** Resolves when no growth is running for journey work to interrupt:
    *  before the intro is released, once the specimen reports it complete, or
-   *  as soon as the visitor asks to leave (a gesture or a queued entry wants
-   *  the journey, and the accelerated intro is short). Polled on a timer —
-   *  this is a parking spot for a few seconds, not a frame-accurate cue. */
+   *  on an explicit chapter request. Only passive completion needs polling. */
   function growthSettled() {
+    const growing = () => !journeyFailed && introReleased && scene.intro && !scene.intro.complete
+      && !fastHandoffStarted && !wantsFastEntry();
+    if (!growing()) return;
     return new Promise((resolve) => {
-      resolveGrowthWait = resolve;
-      const check = () => {
-        if (journeyFailed || !introReleased || !scene.intro || scene.intro.complete
-            || fastHandoffStarted || wantsFastEntry()) resolve();
-        else growthWaitTimer = setTimeout(check, 100);
+      let growthWaitTimer;
+      resolveGrowthWait = () => {
+        clearTimeout(growthWaitTimer);
+        resolveGrowthWait = null;
+        resolve();
       };
-      check();
+      const check = () => {
+        if (growing()) growthWaitTimer = setTimeout(check, 100);
+        else resolveGrowthWait();
+      };
+      growthWaitTimer = setTimeout(check, 100);
     });
   }
 
@@ -524,8 +539,6 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         performance.mark('journey-prepare-start');
         // Give the DOM copy one paint, then construct one chapter per task.
         // Hero growth remains live while chapter work yields between slices.
-        const nextTask = () => new Promise(resolve =>
-          requestAnimationFrame(() => setTimeout(resolve, 0)));
         await nextTask();
         // The hero's programs first, in parallel with everything below:
         // they need only the scene, which already exists. The growth's gate

@@ -1,4 +1,5 @@
 {
+  "compactStyles": ["hero.css", "journey/site.css", "journey/cards/cards.css", "mycelial.css"],
   "files": [
     "404.html",
     "diag.js",

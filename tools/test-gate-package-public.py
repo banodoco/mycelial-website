@@ -230,7 +230,9 @@ class PackagePublicEndToEndTests(unittest.TestCase):
         # config-driven) does not refuse the fixture itself -- plus one
         # non-declared comment file, the corruption-class fixture.
         manifest = {
+            "compactStyles": ["hero.css"],
             "files": [
+                "hero.css",
                 "404.html",
                 "index.html",
                 "ownership/index.html",
@@ -267,9 +269,11 @@ class PackagePublicEndToEndTests(unittest.TestCase):
         (self.fixture_root / "main.js").write_text("export const fixture = 1;\n", encoding="utf-8")
         entries = []
         digest = hashlib.sha256()
+        sources = hashlib.sha256()
         for name in ("journey/journey.js", "main.js"):
             data = (self.fixture_root / name).read_bytes()
-            checksum = hashlib.sha256(data).hexdigest()
+            sources.update(name.encode() + b"\0" + hashlib.sha256(data).hexdigest().encode() + b"\n")
+            checksum = hashlib.sha256(data.replace(b" = ", b"=")).hexdigest()
             entries.append({"path": name, "sha256": checksum})
             digest.update(name.encode() + b"\0" + checksum.encode() + b"\n")
         release_hash = digest.hexdigest()
@@ -277,9 +281,24 @@ class PackagePublicEndToEndTests(unittest.TestCase):
         for entry in entries:
             path = release / entry["path"]
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes((self.fixture_root / entry["path"]).read_bytes())
+            path.write_bytes((self.fixture_root / entry["path"]).read_bytes().replace(b" = ", b"="))
         (release / "manifest.json").write_text(json.dumps({"version": 1, "hash": release_hash, "files": entries}), encoding="utf-8")
         (self.fixture_root / "runtime-release.js").write_text(f'const base = "./runtime/{release_hash}/";\n', encoding="utf-8")
+
+        compact = deploy_dir / "compact"
+        compact.mkdir()
+        source_css = b"/* omitted */ body { color: red; }"
+        self.compact_css = b"body{color:red}"
+        (self.fixture_root / "hero.css").write_bytes(source_css)
+        (compact / "hero.css").write_bytes(self.compact_css)
+        metadata = {
+            "version": 1, "hash": release_hash, "sourceHash": sources.hexdigest(),
+            "styles": {"hero.css": {
+                "sourceSha256": hashlib.sha256(source_css).hexdigest(),
+                "sha256": hashlib.sha256(self.compact_css).hexdigest(),
+            }},
+        }
+        (compact / "manifest.json").write_text(json.dumps(metadata), encoding="utf-8")
 
     def _run(self, origin="https://example.test", revision="cafef00d"):
         return subprocess.run(
@@ -296,6 +315,23 @@ class PackagePublicEndToEndTests(unittest.TestCase):
             out = (self.out_dir / relative).read_bytes()
             self.assertIn(b"https://example.test", out, relative)
             self.assertNotIn(b"ORIGIN", out, relative)
+
+    def test_compact_css_keeps_its_url(self):
+        proc = self._run()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.out_dir / "hero.css").read_bytes(), self.compact_css)
+        self.assertFalse((self.out_dir / "deploy").exists())
+
+    def test_compact_checks_stale_inputs_and_outputs(self):
+        for relative in ("hero.css", "deploy/compact/hero.css", "main.js"):
+            with self.subTest(relative=relative):
+                path = self.fixture_root / relative
+                original = path.read_bytes()
+                path.write_bytes(original + b"/* changed */")
+                proc = self._run()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("stale", proc.stderr)
+                path.write_bytes(original)
 
     def test_end_to_end_comment_file_untouched(self):
         proc = self._run()

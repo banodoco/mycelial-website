@@ -39,7 +39,7 @@
 
 // Warming reads the asset base straight off the acyclic runtime leaf; it does
 // not depend on the registry.
-import { CARD_ASSETS } from './runtime.js';
+import { CARD_ASSETS, REDUCE } from './runtime.js';
 
 // U01b (2026-08-22): the six builder imports, the null-filtered CARD_BUILDERS
 // map and the CARD_ASSETS/REDUCE configuration re-exports moved to
@@ -49,30 +49,9 @@ import { CARD_ASSETS } from './runtime.js';
 // the live binding; it does not copy it).
 export { CARD_BUILDERS, CARD_ASSETS, REDUCE } from './registry.js';
 
-/* ---- idle-time warming (Hannah, 2026-08-18: assets "always loaded before
-   we need them but not in a silly way where they'll slow down the site").
-   This module is imported when the journey tier lazily boots — after the
-   hero's first paint, which is the budget that must not move. From there,
-   everything a first hover needs is warmed ONE ASSET PER IDLE SLICE,
-   lightest first: fonts (~60KB, so no swap-flash on first reveal), then
-   the still images (~370KB), then the heavy hover media (ADOS trailer
-   loops, Arca videos — ~1.6MB) last, so they are usually cached before
-   anyone reaches Connect. fetch() primes the HTTP cache (a no-op under
-   the dev server's no-store, real caching in production); fonts warm
-   through document.fonts so the faces are genuinely parsed. Slow
-   connections simply stop warming when hovers start competing — idle
-   slices yield to real work by construction.
-
-   U01a (2026-08-21): this used to fire purely as an import-time side
-   effect (`setTimeout(warmCardAssets, 1500)` sitting bare at module scope)
-   with no way to stop it short of never importing the module. It now has
-   one named owner, `startCardWarming`, which does exactly what that timer
-   did and hands back a cancel handle. The module STILL starts warming on
-   import when `document` exists — behavior preservation is the point of
-   this change, not removing the self-start — it just now routes through
-   the owner so a later caller (main.js / the journey facade) can adopt an
-   explicit call site and actually stop it. See tools/test-card-warming.mjs
-   for the ordering/pacing/asset-set/cancel proof. */
+// The journey registers these tasks after activation. Posters are useful
+// even when motion is off. The seven optional clips cost ~2.94 MB and the
+// card builders can always request them on demand.
 const WARM_FONTS = ['Eubergine', 'Geosans Light', 'Pilowlava', 'Monoton', 'Sixtyfour', 'Rubik Glitch'];
 const WARM_LIGHT = [
   'arca/poster-1.jpg', 'arca/poster-2.jpg', 'arca/poster-3.jpg', 'arca/poster-4.jpg',
@@ -85,15 +64,6 @@ const WARM_HEAVY = [
   'arca/video-1.mp4', 'arca/video-2.mp4', 'arca/video-3.mp4', 'arca/video-4.mp4',
 ];
 
-// startCardWarming() — the sole owner of the warming cascade. Behavior is
-// byte-for-byte identical to the old bare `setTimeout(warmCardAssets, 1500)`:
-// same 1500ms delay, same fonts -> light -> heavy order, same one-job-per-
-// idle-slice pacing, same requestIdleCallback/setTimeout(400) fallback, same
-// asset set. `overrides` exists ONLY so tests can inject clock/idle/fetch/
-// document doubles without a browser; every default resolves to the real
-// ambient global, so a call with no arguments (the only way this is called
-// today) is indistinguishable from the old code.
-//
 // Returns cancelCardWarming(): idempotent, safe to call before the 1500ms
 // timer fires (no fetch ever happens), mid-cascade (remaining idle slices
 // stop; whatever fetch was already in flight for the current slice is left
@@ -105,18 +75,23 @@ const WARM_HEAVY = [
 // it once the journey is interactive, and each job runs in one of its idle
 // slices, never during a flight. Media fetches then ask for low priority so
 // they cannot outbid anything the page is still loading. Without `enqueue`
-// the original timer cascade below runs unchanged (the tests' contract).
+// the timer cascade below uses the same policy.
 export function startCardWarming(overrides = {}) {
   const setTimeoutFn = overrides.setTimeoutFn || setTimeout;
   const clearTimeoutFn = overrides.clearTimeoutFn || clearTimeout;
   const fetchFn = overrides.fetchFn || fetch;
   const doc = overrides.doc || document;
 
+  const connection = overrides.connection ?? globalThis.navigator?.connection;
+  if (connection?.saveData) return () => {};
+  const skipVideo = (overrides.reduceMotion ?? REDUCE.matches)
+    || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
+  const media = skipVideo ? WARM_LIGHT : [...WARM_LIGHT, ...WARM_HEAVY];
   let cancelled = false;
 
   if (typeof overrides.enqueue === 'function') {
     overrides.enqueue(() => { if (!cancelled) for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); });
-    for (const p of [...WARM_LIGHT, ...WARM_HEAVY]) {
+    for (const p of media) {
       overrides.enqueue(() => { if (!cancelled) fetchFn(`${CARD_ASSETS}/${p}`, { priority: 'low' }).catch(() => {}); });
     }
     return function cancelCardWarming() { cancelled = true; };
@@ -128,7 +103,7 @@ export function startCardWarming(overrides = {}) {
       : (typeof requestIdleCallback === 'function' ? requestIdleCallback : (fn) => setTimeoutFn(fn, 400));
     const queue = [
       () => { for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); },
-      ...[...WARM_LIGHT, ...WARM_HEAVY].map((path) => () =>
+      ...media.map((path) => () =>
         fetchFn(`${CARD_ASSETS}/${path}`).catch(() => {})),
     ];
     const step = () => {

@@ -382,7 +382,15 @@ assert.ok(mobileRoot.classes.has('is-scroll-reading'));
 assert.equal(mobile.shownLines, 0, 'mobile begins with the same quiet opening as desktop');
 assert.ok(mobileBox.children.every(line => line.hidden), 'unrevealed mobile paragraphs contribute no empty scroll extent');
 // the opening is FIRST_LINE_SECONDS (3 s since 2026-11-12, a second later)
+const writeStyle = mobileBox.style.setProperty;
+let liftWrites = 0;
+mobileBox.style.setProperty = function (name, value) {
+  if (name === '--lift') liftWrites++;
+  writeStyle.call(this, name, value);
+};
 for (let i = 0; i < FIRST_LINE_SECONDS * 60 - 6; i++) mobile.update(1 / 60);
+mobileBox.style.setProperty = writeStyle;
+assert.equal(liftWrites, 0, 'unchanged camera frames leave the manuscript layout alone');
 assert.equal(mobile.shownLines, 0, 'no immediate copy on mobile entry');
 for (let i = 0; i < 12; i++) mobile.update(1 / 60);
 assert.equal(mobile.shownLines, 1, 'first paragraph starts after the opening');
@@ -432,7 +440,12 @@ advanceMobileTo(mobileSchedule.admit[1] - 0.025);
 assert.equal(mobile.shownLines, 1, 'incoming ink retains its original reveal beat');
 assert.equal(mobileParagraphs[1].hidden, true, 'incoming paragraph creates no scroll space before the lead starts');
 assert.equal(mobileBox.scrollTop, 0, 'scroll stays still before its new earlier lead');
+const measureSecond = mobileParagraphs[1].getBoundingClientRect;
+let leadMeasures = 0;
+mobileParagraphs[1].getBoundingClientRect = () => { leadMeasures++; return measureSecond(); };
 advanceMobileTo(mobileSchedule.admit[1] + 0.2);
+mobileParagraphs[1].getBoundingClientRect = measureSecond;
+assert.equal(leadMeasures, 1, 'only the scroll target needs to lay out the uninked paragraph');
 assert.equal(mobile.shownLines, 1, 'scroll leads the incoming text instead of waiting for its reveal');
 assert.equal(mobileParagraphs[1].hidden, true, 'early lead plans the next paragraph without adding invisible native scroll space');
 assert.ok(!mobileParagraphs[1].classes.has('shown'), 'admitted incoming paragraph remains visually uninked');
@@ -660,6 +673,37 @@ for (let i = 0; i <= CAMERA_SECONDS * 60; i++) colony.set(1,80,200,i/60);
 assert.deepEqual(resourceState(),resources,'frame ticks preserve all mesh, material and geometry identities');
 assert.deepEqual(attributes.map(a=>a.version),versions,'frame ticks do not upload or replace prepared reveal buffers');
 console.log('Manifesto prepared field: shared hero buffers, fixed draws and stable resources through the full reveal clock pass.');
+
+// Exercise the opaque shell path with a dense curved surface. The two
+// vertices of the strand fixture above cannot form a shell triangle.
+{
+  const shells = new THREE.Group();
+  const surface = new THREE.SphereGeometry(1.7, 128, 64);
+  shells.add(new THREE.Mesh(surface, new THREE.MeshBasicMaterial()));
+  // 0xffff is a real vertex here, so this layer must keep wide indices.
+  const large = new THREE.BufferGeometry();
+  const positions = new THREE.BufferAttribute(new Float32Array(65536 * 3), 3);
+  positions.setXYZ(1, 0, 1, 0);
+  positions.setXYZ(65535, -1, 0, 0);
+  large.setAttribute('position', positions);
+  large.setIndex([0, 1, 65535]);
+  shells.add(new THREE.Mesh(large, new THREE.MeshBasicMaterial()));
+  const field = createAerialColony({groups: {stem: shells, mushroom: cap}}, []);
+  const [near, far, , wide] = field.group.children.map(o => o.geometry);
+  assert.equal(near.index, surface.index, 'near shells retain the original hero triangles');
+  assert.equal(far.attributes.position, surface.attributes.position, 'far shells reuse hero positions');
+  assert.ok(far.index.array instanceof Uint16Array);
+  assert.ok(wide.index.array instanceof Uint32Array);
+  assert.deepEqual([...wide.index.array], [0, 1, 65535]);
+  const fraction = far.index.count / surface.index.count;
+  assert.ok(fraction > .4 && fraction < .5, 'far shell reduces triangle work without over-simplifying the surface');
+  const bounds = new THREE.Box3();
+  const point = new THREE.Vector3();
+  for (const index of far.index.array) bounds.expandByPoint(point.fromBufferAttribute(surface.attributes.position, index));
+  for (const axis of ['x', 'y', 'z']) {
+    assert.ok(bounds.min[axis] < -1.68 && bounds.max[axis] > 1.68, 'far shell keeps the silhouette on both sides');
+  }
+}
 
 // A curved strand has 20 segments (40 vertices). Both vertices of every
 // segment carry the same TWO endpoint windows, in vec4 order A.xy / B.zw.

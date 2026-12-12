@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { prepareGpuWarmup, prepareHeroGpu } from '../journey/boot/hero-gpu.js';
+import { WebGLRenderTarget } from '../vendor/three/three.module.js';
 
 // Execute the actual vendored compile/compileAsync implementations with only
 // the renderer's expensive GL dependencies replaced. Polls use real timers.
@@ -99,6 +100,37 @@ try {
   assert.equal(observations.length, 2);
   assert(observations.every(value => value.target === renderTarget && value.signal instanceof AbortSignal));
   assert.deepEqual(target, { canvas: true }, 'preparation restores the frame target');
+
+  // The actual target is bound for every variant. Only the fragments and
+  // clears are limited, and a throw cannot crop subsequent visible frames.
+  for (const failDraw of [false, true]) {
+    const buffer = new WebGLRenderTarget(413, 781);
+    buffer.scissor.set(4, 5, 400, 770);
+    buffer.scissorTest = failDraw;
+    const previous = failDraw ? buffer : null;
+    let active = previous, draws = 0;
+    const renderer = {
+      compileAsync: () => Promise.resolve(),
+      getRenderTarget: () => active,
+      setRenderTarget(value) { active = value; },
+      render() {
+        draws++;
+        assert.equal(active, buffer);
+        assert.equal(active.scissorTest, true);
+        assert.deepEqual(active.scissor.toArray(), [198, 382, 16, 16]);
+        assert.deepEqual(active.viewport.toArray(), [0, 0, 413, 781]);
+        if (failDraw) throw new Error('test shell draw failed');
+      },
+    };
+    const intro = { eachShellVariant(draw) { draw(); draw(); draw(); } };
+    const result = prepareHeroGpu({ scene, camera, renderer, intro, composer: { readBuffer: buffer } });
+    if (failDraw) await assert.rejects(result, /test shell draw failed/);
+    else assert.equal(await result, true);
+    assert.equal(draws, failDraw ? 1 : 3);
+    assert.equal(active, previous);
+    assert.equal(buffer.scissorTest, failDraw);
+    assert.deepEqual(buffer.scissor.toArray(), [4, 5, 400, 770]);
+  }
 
   const compileError = new Error('optional shader warmup failure');
   let syncCalls = 0;

@@ -364,6 +364,16 @@ async function main() {
     'enqueue mode fetches the identical asset set, in the identical fonts -> light -> heavy order, as the timer cascade'
   );
 
+  for (const options of [{ reduceMotion: true }, ...['slow-2g', '2g', '3g'].map(effectiveType => ({ connection: { effectiveType } }))]) {
+    const d = makeDoubles();
+    startCardWarming({ ...options, ...d, enqueue: job => job() });
+    assert.deepEqual(d.fetchCalls, d8.fetchCalls.filter(url => !url.endsWith('.mp4')));
+    assert.equal(d.fontsLoaded.length, 6);
+  }
+  const cancelSaving = startCardWarming({
+    connection: { saveData: true }, ...makeDoubles(), enqueue: () => assert.fail('no speculative work on Save-Data'),
+  });
+  cancelSaving();
   console.log('');
   if (failures > 0) {
     console.error(`${failures} check(s) FAILED`);
