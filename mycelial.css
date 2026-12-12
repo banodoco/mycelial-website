@@ -1259,6 +1259,12 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
 }
 
+/* Keep the button in the same fade as the menu even when audio attaches
+   late. Visibility also keeps it out of the tab order until it is usable. */
+.sound-toggle:disabled { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  body.hero-entry-pending .sound-toggle { visibility: hidden; }
+}
 /* The sound control mirrors the menu ring, clear of the chapter row. */
 .sound-toggle:not([hidden]) {
   position: fixed;

@@ -94,8 +94,10 @@ export function attachSoundscape(button, landingStatus) {
   const meter = soundMeter(button);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   reduced.addEventListener('change', paint);
-  let enabled = true;
-  try { enabled = localStorage.getItem(preference) !== 'off'; } catch {}
+  // Only an explicit opt-in can start sound. Missing or unavailable storage
+  // leaves this visit silent until the visitor presses the button.
+  let enabled = false;
+  try { enabled = localStorage.getItem(preference) === 'on'; } catch {}
   let ctx, score, timer, pauseTimer, previous, pending, mix;
   let explicitPlay = false, usingPlayback = false;
   let sampledAt = -1;
@@ -235,6 +237,7 @@ export function attachSoundscape(button, landingStatus) {
   // Leave contacts that start on this button with the browser.
   claimInput(button);
   button.hidden = false;
+  button.disabled = false;
   paint();
   start();
 

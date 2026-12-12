@@ -33,6 +33,90 @@ test('the sky wind fades while the camera continues to rise', () => {
   assert.ok(windEnvelope(2) < 0.015);
 });
 
+test('the first visit is silent and explicit choices survive reloads', async t => {
+  const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const url = new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/');
+  await page.addInitScript(() => {
+    window.starts = 0;
+    window.AudioContext = class extends AudioContext {
+      constructor() { super(); window.starts++; }
+    };
+  });
+  const button = page.locator('button');
+  async function visit() {
+    await page.goto(url.href);
+    await page.addScriptTag({ type: 'module', content: `
+      import { attachSoundscape } from '/journey/audio/soundscape.js';
+      document.body.innerHTML = '<button disabled>Sound</button>';
+      attachSoundscape(document.querySelector('button'));
+    ` });
+    await page.waitForSelector('button:enabled');
+  }
+  const stored = () => page.evaluate(() => localStorage.getItem('mycelial.sound'));
+  await visit();
+  await page.mouse.click(180, 130);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => window.starts), 0);
+  assert.equal(await stored(), null);
+  assert.equal(await button.getAttribute('data-action'), 'Enable sound');
+  await button.click();
+  await page.waitForSelector('button.playing');
+  assert.equal(await stored(), 'on');
+  await visit();
+  await page.waitForSelector('button.playing');
+  assert.equal(await page.evaluate(() => window.starts), 1);
+  await button.click();
+  assert.equal(await stored(), 'off');
+  await visit();
+  await page.mouse.click(180, 130);
+  assert.equal(await page.evaluate(() => window.starts), 0);
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage disabled'); } });
+  });
+  await visit();
+  assert.equal(await page.evaluate(() => window.starts), 0);
+  await button.click();
+  await page.waitForSelector('button.playing');
+});
+
+test('saved sound plays before the menu, title and sound button fade in together', async t => {
+  const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const base = process.env.TEST_URL || 'http://localhost:8137/';
+  await page.goto(new URL('/flags.js', base).href);
+  for (const path of ['hero.css', 'journey/site.css', 'mycelial.css'])
+    await page.addStyleTag({ url: new URL(path, base).href });
+  // Hold the real opening elements at the entry barrier without waiting for
+  // a GPU or a particular network speed to produce a slow first frame.
+  await page.evaluate(async () => {
+    const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+    const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
+    const sound = doc.querySelector('.sound-toggle');
+    document.body.classList.add('hero-entry-pending');
+    document.body.replaceChildren(sound, doc.querySelector('h1'), doc.querySelector('.j-rail-preboot'));
+    localStorage.setItem('mycelial.sound', 'on');
+    attachSoundscape(sound);
+  });
+  const button = page.locator('.sound-toggle');
+  await page.waitForSelector('.sound-toggle.playing', { state: 'attached' });
+  assert.equal(await button.isVisible(), false);
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  const fades = await page.evaluate(async () => {
+    document.body.classList.remove('hero-entry-pending');
+    return Promise.all(['.sound-toggle', 'h1 .hl', '.j-rail-preboot'].map(async selector => {
+      const fade = document.querySelector(selector).getAnimations().find(a => a.animationName === 'fade-on');
+      await fade.ready;
+      return [fade.startTime, fade.effect.getTiming()];
+    }));
+  });
+  assert.deepEqual(fades[0], fades[1]);
+  assert.deepEqual(fades[0], fades[2]);
+});
+
 test('sound follows the live scene and waits for activation when autoplay is blocked', async t => {
   const browser = await chromium.launch({ executablePath,
     args: ['--enable-unsafe-swiftshader', '--autoplay-policy=document-user-activation-required'] });
@@ -41,6 +125,7 @@ test('sound follows the live scene and waits for activation when autoplay is blo
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
+    if (localStorage.getItem('mycelial.sound') === null) localStorage.setItem('mycelial.sound', 'on');
     window.contexts = [];
     window.AudioContext = class extends AudioContext {
       constructor(...args) { super(...args); window.contexts.push(this); }
@@ -154,6 +239,7 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   await page.waitForFunction(() => window.journey, null, { timeout: 90000 });
   await page.evaluate(() => window.sceneApi.setRenderEnabled(false));
   const sound = page.locator('.sound-toggle');
+  assert.equal(await sound.getAttribute('data-action'), 'Enable sound');
   const box = await sound.boundingBox();
   const menu = await page.locator('.j-rail-menu').boundingBox();
   const logo = await page.locator('.ui .logo').boundingBox();
@@ -204,6 +290,7 @@ test('only explicit play requests the media session and releases it on mute or p
     import { attachSoundscape } from '/journey/audio/soundscape.js';
     Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
     document.body.innerHTML = '<button hidden>Sound</button>';
+    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(document.querySelector('button'));
   ` });
   const button = page.locator('button');
@@ -240,6 +327,7 @@ test('permitted autoplay and the distinct, bounded foreground voices', async t =
   await page.addScriptTag({ type: 'module', content: `
     import { attachSoundscape } from '/journey/audio/soundscape.js';
     document.body.innerHTML = '<button hidden></button>';
+    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(document.querySelector('button'));
   ` });
   await page.waitForSelector('button.playing');
@@ -475,6 +563,7 @@ test('the live meter follows the output and releases the bars on mute or reduced
         return node;
       }
     };
+    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(button);
   });
   const button = page.locator('.sound-toggle');
@@ -532,6 +621,7 @@ test('light cues lead the labels once and skip placements, muted frames and comp
       }
     };
     document.body.innerHTML = '<button hidden></button>';
+    localStorage.setItem('mycelial.sound', 'on');
     window.sound = attachSoundscape(document.querySelector('button'));
   });
   await page.waitForSelector('button.playing');

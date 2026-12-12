@@ -209,6 +209,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 2.1rem 3.4rem;
+  }
+  nav, .sound-toggle {
     animation: fade-on var(--hero-entry-duration) ease 0.15s both;
   }
   /* THE WORDMARK IS NOW THE MARK (2026-08-11, Hannah: "use it as the logo
@@ -642,6 +644,7 @@
      are inline/p-driven and never see hero-entry-pending. */
   @media (prefers-reduced-motion: no-preference) {
     body.hero-entry-pending #site-nav,
+    body.hero-entry-pending .sound-toggle,
     body.hero-entry-pending h1 .hl,
     body.hero-entry-pending .sub,
     body.hero-entry-pending .cta,
@@ -1105,7 +1108,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    #stage, .spill, nav, h1 .hl, .sub, .cta, .co, .co *, .co:is(:hover, .force) .ring { animation: none; }
+    #stage, .spill, nav, .sound-toggle, h1 .hl, .sub, .cta, .co, .co *, .co:is(:hover, .force) .ring { animation: none; }
     .co { opacity: 1; }
     .cta .arr { transition: none; }
     .co .lit, .co .ring, .co .tag, .co .ck { transition: none; }
