@@ -1,23 +1,13 @@
 // Match authored words and phrases, not fixed word offsets, so copy edits keep their accents.
-// THREE STRANDS, ONE WORD EACH (2026-11-12, the verse text). The opening
-// stanza's spores, threads and food, and the story's LoRA, tool and sculpts, share
-// the three pastel palettes; the closing links carry the same strands
-// (content/manifesto-links.js). Each word is matched in its own stanza only,
-// so each story paragraph carries just its own strand. Every one
-// takes the slow organism swell on its own reveal beat.
-const STRANDS = [
-  { id: 'passage', word: 'spores', stanza: 0 },
-  { id: 'soil', word: 'threads', stanza: 0 },
-  { id: 'sun', word: 'food', stanza: 0 },
-  { id: 'passage', word: 'lora', stanza: 1 },
-  { id: 'soil', word: 'tool', stanza: 2 },
-  { id: 'sun', word: 'sculpts', stanza: 3 },
-];
-// The kinship thread (and the imagination spectrum in branch.js) are dormant
-// treatments: no phrase of the current text selects them.
-// 2026-11-12: "endless content and ever smarter machines" recedes (hollow):
-// it inks like body text and settles a shade dimmer and cooler.
+// Each opening word and its matching action share one colour and one note.
+// A stanza constraint keeps common words like "a" inside their own phrase.
 const PHRASES = [
+  { id: 'passage', phrase: 'spores', stanza: 0 },
+  { id: 'soil', phrase: 'threads', stanza: 0 },
+  { id: 'sun', phrase: 'food', stanza: 0 },
+  { id: 'passage', phrase: 'trains a lora', stanza: 1 },
+  { id: 'soil', phrase: 'builds a tool', stanza: 2 },
+  { id: 'sun', phrase: 'sculpts a planet', stanza: 3 },
   { id: 'synthesis', phrase: 'thick unruly strokes' },
   { id: 'hollow', phrase: 'endless content and ever smarter machines' },
   { id: 'kinship', phrase: 'open models and open tools' },
@@ -35,13 +25,9 @@ const split = word => {
 export function manifestoConcepts(words, stanza) {
   const tokens = words.map(normalized);
   const matches = new Map();
-  for (const { id, word, stanza: only } of STRANDS) {
-    if (only !== stanza) continue;
-    const index = tokens.indexOf(word);
-    if (index < 0 || matches.has(index)) continue;
-    matches.set(index, { id, role: 'organism', ...split(words[index]) });
-  }
-  for (const { id, phrase } of PHRASES) {
+  for (const { id, phrase, stanza: only } of PHRASES) {
+    if (only !== undefined && only !== stanza) continue;
+    const role = only === undefined ? 'phrase' : 'organism';
     const phraseWords = phrase.toLowerCase().split(' ');
     const start = tokens.findIndex((_, i) => phraseWords.every((word, j) => tokens[i + j] === word));
     if (start < 0) continue;
@@ -49,7 +35,7 @@ export function manifestoConcepts(words, stanza) {
     phraseWords.forEach((_, offset) => {
       const { ink, suffix } = split(words[start + offset]);
       matches.set(start + offset, {
-        id, role: 'phrase', offset, ink, suffix,
+        id, role, offset, ink, suffix,
         start, end: start + phraseWords.length - 1, characterOffset, characterTotal: phrase.length,
       });
       characterOffset += ink.length + 1;

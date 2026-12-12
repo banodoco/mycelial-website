@@ -3,16 +3,16 @@ import { CONTENT } from '../content/content.js';
 import { manifestoConcepts } from '../content/manifesto-concepts.js';
 import { manifestoLinks } from '../content/manifesto-links.js';
 import { manifestoVerse, VERSE_PAUSE_BEATS, VERSE_LONG_PAUSE_BEATS } from '../content/manifesto-verse.js';
-// 2026-11-12: three strands, one word each; the closing links carry them too.
+// Three colours carry from the opening words to the actions and closing links.
 const stanzas = CONTENT.manifesto.lines.map(stanza => manifestoVerse(stanza).words);
 const matches = stanzas.map((words, i) => manifestoConcepts(words, i));
 const accents = (i, id) => [...matches[i]].filter(([, match]) => match.id === id).map(([index, match]) => [stanzas[i][index], match]);
 assert.equal(stanzas.length, 8, 'eight paragraphs, including the opening verse');
 const last = stanzas.length - 1;
 for (const [stanza, id, words] of [[0, 'passage', ['Spores']], [0, 'sun', ['Food']], [0, 'soil', ['Threads']],
-  [1, 'passage', ['LoRA']], [1, 'sun', []], [1, 'soil', []],
-  [2, 'passage', []], [2, 'sun', []], [2, 'soil', ['tool']],
-  [3, 'passage', []], [3, 'sun', ['sculpts']], [3, 'soil', []],
+  [1, 'passage', ['trains', 'a', 'LoRA']], [1, 'sun', []], [1, 'soil', []],
+  [2, 'passage', []], [2, 'sun', []], [2, 'soil', ['builds', 'a', 'tool']],
+  [3, 'passage', []], [3, 'sun', ['sculpts', 'a', 'planet']], [3, 'soil', []],
   ...[4, 5, 6, 7].flatMap(i => [[i, 'passage', []], [i, 'sun', []], [i, 'soil', []]])]) {
   const found = accents(stanza, id);
   assert.deepEqual(found.map(([word]) => word), words, `stanza ${stanza + 1}: ${id} accents only ${words.join(', ') || 'nothing'}`);
@@ -66,11 +66,11 @@ assert.deepEqual(accents(5, 'vitality').map(([, match]) => match.ink),
 assert.ok(!matches.some(m => [...m.values()].some(match => match.id === 'kinship' || match.id === 'imagination')),
   'the kinship thread and imagination spectrum are dormant');
 const total = matches.reduce((n, m) => n + m.size, 0);
-assert.equal(total, 6 + 3 + 6 + 7, 'nothing else is highlighted');
+assert.equal(total, 3 + 9 + 3 + 6 + 7, 'nothing else is highlighted');
 const strandOrder = stanza => [...matches[stanza]].sort(([a], [b]) => a - b)
-  .filter(([, match]) => match.role === 'organism').map(([, match]) => match.id);
+  .filter(([, match]) => match.role === 'organism' && !match.offset).map(([, match]) => match.id);
 assert.deepEqual(strandOrder(0), ['passage', 'soil', 'sun']);
-assert.deepEqual([1, 2, 3].flatMap(strandOrder), strandOrder(0), 'LoRA, tool, sculpts repeat the opening blue, rose, green order');
+assert.deepEqual([1, 2, 3].flatMap(strandOrder), strandOrder(0), 'every action triggers one note in the opening blue, rose, green order');
 const links = manifestoLinks(stanzas[last]);
 assert.deepEqual([...links.values()].map(link => [link.phrase, link.concept]),
   [['connecting', 'soil'], ['equipping', 'sun'], ['nourishing', 'passage']], 'each link carries its strand');

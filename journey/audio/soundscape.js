@@ -323,12 +323,12 @@ export function attachSoundscape(button, landingStatus) {
     if (audible() && !sky) score.bloom(index, tier, worldPan(x));
   }
 
-  function highlight(strand, delay, hold = 0) {
+  function highlight(strand, delay, hold = 0, featured = false) {
     // Allow one slow flight frame, but never catch up a backlog. A late
     // attack shortens the held note so it still blooms on the brush beat.
     if (!audible() || sky !== 1 || delay < -0.25) return;
     const remaining = Math.max(0, hold + Math.min(0, delay));
-    score.word(strand, false, 0, ctx.currentTime + Math.max(0, delay), remaining);
+    score.word(strand, false, 0, ctx.currentTime + Math.max(0, delay), remaining, featured);
   }
 
   // A field mushroom can claim a provisional floor hit later in the same

@@ -579,7 +579,7 @@ test('light cues lead the labels once and skip placements, muted frames and comp
   });
 });
 
-test('the ground opens out, three pitches meet on strokes and vibrato releases after five seconds', async t => {
+test('the action notes outlast the opening, stay audible through the motor and yield to vibrato', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -588,17 +588,19 @@ test('the ground opens out, three pitches meet on strokes and vibrato releases a
     const { createColony } = await import('/journey/audio/score.js');
     const rate = 22050;
     async function render(phrases) {
-      const ctx = new OfflineAudioContext(2, 16 * rate, rate);
+      const ctx = new OfflineAudioContext(2, 22 * rate, rate);
       const song = createColony(ctx, 8723, () => 0.5);
       song.volume(0.39);
       if (phrases) {
         song.ground();
+        song.word('passage', false, 0, 4, 0, true);
         // Scale the story's pauses down, keeping a common arrival on the brush.
-        song.word('passage', false, 0, 4, 3);
-        song.word('soil', false, 0, 5, 2);
-        song.word('sun', false, 0, 6, 1);
-        song.word('synthesis', false, 0, 7);
-        song.word('vitality', false, 0, 10);
+        song.word('passage', false, 0, 7, 3, true);
+        song.word('soil', false, 0, 8, 2, true);
+        song.word('sun', false, 0, 9, 1, true);
+        song.word('synthesis', false, 0, 10);
+        song.word('hollow', false, 0, 12.33);
+        song.word('vitality', false, 0, 15.98);
       }
       return ctx.startRendering();
     }
@@ -630,17 +632,23 @@ test('the ground opens out, three pitches meet on strokes and vibrato releases a
     return {
       growth: [rms(0, 0.4), rms(1.6, 2.2), rms(3.55, 3.95)],
       width: [rms(0, 0.4, true), rms(1.6, 2.2, true)],
-      notes: [2, 2.25, 2.5].map((ratio, i) => [3.45 + i, 4.3 + i, 7.24].map(t => amplitude(t, 146.8324 * ratio))),
-      layers: [rms(4.3, 4.8), rms(7.25, 8)],
-      vibrato: [amplitude(12, 293.66 - 5.3), amplitude(12, 293.66 + 5.3)],
-      tail: [rms(13.8, 14.45), rms(15.45, 15.95)],
+      notes: [2, 2.25, 2.5].map((ratio, i) => [6.45 + i, 7.3 + i, 10.24, 13.65].map(t => amplitude(t, 146.8324 * ratio))),
+      // The upper octave rings longer on "trains a LoRA" than on "Spores".
+      ring: [4.67, 7.67].map(t => amplitude(t, 146.8324 * 4)),
+      motor: [11.8, 13.65, 14.28, 15.86].map(t => amplitude(t, 146.8324 * 0.75)),
+      layers: [rms(7.3, 7.8), rms(10.25, 11)],
+      vibrato: [amplitude(18, 293.66 - 5.3), amplitude(18, 293.66 + 5.3)],
+      tail: [rms(19.8, 20.45), rms(21.45, 21.95)],
     };
   });
   const detail = JSON.stringify(result);
   assert.ok(result.growth[1] > 4 * Math.max(result.growth[0], result.growth[2]), detail);
   assert.ok(result.width[1] > 6 * result.width[0], detail);
-  for (const [before, start, chord] of result.notes)
-    assert.ok(start > 0.0005 && start > 4 * before && chord > 0.65 * start, detail);
+  for (const [before, start, chord, throughMotor] of result.notes)
+    assert.ok(start > 0.0005 && start > 4 * before && chord > 0.65 * start && throughMotor > 0.3 * start, detail);
+  assert.ok(result.ring[1] > 1.5 * result.ring[0], detail);
+  const [beforeMotor, early, late, afterMotor] = result.motor;
+  assert.ok(Math.min(early, late) > 4 * Math.max(beforeMotor, afterMotor), detail);
   assert.ok(result.layers[1] > 1.8 * result.layers[0], detail);
   assert.ok(result.vibrato.every(level => level > 0.0003), detail);
   assert.ok(result.tail[0] > 0.001 && result.tail[1] < 0.12 * result.tail[0], detail);

@@ -61,7 +61,8 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   const master = gain(ctx.destination, 0);
   // At 0 dB the shelf is transparent. The camera keeps its own lowpass
   // throughout the brief loss of high frequencies in the machines stanza.
-  const hush = filter(master, 'highshelf', 320);
+  const backing = gain(master);
+  const hush = filter(backing, 'highshelf', 320);
   const ceiling = filter(hush, 'lowpass', 5500, -3);
   const room = gain(ceiling);
   // Keep the membrane hits and electrical impulses close to the listener.
@@ -491,11 +492,11 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   // One gesture for each phrase. Only the first word starts it. Hovering
   // across the letters afterwards answers with a single quiet note.
   // Keep the plucked onset clear, then carry its pitch underneath the next
-  // word. The three story voices release together as the brush opens up.
-  function sustain(out, ratio, t, hold) {
+  // word. The three story notes crest together, then linger through the hum.
+  function sustain(out, ratio, t, hold, featured) {
     const env = gain(out, 0);
-    const level = hold ? 0.021 : 0.019;
-    const length = hold ? hold + 1.7 : 2.25;
+    const level = featured ? 0.038 : 0.019;
+    const length = hold ? hold + 5.85 : 2.25;
     const voice = osc(env, root * ratio * tune(), t, length);
     voice.setPeriodicWave(soft);
     // Slight independent pitch drift keeps the held tones breathing.
@@ -504,7 +505,9 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     env.gain.linearRampToValueAtTime(level, t + 0.26);
     if (hold) {
       env.gain.linearRampToValueAtTime(level * 0.66, t + Math.max(0.27, hold - 0.24));
-      env.gain.linearRampToValueAtTime(level * 1.75, t + hold + 0.4);
+      env.gain.linearRampToValueAtTime(level * 1.22, t + hold + 0.4);
+      env.gain.linearRampToValueAtTime(level * 0.58, t + hold + 2.3);
+      env.gain.linearRampToValueAtTime(level * 0.54, t + hold + 4.85);
     } else env.gain.linearRampToValueAtTime(level * 0.65, t + 0.92);
     env.gain.exponentialRampToValueAtTime(0.00001, t + length);
   }
@@ -539,18 +542,29 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   }
 
   function machines(out, t) {
-    // Let the treble drain away under a regular, nearly motionless hum.
-    // The automatic release leaves the next line clear even on a slow frame.
+    // The pulse and room recede together. The word voices have a separate
+    // path so the sustained pitches remain audible above the steady motor.
     hush.gain.cancelScheduledValues(t);
     hush.gain.setTargetAtTime(-8.5, t, 0.25);
-    hush.gain.setTargetAtTime(0, t + 1.82, 0.39);
-    const motor = gain(out, 0);
-    curve(motor.gain, t, 2.72, x =>
-      0.027 * Math.sin(Math.PI * x) ** 0.7 * (0.83 + 0.17 * Math.cos(x * Math.PI * 32)));
-    osc(motor, root * 0.75, t, 2.72);
-    osc(gain(motor, 0.54), root * 1.5 + 1.6, t, 2.72);
-    for (let i = 0; i < 6; i++)
-      bead(out, root, t + i * 0.22, 0.032, 0.29, 1.04);
+    hush.gain.setTargetAtTime(0, t + 2.4, 0.32);
+    backing.gain.cancelScheduledValues(t);
+    backing.gain.setTargetAtTime(0.42, t, 0.38);
+    backing.gain.setTargetAtTime(1, t + 2.46, 0.34);
+
+    // Air fills in on "endless content". A fixed motor tone rises under
+    // "ever smarter machines". Neither follows the music's beat.
+    const length = 3.48;
+    const wash = gain(out, 0);
+    wash.gain.setValueAtTime(0, t);
+    wash.gain.linearRampToValueAtTime(1, t + 0.8);
+    wash.gain.setValueAtTime(1, t + 2.36);
+    wash.gain.linearRampToValueAtTime(0, t + length);
+    air(gain(filter(wash, 'bandpass', 900, 0.9), 0.12), t, length, variation);
+    const motor = gain(wash, 0);
+    motor.gain.setValueAtTime(0, t + 0.33);
+    motor.gain.linearRampToValueAtTime(0.035, t + 1.11);
+    for (const [multiple, level] of [[1, 1], [2, 0.65], [5, 0.22], [8, 0.1]])
+      osc(gain(motor, level), root * 0.75 * multiple, t + 0.33, length - 0.33);
   }
 
   function vitality(out, t) {
@@ -579,6 +593,8 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   function endReading(t = ctx.currentTime) {
     hush.gain.cancelScheduledValues(t);
     hush.gain.setTargetAtTime(0, t, 0.065);
+    backing.gain.cancelScheduledValues(t);
+    backing.gain.setTargetAtTime(1, t, 0.065);
     verse?.gain.setTargetAtTime(0, t, 0.04);
     verse = null;
     wordAt = responseAt = -1;
@@ -586,14 +602,15 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
 
   function readingBus() {
     if (!verse) {
-      const voices = filter(close, 'lowpass', 2400, -4);
+      const voices = filter(master, 'lowpass', 2400, -4);
+      voices.connect(gain(room, 0.13));
       voices.connect(gain(reverb, 0.32));
       verse = gain(voices, 0.53);
     }
     return verse;
   }
 
-  function word(strand, interaction, position, t = ctx.currentTime, hold = 0) {
+  function word(strand, interaction, position, t = ctx.currentTime, hold = 0, featured = false) {
     const ratio = strands.get(strand);
     if (!ratio) return;
     // The closing links are just 330 ms apart. A pointer crossing one
@@ -605,22 +622,25 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
       if (t - wordAt < 0.23) return;
       wordAt = t;
     }
-    // Keep the words behind the beat. Their own gain and gentle roll-off
-    // leave the project, growth and navigation gestures at full presence.
     const out = pan(readingBus(), position);
     const hz = root * ratio * tune();
     if (interaction) {
       bead(out, hz, t, 0.026, 0.73 * vary(0.2), 1.012);
       return;
     }
-    accent(t, 0.91);
+    accent(t, featured ? 0.64 : 0.91);
     if (strand === 'synthesis') strokes(out, t);
     else if (strand === 'hollow') machines(out, t);
     else if (strand === 'vitality') vitality(out, t);
     else {
-      spark(out, hz, t, 0.036 * vary(0.08), 0.48, 0.66);
+      // The first six accents get a brighter attack. Leave hover and the
+      // three closely spaced closing links at their original level.
+      spark(out, hz, t, (featured ? 0.075 : 0.036) * vary(0.08), featured ? 0.66 : 0.48, 0.66);
+      // Let the upper partial ring over the full action phrase. The single
+      // opening words answer each other faster, with a much shorter tail.
+      if (featured) spark(out, hz * 2, t, 0.046, hold ? 2.65 : 0.78, 0.25);
       const side = strand === 'passage' ? -0.46 : strand === 'sun' ? 0.46 : 0;
-      sustain(pan(out, side), ratio, t, hold);
+      sustain(pan(out, side), ratio, t, hold, featured);
     }
   }
 

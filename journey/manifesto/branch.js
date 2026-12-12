@@ -22,7 +22,7 @@ const DEPART_SECONDS = 3.2;
 const RETARGET_SECONDS = 2.6;
 // how long the colony's copies of the epilogue's bodies take to rise in
 const SEAT_IN_SECONDS = 3.0;
-// Let the six coloured words start to emerge before answering them.
+// Let the six coloured accents start to emerge before answering them.
 // The closing links share their colours but keep their own beats.
 const STRAND_DELAY_SECONDS = 0.3;
 // how long the page's own copy takes to arrive (keep in step with site.css
@@ -175,7 +175,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
         const suffix = endsThread ? '' : concept.suffix || '';
         if (inkWord(span, lead, [ink, suffix, endsThread ? '' : trail], `${concept.ink || word}${suffix}`))
           inkList.push({ el: span, w: beat, accent: !concept.offset && strand,
-            audioOffset: concept.role === 'organism' ? STRAND_DELAY_SECONDS : 0 });
+            featured: concept.role === 'organism' });
       } else if (destination) {
         if (i === destination.start) {
           const link = document.createElement('a');
@@ -704,14 +704,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       const elapsed = (now - run.t0) / 1000;
       while (run.next < run.words.length
         && run.words[run.next].w * WORD_STAGGER_SECONDS - run.lateness - elapsed < INK_LEAD_SECONDS) {
-        const { el, w, accent, audioOffset = 0 } = run.words[run.next++];
+        const { el, w, accent, featured = false } = run.words[run.next++];
         if (accent) {
           // Only the three story notes sustain into the brush stroke. Keep
           // their common arrival fixed when the attacks move later.
-          const beat = w * WORD_STAGGER_SECONDS + audioOffset;
+          const beat = w * WORD_STAGGER_SECONDS + (featured ? STRAND_DELAY_SECONDS : 0);
           const hold = i > 0 && i <= strokeLine
             ? Math.max(0, readingStarts[strokeLine] - readingStarts[i] + strokeBeat * WORD_STAGGER_SECONDS - beat) : 0;
-          sceneApi.soundscape?.highlight(accent, beat - run.lateness - elapsed, hold);
+          sceneApi.soundscape?.highlight(accent, beat - run.lateness - elapsed, hold, featured);
         }
         el.style.setProperty('--act', `${elapsed}s`);
         el.classList.add('is-arriving');
