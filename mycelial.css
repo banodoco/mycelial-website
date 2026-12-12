@@ -549,21 +549,17 @@ body .j-manifesto .j-manifesto-panel { translate: none; }
 }
 .manifesto-note-tooltip[hidden] { display: none; }
 
-/* Desktop retains its camera-paced CSS labels. Phone names have one
-   displayed-frame controller in rail.js; no CSS opacity transitions. */
+/* Portrait phones use the displayed-frame fade in rail.js. */
 @media (min-width: 621px), (orientation: landscape) {
-/* Purpose's child names share its arrival rather than snapping on when the
-   travel class clears. A return from a gathered child also gets a soft reveal. */
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
-  /* Start transparent while the tree is hidden, including its first mount.
-     A first visit must not fade down from the legacy opacity: 1 underneath
-     the opening branches before it can fade up like a warmed visit. */
   opacity: var(--purpose-child-label-u, 0) !important;
-  transition: opacity 1.25s cubic-bezier(.22, .6, .25, 1), color .35s ease;
+  transition: opacity 1.1s ease-in-out, color .35s ease;
 }
-.j-rail.j-rail-purpose-arriving:not(.j-rail-purpose-gathering)
+/* Follow the camera directly while the branches first open. Returning from
+   Ownership or Manifesto, the tree is already open and its label value is
+   already 1. Keep the opacity transition active as the branches separate. */
+.j-rail.j-rail-purpose-arriving.j-rail-purpose-labels-leaving:not(.j-rail-purpose-gathering)
   .j-rail-slot.j-rail-purpose-child .j-rail-name {
-  opacity: var(--purpose-child-label-u, 0) !important;
   transition: color .35s ease;
 }
 
