@@ -193,3 +193,26 @@ test('inspection and reduced motion do not imply a running countdown; releasing 
   setQuiet(false);globalEvents.get('deck-motion')();tick(1000);assert.ok(state().ringProgress>0);
   api.exit({to:2});assert.equal(state().ringProgress,null);assert.equal(state().concluded,false);
 });
+
+test('grid releases its bitmap after the exit fade, never after a newer claim',()=>{
+  const {api,field,tick}=harness(390,844);
+  const canvas=field.children.find(el=>el.className==='ff-canvas');
+  const area=()=>canvas.width*canvas.height;
+  assert.equal(area(),390*844);
+  let interrupted;
+  api.exit({to:2,defer(fn){interrupted=fn;}});
+  tick(400);
+  assert.equal(area(),390*844);
+  api.enter('rest',{direct:true});
+  interrupted();
+  assert.equal(area(),390*844);
+  api.exit({to:2});
+  tick(1100);
+  assert.equal(area(),1);
+  assert.equal(api.snapshot().named.length,60);
+  assert.equal(area(),1);
+  api.restore({to:1});
+  assert.equal(area(),390*844);
+  api.exit({to:4,direct:true});
+  assert.equal(area(),1);
+});

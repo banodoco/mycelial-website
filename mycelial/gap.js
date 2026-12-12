@@ -24,6 +24,8 @@
   // ---- Idle ---------------------------------------------------------------
   // Each logo's halo breathes on its own slow clock (CSS, paused off-slide).
   tools.forEach((el) => {
+    // Keep the tap explanation over the chart as its tool expands.
+    el.style.setProperty('--anchor', el.style.left);
     el.style.setProperty('--bp', `${(6 + rnd() * 3).toFixed(2)}s`);
     el.style.setProperty('--bd', `${(-rnd() * 9).toFixed(2)}s`);
   });
@@ -53,10 +55,18 @@
       t.style.setProperty('--ny', `${((dy / dist) * k).toFixed(2)}px`);
     });
   };
-  // Mouse hover and keyboard focus; touch goes through the tap below instead.
+  // Mobile browsers can keep :hover after a tap. Only an actual hovering
+  // pointer should expand a tool when it isn't pinned or keyboard-focused.
   tools.forEach((el) => {
-    el.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') focus(el); });
-    el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') focus(root.querySelector('.gp-dot.is-open')); });
+    el.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return;
+      el.classList.add('is-hovered');
+      focus(el);
+    });
+    el.addEventListener('pointerleave', (e) => {
+      el.classList.remove('is-hovered');
+      if (e.pointerType !== 'touch') focus(root.querySelector('.gp-dot.is-open'));
+    });
     el.addEventListener('focus', () => focus(el));
     el.addEventListener('blur', () => focus(root.querySelector('.gp-dot.is-open')));
   });
@@ -85,12 +95,7 @@
   });
   window.deckOverlay?.register({
     isOpen: () => !!root.querySelector('.is-open'),
-    contains: (target) => {
-      const item = root.querySelector('.is-open');
-      if (!item) return false;
-      const detail = item.matches('.gp-dot') ? item.querySelector('span') : item.querySelector('.gp-q');
-      return detail?.contains(target) || false;
-    },
+    contains: target => !!root.querySelector('.is-open')?.contains(target),
     close: () => {
       root.querySelectorAll('.is-open').forEach((el) => el.classList.remove('is-open'));
       focus(null);
@@ -120,17 +125,19 @@
   document.body.appendChild(sky);
   const g = sky.getContext('2d');
   let flights = [], flying = false, timers = [], forwardRaf = 0, visitCtx = null, forwardGeneration = 0;
-  // Keep the flight layer sized for reuse, and show it only during flight.
-  const near = () => slide.classList.contains('on') || !!fieldSlide?.classList.contains('on');
-  const show = (on) => { sky.style.display = on ? '' : 'none'; };
+  // The settled chart is DOM. Allocate its full-screen flight surface only
+  // while either direction is actually drawing, keeping the node for reuse.
+  const show = (on) => {
+    if (on) size();
+    sky.style.display = on ? '' : 'none';
+    if (!on && (sky.width !== 1 || sky.height !== 1)) sky.width = sky.height = 1;
+  };
   const retireForward = (keepCanvas = false) => {
     forwardGeneration++;
     if (forwardRaf) cancelAnimationFrame(forwardRaf);
     forwardRaf = 0; flying = false; flights = [];
-    g?.clearRect(0, 0, innerWidth, innerHeight);
-    if (!keepCanvas) {
-      show(false);
-    }
+    if (keepCanvas) g?.clearRect(0, 0, innerWidth, innerHeight);
+    else show(false);
   };
   const idleSoon = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 100));
   const MORPH = 0.5; // seconds from landing to the settled logo
@@ -141,7 +148,7 @@
     timers.forEach(window.deckCancelLater);
     timers = [];
     root.classList.remove('is-drawn', 'is-labelled');
-    tools.forEach((el) => { el.classList.remove('is-in', 'is-open'); el.style.removeProperty('--m'); });
+    tools.forEach((el) => { el.classList.remove('is-in', 'is-open', 'is-hovered'); el.style.removeProperty('--m'); });
     if (!keepRuns) settle();
     else if (!pack) root.classList.remove('is-away');
     empty.classList.remove('is-open');
@@ -155,10 +162,6 @@
     if (sky.height !== height) sky.height = height;
     g?.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
-  const keepSky = () => {
-    if (near()) setTimeout(() => idleSoon(() => { if (near() && !flying && !backs.length) size(); }), 1200);
-  };
-  if (near()) size();
   show(false);
   // Where each disc will be once the slide has finished rising into place.
   const lift = () => { const m = getComputedStyle(slide).transform; return m && m !== 'none' ? new DOMMatrixReadOnly(m).f : 0; };
@@ -186,7 +189,6 @@
   const enter = (lead = 0, ctx = window.deckNav) => {
     visitCtx = ctx;
     reset();
-    size();
     if (motionOff() || ctx?.rest || ctx?.direct) { root.classList.add('is-drawn', 'is-labelled'); tools.forEach((el) => el.classList.add('is-in')); entryFinish?.(ctx, 'completed'); return; }
     const dy = lift();
     tools.forEach((el, i) => {
@@ -206,7 +208,6 @@
     reset();
     const snap = field && field.snapshot ? field.snapshot() : null;
     if (!snap || motionOff()) { enter(0, ctx); return; }
-    size();
     const dy = lift();
     const sources = snap.named.slice().sort((a, b) => b.p - a.p);
     const spare = snap.dust.slice();
@@ -412,7 +413,7 @@
       c.removeAttribute('type');
       c.setAttribute('tabindex', '-1');
       c.classList.add('is-in');
-      c.classList.remove('is-open');
+      c.classList.remove('is-open', 'is-hovered');
       c.style.left = `${m.x.toFixed(1)}px`;
       c.style.top = `${m.y.toFixed(1)}px`;
       ['--nx', '--ny', '--m'].forEach((v) => c.style.removeProperty(v));
@@ -520,7 +521,6 @@
       departRaf = 0;
       if (signal?.aborted || !ctx?.isTransitionCurrent?.() || slide.classList.contains('on') || !fieldSlide.classList.contains('on')) return;
       const snap = field.snapshot();
-      size();
       const targets = snap.named.slice().sort((a, b) => b.p - a.p), spare = snap.dust.slice();
       const curve = (x0, y0, x1, y1) => {
         const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, d = Math.hypot(x1 - x0, y1 - y0);
@@ -622,9 +622,6 @@
     });
     waiting.observe(html, { attributes: true, attributeFilter: ['class'] });
   };
-  const keep = new MutationObserver(keepSky);
-  keep.observe(slide, { attributes: true, attributeFilter: ['class'] });
-  if (fieldSlide) keep.observe(fieldSlide, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('deck-motion', () => { if (motionOff() && slide.classList.contains('on')) enter(0, visitCtx); });
   const sceneRestore = (ctx) => {
     if (backs.length || backRaf || departRaf) endDepart();
@@ -642,7 +639,7 @@
     return true;
   };
   const sceneResize = (ctx) => {
-    if (near()) size();
+    if (flying || backs.length) size();
     return ctx.to !== 2 || (sky.width > 0 && sky.height > 0);
   };
   // ---- Preparing ahead ----------------------------------------------------

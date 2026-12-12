@@ -375,11 +375,11 @@
     const lift = line([[lens.bot.x, lens.bot.y], ...bez(lens.bot, { x: lens.bot.x + 6 * k, y: lens.bot.y - LH * 0.5 * k }, { x: E.x - 30 * k, y: E.y + 40 * k }, E, 16).slice(1)]);
     return join(line([[x.x, x.y], [x.node.x, x.node.y]]), rev(x.h), line(arc), lift);
   };
-  const use = (x) => {
+  const use = (x, interactive = false) => {
     if (!x) { const all = sides.flatMap((o) => o.slots.filter(isFull)); x = all[Math.floor(Math.random() * all.length)]; }
     if (!x || pulses.length > 1) return;
     x.flash = 1;
-    pulses.push({ h: homeOf(x), t0: ta });
+    pulses.push({ h: homeOf(x), t0: ta, interactive });
   };
 
   const advance = (dt, ctx = entryCtx) => {
@@ -716,11 +716,17 @@
   };
 
   // ---- Coming and going -----------------------------------------------------------
+  let ambientFrame = -1;
   const frameLoop = (id, ctx) => {
-    const tick = () => {
+    const tick = (timestamp) => {
       frameRaf = 0;
       if (id !== loop || !running || !ctx?.isCurrent?.()) return;
       frameRaf = requestAnimationFrame(tick);
+      // Sample ambient motion at 30 Hz on the display clock. Leave the deck
+      // clock untouched so the next paint includes the entire elapsed time.
+      const frame = Math.floor(timestamp * 30 / 1000);
+      if (ctx.terminal && frame === ambientFrame && !pulses.some(p => p.interactive)) return;
+      ambientFrame = frame;
       const now = window.deckNow?.() ?? performance.now();
       const dt = Math.max(0, (now - (last || now)) / 1000);
       last = now;
@@ -788,7 +794,14 @@
     hot = pinned = null;
     card.classList.remove('is-on');
     slide.style.cursor = '';
-    if (g) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
+    // The departure fade has finished. The next entry restores the buffer
+    // in layout() before drawing, keeping the canvas element in place.
+    if (!slide.classList.contains('on')) {
+      canvas.width = canvas.height = 1;
+    } else if (g) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+    }
     canvas.style.opacity = '';
   };
   // Everything grown at once: for reduced motion, and after a resize.
@@ -1003,6 +1016,7 @@
     return best;
   };
   const show = () => {
+    ambientFrame = -1; // Hover and tap highlights paint on the very next frame.
     const x = pinned || hot;
     card.classList.toggle('is-on', !!x);
     slide.style.cursor = hot ? 'pointer' : '';
@@ -1030,7 +1044,7 @@
     const x = pick(p, touched ? 22 : 4);
     if (x) { e.stopPropagation(); pinned = pinned === x ? null : x; show(); return; }
     const inRings = rings.some((r) => Math.hypot(p.x - r.c.x, p.y - r.c.y) < RR * k);
-    if (inRings) { e.stopPropagation(); if (!still && ta > T.end) use(); return; }
+    if (inRings) { e.stopPropagation(); if (!still && ta > T.end) use(null, true); return; }
     if (pinned) { e.stopPropagation(); pinned = null; show(); }
   });
 

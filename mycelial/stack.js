@@ -328,7 +328,7 @@
     const h1 = slide.querySelector('h1').getBoundingClientRect();
     const ch = cards.map((c) => c.offsetHeight);
     const flagW = Math.max(...flags.map((f) => f.offsetWidth));
-    const flagPitch = view.mobile ? flags[0].offsetHeight + 2 : 0;
+    const flagPitch = view.mobile || low ? flags[0].offsetHeight + 2 : 0;
     const slotH = view.mobile ? Math.max(...ch) : 0;
     const naturalSlotT = view.mobile ? H - 70 - slotH : h1.bottom + 12;
     const slotT = view.mobile ? Math.max(naturalSlotT, h1.bottom + Math.max(144, flags.length * flagPitch + 8)) : naturalSlotT;
@@ -342,7 +342,7 @@
     root.style.setProperty('--st-card-left', `${slotL.toFixed(1)}px`);
     root.style.setProperty('--st-card-width', `${cw0}px`);
     const Rg = view.mobile ? { l: 16, r: W - 16, t: h1.bottom + 12, b: slotT - 12 }
-      : low ? { l: h1.right + 20, r: W - 12 - CARDW_L + 6, t: 14, b: H - 76 }
+      : low ? { l: h1.right + 20, r: W - 12 - Math.min(CARDW_L - 6, Math.max(flagW, W * .28)), t: 14, b: H - 76 }
       : snug ? { l: h1.right + 24, r: W - 24 - CARDW_S + 6, t: 22, b: H - 66 } : { l: h1.right + 28, r: W - 48 - CARDW + 6, t: 22, b: H - 66 };
     const box = { l: right ? Math.min(...cw.map((c) => Math.min(c.fl.x, c.nl.x))) - 12 : callXw, r: right ? callXw : Math.max(...cw.map((c) => Math.max(c.fr.x, c.nr.x))) + 12,
       t: Math.min(...cw.map((c) => Math.min(c.fl.y, c.fr.y))) - HEADROOM, b: Math.max(cw[4].nl.y, cw[4].nr.y) + ROOTS };
@@ -381,9 +381,12 @@
     // Separate overlapping buttons within the space above the card, and
     // keep the guide's endpoints on the newly positioned leaders.
     const baseY = corners.map((c) => c[E.m].y);
-    if (view.mobile) {
+    if (view.mobile || low) {
+      // Landscape cards float over the flags. Keep the buttons apart even
+      // when the stack itself is shorter than five rows of type.
+      const limit = view.mobile ? slotT - 4 : Rg.b;
       for (let i = 1; i < baseY.length; i++) baseY[i] = Math.max(baseY[i], baseY[i - 1] + flagPitch);
-      baseY[baseY.length - 1] = Math.min(baseY.at(-1), slotT - 4 - flagPitch / 2);
+      baseY[baseY.length - 1] = Math.min(baseY.at(-1), limit - flagPitch / 2);
       for (let i = baseY.length - 2; i >= 0; i--) baseY[i] = Math.min(baseY[i], baseY[i + 1] - flagPitch);
     }
     const A = baseY.map((y) => [callX - 3 * out, y]), Ed = corners.map((c) => [c[E.m].x + 8 * k * out, c[E.m].y]);
@@ -1346,12 +1349,22 @@
   const avatar = planes[3].querySelector('.st-avatar img');
   // Where she has grown to by the end of the gathering: her upright place, grown about its middle toward her size in
   // slide 7's lens (its cell). It carries her place at rest (small), which the gathering grows her from.
-  const meet = (small) => {
+  const meet = (small, copy = []) => {
     if (!small?.width) return small;
-    const cell = window.AstridPays?.core?.()?.cell || 4 * small.c;
-    const f = lerp(small.c, Math.max(small.c, cell), GATHER.meet) / small.c, cx = small.left + small.width / 2, cy = small.top + small.height / 2;
+    const core = window.AstridPays?.core?.(), cell = core?.cell || 4 * small.c;
+    const f = lerp(small.c, Math.max(small.c, cell), GATHER.meet) / small.c;
     const width = small.width * f, height = small.height * f;
-    return { quad: small.quad, left: cx - width / 2, top: cy - height / 2, width, height, c: small.c * f, small };
+    let cx = small.left + small.width / 2, cy = small.top + small.height / 2;
+    // On short phones the stack centre can sit on the next heading. Gather
+    // just beyond it so the whole flight, including the glow, stays clear.
+    const pad = 17 * Math.max(small.c, cell);
+    const shifted = !!core && copy.some((r) => cx + pad > r.left && cx - pad < r.right && cy + pad > r.top && cy - pad < r.bottom);
+    if (shifted) {
+      const top = Math.min(...copy.map((r) => r.top)), right = Math.max(...copy.map((r) => r.right));
+      if (core.y < top) cy = Math.max(core.y, top - pad - 12);
+      else cx = Math.min(core.x, right + pad + 12);
+    }
+    return { quad: small.quad, left: cx - width / 2, top: cy - height / 2, width, height, c: small.c * f, small, shifted };
   };
   const flightGeometry = () => {
     let x = 0, y = 0, el = avatar;
@@ -1469,8 +1482,9 @@
       activeCtx = ctx;
       stop(ctx, true);
       ctx.present(slide, 'dt-rewind dt-over');
-      const rect = meet(flightGeometry()), flight = holdStackFlight(ctx, rect);
+      const rect = meet(flightGeometry(), ctx.copyRects()), flight = holdStackFlight(ctx, rect);
       if (!flight) return undefined;
+      let clearHeading = rect.shifted && ctx.holdText(null, GATHER.s * 1000 + 300);
       const copy = flight.copy;
       flight.stand(0);
       let finish, notifyCollapse, frame = 0, started = null, smallFrame = false;
@@ -1480,7 +1494,7 @@
       collapseSource = { ctx, rect, copy, flight, completed: collapsed, settle };
       const stepCollapse = () => {
         if (!current(ctx)) return;
-        let q = 1;
+        let q;
         try {
           if (started === null) started = now();
           const elapsed = now() - started;
@@ -1489,6 +1503,7 @@
           if (q === 1 && !smallFrame) q = GATHER.shrink[1];
           flight.draw(q); copy.style.visibility = 'visible'; // she stays until slide 7 has painted her
         } catch (error) { reportFault('gather', error, ctx); q = 1; } // the turn goes on to slide 7 all the same
+        if (clearHeading && q >= GATHER.close) { clearHeading(); clearHeading = null; }
         if (q < 1) {
           if (q >= GATHER.shrink[1] - 1e-9) smallFrame = true;
           frame = requestAnimationFrame(stepCollapse);

@@ -182,11 +182,16 @@
     // F's field is centred in the free space between the headline and the legend.
     mid = t && t.height && l.height ? (t.bottom + l.top) / 2 - s.top : h * 0.68;
   };
-  const resize = () => {
+  // Filament draws slide 2. The old starfield only paints the return flight
+  // into slide 1, or serves as the fallback when Filament is unavailable.
+  const parkDust = () => {
+    if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1;
+  };
+  const resize = (paintDust = !window.FilamentField) => {
     const nextW = stage.clientWidth, nextH = stage.clientHeight;
     const nextDpr = Math.min(2, devicePixelRatio || 1);
     const pixelW = Math.round(nextW * nextDpr), pixelH = Math.round(nextH * nextDpr);
-    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+    if (paintDust) {
       if (canvas.width !== pixelW) canvas.width = pixelW;
       if (canvas.height !== pixelH) canvas.height = pixelH;
     }
@@ -301,7 +306,10 @@
   const frame = (now, visitCtx = entryCtx) => {
     frameRaf = 0;
     if (!running || visitCtx !== entryCtx || !visitCtx?.isCurrent?.()) return;
-    if (!motionOff()) frameRaf = requestAnimationFrame((t) => frame(t, visitCtx));
+    // Keep the entry clock for its original duration. Once the grid is in
+    // charge, no hidden canvas or legacy label needs a parallel render loop.
+    const gridOnly = window.FilamentField && !rewind;
+    if (!motionOff() && (!gridOnly || entryFinish)) frameRaf = requestAnimationFrame((t) => frame(t, visitCtx));
     const clockNow = window.deckNow?.() ?? now;
     const elapsed = Math.max(0, (clockNow - (last || clockNow)) / 1000);
     const dt = Math.min(0.05, elapsed); // capped integration for camera and motes
@@ -329,6 +337,7 @@
     roll += dt * 0.025 * speed;
     // Arrival readiness only: the pointer never changes camera coordinates.
     settled = Math.min(1, settled + dt / 2.5);
+    if (gridOnly) return;
     const highlightsAllowed = slide.classList.contains('on') && !rewind;
     // Labels and hovering stay in the lower screen, clear of the headline.
     const low = below();
@@ -559,7 +568,7 @@
     motes = tileMotes(base);
     // The same sampled artwork pixels become the entrance material of the
     // filament field instead of flying out into the old perspective starfield.
-    // The original motes stay available for the slide 2 -> 1 reversal.
+    // The reverse samples the collage again at its current position.
     const fieldBox=root.getBoundingClientRect();
     const stride=Math.max(1,Math.ceil(motes.length/1350));
     root.filamentArtwork=motes.filter((m,i)=>i%stride===0).map((m,i)=>({
@@ -567,6 +576,7 @@
       color:m.inks[0],size:Math.min(5,Math.max(1.1,m.cw*.65)),delay:m.delay,
     }));
     root.filamentSuppressMotes=!!window.FilamentField;
+    if (root.filamentSuppressMotes) motes = [];
   };
   // A mote leaves the picture in its own colour and arrives in the field as a star of the same hue, lighter and softer
   // like the field's own kinds, so a dark film still comes apart into light rather than into the black.
@@ -728,7 +738,7 @@
     collageSlide.classList.add('vc-dissolve'); // the collage holds still, hidden, at full size
     ctx.present(collageSlide, 'dt-return dt-await');
     ctx.present(slide, 'dt-rewind');
-    resize();
+    resize(true);
     const k0 = shift.k ?? (shift.age < 0 ? 1 : (1 + shift.age * 1.8 + (shift.age * 1.8) ** 2 / 2) * Math.exp(-shift.age * 1.8));
     const base = stage.getBoundingClientRect(), mid = middle(base);
     shift = { x: 0, y: 0, k: 0 };
@@ -766,6 +776,7 @@
     motes = [];
     shift = { x: 0, y: 0, age: 9 };
     stop();
+    if (window.FilamentField) parkDust();
     reverseFinish?.(r.ctx, 'completed');
   };
 
@@ -843,8 +854,8 @@
   };
   const sceneRestore = (ctx) => {
     if (rewind) endRewind();
-    if (ctx.to !== 1) return true;
     window.FilamentField?.restore(ctx);
+    if (ctx.to !== 1) return true;
     if (motes.length || slide.classList.contains('sf-arrive')) {
       motes = []; glide = 0; boost = 0; since = 9; settled = 1;
       shift = { x: 0, y: 0, age: 9 };
@@ -927,7 +938,7 @@
     close: clearFront,
   });
 
-  resize();
+  parkDust();
   fontHandler = null;
   if (slide.classList.contains('on')) start(!window.deckNav?.rest, window.deckNav);
 })();
@@ -1044,7 +1055,9 @@
     const b=rect();if(b.width<1||b.height<1)return false;
     w=b.width;h=b.height;dpr=Math.min(2,devicePixelRatio||1);
     const bw=Math.round(w*dpr),bh=Math.round(h*dpr);
-    if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;
+    if(mode!=='inactive'){
+      if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;
+    }
     const heading=slide.querySelector('.split h1')?.getBoundingClientRect();
     const footer=slide.querySelector('.ff-conclusion')?.getBoundingClientRect();
     const narrow=w<760,short=h<510;
@@ -1180,17 +1193,22 @@
   const ringRadius=()=>w<760?8.5:10;
   function draw(){
     if(!w||!h||!geom.length)return;
-    g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
     root.classList.toggle('ff-active',mode!=='inactive');
     const rest=mode==='rest',entry=mode==='enter-collage'||mode==='enter-gap';
     const t=Math.max(0,(now()-start)/1000);
     const fade=entry?ease(clamp((t-.25)/1.55)):mode.startsWith('exit')?1-ease(clamp(t/.95)):rest?1:0;
     if(oldCanvas)oldCanvas.style.opacity=mode==='exit-collage'?String(1-fade):mode==='inactive'?'1':'0';
     hits.classList.toggle('is-ready',rest&&owned());
-    if(mode==='inactive')return;
+    if(mode==='inactive'){
+      // The grid snapshot uses geom, so releasing pixels after the departure
+      // fade cannot affect a pending chart flight or its reversal.
+      if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1;
+      return;
+    }
+    g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
     const {r:active,s:selected}=pick(),small=w<760;
     g.textAlign='center';g.textBaseline='middle';
-    g.font=(small?(w<420?9:10):11)+'px "DM Sans",Arial,sans-serif';
+    g.font=(small&&w<360?10:11)+'px "DM Sans",Arial,sans-serif';
     stages.forEach((name,s)=>{
       const x=node(0,s).x;
       g.fillStyle=alpha('#d6ba90',fade*.9);
@@ -1200,7 +1218,7 @@
     geom.forEach((nodes,r)=>{
       const isActive=r===active,opacity=inspection&&!isActive?.53:1;
       g.textAlign='left';
-      g.font=(small?10:14)+'px "EB Garamond",Georgia,serif';
+      g.font=(small?12:14)+'px "EB Garamond",Georgia,serif';
       g.fillStyle=alpha(isActive?'#efe6d6':'#b8a98f',fade*(isActive?.95:.68));
       g.fillText(small?String(r+1).padStart(2,'0'):journeys[r][0],w*(small?.025:.09),nodes[0].y);
       for(let s=0;s<S;s++){
@@ -1261,6 +1279,8 @@
     dot(p,r,c,.98,true);
   }
   function arrive(newRow=false){
+    if(artwork.length)artwork=[];
+    if(sources.length)sources=[];
     phase=newRow?'born':'hold';age=0;seen[row]=Math.max(seen[row],step);
     show(row,step);
     if(step===S-1)root.dispatchEvent(new CustomEvent('filament-create',{detail:{strand:row,capability:journeys[row][1]}}));
@@ -1295,6 +1315,7 @@
     stop();visit=ctx;mode=still()||ctx?.rest||ctx?.direct?'rest':m;
     start=last=now();row=step=age=0;phase='hold';seen=Array(N).fill(-1);inspection=null;pinned=false;hide();conclusionAge=0;revealConclusion(!!still());
     artwork=m==='enter-collage'&&Array.isArray(root.filamentArtwork)?root.filamentArtwork:[];
+    root.filamentArtwork=[];
     sources=[];
     if(m==='enter-collage'&&!artwork.length&&originalSnapshot){
       const b=rect(),snap=originalSnapshot();
@@ -1311,7 +1332,7 @@
       if(visit!==ctx||!mode.startsWith('exit'))return;
       stop();mode='inactive';draw();
     });
-    start=last=now();artwork=[];draw();wake();
+    start=last=now();artwork=[];sources=[];draw();wake();
   }
   function restore(ctx){
     if(ctx?.to!==1){stop();mode='inactive';hide();revealConclusion(false);draw();return;}
@@ -1330,16 +1351,17 @@
     return{named,dust};
   }
   root.snapshot=snapshot; // Preserve slide 3's material-into-chart contract.
-  const observer=new ResizeObserver(()=>{layout();wake();});observer.observe(root);
+  const relayout=()=>{if(mode!=='inactive'){layout();wake();}};
+  const observer=new ResizeObserver(relayout);observer.observe(root);
   const heading=slide.querySelector('.split h1');if(heading)observer.observe(heading);
   const footer=slide.querySelector('.ff-conclusion');if(footer)observer.observe(footer);
-  document.fonts?.addEventListener?.('loadingdone',()=>{layout();wake();});
+  document.fonts?.addEventListener?.('loadingdone',relayout);
   addEventListener('deck-motion',()=>{if(!owned())return;stop();if(mode!=='rest'){mode='rest';arrive();}if(still()){revealConclusion(true);if(phase!=='hold'){phase='hold';age=0;show(row,step);}}draw();wake();});
-  addEventListener('deck-overview',()=>{if(overview())stop();else if(owned())wake();});
+  addEventListener('deck-overview',()=>{if(overview())stop();else wake();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else wake();});
   window.FilamentField={enter:begin,exit:leave,restore,snapshot,layoutMetrics:()=>({...flow}),ready:()=>mode!=='inactive',
     // Read-only evidence for exact checkpoint and animation ownership tests.
     state:()=>({mode,row,step,phase,age,concluded,conclusionAge,ringProgress:ringProgress(),noteAnchor:noteAnchor&&{...noteAnchor},inspection:inspection&&{...inspection},pinned,shown:shown&&{...shown},seen:[...seen],ends:journeys.map((_,r)=>end(r))})};
-  layout();
+  canvas.width=canvas.height=1;
   if(slide.classList.contains('on'))begin('rest',window.deckNav||{rest:true,direct:true});
 })();

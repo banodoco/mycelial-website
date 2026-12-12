@@ -13,7 +13,7 @@ async function settled(n) {
     const r = h?.getBoundingClientRect(), st = h && getComputedStyle(h);
     const flight = document.querySelector('.gp-flight');
     return { failed:s.dataset.deckFailed, heading: h?.textContent.trim(), visible:!!r?.width && !!r?.height && st.visibility === 'visible' && Number(st.opacity)>0,
-      tiles: s.querySelectorAll('.vc-tile').length, field: !!s.querySelector('.sf-stage canvas'),
+      tiles: s.querySelectorAll('.vc-tile').length, field: !!s.querySelector('.ff-canvas'),
       tools: s.querySelectorAll('.gp-dot.is-in').length, chart: !!s.querySelector('.is-drawn.is-labelled'),
       flight: flight && getComputedStyle(flight).display, dissolve: !!document.querySelector('.vc-dissolve,.sf-arrive'),
       hidden: !!s.querySelector('.dt-copy-hidden'), width: innerWidth, height: innerHeight };
@@ -37,9 +37,9 @@ try {
   await page.setViewportSize({width:980,height:660}); await wait(500); assert.equal(await page.locator('.gp-dot.is-open').count(),wasOpen);
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-gap.png'});
   await go(2); await settled(2); await wait(350);
-  const pixels1 = await page.locator('.slide.on .sf-stage canvas').evaluate(c => c.toDataURL());
+  const pixels1 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
   await wait(500);
-  const pixels2 = await page.locator('.slide.on .sf-stage canvas').evaluate(c => c.toDataURL());
+  const pixels2 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
   assert.notEqual(pixels1, pixels2, 'field ambient animation must continue');
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-scatter.png'});
   await go(1); await settled(1);

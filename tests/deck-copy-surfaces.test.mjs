@@ -214,7 +214,7 @@ test('copy starts with the handoff and keeps its authored reveal lengths',()=>{
     assert.equal(revealStart(back,320,false),index>=8?0:320);
     assert.equal(unwindFor(back),length*1.6);
   }
-  for(const [from,extra] of [1500,0,1000,500,500,2000,1300,0,0,0].entries()){
+  for(const [from,extra] of [1500,0,1000,500,500,0,1300,0,0,0].entries()){
     const forward={dir:1,from,to:from+1};
     assert.ok(revealStart(forward,320,from===9)<=GATHER);
     assert.equal(copyExtra(forward),extra);
@@ -229,4 +229,46 @@ test('renderer, coordinates and final grouping remain the restored version',()=>
   assert.equal(hash(section('  const textOf =','  const place = (p)')),'09188a673d65a59b6fb7c657a56f9ce2a61619b5be9a18746a749649811dcba0');
   assert.match(source,/const GATHER = 400;/);assert.match(source,/const SOFT = 150;/);
   assert.match(source,/const x = at\.x - b\.left, y = at\.y - b\.top;/);
+});
+test('wheel fades only stray dots over its copy early and still waits for traveling art',()=>{
+  const wheel=readFileSync(new URL('../mycelial/flywheel.js',import.meta.url),'utf8');
+  const code=(a,b)=>wheel.slice(wheel.indexOf(a),wheel.indexOf(b,wheel.indexOf(a)));
+  const near={x:15,y:15,r:1,d:0.1,swing:0},away={...near,x:75};
+  const hand={core:{x:50,y:50,w:4,h:5},dots:[near,away]};
+  const context={hand,k:1,HAND_END:2.6,cur:{lens:[50,50,4,5]},target:()=>[15,15]};
+  vm.runInNewContext([
+    code('  const clamp =','  const THREAD ='),
+    code('  const handDot =','  const draw ='),
+    code('  const intersects =','  const releaseText ='),
+    code('  const handCrossings =','  const frame ='),
+    'this.api={handCrossings,handDot};'
+  ].join('\n'),context);
+  const {handCrossings,handDot}=context.api;
+  const text=[{left:10,right:20,top:10,bottom:20}];
+  const {last}=handCrossings(text,true);
+  assert.ok(last<0.3);
+  assert.ok(handDot(near,0).a>0);
+  assert.equal(handDot(near,last).a,0);
+  assert.ok(handDot(away,last).a>0);
+  assert.equal(handCrossings(text).first,0);
+  hand.dots=[{...away,tgt:{}}];
+  assert.ok(handCrossings(text,true).last>1);
+  hand.dots=[];
+  hand.core.x=hand.core.y=15;
+  assert.ok(handCrossings(text,true).last>last);
+});
+test('a short phone gathers the stack away from incoming words without moving its return endpoint',()=>{
+  const stack=readFileSync(new URL('../mycelial/stack.js',import.meta.url),'utf8');
+  const core={x:160,y:140,cell:1};
+  const context={window:{AstridPays:{core:()=>core}},GATHER:{meet:0.5},lerp:(x,y,f)=>x+(y-x)*f};
+  vm.runInNewContext(stack.slice(stack.indexOf('  const meet ='),stack.indexOf('  const flightGeometry ='))+'this.meet=meet;',context);
+  const avatar={left:148.5,top:260,width:23,height:20,c:1};
+  const text=[{left:32,top:264,right:288,bottom:484}];
+  const portrait=context.meet(avatar,text);
+  assert.ok(portrait.top+portrait.height/2+17<text[0].top);
+  assert.equal(context.meet(avatar).top,avatar.top);
+  assert.equal(context.meet({...avatar,top:200},text).shifted,false);
+  Object.assign(core,{x:408,y:128,cell:2});
+  const landscape=context.meet({...avatar,left:258.5,top:120},[{left:40,top:13,right:280,bottom:243}]);
+  assert.ok(landscape.left+landscape.width/2-34>280);
 });

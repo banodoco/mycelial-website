@@ -74,7 +74,8 @@
     [0.92, 0.93], [0.45, 0.6], [0.3, 0.355], [0.37, 0.92], [0.65, 0.03], [0.97, 0.6], [0.79, 0.44]];
   // When each fires (s): the first four inside four seconds, then one every 1.2 s for as long as the slide is on.
   const LAUNCH = [0.5, 1.3, 2.05, 2.75, 3.9, 5.0, 6.1, 7.2, 8.3, 9.5, 10.7, 11.9, 13.1, 14.3, 15.5];
-  const launchAt = (n) => (n < LAUNCH.length ? LAUNCH[n] : LAUNCH[LAUNCH.length - 1] + (n - LAUNCH.length + 1) * 1.2);
+  const INTERVAL = 1.2;
+  const launchAt = (n) => (n < LAUNCH.length ? LAUNCH[n] : LAUNCH.at(-1) + (n - LAUNCH.length + 1) * INTERVAL);
   // People who could be reached once app n has landed: rounded, rising to billions, then easing towards the world's
   // connected population. A vision, not a count.
   const REACH = [2e6, 5e6, 10e6, 20e6, 35e6, 60e6, 100e6, 150e6, 230e6, 350e6, 500e6, 750e6, 1.1e9, 1.5e9, 2e9];
@@ -149,7 +150,7 @@
   let seed = 1;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   let core = null, field = null, apps = [], appBase = 0, dots = [], countBox = null, textBox = null, coreBox = null, lim = null, S = null, labelH = 20;
-  let grid = new Map(), sp = 6, widths = new Map(); // widths: each name's measured width at the current size
+  let grid = new Map(), sp = 6, labelFont = '', widths = new Map(); // widths: each name's measured width at the current size
 
   const put = (el, x, y, ax, ay, size) => {
     if (size) el.style.fontSize = `${size.toFixed(1)}px`;
@@ -218,6 +219,8 @@
   const makeApp = (n) => {
     const niche = NICHES[n % NICHES.length], name = niche.names[Math.floor(n / NICHES.length) % niche.names.length];
     const reg = regionOf(n), r = (small ? 9 : 13) * k;
+    const L = launchAt(n);
+    const neighbors = apps.slice(-POOL).filter(a => a.T + HOLD + 1 > L);
     let x, y;
     if (n < FIRST.length) {
       x = lerp(field.x0, field.x1, FIRST[n][0]); y = lerp(field.y0, field.y1, FIRST[n][1]);
@@ -229,6 +232,7 @@
       for (let c = 0; c < 26; c++) {
         const px = lerp(cx0, cx1, rnd()), py = lerp(cy0, cy1, rnd());
         if (hit(textBox, px, py, (small ? 24 : 64) * k) || hit(countBox, px, py, (small ? 24 : 56) * k) || hit(coreBox, px, py, (small ? 24 : 60) * k)) continue;
+        if (neighbors.some(a => a.box && hit(a.box, px, py, r + 3))) continue;
         let dmin = Infinity;
         for (let j = Math.max(appBase, n - 24); j < n; j++) {
           const prior = apps[j - appBase];
@@ -242,19 +246,28 @@
     const dx = x - S.x, dy = y - S.y;
     const thread = line(bez(S, { x: S.x + dx * 0.42, y: S.y + dy * 0.04 }, { x: x - dx * 0.4, y }, { x: x - r, y }, 44));
     thread.total = Math.max(thread.total, 1);
-    const L = launchAt(n), F = clamp(0.82 + Math.hypot(dx, dy) / Math.max(W, 900) * 0.45, 0.9, 1.25);
+    const F = clamp(0.82 + Math.hypot(dx, dy) / Math.max(W, 900) * 0.45, 0.9, 1.25);
     const R = (small ? 28 + rnd() * 6 : n < FIRST.length ? 46 + 2.2 * n : 46 + rnd() * 24) * k;
-    // Its name: right of the glyph, else below, above, or left; on screen and clear of the text and the counter.
-    if (!widths.has(name)) { measure.textContent = name; widths.set(name, measure.offsetWidth); }
+    // Direct entries may need dozens of launches in a single frame. A DOM
+    // write and offsetWidth read per launch would force as many page layouts.
+    if (!widths.has(name)) {
+      // The drawing context can reset between launches after a surface loss.
+      g.font = labelFont;
+      widths.set(name, Math.ceil(g.measureText(name).width));
+    }
     const w = widths.get(name), h = labelH, gap = 7 * k;
-    const cands = [
-      { l: x + r + gap, t: y - h / 2 }, { l: x - w / 2, t: y + r + 3 * k }, { l: x - w / 2, t: y - r - 3 * k - h }, { l: x - r - gap - w, t: y - h / 2 },
-    ].map((c) => ({ ...c, r: c.l + w, b: c.t + h }));
-    const ok = (c) => c.l > 10 && c.r < W - (small ? 10 : 30 * k) && c.t > 8 && c.b < H - (small ? 96 : 84 * k)
-      && !overlap(c, textBox, 10 * k) && !overlap(c, countBox, 10 * k) && !overlap(c, coreBox, 10 * k);
-    let box = small ? cands[1] : cands.find(ok) || cands[1];
-    if (small || !ok(box)) { const sh = clamp(box.l, 10, W - 10 - w) - box.l; box = { ...box, l: box.l + sh, r: box.r + sh }; }
-    const app = { i: n, name, glyph: niche.glyph, x, y, r, R, thread, L, F, T: L + F, box, off: { x: box.l - x, y: box.t - y }, w, h };
+    const right = [x + r + gap, y - h / 2], left = [x - r - gap - w, y - h / 2];
+    const below = [x - w / 2, y + r + 3 * k], above = [x - w / 2, y - r - 3 * k - h];
+    // Reserve each name until it fades. Leave the icon on its own if all
+    // four placements would cover the copy, another name or an active icon.
+    const candidates = small ? [below, above, right, left] : [right, below, above, left];
+    const box = candidates.map(([x0, t]) => {
+      const l = clamp(x0, 11, W - 11 - w);
+      return { l, t, r: l + w, b: t + h };
+    }).find(c => c.l > 10 && c.r < W - (small ? 10 : 30 * k) && c.t > 8 && c.b < H - (small ? 96 : 84 * k)
+      && !overlap(c, textBox, 10 * k) && !overlap(c, countBox, 10 * k) && !overlap(c, coreBox, 10 * k)
+      && !hit(c, x, y, r) && !neighbors.some(a => (a.box && overlap(c, a.box, 4)) || hit(c, a.x, a.y, a.r + 2)));
+    const app = { i: n, name, glyph: niche.glyph, x, y, r, R, thread, L, F, T: L + F, box, off: box && { x: box.l - x, y: box.t - y }, w, h };
     // Its community: the people already near light up as a ripple spreads (those lit long ago light again), and
     // new people join while there is room.
     const light = (d) => app.T + 0.12 + 0.9 * clamp(d / R);
@@ -286,7 +299,18 @@
       (px, py) => apps.some((a) => a.i > n - 4 && Math.hypot((px - a.x) / 1.25, (py - a.y) / 0.9) < a.R * 1.1), far);
     return app;
   };
-  const ensure = (t) => { if (!core) return; while (launchAt(appBase + apps.length) <= t + 0.05) makeApp(appBase + apps.length); };
+  const ensure = (t) => {
+    if (!core) return;
+    // A resize or a long suspension can invalidate minutes of history.
+    // Rebuild only the visible window, retaining absolute numbering and reach.
+    const due = t + 0.05;
+    const latest = LAUNCH.length - 1 + Math.floor((due - LAUNCH.at(-1)) / INTERVAL);
+    if (latest >= appBase + apps.length + WINDOW) {
+      apps = [];
+      appBase = latest - WINDOW + 1;
+    }
+    while (launchAt(appBase + apps.length) <= due) makeApp(appBase + apps.length);
+  };
 
   const layout = () => {
     const b = root.getBoundingClientRect();
@@ -316,6 +340,8 @@
     measure.textContent = 'Ag';
     const ch = count.offsetHeight, lh = coreLabel.offsetHeight;
     labelH = measure.offsetHeight;
+    const type = getComputedStyle(measure);
+    labelFont = `${type.fontStyle} ${type.fontWeight} ${type.fontSize} ${type.fontFamily}`;
     if (!small) {
       // Astrid's column: its name, the lens, then the counter, in the space above the text, so the left side reads
       // lens, counter, words. On a phone on its side there is no room for the counter under her: it sits at the foot on
@@ -331,7 +357,7 @@
     } else {
       const bottom = H - 100; // clear of the deck's footer (name, progress, titles)
       const h = clamp((H - textBox.b) * 0.2, 86, 120);
-      core = { x: 16 + h * 0.31 + 4, y: textBox.b + (bottom - ch - 30 - textBox.b) * 0.45, w: h * 0.62, h };
+      core = { x: 16 + h * 0.31 + 4, y: Math.max(textBox.b + lh + 18 + h / 2, textBox.b + (bottom - ch - 30 - textBox.b) * 0.45), w: h * 0.62, h };
       countBox = put(count, W / 2, bottom - ch, 0.5, 0);
       field = { x0: core.x + core.w / 2 + 40, x1: W - 44, y0: textBox.b + 50, y1: countBox.t - 50 };
     }
@@ -496,10 +522,12 @@
   // A name shows as its app lands (fading in over the last of the flight) and fades a moment later.
   const labelAt = (a) => {
     const u = c01(a.L, a.F);
-    if (u <= 0 || tc > a.T + HOLD + 1) return null;
+    if (!a.box || u <= 0 || tc > a.T + HOLD + 1) return null;
     let x = a.box.l, y = a.box.t;
-    if (u < 1) { const p = at(a.thread, a.thread.total * fly(u)); x = p.x + a.r * fly(u) + a.off.x; y = p.y + a.off.y; }
-    const o = smooth(clamp((u - 0.55) / 0.4)) * smooth(clamp((x - (S.x + 14 * k)) / (70 * k))) * (1 - smooth(c01(a.T + HOLD, 0.9)));
+    const fixed = small || H <= 500;
+    if (u < 1 && !fixed) { const p = at(a.thread, a.thread.total * fly(u)); x = p.x + a.r * fly(u) + a.off.x; y = p.y + a.off.y; }
+    const clearOfLens = fixed ? 1 : smooth(clamp((x - (S.x + 14 * k)) / (70 * k)));
+    const o = smooth(clamp((u - 0.55) / 0.4)) * clearOfLens * (1 - smooth(c01(a.T + HOLD, 0.9)));
     return o > 0.004 ? { x, y, o } : null;
   };
 
@@ -638,9 +666,18 @@
   const advance = (dt, ctx = entryCtx) => { ta += dt; if (ta - off >= END) finishEntry(ctx); };
 
   // ---- Coming and going ----------------------------------------------------------------------------------------
+  let ambientFrame = -1;
   const tick = (ctx, now) => {
     raf = 0;
     if (!running || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
+    // Ambient crowd and labels share a 30 Hz display frame. The handoffs
+    // use every frame, and the deck clock includes time between paints.
+    const frame = Math.floor(now * 30 / 1000);
+    if (ctx.terminal && !back7 && frame === ambientFrame) {
+      raf = requestAnimationFrame((t) => tick(ctx, t));
+      return;
+    }
+    ambientFrame = frame;
     const clock = window.deckNow?.() ?? now;
     const dt = Math.max(0, (clock - (last || clock)) / 1000);
     last = clock;
@@ -667,7 +704,8 @@
     frameRecoveredFor = ctx;
     try {
       // Reset an interrupted canvas state/clip, not the scene clock or layout.
-      canvas.width = canvas.width;
+      const { width } = canvas;
+      canvas.width = width;
       for (const bucket of [...lvDim, ...lvLit]) bucket.length = 0;
       draw(); labels(); start(ctx);
     } catch (failure) { window.deckReportSceneFault?.('flowers', 'recovery', failure, ctx); }
@@ -686,7 +724,15 @@
     coreLabel.style.transition = count.style.transition = '';
     coreLabel.style.opacity = ''; count.style.opacity = '';
     countV.textContent = '0'; countU.textContent = '';
-    if (g) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
+    // The departure fade has finished. The next entry restores the buffer
+    // in layout() before drawing, keeping the canvas element in place.
+    if (!slide.classList.contains('on')) {
+      surfaceParked = true;
+      canvas.width = canvas.height = 1;
+    } else if (g) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+    }
   };
   // Start once the fonts are in (everything is measured from the text) and, on a first load, once the Mycelial mark
   // has landed and the slide shows. A visit that has since ended (gen moved on) never starts.
@@ -939,7 +985,7 @@
     if (waiting) { waiting.disconnect(); waiting = null; }
     stop();
     // layout rebuilds the crowd in the new geometry. Keep its clock: draw()
-    // deterministically recreates every app already due at that phase.
+    // recreates the visible launches at that phase.
     if (from || ta < END) {
       gen++;
       if (waiting) { waiting.disconnect(); waiting = null; }

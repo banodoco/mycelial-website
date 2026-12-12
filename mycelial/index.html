@@ -570,16 +570,16 @@
     background: #1a1510f2; border: 1px solid #ffffff1a; border-left: 1px solid var(--c); box-shadow: 0 10px 28px #000a;
     font: italic 400 0.86rem/1.35 "EB Garamond", serif; color: var(--soft); text-align: left; white-space: normal;
     opacity: 0; transform: translateY(-4px); transition: opacity .25s ease, transform .25s ease; pointer-events: none; }
-  .gp-dot:hover, .gp-dot:focus-visible, .gp-dot.is-open { z-index: 6; background: #1c1611;
+  .gp-dot:is(.is-hovered, :focus-visible, .is-open) { z-index: 6; background: #1c1611;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent), 0 8px 24px #0009; }
-  .gp-dot:hover i, .gp-dot:focus-visible i, .gp-dot.is-open i { transform: translateY(-1px) scale(1.16);
+  .gp-dot:is(.is-hovered, :focus-visible, .is-open) i { transform: translateY(-1px) scale(1.16);
     box-shadow: 0 0 0 1.5px var(--c), 0 0 16px 2px color-mix(in srgb, var(--c) 50%, transparent); }
-  .gp-dot:hover::before, .gp-dot:focus-visible::before, .gp-dot.is-open::before { opacity: 1; }
-  .gp-dot:hover b, .gp-dot:focus-visible b, .gp-dot.is-open b { max-width: 13rem; padding: 0 0.8rem 0 0.6rem; }
-  .gp-dot:hover span, .gp-dot:focus-visible span, .gp-dot.is-open span { opacity: 1; transform: none; transition-delay: .12s; }
+  .gp-dot:is(.is-hovered, :focus-visible, .is-open)::before { opacity: 1; }
+  .gp-dot:is(.is-hovered, :focus-visible, .is-open) b { max-width: 13rem; padding: 0 0.8rem 0 0.6rem; }
+  .gp-dot:is(.is-hovered, :focus-visible, .is-open) span { opacity: 1; transform: none; transition-delay: .12s; }
   .gp-dot.is-flip { flex-direction: row-reverse; transform: translate(calc(-100% + var(--d) / 2), -50%); }
   .gp-dot.is-flip::before { left: auto; right: calc(var(--d) / 2); translate: 50% -50%; }
-  .gp-dot.is-flip:hover b, .gp-dot.is-flip:focus-visible b, .gp-dot.is-flip.is-open b { padding: 0 0.6rem 0 0.8rem; }
+  .gp-dot.is-flip:is(.is-hovered, :focus-visible, .is-open) b { padding: 0 0.6rem 0 0.8rem; }
   .gp-dot.is-flip span { left: auto; right: 0; }
   .gp-dot.is-low span { top: auto; bottom: calc(100% + 8px); transform: translateY(4px); }
   .gp-empty { all: unset; position: absolute; z-index: 2; transform: translate(-50%, -50%); display: grid; justify-items: center; cursor: help;
@@ -716,6 +716,7 @@
   .as-thinking i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgb(56 189 248 / .3); border-top-color: var(--as-sky); animation: as-spin .8s linear infinite; flex: none; }
   .as-step i { grid-row: 1 / span 2; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgb(56 189 248 / .3); border-top-color: var(--as-sky); animation: as-spin .8s linear infinite; }
   .as-step.is-done i { animation: none; border: 0; background: #7fbf8f; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6 9.6 3.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6 9.6 3.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+  .as-host:not(.on) :is(.as-thinking, .as-step) i { animation: none; }
   @keyframes as-spin { to { transform: rotate(360deg); } }
   .as-in { animation: as-in .35s cubic-bezier(.2, .7, .2, 1) both; } @keyframes as-in { from { opacity: 0; transform: translateY(6px); } }
   .as-composer { padding: 8px 10px 10px; border-top: 1px solid var(--as-line); }
@@ -1215,7 +1216,7 @@
   .fw-media > img, .fw-media > video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .fw-card:first-child .fw-media > img { object-position: 50% 30%; }
   /* A slow drift on the cards' pictures while they're out, so they feel alive without the weight of video. */
-  .fw-cards.is-live .fw-media > img { animation: fw-drift 14s ease-in-out infinite alternate; }
+  .fw-cards.is-live:where(.is-on:not([inert])) .fw-media > img { animation: fw-drift 14s ease-in-out infinite alternate; }
   @keyframes fw-drift { from { transform: scale(1); } to { transform: scale(1.08) translateY(-1.5%); } }
   @media (prefers-reduced-motion: reduce) { .fw-cards.is-live .fw-media > img { animation: none; } }
   .fw-cbody { display: flex; flex-direction: column; align-items: flex-start; gap: .28em; padding: .7em .85em .8em; text-align: left; }
@@ -1437,10 +1438,11 @@
     html[data-ver="f"] .fw-raise { justify-content: center; padding: 60px 24px 80px; }
     html[data-ver="f"] .fw-top { padding: 52px 24px 0; }
     html[data-ver="f"] .fw-raise h1 { font-size: clamp(1.25rem, 5.6vw, 1.6rem); max-width: 8.6em; }
-    /* Slide 10 upright: each card a preview, its picture, its name and its line held to two lines; the way in is on the
+    /* Slide 10 upright: each card a preview, its picture, its name and up to three lines of description; the way in is on the
        fuller card a tap opens, so the small card's link stays for a keyboard or a reader only. */
-    .fw-card .fw-cbody { gap: .2em; padding: .55em .65em .65em; }
-    .fw-card .fw-cbody span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 1.04em; line-height: 1.2; }
+    .fw-card .fw-cbody { gap: .25em; padding: .45em .48em .55em; }
+    .fw-card .fw-cbody b { font-size: 1.2em; }
+    .fw-card .fw-cbody span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; min-height: 3.42em; font-size: 1.13em; line-height: 1.14; color: #e2d4bd; }
     .fw-card .fw-cbody a, .fw-card .fw-cbody em { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .fw-card .fw-dc { gap: .3em; padding: .35em .5em; } .fw-card .fw-dc-ch { display: none; }
     .fw-card .fw-dc-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: .54em; }
@@ -1493,11 +1495,12 @@
   @media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 501px) {
     .gap-host .split { grid-template-columns: minmax(0, 1fr); }
     .gap-host .split > :first-child { order: 0; text-align: left; }
-    .gp-dot span { width: 12rem; }
-    .gp-dot[style*="left: 55%"] span, .gp-dot[style*="left: 57%"] span, .gp-dot[style*="left: 62%"] span { left: auto; right: 0; }
   }
   /* On a phone the discs are large for the chart: the corner names and "easy to use" step clear of them. */
   @media (max-width: 760px), (orientation: landscape) and (max-height: 500px) {
+    /* Align the same fraction of each tooltip and chart under the disc. */
+    .gp-dot span { width: 12rem; translate: calc(var(--d) / 2 - var(--anchor)) 0; }
+    .gp-dot.is-flip span { translate: calc(100% - var(--anchor) - var(--d) / 2) 0; }
     .gp-zone[style*="top"] { translate: 0 -.65em; } .gp-zone[style*="bottom"] { translate: 0 .55em; }
     .gp-ax[style*="right"] { translate: 0 calc(-100% - .5em); }
     .gp-ax[style*="bottom"] { left: auto !important; right: 51.5%; } /* "limited" left of the axis, clear of "Closed tools" */
@@ -1662,7 +1665,9 @@
     font: 400 calc(22px * .58)/1 "DM Sans", system-ui, sans-serif; letter-spacing: .2em; text-transform: uppercase; }
   /* Previous / next: quiet gold rings either side of the counter. Outside the deck, so the click-thirds never see them. */
   .chrome .navb { position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 -0.45rem; padding: 0; border: 0; border-radius: 50%; color: #e0ab5e; }
-  .chrome .navb::before { content: ""; position: absolute; inset: -7px; }
+  /* Expand the 30px desktop button to 44px. The phone button is already
+     44px and any extra inset would intercept taps on the progress line. */
+  .chrome .navb::before { content: ""; position: absolute; inset: min(0px, 50% - 22px); }
   .chrome .navb i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgb(240 200 119 / .32); background: rgb(13 10 7 / .6); transition: border-color .25s ease, background-color .25s ease, color .25s ease; }
   @media (hover: hover) { .chrome .navb:hover:not(:disabled) i { border-color: rgb(255 214 150 / .8); background: rgb(240 200 119 / .1); color: #ffd991; } }
   .chrome .navb:focus-visible { outline: none; } .chrome .navb:focus-visible i { outline: 1px solid #f0c67e; outline-offset: 2px; }
@@ -1682,17 +1687,51 @@
   .chrome .navb, .chrome .progress-stop, .progress-preview { touch-action: manipulation; }
   @media (max-width: 760px) { .progress-preview { width: min(230px, calc(100vw - 24px)); } }
 
-  /* Overview: every title on one screen, to read the story straight through. */
+  /* The whole progress line opens the slide list on touch screens. */
+  .chrome .progress-menu { display: none; }
+  @media (pointer: coarse), (max-width: 760px) {
+    .progress-targets { display: none; }
+    .chrome .bar { margin-left: 24px; }
+    .chrome .progress-menu { display: flex; align-items: center; position: absolute; inset: -21px 0 auto -24px;
+      height: 44px; padding: 0; border: 0; border-radius: 5px; color: var(--gold); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .chrome .progress-menu:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+    .chrome .progress-menu:active { color: var(--ink); }
+  }
+
+  /* A sticky close control stays in reach when the list is taller than the viewport. */
   .overview { position: fixed; inset: 0; background: var(--bg); z-index: 3; overflow-y: auto; display: none;
-    padding: 3rem max(16px, 6vw) 5rem; }
+    --header: calc(64px + env(safe-area-inset-top)); scroll-padding-top: var(--header); overscroll-behavior: contain;
+    padding: 0 max(18px, 6vw, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, 6vw, env(safe-area-inset-left)); }
   .overview.on { display: block; }
-  .overview h2 { font: italic 400 1rem "Cormorant Garamond", serif; color: var(--gold); letter-spacing: 0.08em; margin: 0 0 1.6rem; }
-  .overview ol { list-style: none; margin: 0; padding: 0; max-width: 60rem; }
-  .overview li { display: flex; gap: 1.2rem; padding: 0.7rem 0; border-top: 1px solid #ffffff12; cursor: pointer;
-    font: 400 clamp(1.15rem, 2vw, 1.6rem)/1.25 "Cormorant Garamond", serif; }
-  .overview li:hover { color: #fff; }
-  .overview li span { color: var(--gold); font-style: italic; min-width: 2ch; }
-  .overview li.ph { color: var(--soft); font-style: italic; }
+  .overview header, .overview ol { margin: 0 auto; max-width: 60rem; }
+  .overview header { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0;
+    z-index: 1; background: var(--bg); height: var(--header); padding-top: env(safe-area-inset-top); }
+  .overview h2 { font: italic 400 1.35rem "Cormorant Garamond", serif; color: var(--gold); margin: 0; }
+  .overview button { cursor: pointer; color: inherit; background: none; border: 0; touch-action: manipulation; }
+  .overview button:focus-visible { outline: 1px solid var(--gold); outline-offset: -2px; }
+  #overview-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; margin-right: -7px; color: var(--gold); }
+  #overview-close svg { border: 1px solid rgb(240 200 119 / .38); border-radius: 50%; }
+  .overview ol { list-style: none; padding: 0; }
+  .overview li { border-top: 1px solid #ffffff1f; }
+  .overview li button { display: grid; grid-template-columns: 2.2ch 1fr; gap: 1rem; width: 100%; min-height: 48px;
+    padding: .8rem 0; text-align: left; font: 400 clamp(1.15rem, 2vw, 1.6rem)/1.25 "Cormorant Garamond", serif; }
+  .overview li button > span:first-child { color: var(--gold); font-style: italic; }
+  .overview li button[aria-current] { color: #f0c67e; }
+  .overview li button[aria-current] > span:first-child { text-decoration: underline 1px; text-decoration-skip-ink: none; text-underline-offset: .32em; }
+  @media (hover: hover) { .overview button:hover { color: #fff; } }
+  .overview-short { display: none; }
+  @media (pointer: coarse), (max-width: 760px) {
+    .overview-title { display: none; }
+    .overview-short { display: inline; }
+    .overview { --header: calc(60px + env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    .overview li button { align-items: center; padding: .35rem 0; min-height: clamp(44px, 9svh - 8px, 64px); font-size: 1.3rem; }
+  }
+  @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse),
+         (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
+    .overview { --header: calc(50px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
+    .overview ol { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5vw; }
+    .overview li button { gap: .75rem; min-height: clamp(44px, 16svh - 8px, 64px); font-size: 1.15rem; }
+  }
 
   /* Motion: a quiet ring at the top right, gone while the deck plays at its own pace. It fills like amber as the deck
      hurries to keep up with the viewer, and is full when animations are off, which it also switches. */
@@ -1771,6 +1810,29 @@
     .vc-host .split .body { margin-top: .8rem; font-size: .92rem; line-height: 1.45; } /* quieter, so the ring keeps its room */
     .gp { width: min(100cqw, 100cqh); }
   }
+  /* Reserve a usable picture area even with the browser bars visible.
+     The chart can use extra width without shrinking the touch discs. */
+  @media (max-width: 600px) and (orientation: portrait) and (max-height: 740px) {
+    .slide.vc-host, .slide.gap-host { padding: 38px 18px 64px; }
+    .vc-host > .split, .gap-host > .split { gap: 14px; }
+    .vc-host .vis { margin-inline: -18px; }
+    .gap-host .split .body { margin-top: 10px; }
+    .gap-host .gp { aspect-ratio: 1.14; width: min(100cqw, 114cqh); }
+    .gap-host .gp-ax, .gap-host .gp-zone { font-size: .9rem; }
+  }
+  @media (max-width: 600px) and (orientation: portrait) and (max-height: 620px) {
+    .slide.vc-host, .slide.gap-host { padding-top: 32px; }
+    html[data-ver="f"] .fw-host h1 { max-width: 24ch; }
+    html[data-ver="f"] .fw-top { padding-top: 38px; }
+    .gap-host .split h1 { font-size: 1.4rem; }
+    .gap-host .split .body { font-size: .92rem; line-height: 1.25; }
+    .gap-host .gp { --d: 18px; aspect-ratio: 1.22; width: min(100cqw, 122cqh); }
+    .gap-host .gp-ax, .gap-host .gp-zone { font-size: .83rem; }
+    .st .st-card { padding: 6px 9px; }
+    .st .st-card ul { row-gap: 3px; }
+    .st .st-card p { margin: 2px 0 4px; line-height: 1.13; }
+    .st .st-card em { margin-top: 4px; padding-top: 3px; }
+  }
   /* Phone toolbars change height during entry. Keep the opening headline's
      line breaks tied to width while the carousel uses the remaining height. */
   @media (max-width: 600px) and (orientation: portrait) {
@@ -1845,6 +1907,16 @@
     .st-card li b { font-size: 13px; } .st-card li span { font-size: 11.5px; }
     .st-card em { margin-top: 5px; padding-top: 4px; font-size: 12.5px; }
   }
+  @media (orientation: landscape) and (max-height: 350px) {
+    html[data-ver="f"] .fw-host:not(.fw-raise, .fw-top) { padding-bottom: 65px; }
+    .fw-stat { top: 8px; margin-top: 0; }
+    .st-flag { font-size: 15px; padding: 4px 9px; }
+    .as-host .as-pill { display: none; }
+    .vc-host { padding-top: 26px; padding-bottom: 60px; }
+    .vc-host .split .body { max-width: 48vw; font-size: .82rem; line-height: 1.3; }
+    .gap-host .split { grid-template-columns: minmax(0, 44vw) minmax(0, 1fr); gap: 4vw; }
+    .gap-host .gp { --d: 18px; }
+  }
   @media (orientation: landscape) and (max-height: 340px) {
     .st-card p { font-size: 11.5px; } .st-card li b { font-size: 12.5px; } .st-card li span { font-size: 11px; }
   }
@@ -1855,9 +1927,6 @@
   @media (max-width: 760px) and (orientation: landscape) and (max-height: 400px) {
     .as-chat-head { min-width: 0; }
     .as-state { max-width: 55%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-  }
-  @media (max-width: 760px) and (orientation: landscape) and (max-height: 330px) {
-    .pa-side { translate: 0 -16px; }
   }
 
   /* Slide 2 — a dense field of creative possibilities progressively frays.
@@ -2254,14 +2323,26 @@
 <button id="motion" class="motion" type="button" aria-pressed="false" aria-label="Animations off"><span aria-hidden="true"></span><i aria-hidden="true"><b></b></i></button>
 
 <nav class="overview" id="overview" aria-label="All slides">
-  <h2>The story, in titles</h2>
+  <header>
+    <h2><span class="overview-title">The story, in titles</span><span class="overview-short">Choose a slide</span></h2>
+    <button id="overview-close" type="button" aria-label="Close slide list">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M10 10l10 10m0-10L10 20" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+    </button>
+  </header>
   <ol id="list"></ol>
 </nav>
 
 
 <div class="chrome">
   <span class="brand" aria-hidden="true">Mycelial</span>
-  <div class="bar"><i id="fill"></i></div>
+  <div class="bar">
+    <i id="fill"></i>
+    <button class="progress-menu" type="button" aria-controls="overview" aria-expanded="false" aria-label="Choose a slide">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round">
+        <path d="M1.5 1.5h5v5h-5zM9.5 1.5h5v5h-5zM1.5 9.5h5v5h-5zM9.5 9.5h5v5h-5z"/>
+      </svg>
+    </button>
+  </div>
   <button id="prevBtn" class="navb" type="button" aria-label="Previous slide"><i><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></i></button>
   <span id="count">1 / 11</span>
   <button id="nextBtn" class="navb" type="button" aria-label="Next slide"><i><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></i></button>
@@ -2320,7 +2401,15 @@
     timelinePaused = paused();
     return timeline;
   };
-  const syncTimeline = () => { window.deckNow(); };
+  // A paused deck clock cannot reach a deadline. Park waiting callbacks
+  // until the tab and the slide are both visible again.
+  const pausedTimers = new Map();
+  const syncTimeline = () => {
+    window.deckNow();
+    if (paused()) return;
+    for (const [handle, tick] of pausedTimers) handle.id = setTimeout(tick, 0);
+    pausedTimers.clear();
+  };
   document.addEventListener('visibilitychange', syncTimeline);
   window.addEventListener('deck-overview', syncTimeline);
   window.deckPace = () => pace;
@@ -2328,6 +2417,7 @@
     if (typeof handle === 'number') { clearTimeout(handle); return; }
     if (!handle) return;
     handle.cancelled = true;
+    pausedTimers.delete(handle);
     clearTimeout(handle.id);
     handle.signal?.removeEventListener('abort', handle.abort);
   };
@@ -2337,12 +2427,14 @@
     handle.abort = () => window.deckCancelLater(handle);
     const tick = () => {
       if (handle.cancelled || signal?.aborted || (context && !context.isCurrent())) { window.deckCancelLater(handle); return; }
+      if (paused()) { pausedTimers.set(handle, tick); return; }
       handle.left = handle.deadline - window.deckNow();
-      if (handle.left <= 0 && !paused()) { window.deckCancelLater(handle); fn(); }
+      if (handle.left <= 0) { window.deckCancelLater(handle); fn(); }
       else handle.id = setTimeout(tick, Math.min(32, Math.max(4, handle.left / pace)));
     };
     signal?.addEventListener('abort', handle.abort, { once: true });
     if (signal?.aborted) handle.abort();
+    else if (paused()) pausedTimers.set(handle, tick);
     else handle.id = setTimeout(tick, Math.min(32, Math.max(4, ms / pace)));
     return handle;
   };
@@ -2879,11 +2971,56 @@
     showMotion();
     startTurn(target, mode, morph ? MORPH_PACE : 0, true);
   };
-  const toggleOv = (on = !ov.classList.contains('on')) => {
+  let overviewOpener = null;
+  const toggleOv = (on = !ov.classList.contains('on'), opener = document.activeElement) => {
+    if (!booted || on === ov.classList.contains('on')) return;
+    if (on) overviewOpener = opener;
     window.deckNow();
     ov.classList.toggle('on', on);
     document.documentElement.classList.toggle('deck-overview-open', on);
+    deck.inert = motionBtn.inert = count.closest('.chrome').inert = on;
     dispatchEvent(new Event('deck-overview'));
+    if (on) {
+      list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      const current = list.children[i].querySelector('button');
+      current.setAttribute('aria-current', 'step');
+      current.focus({ preventScroll: true });
+      current.scrollIntoView({ block: 'center' });
+    } else {
+      overviewOpener?.focus({ preventScroll: true });
+      overviewOpener = null;
+    }
+  };
+  // Floating card controls live outside the deck. Keep tabbing inside the
+  // overview without changing the card scene's own inert state.
+  ov.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const first = ov.querySelector('button'), last = list.lastElementChild.querySelector('button');
+    if (event.target !== (event.shiftKey ? first : last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  });
+  const buildNavigation = () => {
+    // Read after deck-overlay has applied the actual story. For multi-part
+    // headings, omit the links and supporting paragraphs from the button.
+    const titles = slides.map((slide, k) => {
+      const row = document.createElement('li'), button = document.createElement('button');
+      const number = document.createElement('span'), heading = slide.querySelector('h1');
+      const title = heading.querySelector('.story-title, .story-lead') || heading;
+      number.textContent = String(k + 1).padStart(2, '0');
+      button.type = 'button';
+      const full = document.createElement('span'), short = document.createElement('span');
+      full.className = 'overview-title';
+      short.className = 'overview-short';
+      full.textContent = title.textContent.trim();
+      short.textContent = slide.matches('.as-host') ? full.textContent : slide.querySelector('.act')?.textContent.trim() || full.textContent;
+      button.append(number, full, short);
+      button.addEventListener('click', () => { toggleOv(false); go(k); });
+      row.append(button);
+      list.append(row);
+      return short.textContent;
+    });
+    progressNav = window.installDeckProgress({ titles, go, current: () => i, toggleOv });
   };
 
   const setup = () => {
@@ -2891,19 +3028,11 @@
     slides = all;
     slides.forEach((s) => { s.classList.remove('on'); s.inert = true; });
     slides.forEach((s, k) => { s.querySelector('.num').firstChild.nodeValue = String(k + 1).padStart(2, '0'); });
-    list.innerHTML = '';
-    slides.forEach((s, k) => {
-      const li = document.createElement('li');
-      if (s.classList.contains('placeholder')) li.className = 'ph';
-      li.innerHTML = `<span>${k + 1}</span>${s.querySelector('h1').textContent}`;
-      li.onclick = () => { toggleOv(false); go(k); };
-      list.appendChild(li);
-    });
   };
   setup();
-  progressNav = window.installDeckProgress({ slides, go, current: () => i });
 
   addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.isComposing || (e.key === ' ' && window.deckOverlay?.isControl(e.target))) return;
     const mode = e.repeat ? 'replace' : 'push';
     if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1, mode); }
     else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1, mode); }
@@ -3048,31 +3177,20 @@
     return Promise.all(pending);
   };
   window.warmDeckMedia = warmMedia;
-  let demoWarmScheduled = false;
+  // The normal next-slide preload on slide 4 prepares the editor. Jumping
+  // elsewhere must not start its two video downloads in the background.
   const warmOpening = () => {
     if (slides[0]?.classList.contains('on')) warmMedia(slides[0]);
-    // The small onboarding media is likely to be needed before a user reaches slide 5.
-    if (!demoWarmScheduled) {
-      demoWarmScheduled = true;
-      const warmDemo = () => {
-        if (stackPosterOnly.matches && slides[i]?.matches('.st-host')) return;
-        warmMedia(document.querySelector('.as-host'));
-      };
-      if (window.requestIdleCallback) requestIdleCallback(warmDemo, { timeout: 1000 });
-      else setTimeout(warmDemo, 100);
-    }
   };
   window.deckBoot = () => {
     if (booted) return;
     if (!networkScene) throw new Error('Network participant missing at boot');
+    buildNavigation();
     booted = true;
     fromHash('replace');
     showMotion();
-    // Registration and the first navigation precede preloading. The opening's
-    // arrival (or cancellation when skipped) releases its one idle warm-up.
-    // Cached media intentionally outlives that navigation.
+    // The opening alone defers loading until its intro has finished.
     if (window.deckNav.intro) window.deckNav.arrived.then(warmOpening);
-    else warmOpening();
   };
 </script>
 <script src="deck-overlay.js"></script>

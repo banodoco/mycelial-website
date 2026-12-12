@@ -29,7 +29,12 @@ class Element {
   addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(fn); }
   emit(type, extra = {}) { const event = { target: this, stopPropagation() {}, preventDefault() {}, ...extra }; (this.listeners.get(type) || []).forEach(fn => fn(event)); }
   contains(node) { return node === this || this.children.some(child => child.contains(node)); }
-  matches(selector) { if (selector.startsWith(':')) return false; return selector.split('.').slice(1).every(name => this.classList.contains(name)); }
+  matches(selector) {
+    return selector.split(',').some(part => {
+      const [tag, ...classes] = part.trim().split('.');
+      return (!tag || tag.toUpperCase() === this.tagName) && classes.every(name => this.classList.contains(name));
+    });
+  }
   closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector); }
   querySelectorAll(selector) {
     if (selector === '.story-links a') return [];
@@ -41,7 +46,7 @@ class Element {
   get offsetHeight() { return this.rect.height; }
   animate(frames, options) { const animation = { frames, options, cancelled: false, cancel() { this.cancelled = true; } }; this.animations.push(animation); return animation; }
 }
-function fixture({ reduced = false, selectors = ['.ac-host', '.as-host', '.st-host', '.pa-host'] } = {}) {
+function fixture({ reduced = false, phone = false, selectors = ['.ac-host', '.as-host', '.st-host', '.pa-host'] } = {}) {
   const hosts = new Map(selectors.map(selector => {
     const host = new Element('section', `slide ${selector.slice(1)}`), heading = new Element('h1'), body = new Element('div', 'body');
     heading.innerHTML = 'Old'; body.textContent = 'Old body'; host.append(heading, body); host.heading = heading; host.body = body;
@@ -53,6 +58,7 @@ function fixture({ reduced = false, selectors = ['.ac-host', '.as-host', '.st-ho
   const schedule = (fn, ms, ctx) => { const id = nextId++; timers.set(id, { fn, at: now + ms, ctx }); return id; };
   const window = {
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+    matchMedia: () => ({ matches: phone }),
     deckNow: () => now, deckStill: () => reduced,
     deckNav: { to: 4, direct: false, rest: false, back: false, isCurrent: () => true, isTransitionCurrent: () => false },
     deckLater: schedule, deckCancelLater: id => timers.delete(id),
@@ -228,6 +234,39 @@ test('Escape and outside click dismiss notes; arrows still navigate', () => {
   f.pin(0, 'chat').emit('click'); const arrow = f.dispatch('keydown', { key: 'ArrowRight' }); assert.equal(arrow.prevented, false); assert.equal(f.notes.isOpen(), false);
   f.pin(0, 'chat').emit('click'); f.dispatch('click', { target: new Element() }); assert.equal(f.notes.isOpen(), false);
 });
+test('one click dismisses a note and reaches an explicit control, while the background only dismisses', () => {
+  const f = demo(); f.addRows(1); f.tick(500);
+  const icon = new Element('svg'), arrow = new Element('button', 'navb');
+  arrow.append(icon);
+  for (const [target, dismissOnly] of [[icon, false], [new Element('button', 'progress-menu'), false], [new Element('div'), true]]) {
+    f.pin(0, 'chat').emit('click');
+    assert.equal(f.notes.isOpen(), true);
+    const click = f.dispatch('click', { target });
+    assert.equal(f.notes.isOpen(), false);
+    assert.equal(click.prevented, dismissOnly);
+    assert.equal(click.stopped, dismissOnly);
+  }
+});
+test('Space activates the focused control without preemptively closing it or advancing the deck', () => {
+  const f = demo(); f.addRows(1); f.tick(500);
+  const pin = f.pin(0, 'chat');
+  pin.emit('click');
+  const start = deckHtml.indexOf("  addEventListener('keydown', (e) => {", deckHtml.indexOf('window.installDeckProgress('));
+  const end = deckHtml.indexOf("  const deck = document.getElementById('deck');", start);
+  assert.ok(start >= 0 && end > start);
+  const steps = [];
+  vm.runInNewContext(deckHtml.slice(start, end), {
+    window: f.window, addEventListener: f.window.addEventListener, step: direction => steps.push(direction),
+  });
+  const control = f.dispatch('keydown', { key: ' ', target: pin });
+  assert.equal(control.prevented, false);
+  assert.equal(f.notes.isOpen(), true);
+  assert.equal(f.dispatch('keydown', { key: ' ', target: new Element('button', 'navb') }).prevented, false);
+  assert.deepEqual(steps, []);
+  assert.equal(f.dispatch('keydown', { key: ' ', target: new Element('body') }).prevented, true);
+  assert.equal(f.notes.isOpen(), false);
+  assert.deepEqual(steps, [1]);
+});
 test('approved pacing only accelerates forward, unsettled slides 7 and 8', () => {
   const f = fixture(), ctx = f.window.deckNav; ctx.isTransitionCurrent = () => true;
   ctx.to = 6; assert.equal(f.window.deckStoryPacing.rate(), 1.45); ctx.to = 7; assert.equal(f.window.deckStoryPacing.rate(), 1.3);
@@ -321,4 +360,17 @@ test('opening carousel primes the destination video before the front card lands'
   assert.match(collageSource, /if \(s >= 0\.55 && !arrival\.previewReady\) arrival\.previewReady = true;/);
   assert.match(collageSource, /if \(active\(\)\) rest\(waitForPreview\(playing\?\.querySelector\('video'\)\)\);/);
   assert.match(collageSource, /load\(tiles\[frontOf\(to\)\]\);/);
+});
+
+test('phone pacing speeds up the platform arrival and preserves reverse and direct visits', () => {
+  const { window } = fixture({ phone: true });
+  const ctx = window.deckNav;
+  ctx.isTransitionCurrent = () => true;
+  ctx.to = 6;
+  assert.equal(window.deckStoryPacing.rate(), 1.7);
+  ctx.back = true;
+  assert.equal(window.deckStoryPacing.rate(), 1);
+  ctx.back = false;
+  ctx.direct = true;
+  assert.equal(window.deckStoryPacing.rate(), 1);
 });

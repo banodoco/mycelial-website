@@ -212,15 +212,11 @@
     const footer = chrome?.getBoundingClientRect().top ?? innerHeight, capH = label.offsetHeight, t0 = tb.top - vb.top;
     const foot = pad[0] + H - under;
     const words = { right: tb.right - vb.left, bottom: tb.bottom - vb.top + 10 };
-    // Beside the words the ring spans from an eighth of its width in under their end (the cards there sink into
-    // shade behind the words, below) to the slide's right margin, in about four fifths of the height from the
-    // words' top margin to the footer, leaving the rest to share out over it and round its label. The camera
-    // looks down as steeply as that room allows: a short, wide window sees the ring a little flatter.
-    // Between two walls: the words on the left, the screen's edge on the right, the rightmost card at rest
-    // standing just in from it.
-    const BLEED = 0.125, edge = vis.clientWidth - 20;
+    // Fit the ring between the copy and the right edge. Even the receding
+    // cards need to clear the headline on a short, wide screen.
+    const edge = vis.clientWidth - 20;
     const restRight = () => Math.max(...tiles.map((_, i) => Math.max(...[0, 1].map((u) => see(...corner(stand(wrap(i * STEP)), u, 1))[0]))));
-    const reachOf = (q) => restRight() - q.x0 - BLEED * (q.x1 - q.x0); // from the ring's left edge to that card's
+    const reachOf = (q) => restRight() - q.x0; // from the ring's left edge to that card's
     const kOf = (q) => Math.min((edge - words.right) / reachOf(q), (foot - pad[0]) / (q.y1 - q.y0), (0.78 * (footer - t0)) / (q.y1 - q.y0));
     let steep = null;
     if (!tall && !cssUnder) {
@@ -252,12 +248,11 @@
     const place = () => {
       G.cx = -G.k * r.x0; G.cy = -G.k * r.y0;
       const wide = G.k * rw;
-      left = under2 ? (vis.clientWidth - wide) / 2 : words.right - BLEED * wide + Math.max(0, edge - words.right - G.k * span) / 2;
+      left = under2 ? (vis.clientWidth - wide) / 2 : words.right + Math.max(0, edge - words.right - G.k * span) / 2;
       top = under2 ? floorY + Math.max(0, foot - floorY - G.k * rh) * 0.55 : tb.top - vb.top + wordsH() / 2 - G.cy - G.k * heart;
     };
     place();
-    // The cards pass under the words only as they recede: the front card stays clear of them, so where they would
-    // meet, the ring is drawn a little smaller.
+    // Leave an extra margin between the front card and the copy.
     for (let n = 0; n < 24 && G.k > 1 && !under2; n++) {
       const x = frontLeft(), y = top + frontTop();
       if (!(x < words.right + 24 && y < words.bottom)) break;

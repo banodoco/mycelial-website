@@ -78,7 +78,7 @@
         pointer-events: auto; touch-action: manipulation; transform: translate(-50%, -50%); }
       .as-note-pin span { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%;
         border: 1px solid #b89561; background: #33291f; box-shadow: 0 1px 8px #0007; }
-      .as-note-pin:hover span, .as-note-pin[aria-expanded="true"] span { background: #51402b; border-color: #efd3a2; }
+      .as-note-pin[aria-expanded="true"] span { background: #51402b; border-color: #efd3a2; }
       .as-note-pin:focus-visible { outline: 1px solid #efd3a2; outline-offset: -3px; border-radius: 50%; }
       .as-note-card { position: absolute; width: min(290px, calc(100% - 16px)); padding: 14px 16px;
         border: 1px solid #92754c; border-radius: 9px; background: #28221b; box-shadow: 0 12px 30px #0007;
@@ -169,17 +169,54 @@
         html[data-ver="f"] .st-host.story-refined .story-detail { display: none; }
       }
       @media (max-height: 500px) and (orientation: landscape) {
-        html[data-ver="f"] .as-host.story-refined { padding-top: 34px; }
-        html[data-ver="f"] .as-host.story-refined .story-title { font-size: clamp(1.8rem, 3.8vw, 2.8rem); }
-        .story-links { margin-top: 7px; font-size: .9rem; }
-        .story-roadmap-grid { grid-template-columns: max-content 14px max-content; gap: 8px; }
-        .story-roadmap-lines { font-size: 1.6vw; }
-        .story-brace { width: 14px; height: 52px; }
-        .story-powered { font-size: .8rem; }
-        html[data-ver="f"] .as-host.story-refined .as { margin-top: 12px; }
+        /* In a short landscape row the introduction and roadmap share one
+           column. Leave the remaining width for both editor panels. */
+        html[data-ver="f"] .as-host.story-refined { padding: 18px 3.5vw 58px; }
+        html[data-ver="f"] .as-host.story-refined > .split { width: 29%; }
+        html[data-ver="f"] .as-host.story-refined h1 { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+        html[data-ver="f"] .as-host.story-refined .story-title { font-size: clamp(1.5rem, 3.8vw, 2.8rem); }
+        .story-links { margin-top: 7px; font-size: .95rem; }
+        .story-roadmap-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+        .story-roadmap-lines { gap: .55em; font-size: clamp(.85rem, 1.9vw, 1.05rem); line-height: 1.13; }
+        .story-roadmap-lines > span { white-space: normal; text-wrap: pretty; }
+        .story-era { color: rgb(236 197 126 / var(--as-copy-alpha, 1)); font-style: italic; }
+        .story-brace { display: none; }
+        .story-powered { font-size: .86rem; }
+        .story-powered > span { display: inline; }
+        html[data-ver="f"] .as-host.story-refined .as { min-width: 0; margin: 0 0 0 2vw; --as-gap: 8px; }
+        html[data-ver="f"] .st-host.story-refined > .split { grid-template-columns: minmax(0, 30vw); }
         html[data-ver="f"] .st-host.story-refined .story-title { font-size: clamp(1.8rem, 3.4vw, 2.5rem); }
         html[data-ver="f"] .st-host.story-refined .story-lead { margin-top: 12px; font-size: 1.05rem; }
         html[data-ver="f"] .st-host.story-refined .story-note { margin-top: 10px; font-size: .9rem; }
+      }
+      @media (max-height: 500px) and (orientation: landscape) and (max-width: 760px) {
+        html[data-ver="f"] .st-host.story-refined .story-title { font-size: 1.5rem; }
+        html[data-ver="f"] .st-host.story-refined .story-detail { display: none; }
+        html[data-ver="f"] .st-host.story-refined .story-lead { line-height: 1.14; font-size: 1rem; }
+        html[data-ver="f"] .st-host.story-refined .story-note { line-height: 1.18; }
+        html[data-ver="f"] .pa-host.story-refined h1 { font-size: 1.4rem; }
+      }
+      @media (orientation: landscape) and (max-height: 350px) {
+        html[data-ver="f"] .st-host.story-refined { padding: 24px 4vw 60px; }
+        html[data-ver="f"] .st-host.story-refined > .split { grid-template-columns: minmax(0, 34vw); }
+        html[data-ver="f"] .st-host.story-refined .story-title { font-size: 1.4rem; }
+        html[data-ver="f"] .st-host.story-refined .story-detail { display: none; }
+      }
+      @media (max-width: 600px) and (orientation: portrait) and (max-height: 740px) {
+        html[data-ver="f"] .st-host.story-refined { padding: 36px 16px 68px; }
+        html[data-ver="f"] .st-host.story-refined .story-lead { margin-top: 7px; line-height: 1.12; }
+        html[data-ver="f"] .st-host.story-refined .story-note { margin-top: 6px; line-height: 1.16; }
+      }
+      @media (max-width: 600px) and (orientation: portrait) and (max-height: 620px) {
+        html[data-ver="f"] .st-host.story-refined { padding-top: 26px; }
+        html[data-ver="f"] .st-host.story-refined .num { margin-bottom: 6px; }
+        html[data-ver="f"] .st-host.story-refined .story-title { font-size: 1.45rem; }
+        html[data-ver="f"] .st-host.story-refined .story-lead { font-size: .97rem; }
+        html[data-ver="f"] .st-host.story-refined .story-note { font-size: .88rem; }
+      }
+      @media (pointer: coarse) {
+        .story-links a { position: relative; }
+        .story-links a::before { content: ""; position: absolute; inset: -10px -6px; }
       }
       /* Slide 5 now shares the network's soft radial ink reveal/gather with slide 4.
          The canonical text stays put for the editor's Safari/WebKit paint path. */
@@ -315,7 +352,13 @@
   const contains = (entry, event) => {
     try { return !!entry.contains(event.target, event); } catch (error) { console.error('Deck overlay containment failed', error); return false; }
   };
+  // Explicit controls own both their click and their native Space activation.
+  // Include descendants so the arrow icon and its surrounding button agree.
+  const isControl = target => !!(target?.isContentEditable || target?.closest?.(
+    'button, a[href], input, select, textarea, video[controls], [role="button"], .fw-card, .st-plane'
+  ));
   window.deckOverlay = {
+    isControl,
     register(entry) {
       if (!entry || typeof entry.isOpen !== 'function' || typeof entry.contains !== 'function' || typeof entry.close !== 'function') {
         throw new TypeError('A deck overlay needs isOpen, contains, and close functions');
@@ -327,9 +370,14 @@
   window.addEventListener('click', event => {
     const entry = active();
     if (!entry || contains(entry, event)) return;
-    close(entry, 'outside', event); event.preventDefault(); event.stopPropagation();
+    const activate = isControl(event.target);
+    close(entry, 'outside', event);
+    // A background tap only dismisses. An intentional action should still
+    // reach its original handler exactly once, even when a detail was open.
+    if (!activate) { event.preventDefault(); event.stopPropagation(); }
   }, true);
   window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || (event.key === ' ' && isControl(event.target))) return;
     const entry = active();
     if (!entry) return;
     if (event.key === 'Escape') { close(entry, 'escape', event); event.preventDefault(); event.stopPropagation(); }
@@ -354,11 +402,13 @@
 (function deckStoryPacing() {
   if (typeof window.deckNow !== 'function' || window.deckStoryPacing) return;
   const nativeNow = window.deckNow;
+  const phone = window.matchMedia?.('(max-width: 600px), (orientation: landscape) and (max-height: 500px)');
   let previous = nativeNow(), elapsed = previous;
   const rate = () => {
     const ctx = window.deckNav;
     if (!ctx || ctx.direct || ctx.rest || ctx.back || window.deckStill?.() || !ctx.isTransitionCurrent()) return 1;
-    return ctx.to === 6 ? 1.45 : ctx.to === 7 ? 1.3 : 1;
+    if (ctx.to === 6) return phone?.matches ? 1.7 : 1.45;
+    return ctx.to === 7 ? 1.3 : 1;
   };
   window.deckStoryPacing = { rate };
   window.deckNow = () => { const now = nativeNow(); elapsed += Math.max(0, now - previous) * rate(); previous = now; return elapsed; };
@@ -439,18 +489,23 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
   const place = () => {
     const host = root.getBoundingClientRect(), chatBox = msgs.getBoundingClientRect();
     const visible = enabled && isHere() && host.width > 0 && host.height > 0;
-    groups.forEach((group, index) => {
-      const row = group.row?.isConnected ? group.row.getBoundingClientRect() : null;
+    // Read every anchor before changing the first marker's position or visibility.
+    const anchors = groups.map((group, index) => {
+      const row = visible && group.chatDue && group.row?.isConnected ? group.row.getBoundingClientRect() : null;
       const chatVisible = !!(visible && group.chatDue && row && row.height > 0 && row.top >= chatBox.top - 1 && row.bottom <= chatBox.bottom + 1);
-      if (chatVisible) positionPin(group.chat, row.right - 16, row.top + row.height / 2, host);
-      reveal(group.chat, chatVisible);
       // The image-row explanation appears as soon as that row starts producing
       // frames, and stays in its centre rather than jumping between thumbnails.
       const target = targets[index];
       const ready = index === 1 ? !!target.parentElement.querySelector('.as-frame-clip.is-ready') : target.classList.contains('is-ready') && target.style.opacity !== '0';
       const editorVisible = visible && group.started && group.due && ready;
+      const box = editorVisible ? (index === 1 ? target.parentElement : target).getBoundingClientRect() : null;
+      return { group, row, chatVisible, box, editorVisible };
+    });
+    anchors.forEach(({ group, row, chatVisible, box, editorVisible }, index) => {
+      if (chatVisible) positionPin(group.chat, row.right - 16, row.top + row.height / 2, host);
+      reveal(group.chat, chatVisible);
       if (editorVisible) {
-        const box = (index === 1 ? target.parentElement : target).getBoundingClientRect(), point = definitions[index];
+        const point = definitions[index];
         positionPin(group.editor, box.left + (point.x === .5 ? box.width / 2 : point.x ? box.width - EDGE_INSET : EDGE_INSET), box.top + (point.y === .5 ? box.height / 2 : point.y ? box.height - 12 : 12), host);
       }
       reveal(group.editor, editorVisible);

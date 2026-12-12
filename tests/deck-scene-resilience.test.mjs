@@ -154,3 +154,41 @@ test('recovery changes neither copy renderer nor stack timing constants',()=>{
   assert.match(stack,/const QUICK = \{ rise: 0.12, dur: 0.75/);
   assert.doesNotMatch(stack,/deckCopy\.(show|retire|paint)/);
 });
+
+test('paused timers sleep until the overview and tab are both visible again', () => {
+  let wall = 0, overview = false, calls = 0;
+  const timers = new Map();
+  const window = {addEventListener() {}}, document = {hidden:false, addEventListener() {}};
+  const {fn:sync} = expose(section(html,'  let timeline =','  const pacedAnimations'), {
+    window, document, pace:1, performance:{now:()=>wall},
+    ov:{classList:{contains:()=>overview}},
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  }, 'syncTimeline');
+  const flush = () => {
+    for (const fn of [...timers.keys()]) { timers.delete(fn); fn(); }
+  };
+  window.deckLater(() => calls++, 50);
+  wall = 20;
+  overview = true;
+  sync();
+  flush();
+  const cancelled = window.deckLater(() => assert.fail('cancelled callback'), 10);
+  assert.equal(timers.size, 0);
+  window.deckCancelLater(cancelled);
+  document.hidden = true;
+  overview = false;
+  sync();
+  assert.equal(timers.size, 0);
+  wall += 10000;
+  document.hidden = false;
+  sync();
+  sync();
+  flush();
+  assert.deepEqual([...timers.values()], [30]);
+  assert.equal(calls, 0);
+  wall += 30;
+  flush();
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 0);
+});

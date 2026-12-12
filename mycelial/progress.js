@@ -1,7 +1,11 @@
 // Still previews keep the progress navigator useful before a slide has been visited,
 // without starting another scene or copying its live canvases and interactive DOM.
-window.installDeckProgress = ({ slides, go, current }) => {
+window.installDeckProgress = ({ titles, go, current, toggleOv }) => {
   const bar = document.querySelector('.bar');
+  const menu = bar.querySelector('.progress-menu');
+  const overview = document.getElementById('overview');
+  menu.addEventListener('click', () => toggleOv(true, menu));
+  document.getElementById('overview-close').addEventListener('click', () => toggleOv(false));
   const targets = document.createElement('div');
   targets.className = 'progress-targets';
   targets.setAttribute('role', 'group');
@@ -18,7 +22,6 @@ window.installDeckProgress = ({ slides, go, current }) => {
   preview.append(picture, caption);
   document.body.append(preview);
   let shown = -1, armed = -1, closeTimer = null, touch = false;
-  const titles = slides.map((slide) => slide.querySelector('.act')?.textContent.trim() || slide.querySelector('h1').textContent.trim());
   const cancelClose = () => clearTimeout(closeTimer);
   const hide = () => {
     cancelClose();
@@ -40,7 +43,7 @@ window.installDeckProgress = ({ slides, go, current }) => {
       picture.src = `previews/slide-${index + 1}.jpg`;
     }
     shown = index;
-    caption.textContent = `${index + 1} / ${slides.length} · ${titles[index]}`;
+    caption.textContent = `${index + 1} / ${titles.length} · ${titles[index]}`;
     preview.setAttribute('aria-label', `Go to slide ${index + 1}: ${titles[index]}`);
     buttons.forEach((button, k) => button.setAttribute('aria-expanded', String(k === index)));
     preview.hidden = false;
@@ -55,11 +58,11 @@ window.installDeckProgress = ({ slides, go, current }) => {
     if (document.activeElement === preview) buttons[index].focus({ preventScroll: true });
     hide(); go(index);
   };
-  const buttons = slides.map((slide, index) => {
+  const buttons = titles.map((title, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'progress-stop';
-    button.setAttribute('aria-label', `Slide ${index + 1}: ${titles[index]}`);
+    button.setAttribute('aria-label', `Slide ${index + 1}: ${title}`);
     button.setAttribute('aria-controls', preview.id);
     button.setAttribute('aria-expanded', 'false');
     button.addEventListener('pointerdown', (event) => { touch = event.pointerType === 'touch'; });
@@ -79,7 +82,7 @@ window.installDeckProgress = ({ slides, go, current }) => {
       if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { hide(); button.blur(); return; } // the deck takes these; focus leaves the bar
       if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
         event.preventDefault(); event.stopPropagation();
-        const next = Math.max(0, Math.min(slides.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+        const next = Math.max(0, Math.min(titles.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
         buttons.forEach((item, k) => { item.tabIndex = k === next ? 0 : -1; });
         buttons[next].focus({ preventScroll: true }); show(next);
       } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); hide(); }
@@ -109,9 +112,13 @@ window.installDeckProgress = ({ slides, go, current }) => {
     if (next === viewport) return;
     viewport = next; hide();
   });
-  addEventListener('deck-overview', hide);
+  addEventListener('deck-overview', () => {
+    hide();
+    menu.setAttribute('aria-expanded', String(overview.classList.contains('on')));
+  });
   const update = (index) => {
     hide();
+    menu.setAttribute('aria-label', `Choose a slide, currently ${index + 1} of ${titles.length}`);
     buttons.forEach((button, k) => {
       button.tabIndex = k === index ? 0 : -1;
       if (k === index) button.setAttribute('aria-current', 'step');

@@ -417,11 +417,12 @@
       top: Math.max(0, countRect.bottom + (tall ? 6 : 10)),
       bottom: Math.min(H - (short ? 28 : 58), copyRect.top - (short ? 8 : 12)),
     };
-    // A wide, flatter inner oval gives the five roles a clear horizontal
-    // separation on a phone turned sideways, without moving the copy.
+    // Even on the shortest screens, keep enough horizontal space for the
+    // five roles and their labels without moving the copy.
+    if (tall) stages[0].ring[2] = Math.max(stages[0].ring[2], W * .22);
     if (short) {
       const r = stages[0].ring;
-      r[2] = Math.max(r[2], Math.min(W * .19, r[3] * 2.35));
+      r[2] = Math.max(r[2], Math.min(W * .19, Math.max(84, r[3] * 2.35)));
     }
     // On 11 the halo opens tall enough to pass well above the label's node (the room the deck's small Mycelial mark
     // once took there; the mark now forms large and faint behind the words, inside the halo).
@@ -668,7 +669,10 @@
 
   const handDot = (d, time, dest = d.tgt && target(d.tgt)) => {
     const q = easeIO(clamp((time - d.d) / 1.1));
-    if (!d.tgt) return { x: d.x, y: d.y - 14 * k * q, a: (d.bright ? 0.9 : 0.6) * (1 - smooth(clamp((time - 0.1) / 0.7))) };
+    if (!d.tgt) {
+      const fade = d.clearBy ? time / d.clearBy : (time - 0.1) / 0.7;
+      return { x: d.x, y: d.y - 14 * k * q, a: (d.bright ? 0.9 : 0.6) * (1 - smooth(clamp(fade))) };
+    }
     const [tx, ty] = dest, sw = Math.sin(Math.PI * q) * d.swing * k;
     const len = Math.hypot(tx - d.x, ty - d.y) || 1;
     return { x: lerp(d.x, tx, q) - sw * (ty - d.y) / len,
@@ -875,6 +879,21 @@
     put(labels.equip, cur.equip[0], cur.equip[1], 0.5, 0.5);
     if (Scope) {
       const positions = Scope.labelPositions(cur.ring, tall, k, scopeViewport);
+      const roles = Scope.rolePositions(cur.ring, tall);
+      const radius = Scope.roleRadius(k, tall);
+      const gap = (tall ? 4 : 7) * k;
+      // The ellipse scales down on a short phone, but the labels keep their
+      // readable size. Reserve the actual rows, including wrapped role names.
+      if (tall) {
+        const height = key => lsz.get(labels[key])[1];
+        const lastRow = Math.max(...roles.map((p, i) => p.y + radius + gap + height('role' + i)));
+        positions.community[1] = Math.max(positions.community[1], lastRow + 5 + height('community') / 2);
+        positions.open[1] = Math.min(positions.open[1], roles[0].y - radius - 5 - height('open') / 2);
+      }
+      roles.forEach((p, i) => {
+        if (short && i === 0) put(labels.role0, p.x, p.y - radius - 3, .5, 1);
+        else put(labels['role' + i], p.x, p.y + radius + gap, .5, 0);
+      });
       for (const key of ['community', 'open', 'world']) {
         const [width] = lsz.get(labels[key]) || [0, 0];
         const x = clamp(positions[key][0], width / 2 + 12, Math.max(width / 2 + 12, W - width / 2 - 12));
@@ -882,11 +901,6 @@
       }
     }
     const pa = nine(), reach = scopeQ();
-    if (Scope) Scope.rolePositions(cur.ring, tall).forEach((p, i) => {
-      const radius = Scope.roleRadius(k, tall);
-      if (short && i === 0) put(labels['role' + i], p.x, p.y - radius - 3, .5, 1);
-      else put(labels['role' + i], p.x, p.y + radius + (tall ? 4 : 7) * k, .5, 0);
-    });
     for (const key in labels) {
       let opacity;
       if (key === 'astrid') opacity = smooth(k01(T.lens + 0.6, 0.5)) * lensA();
@@ -1161,7 +1175,7 @@
   };
   // Bound each trajectory first, then inspect only paths that can meet copy.
   // A speed allowance covers motion between samples, including the swing.
-  const handCrossings = (rects) => {
+  const handCrossings = (rects, arriving = false) => {
     let first = Infinity, last = -Infinity;
     const step = 0.025, half = step / 2;
     const record = (t) => { first = Math.min(first, Math.max(0, t - half)); last = Math.max(last, Math.min(HAND_END, t + half)); };
@@ -1176,6 +1190,15 @@
     for (const d of hand.dots) {
       const dest = d.tgt && target(d.tgt), tx = dest ? dest[0] : d.x, ty = dest ? dest[1] : d.y - 14 * k;
       const radius = Math.max(d.r, d.bright ? 6 * Math.max(0.6, k) : 0);
+      // Only a few dots travel to the wheel. The rest drift straight up
+      // 14k as they fade. Clear just those behind the incoming words early.
+      if (arriving && !d.tgt) {
+        if (intersects(rects, d.x, (d.y + ty) / 2, radius, radius + (d.y - ty) / 2)) {
+          d.clearBy = 0.2;
+          record(d.clearBy);
+        }
+        continue;
+      }
       const swing = Math.abs(d.swing * k), dx = tx - d.x, dy = ty - d.y;
       const pad = radius + (Math.hypot(dx, dy) + Math.PI * swing) * 3 / 1.1 * half;
       const x0 = Math.min(d.x, tx) - swing - pad, x1 = Math.max(d.x, tx) + swing + pad;
@@ -1405,7 +1428,7 @@
       if (snap) {
         handoff(snap, ctx);
         const rects = ctx.copyRects();
-        const crossings = handCrossings(rects);
+        const crossings = handCrossings(rects, true);
         if (crossings) {
           const release = ctx.holdText(() => { ta = HAND_END; hand.done = true; frame(); finishOperation(ctx); }, HAND_END * FLOWERS_HANDOFF_STRETCH * 1000 + 300);
           textClear = { ctx, target, release, hand: true, clearAt: crossings.last };

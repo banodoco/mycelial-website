@@ -121,13 +121,16 @@
       // fanning out above her. Reference x is turned upward (ky above the lens, kyLow below it) and reference y runs
       // across (kx). The hosted label crowns the fan; the local label sits under the devices, clear of the words.
       const capH = labels.hosted.offsetHeight, locH = labels.local.offsetHeight;
-      const edge = Math.max(26, 0.045 * H);
+      // Share the squeeze on short phones between the margins and icon
+      // sizes so the lens still clears the middle device.
+      const compact = clamp((320 - top) / 60);
+      const edge = Math.max(26, 0.045 * H) - 8 * compact;
       const crest = edge + capH + 14; // the far front's crest (reference x 1580)
       const foot = top - edge - locH - 10; // the devices' lower edge
       const q = 0.8; // the feeds rise a little less steeply than the fan, so the fan keeps its breadth
       kx = Math.min((W - 56) / 690, 0.62);
       ky = (foot - crest) / (830 + 537 * q + 52 * 1.3 * q); // first guess, sizes at about 1.3 ky
-      k = Math.min(kx, 0.62, Math.max(0.28, 1.3 * ky));
+      k = Math.min(kx, 0.62, Math.max(0.28 - 0.06 * compact, 1.3 * ky));
       ky = (foot - crest - 52 * k) / (830 + 537 * q);
       kyLow = q * ky;
       ox = W / 2;
@@ -143,7 +146,7 @@
       const column = slide.querySelector('.split > :first-child'), text = column.getBoundingClientRect();
       const left = text.right - b.left + (low ? 48 : 96), right = W - (low ? 32 : 64); // the builders keep ~96 px of air after the text
       kx = (right - left - 20) / 1430;
-      ky = Math.min((H - (low ? 120 : 230)) / 690, 1.0);
+      ky = Math.min((H - (low ? 150 : 230)) / 690, 1.0);
       k = Math.min(ky, kx * 1.35, 1.05);
       ox = left + 52 * k - 63 * kx; // the builders' circles (reference x 213) sit just inside the left edge
       // The picture's middle (reference y 415, the lens) follows the whole text column, including its subtitle;
@@ -217,9 +220,15 @@
       put(labels.local, W / 2, machines[1].y + machines[1].r + 10, 0.5, 0);
       put(labels.core, lens.c.x + lens.w / 2 + 10, lens.c.y, 0, 0.5);
     } else {
-      put(labels.local, X(150), Y(118), 0, 0.5); // the two sides' names share a line, either side of the boundary's top
-      put(labels.hosted, X(1170), Y(118), 0.5, 0.5);
-      put(labels.core, lens.c.x + M.LENS.x * cell, lens.c.y - lens.h / 2 - 28 * k, 0.5, 0.5); // over her
+      // In landscape keep both names above the fan, clear of its top row.
+      if (low) {
+        put(labels.local, X(150) - 12, Y(70) - 6, 0, 1);
+        put(labels.hosted, X(1580) + 10, Y(70) - 6, 1, 1);
+      } else {
+        put(labels.local, X(150), Y(118), 0, 0.5);
+        put(labels.hosted, X(1170), Y(118), 0.5, 0.5);
+      }
+      put(labels.core, lens.c.x + M.LENS.x * cell, lens.c.y - lens.h / 2 - Math.max(12, 28 * k), 0.5, 0.5);
     }
     return true;
   };
@@ -521,7 +530,14 @@
     pulses = []; waves = []; ta = 0; fly = null; growthLead = 0; glintAt = -9; coreHeld = false; coreOwner = null;
     root.classList.remove('is-labelled');
     canvas.style.transition = ''; canvas.style.opacity = ''; Object.values(labels).forEach((el) => { el.style.opacity = ''; });
-    if (g) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
+    // The departure fade has finished. The next entry restores the buffer
+    // in layout() before drawing, keeping the canvas element in place.
+    if (!slide.classList.contains('on')) {
+      canvas.width = canvas.height = 1;
+    } else if (g) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+    }
   };
   const begin = (ctx = entryCtx) => {
     entryCtx = ctx;

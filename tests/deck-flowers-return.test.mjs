@@ -29,3 +29,59 @@ test('poster-only preview keeps a fixed playhead rather than the old desktop tim
 test('copy rendering and stack/Flowers transition timing are not rewritten',()=>{assert.doesNotMatch(flowers,/deckCopy\.(show|retire|paint)/);assert.match(flowers,/const BACK7 = 2\.2/);assert.match(stack,/const FROM5 = \{ a: \{ 0: \[0.05, 1.3\]/)});
 
 test('font and viewport changes invalidate snapshot geometry, not retained scene ownership',()=>{const f=expose(section(flowers,'  const invalidateReturnGeometry =','  const restore ='),{retained:true,retainedSnapshot:{},window:{deckOnResize(){}},document:{fonts:{addEventListener(){}}}},'invalidateReturnGeometry');f.fn();assert.equal(f.c.retained,true);assert.equal(f.c.retainedSnapshot,null)});
+
+test('flowers skips expired launches after a long interruption and continues at the correct index', () => {
+  const timing = section(flowers, '  const LAUNCH =', '  // People who could');
+  const ensure = section(flowers, '  const ensure =', '  const layout =');
+  const { fn } = expose(timing + `
+    const WINDOW = 64, core = {};
+    let appBase = 0, apps = [];
+    const makeApp = n => apps.push(n);
+  ` + ensure, {}, '({ visit(t) { ensure(t); return apps; }, launchAt })');
+  assert.equal(fn.visit(0).length, 0);
+  assert.deepEqual([...fn.visit(40)], Array.from({ length: 35 }, (_, i) => i));
+  const recent = fn.visit(600);
+  assert.equal(recent.length, 64);
+  const last = recent.at(-1);
+  assert.ok(fn.launchAt(last) <= 600.05 && fn.launchAt(last + 1) > 600.05);
+  assert.equal(fn.visit(fn.launchAt(last + 1)).at(-1), last + 1);
+});
+
+function sceneLoop(scene) {
+  const isCore = scene === 'core';
+  const loop = section(isCore ? read('core.js') : flowers, '  let ambientFrame =', '  const start =');
+  const ctx = { terminal: false, isCurrent: () => true };
+  let clock = 100, seconds = 0, draws = 0, labels = 0, next;
+  const { c, fn } = expose(loop, {
+    loop: 1, entryCtx: ctx, running: true, frameRaf: 0, raf: 0, last: clock,
+    window: { deckNow: () => clock }, pulses: [], back7: null, crossing: null,
+    requestAnimationFrame(fn) { next = fn; return 1; },
+    draw() { draws++; }, labels() { labels++; }, advance(dt) { seconds += dt; },
+    step7() { return true; }, recoverFrame(_, error) { throw error; },
+  }, isCore ? 'ctx => frameLoop(1, ctx)' : 'ctx => requestAnimationFrame(t => tick(ctx, t))');
+  fn(ctx);
+  return { ctx, c, frame(ms) { clock = 100 + ms * 2; next(ms); }, counts: () => ({ seconds, draws, labels }) };
+}
+
+for (const scene of ['core', 'flowers']) {
+  test(scene + ' limits ambient painting to 30 Hz without losing time or slowing handoffs', () => {
+    const f = sceneLoop(scene);
+    for (let i = 0; i < 120; i++) f.frame(i * 1000 / 120 + 1);
+    assert.equal(f.counts().draws, 120);
+    f.ctx.terminal = true;
+    for (let i = 120; i < 240; i++) f.frame(i * 1000 / 120 + 1);
+    assert.equal(f.counts().draws, 150);
+    if (scene === 'flowers') assert.equal(f.counts().labels, 150);
+    f.frame(3000); // A delayed callback includes the full interval on the 2× deck clock.
+    assert.ok(Math.abs(f.counts().seconds - 6) < 1e-8);
+    assert.equal(f.counts().draws, 151);
+    if (scene === 'core') f.c.pulses.push({ interactive: true });
+    else f.c.back7 = {};
+    f.frame(3008);
+    f.frame(3016);
+    assert.equal(f.counts().draws, 153);
+    f.ctx.isCurrent = () => false;
+    f.frame(3100);
+    assert.equal(f.counts().draws, 153);
+  });
+}

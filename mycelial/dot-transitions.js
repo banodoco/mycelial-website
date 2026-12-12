@@ -1076,9 +1076,6 @@
     if (context.from === 2 && context.to === 3) return 1000;
     // Slide 8 too: a second more on screen, on its 1.3× arrival clock.
     if (context.from === 6 && context.to === 7) return 1300;
-    // Slide 7 arrives on a quickened clock (deckStoryPacing, 1.45×). Its words
-    // keep slide 2's unhurried spread: about two seconds on screen.
-    if (context.from === 5 && context.to === 6) return 2000;
     return (context.from === 3 && context.to === 4) || (context.from === 4 && context.to === 5) ? 500 : 0;
   };
   // A step back unwinds: the words return by the gather played backwards, not
@@ -1211,7 +1208,10 @@
         }
       }
       const motion = timing?.(duration);
-      const run = tween(motion?.duration || duration, motion?.ease || (back ? easeUnwind : seep), (k) => {
+      // The wheel waits for the lens to clear. Open the words promptly
+      // after that handoff, keeping the soft finish and the same deadline.
+      const prompt = back || (context.from === 7 && context.to === 8);
+      const run = tween(motion?.duration || duration, motion?.ease || (prompt ? easeUnwind : seep), (k) => {
         if (!s.classList.contains('on')) return;
         if (copyStates.get(s) !== state) return;
         copy.paint(el, origin, k * far, context.geometry?.box(el) || bounds, state);
