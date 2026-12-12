@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""Static server for glowshroom/ with caching DISABLED.
-
-Replaces the plain http.server that served :8137 without cache headers —
-Chrome caches ES modules aggressively, so every edit needed manual
-cache-busting and reviewers kept seeing stale builds. no-store fixes it
-for everyone. Run: python3 serve.py
+"""Serve the checkout without caching, or a packaged release with immutable
+caching only for successful, content-addressed runtime assets. Run: python3 serve.py
 
 Range requests are honoured (206 partial content): Safari's media loader
 sends byte ranges for <video> and stalls mid-playback when the server
@@ -39,10 +35,13 @@ DECK_SUFFIXES = frozenset({
 })
 DECK_COOKIE_MESSAGE = b'banodoco-deck-angel/v1'
 
-# Text types worth compressing. Media, images and fonts are already compressed
+# The packager verifies the hash and file contents of every retained release.
+RUNTIME_ASSET = re.compile(r'/runtime/[a-f0-9]{64}/.+\.(?:js|json|bin|jpg)')
+
+# Text and raw geometry compress well. Media, images and fonts are already compressed
 # (or are fetched by byte range), so they are always sent as stored.
 GZIP_SUFFIXES = frozenset({
-    '.html', '.js', '.mjs', '.css', '.json', '.svg', '.xml', '.txt', '.webmanifest',
+    '.html', '.js', '.mjs', '.css', '.json', '.svg', '.xml', '.txt', '.webmanifest', '.bin',
 })
 GZIP_MIN_BYTES = 512
 GZIP_CACHE_LIMIT = 64 * 1024 * 1024
@@ -76,7 +75,8 @@ def gzipped_file(path):
         return hit
     with open(path, 'rb') as fh:
         data = fh.read()
-    packed = gzip.compress(data, 9, mtime=0)
+    # Keep the first request cheap even for a multi-MB chapter.
+    packed = gzip.compress(data, 6 if path.endswith('.bin') else 9, mtime=0)
     with _gzip_lock:
         # Drop stale versions of this path, and everything if the cache is full.
         for old in [k for k in _gzip_cache if k[0] == path]:
@@ -291,19 +291,33 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
             return os.path.join(os.getcwd(), 'runtime-source.js')
         return translated
 
+    def send_response(self, code, message=None):
+        self._status = code
+        super().send_response(code, message)
+
     def end_headers(self):
         request_path = self.request_path() or ''
-        if getattr(self, '_deck_response', False) or request_path.startswith('/deck/'):
+        immutable = (RUNTIME_MODE == 'release' and self._status in (200, 206, 304)
+                     and RUNTIME_ASSET.fullmatch(request_path))
+        # Unversioned artwork and fonts must revalidate after a deploy.
+        revalidate = (RUNTIME_MODE == 'release' and self._status in (200, 304)
+                      and request_path.startswith(('/assets/brand/', '/assets/fonts/mycelial/')))
+        if immutable:
+            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+        elif revalidate:
+            self.send_header('Cache-Control', 'no-cache')
+        elif getattr(self, '_deck_response', False) or request_path.startswith('/deck/'):
             self.send_header('X-Robots-Tag', 'noindex')
             self.send_header('Referrer-Policy', 'same-origin')
             self.send_header('Cache-Control', 'no-store' if getattr(self, '_deck_html', False) else 'private, no-cache')
         else:
             self.send_header('Cache-Control', 'no-store, must-revalidate')
-        # Text responses differ by Accept-Encoding; directory URLs serve index.html.
+        # Compressed responses differ by Accept-Encoding; directory URLs serve index.html.
         if request_path.endswith('/') or self.compressible(request_path):
             self.send_header('Vary', 'Accept-Encoding')
-        self.send_header('Pragma', 'no-cache')
-        self.send_header('Expires', '0')
+        if not (immutable or revalidate):
+            self.send_header('Pragma', 'no-cache')
+            self.send_header('Expires', '0')
         super().end_headers()
 
     def send_head(self):
@@ -495,5 +509,5 @@ PORT = int(os.environ.get('PORT', 8137))
 # for browsers that pre-open sockets, and daemon threads keep Ctrl-C/restarts
 # prompt during local development.
 with ParallelHTTPServer(('', PORT), NoCacheHandler) as httpd:
-    print(f'serving glowshroom/ on :{PORT} with no-store + range support + gzip')
+    print(f'serving glowshroom/ on :{PORT} in {RUNTIME_MODE} mode with range support + gzip')
     httpd.serve_forever()

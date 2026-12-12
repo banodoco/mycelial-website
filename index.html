@@ -54,8 +54,8 @@
 <link rel="stylesheet" href="./hero.css">
 <link rel="stylesheet" href="./journey/site.css">
 <link rel="stylesheet" href="./journey/cards/cards.css">
-<link rel="preload" href="./assets/fonts/mycelial/dm-sans-regular.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="preload" href="./assets/fonts/mycelial/cormorant-regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="./assets/fonts/mycelial/dm-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./assets/fonts/mycelial/cormorant-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./mycelial.css">
 <script>
   // Reveal the signature in its final font, never a wider fallback first.
@@ -137,6 +137,18 @@
       window.__preludeWorker = new Worker((window.__runtimeBase || './') + 'organism/hero-spores-worker.js', { type: 'module' });
     } catch { /* hero-spores.js starts its own, or draws on the page */ }
   })();
+</script>
+<script>
+  // Give the small geometry manifest a head start while Three loads.
+  // The loader still validates it before requesting any chapter bytes.
+  if (window.__runtimeBase && new URLSearchParams(location.search).get('livebuild') !== '1') {
+    const hint = document.createElement('link');
+    hint.rel = 'preload';
+    hint.as = 'fetch';
+    hint.crossOrigin = 'anonymous';
+    hint.href = window.__runtimeBase + 'static/geom/manifest.json';
+    document.head.appendChild(hint);
+  }
 </script>
 <script type="module">import './organism/hero-spores.js';</script>
 </head>

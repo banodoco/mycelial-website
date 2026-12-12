@@ -20,7 +20,10 @@ try {
   write('organism/hero-spores-worker.js', "import {value} from '../shared.js'; self.postMessage(value);");
   write('vendor/three/three.module.js', "export const three='three';");
   write('assets/contributor-portraits/profile-sprite.jpg', 'fixture sprite');
-  write('static/geom/manifest.json', '{"version":1,"chapters":{}}');
+  const geometry = Buffer.from('12345678'.repeat(1024));
+  write('static/geom/fixture.bin', geometry);
+  write('static/geom/manifest.json', '{"version":1,"chapters":{"fixture":{"file":"fixture.bin"}}}');
+  write('assets/brand/mycelial-mark.png', 'logo');
   const a = buildRuntimeRelease({ root });
   const bootstrapA = readFileSync(join(root, 'runtime-release.js'), 'utf8');
   assert.equal(buildRuntimeRelease({ root, check: true }).hash, a.hash);
@@ -99,16 +102,50 @@ try {
     const processHandle = spawn('python3', [join(root, 'serve.py')], { env, stdio: 'ignore' });
     try {
       const deadline = Date.now() + 5000;
+      let entry;
       while (true) {
         try {
           const response = await fetch(`http://127.0.0.1:${port}/runtime-release.js`, { signal: AbortSignal.timeout(500) });
           assert.equal(response.headers.get('cache-control'), 'no-store, must-revalidate');
-          return await response.text();
+          entry = await response.text();
+          break;
         } catch (error) {
           if (Date.now() >= deadline) throw error;
           await new Promise(resolve => setTimeout(resolve, 30));
         }
       }
+      const get = (path, headers) => fetch(new URL(path, `http://127.0.0.1:${port}/`), { headers });
+      const fresh = 'no-store, must-revalidate';
+      const policy = mode === 'release' ? 'public, max-age=31536000, immutable' : fresh;
+      for (const path of ['main.js', 'static/geom/manifest.json', 'assets/contributor-portraits/profile-sprite.jpg']) {
+        const response = await get(b.base + path);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), policy, path);
+        if (mode === 'release') assert.equal(response.headers.has('pragma'), false);
+      }
+      const missing = await get(b.base + 'missing.js');
+      assert.equal(missing.status, 404);
+      assert.equal(missing.headers.get('cache-control'), fresh);
+      const logo = await get('assets/brand/mycelial-mark.png');
+      assert.equal(logo.headers.get('cache-control'), mode === 'release' ? 'no-cache' : fresh);
+      const recheck = await get('assets/brand/mycelial-mark.png', { 'If-Modified-Since': logo.headers.get('last-modified') });
+      assert.equal(recheck.status, 304);
+
+      const bin = b.base + 'static/geom/fixture.bin';
+      const packed = await get(bin, { 'Accept-Encoding': 'gzip' });
+      assert.equal(packed.headers.get('cache-control'), policy);
+      assert.equal(packed.headers.get('content-encoding'), 'gzip');
+      assert.equal(packed.headers.get('vary'), 'Accept-Encoding');
+      assert.ok(Number(packed.headers.get('content-length')) < geometry.length);
+      assert.deepEqual(Buffer.from(await packed.arrayBuffer()), geometry);
+      const raw = await get(bin, { 'Accept-Encoding': 'gzip;q=0' });
+      assert.equal(raw.headers.get('content-encoding'), null);
+      assert.deepEqual(Buffer.from(await raw.arrayBuffer()), geometry);
+      const part = await get(bin, { Range: 'bytes=3-9', 'Accept-Encoding': 'gzip' });
+      assert.equal(part.status, 206);
+      assert.equal(part.headers.get('content-encoding'), null);
+      assert.deepEqual(Buffer.from(await part.arrayBuffer()), geometry.subarray(3, 10));
+      return entry;
     } finally {
       processHandle.kill('SIGTERM');
       await new Promise(resolve => processHandle.once('exit', resolve));
@@ -117,7 +154,7 @@ try {
   const [sourceMap, releaseMap] = await Promise.all([serverMap(), serverMap('release')]);
   assert.equal(sourceMap, readFileSync(join(root, 'runtime-source.js'), 'utf8'));
   assert.equal(releaseMap, readFileSync(join(root, 'runtime-release.js'), 'utf8'));
-  console.log('PASS server modes: checkout defaults to live source; RUNTIME_MODE=release serves production map; both retain no-store');
+  console.log('PASS server modes: fresh entry maps, immutable release assets, revalidated artwork, lossless geometry gzip and raw ranges');
 
   if (process.argv.includes('--browser')) {
     const { chromium } = await import('playwright-core');
@@ -138,7 +175,7 @@ try {
       } catch { response.writeHead(404); response.end(); }
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true });
     try {
       const page = await browser.newPage();
       const requests = [];

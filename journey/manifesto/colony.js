@@ -78,7 +78,11 @@ function clusteredIndex(source, cell) {
   for (let t = 0; t + 2 < count; t += 3) {
     const a = at(base ? base[t] : t), b = at(base ? base[t + 1] : t + 1), c = at(base ? base[t + 2] : t + 2);
     if (a === b || b === c || a === c) continue;
-    const sorted = [a, b, c].sort((x, y) => x - y).join(',');
+    // Deduplicate without allocating and sorting an array per triangle.
+    // The packed key is exact up to 2^17 vertices per layer.
+    const lo = Math.min(a, b, c), hi = Math.max(a, b, c), mid = a + b + c - lo - hi;
+    const sorted = position.count <= 131072
+      ? (lo * position.count + mid) * position.count + hi : `${lo},${mid},${hi}`;
     if (seen.has(sorted)) continue;
     seen.add(sorted);
     out[o++] = a; out[o++] = b; out[o++] = c;
@@ -455,7 +459,15 @@ ${seatRetirementGLSL}
   ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const links = new THREE.BufferAttribute(new Float32Array(owners.length * 2), 4);
   ground.setAttribute('aColonyLink', links);
-  ground.setAttribute('aColonyOwners', new THREE.Float32BufferAttribute(owners.flatMap(i => i < 0 ? [0, 0] : [bodies[i].x, bodies[i].z]), 4));
+  // Two endpoint coordinates per vertex. A negative owner is the origin.
+  const feet = new Float32Array(owners.length * 2);
+  for (let i = 0; i < owners.length; i++) {
+    const owner = owners[i];
+    if (owner < 0) continue;
+    feet[i*2] = bodies[owner].x;
+    feet[i*2+1] = bodies[owner].z;
+  }
+  ground.setAttribute('aColonyOwners', new THREE.BufferAttribute(feet, 4));
   ground.setAttribute('aColonyPath', new THREE.Float32BufferAttribute(paths, 2));
   const groundBatches = [];
   const batchBox = new THREE.Box3(), batchPoint = new THREE.Vector3();

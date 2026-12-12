@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-const browser = await chromium.launch({channel:'chrome', headless:true});
+const browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true });
 let releaseFont;
 const fontGate = new Promise(resolve => { releaseFont = resolve; });
 try {
@@ -19,7 +19,7 @@ try {
   }).observe(document, {subtree:true, childList:true, attributes:true, attributeFilter:['class']});
  });
  let blockedFont = false;
- await page.route('**/assets/fonts/mycelial/dm-sans-medium.ttf', async route => {
+ await page.route('**/assets/fonts/mycelial/dm-sans-medium.woff2', async route => {
   blockedFont = true;
   await fontGate;
   await route.continue().catch(() => {});

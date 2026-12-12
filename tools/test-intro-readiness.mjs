@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { prepareGpuWarmup, prepareHeroGpu } from '../journey/boot/hero-gpu.js';
 import { readFileSync } from 'node:fs';
 import { loadPortraitSprite } from '../journey/chapters/owned/portrait-photo-loader.js';
 
@@ -6,25 +8,27 @@ import { loadPortraitSprite } from '../journey/chapters/owned/portrait-photo-loa
 // timers. This checks behavior without needing a deliberately hung GPU.
 const journey = readFileSync(new URL('../journey/journey.js', import.meta.url), 'utf8');
 const start = journey.indexOf('  async function prepareGpu()');
-const end = journey.indexOf('\n  state.ready = prepareGpu();', start);
+// Stop at the closing brace of this function. The following rest queue
+// registers tasks against an already constructed journey.
+const end = journey.indexOf('\n  }', start);
 assert(start >= 0 && end > start);
-// compileForFrame is journey/boot/hero-gpu.js's import; the rig's stands in
-// for it with the bare driver call, which is all prepareGpu() asks of it.
-const compileForFrame = (api, object) => api.renderer.compileAsync(object, api.camera, api.scene);
-const prepare = new Function('sceneApi', 'chapters', 'THREE', 'performance',
-  'console', 'setTimeout', 'clearTimeout', 'compileForFrame',
-  journey.slice(start, end) + '\nreturn prepareGpu();');
+const prepare = new Function('sceneApi', 'chapters', 'performance', 'prepareGpuWarmup',
+  journey.slice(start, end + 4) + '\nreturn prepareGpu();');
 function rig(compileAsync) {
   const timers = new Map(), marks = [], warnings = [];
   let nextId = 0, renders = 0;
   const renderer = { getContext: () => ({}), compileAsync,
     render: () => { renders++; } };
+  mock.method(globalThis, 'setTimeout', (callback, ms) => {
+    const id = ++nextId;
+    timers.set(id, { callback, ms });
+    return id;
+  });
+  mock.method(globalThis, 'clearTimeout', id => timers.delete(id));
+  mock.method(console, 'warn', message => warnings.push(message));
   const promise = prepare({ renderer, rendererName: 'hardware renderer' },
-    { owned: { portraits: { photosReady: new Promise(() => {}), prepareRemix() { throw new Error('optional remix must not gate startup'); } } } }, {},
-    { mark: name => marks.push(name) },
-    { warn: message => warnings.push(message), info() {} },
-    (callback, ms) => { const id = ++nextId; timers.set(id, { callback, ms }); return id; },
-    id => timers.delete(id), compileForFrame);
+    { owned: { portraits: { photosReady: new Promise(() => {}), prepareRemix() { throw new Error('optional remix must not gate startup'); } } } },
+    { mark: name => marks.push(name) }, prepareGpuWarmup).finally(() => mock.restoreAll());
   return { promise, timers, marks, warnings, get renders() { return renders; } };
 }
 const normal = rig(() => Promise.resolve());
@@ -47,8 +51,7 @@ await new Promise(resolve => setImmediate(resolve));
 assert.deepEqual(stalled.marks, ['journey-gpu-ready'], 'late failure does not publish readiness twice');
 
 // The hero's own warm-up (journey/boot/hero-gpu.js) gates the growth, so it
-// must settle on a driver that never finishes, and never reject.
-const { prepareHeroGpu } = await import('../journey/boot/hero-gpu.js');
+// a timeout can release it, but a failed compile needs a verified draw.
 {
   const warned = [];
   const previousWarn = console.warn;
@@ -58,9 +61,15 @@ const { prepareHeroGpu } = await import('../journey/boot/hero-gpu.js');
     assert.equal(await prepareHeroGpu(hung, { timeoutMs: 5 }), true,
       'a hung hero compile still releases the growth');
     assert.equal(warned.length, 1, 'and says so once');
-    const failing = { renderer: { compileAsync: () => Promise.reject(new Error('driver')) } };
-    assert.equal(await prepareHeroGpu(failing, { timeoutMs: 1000 }), true,
-      'a failed hero compile still releases the growth');
+    let draws = 0;
+    const failing = { renderer: {
+      compileAsync: () => Promise.reject(new Error('driver')),
+      render: () => { draws++; },
+    } };
+    assert.equal(await prepareHeroGpu(failing, { timeoutMs: 1000 }), true);
+    assert.equal(draws, 1, 'a successful draw verifies recovery from a failed compile');
+    failing.renderer.render = () => { throw new Error('draw failed'); };
+    await assert.rejects(prepareHeroGpu(failing), /draw failed/);
     assert.equal(await prepareHeroGpu({}), false, 'no renderer, nothing to prepare');
   } finally {
     console.warn = previousWarn;

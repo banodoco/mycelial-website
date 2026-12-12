@@ -46,14 +46,15 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
   // load, and widening it again searches afresh.
   function release() {
     for (const verse of verses) if (verse.style.maxWidth) verse.style.maxWidth = '';
-    for (const name of [...Object.keys(written), '--manifesto-fit-size']) root.style.removeProperty?.(name);
+    lines.style.removeProperty?.('font-size');
+    for (const name of Object.keys(written)) root.style.removeProperty?.(name);
     for (const name of Object.keys(written)) delete written[name];
     key = '';
     settled = null;
   }
   // A loaded face can change the manuscript's metrics at an unchanged box,
   // so it is part of the key; a press with nothing changed then costs one
-  // layout read instead of the twelve-step search (2026-11, take-off hitch).
+  // layout read instead of another size search (2026-11, take-off hitch).
   let fonts = 0;
   document.fonts?.addEventListener?.('loadingdone', () => { fonts++; });
   return function fit(force = false) {
@@ -96,8 +97,12 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
     // is taller, not wider). Whether a line is held depends on where it
     // lands, so fitting is not strictly monotonic in size: the search's
     // answer is verified below, not assumed.
+    let used, lastSize, lastFits;
     const layout = size => {
-      root.style.setProperty('--manifesto-fit-size', `${size}px`);
+      // The verification can reuse an already measured hundredth of a pixel.
+      if (size === lastSize) return lastFits;
+      lastSize = size;
+      lines.style.setProperty('font-size', `${size}px`);
       for (const verse of verses) if (verse.style.maxWidth) verse.style.maxWidth = '';
       const held = new Set();
       let clear = true;
@@ -110,20 +115,33 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
         clear = verses.every(verse => held.has(verse) || !level(verse));
       }
       const style = getComputedStyle(lines);
-      const used = paragraphs.reduce((height, p) => height + p.getBoundingClientRect().height, 0)
+      used = paragraphs.reduce((height, p) => height + p.getBoundingClientRect().height, 0)
         + (paragraphs.length - 1) * (parseFloat(style.rowGap) || 0)
         + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      return clear && used <= available - 1 && paragraphs.every(p => p.scrollWidth <= lines.clientWidth + 1);
+      lastFits = clear && used <= available - 1 && paragraphs.every(p => p.scrollWidth <= lines.clientWidth + 1);
+      return lastFits;
     };
     // A refit with nothing changed (a forced font event, a re-press) keeps
     // the size it settled on, so two fits never disagree about the wraps.
     let size = settled && settled.key === next && layout(settled.size) ? settled.size : null;
     if (size === null) {
       let low = .25, high = MAX_FIT_PX;
-      if (layout(high)) low = high;
-      else for (let i = 0; i < 12; i++) {
-        const mid = (low + high) / 2;
-        if (layout(mid)) low = mid; else high = mid;
+      // At a fixed wrap count, line heights and gaps scale with the font.
+      // Try the proportional answer first. A wrap or rail collision can move
+      // the answer outside that prediction, so keep the bracket and bisect.
+      // About 16 double-spaced lines plus four em of paragraph gaps at
+      // 1440x900. This only seeds the search, every size is measured.
+      const estimatedHeightEm = 36;
+      let probe = Math.min(high, Math.max(low, available / estimatedHeightEm));
+      for (let i = 0; i < 14; i++) {
+        if (layout(probe)) {
+          low = probe;
+          if (available - 1 - used < 1 || probe === high) break;
+        } else high = probe;
+        if (high - low < .01) break;
+        const predicted = Math.floor(probe * (available - 1) / used * 100) / 100;
+        probe = predicted > low && predicted < high
+          ? predicted : (low + high) / 2;
       }
       // Verify the answer with the same judgement, stepping down a little
       // (a bounded number of times) if the rounded size lands a line on

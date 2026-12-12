@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true });
 const url = `${process.env.TEST_URL || 'http://localhost:8137'}/?nointro=1`;
 try {
  const page = await browser.newPage({ viewport: { width: 1043, height: 644 } });
@@ -75,7 +75,7 @@ try {
  assert.ok(heldDesktop.some(([held]) => held), '1024x768 holds a line short of the navigation');
  await page.setViewportSize({width:600,height:900}); await page.waitForTimeout(300);
  assert.ok((await verseBoxes()).every(([held]) => !held), 'a phone width keeps no desktop line limits');
- assert.equal(await page.evaluate(() => document.querySelector('.j-manifesto').style.getPropertyValue('--manifesto-fit-size')), '', 'nor the desktop size');
+ assert.equal(await page.evaluate(() => document.querySelector('.j-manifesto-lines').style.fontSize), '', 'nor the desktop size');
  await page.setViewportSize({width:1024,height:768}); await page.waitForTimeout(300);
  assert.deepEqual(await verseBoxes(), heldDesktop, 'back on the desktop the same lines are held, at the same size');
  await page.setViewportSize({width:1920,height:1080}); await page.waitForTimeout(150);
@@ -103,7 +103,7 @@ try {
  const delayed = await browser.newPage({viewport:{width:1043,height:644}, reducedMotion:'reduce'});
  let releaseFont;
  const fontGate = new Promise(resolve => {releaseFont=resolve;});
- await delayed.route('**/assets/fonts/mycelial/dm-sans-medium.ttf', async route => {await fontGate; await route.continue();});
+ await delayed.route('**/assets/fonts/mycelial/dm-sans-medium.woff2', async route => {await fontGate; await route.continue();});
  await delayed.goto(url, {waitUntil:'domcontentloaded'});
  await delayed.waitForFunction(() => window.journey);
  await delayed.evaluate(() => window.journey.flyTo('manifesto'));

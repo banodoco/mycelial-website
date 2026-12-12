@@ -99,17 +99,18 @@ when that boundary is incomplete or leaks an excluded path.
 
 - **MIME**: `.js` must serve as `text/javascript` (object-store hosts often
   need this set explicitly). No other special types (all GLSL is inline).
-- **Caching**: production runtime modules and their module-relative assets
-  use retained `runtime/<sha256>/` URLs. Do not overwrite or prune those
-  directories. Keep the mutable HTML/entry pointer on a short cache policy;
-  do not add hand-maintained `?v=` tokens. Source-mode `serve.py` uses no-store.
-- **Compression**: enable gzip/brotli — the 3.3 MB raw payload compresses to
-  ~1 MB, and `vendor/three/three.module.js` (1.3 MB) is the bulk of it.
-  `serve.py` (what Railway runs) already gzips text types (html, js, mjs, css,
-  json, svg, xml, txt, webmanifest) for clients that accept it, caching the
-  compressed bytes per path and mtime; media, images, fonts and `Range`
-  requests are never compressed. It is stdlib-only, so no brotli. A host that
-  fronts the site with its own compressing proxy needs nothing more.
+- Keep each verified `runtime/<sha256>/` directory intact. The release
+  server gives its JS, JSON, geometry and portrait assets one year of
+  immutable caching. The HTML and `runtime-release.js` stay uncached so the
+  next navigation picks up any new build. Unversioned brand and Mycelial
+  font files revalidate. Source mode keeps its no-store policy.
+- Keep gzip enabled for text and raw geometry. The four chapter binaries
+  total 6.26 MB and transfer as 2.02 MB with gzip. A proxy should preserve
+  `Vary: Accept-Encoding` and leave byte ranges uncompressed.
+- The Mycelial font sources are retained alongside their WOFF2 versions.
+  To regenerate one, use FontTools with Brotli installed and run
+  `fonttools ttLib.woff2 compress assets/fonts/mycelial/dm-sans-regular.ttf`
+  or the corresponding source filename.
 - **CSP**: if any CSP is applied, the inline `<script type="importmap">` in
   index.html needs a nonce or sha-256 hash or the whole site dies.
 
@@ -207,11 +208,12 @@ does not, so run it yourself first.
 
 ### Browser cache
 
-The site serves `Cache-Control: no-store, must-revalidate` via serve.py.
-Do NOT switch back to Caddy's default static serving for this repo: with
-no cache-control header, mobile Safari heuristically caches the module
-graph and shows a stale version after deploys. If a phone ever shows an
-old build, hard-refresh once.
+Use the release server's cache rules above. To measure a cold and repeat
+visit with the real release map, run `TEST_URL=http://127.0.0.1:8137 node tools/profile-journey.mjs`
+against the packaged server. The default profile uses a 412 × 780 viewport,
+6 Mbps down and 60 ms latency. Set `MBPS=0` for an unthrottled run.
+See [the startup and aerial investigation](docs/polish/loading-and-aerial.md)
+for interpretation and limitations.
 
 ## Field monitoring
 

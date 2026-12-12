@@ -4,35 +4,35 @@
   font-style: italic;
   font-weight: 400;
   font-display: swap;
-  src: url(./assets/fonts/mycelial/cormorant-italic.ttf) format('truetype');
+  src: url(./assets/fonts/mycelial/cormorant-italic.woff2) format('woff2');
 }
 @font-face {
   font-family: 'Cormorant Garamond';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url(./assets/fonts/mycelial/cormorant-regular.ttf) format('truetype');
+  src: url(./assets/fonts/mycelial/cormorant-regular.woff2) format('woff2');
 }
 @font-face {
   font-family: 'Cormorant Garamond';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url(./assets/fonts/mycelial/cormorant-medium.ttf) format('truetype');
+  src: url(./assets/fonts/mycelial/cormorant-medium.woff2) format('woff2');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url(./assets/fonts/mycelial/dm-sans-regular.ttf) format('truetype');
+  src: url(./assets/fonts/mycelial/dm-sans-regular.woff2) format('woff2');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url(./assets/fonts/mycelial/dm-sans-medium.ttf) format('truetype');
+  src: url(./assets/fonts/mycelial/dm-sans-medium.woff2) format('woff2');
 }
 
 :root {
@@ -1069,7 +1069,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
    scroll away earlier paragraphs. Mobile retains its native reading surface. */
 @media (min-width: 721px) {
   .j-manifesto.is-font-pending .j-manifesto-lines { visibility: hidden; }
-  .j-manifesto .j-manifesto-line { font-size: var(--manifesto-fit-size, 17px); }
+  .j-manifesto .j-manifesto-line { font-size: var(--manifesto-fit-size, inherit); }
   .j-manifesto .j-manifesto-lines {
     font-size: var(--manifesto-fit-size, 17px);
     gap: .55em;
