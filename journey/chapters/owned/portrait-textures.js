@@ -1,6 +1,6 @@
 /* A RETIRED ATLAS GIVES ITS CANVAS BACK NOW, NOT AT SOME LATER GC
-   (2026-11-11 — mobile stability). Every remix bakes three fresh canvases
-   (portrait-atlas.js: 2048x512 bust + 2048x512 photo + 4096x1024 hover, ~24 MB
+   (2026-11-11 — mobile stability). Every remix bakes two fresh canvases
+   (portrait-atlas.js: 2048x512 bust + 2048x512 photo, ~8 MB
    of backing store) and the texture keeps its canvas as `image`. dispose()
    frees the GPU copy only; the backing store waits for the collector, and
    WebKit (every iPhone browser) both accounts canvas memory against a fixed

@@ -7,7 +7,7 @@ const { restProgress } = await import('../journey/route.js');
 const { manifestoPose } = await import('../journey/manifesto/pose.js');
 const { createEntryFlight, sampleEntryFlight } = await import('../journey/manifesto/entry-flight.js');
 const { returnVelocity } = await import('../journey/manifesto/return-flight.js');
-const { createGlide, sampleGlide, glideVelocity } = await import('../journey/manifesto/glide.js');
+const { createGlide, sampleGlide, glideVelocity, glideAnchor } = await import('../journey/manifesto/glide.js');
 // a presented frame as the branch reads it: forward from the aim, the flight's own up
 const view = p => { const d = { x: p.target.x - p.position.x, y: p.target.y - p.position.y, z: p.target.z - p.position.z }, n = Math.hypot(d.x, d.y, d.z);
   return { ...p, forward: { x: d.x / n, y: d.y / n, z: d.z / n } }; };
@@ -44,6 +44,36 @@ for (const [aspect,width] of [[390/844,390],[1.6,1280]]) {
     const p=sampleGlide(flight,i/1000);camera.position.set(p.position.x,p.position.y,p.position.z);camera.up.set(p.up.x,p.up.y,p.up.z);camera.lookAt(new THREE.Vector3(p.target.x,p.target.y,p.target.z));
     if(previous)assert.ok(camera.quaternion.angleTo(previous)/(flight.seconds/1000)<2.2,`${width} root approach no close-range flip`);
     previous=camera.quaternion.clone();
+  }
+  // Retarget the same way the live branch does, including the last two
+  // presented frames. A stationary synthetic start misses the Equip dive.
+  const dt = 1 / 60;
+  const redirect = (at, time, to) => {
+    const before = at(time - dt), now = at(time);
+    const pivot = glideAnchor(now, to, aspect);
+    const velocity = glideVelocity(before, now, dt, aspect, pivot);
+    const next = createGlide(now, to, aspect, { velocity, anchor: pivot });
+    const frames = Array.from({ length: 241 }, (_, i) => sampleGlide(next, i / 240));
+    const heights = frames.map(p => p.position.y);
+    if (now.position.y < 0) {
+      const crossing = frames.find(p => p.position.y >= 0);
+      assert.ok(crossing.forward.y > 0, 'look up through the soil on the way home');
+    }
+    assert.ok(Math.abs(heights[0] - now.position.y) < 1e-8, 'no jump on redirect');
+    assert.ok(Math.abs(heights.at(-1) - to.position.y) < 1e-8, 'exact landing after redirect');
+    return heights;
+  };
+  const climb = t => manifestoPose(anchor, t, aspect);
+  const pivot = glideAnchor(climb(8), anchor, aspect);
+  const velocity = glideVelocity(climb(8 - dt), climb(8), dt, aspect, pivot);
+  const back = createGlide(climb(8), anchor, aspect, { velocity, anchor: pivot });
+  const equip = redirect(t => sampleGlide(back, t / back.seconds), 1.5, rest('equip'));
+  assert.ok(Math.min(...equip) > 0.4, 'Purpose to Equip stays above the ground');
+  for (const fraction of [.86, .95, .99]) {
+    const home = redirect(t => sampleGlide(flight, t / flight.seconds), fraction * flight.seconds, rest('mission'));
+    assert.ok(home[0] < 0 && Math.min(...home) > home[0] - .15, 'no second dive from the roots');
+    assert.ok(home[120] > 0, 'through the soil by mid-flight');
+    assert.ok(home.slice(61).every((y, i) => y >= home[i + 60] - 1e-8), 'one continuous ascent');
   }
 }
 console.log('PASS all non-Purpose entries: moving join, continuous orientation, interrupt glide; glide into the ground: exact landing and continuous orientation');

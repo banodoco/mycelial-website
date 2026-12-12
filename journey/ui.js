@@ -27,6 +27,7 @@ import { JOURNEY_SCHEMA, RUNTIME_CHAPTER_IDS } from './structure.js';
 import { createLabelPolicies } from './ui/label-policies.js';
 import { buildActions, createCard, createPopover, el } from './ui/dom.js';
 import { createCopyArrival, COPY_SURFACES } from './ui/copy-arrival.js';
+import { attachOwnership } from './ui/ownership-reader.js';
 import { createLiveRegion } from './ui/live-region.js';
 import { createPopoverTier } from './ui/popover-tier.js';
 import { createCardTier } from './ui/card-tier.js';
@@ -161,7 +162,7 @@ const CHAPTER_POSITION = Object.fromEntries(JOURNEY_SCHEMA.chapters
  *  Optional so an isolated harness can still construct the UI; without it the
  *  chips fall back to the jittering projection they had before. */
 export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
-  rail: preparedRail = null, chapters = {} }) {
+  rail: preparedRail = null, chapters = {}, onReaderDepth }) {
   const projectStable = project
     ? (v) => project(v)                 // scene-owned, jitter-free
     : (v, cam) => v.project(cam);       // harness fallback: THREE's own
@@ -269,6 +270,10 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
     copyHost.appendChild(b);
     blocks[c.id] = b;
   }
+  const learn = copyHost.querySelector('[data-action="owned-learn"]');
+  const syncOwnership = learn && attachOwnership({
+    host: copyHost, link: learn, owner, rail, onReaderDepth,
+  });
   const fitPurposeCopy = createPurposeCopyFit(blocks.final);
   if (document.fonts) owner.listen(document.fonts, 'loadingdone', () => fitPurposeCopy(true));
   const heroBlock = document.querySelector('.ui .hero');
@@ -1002,6 +1007,7 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
       travelP = p,
       departureOpacity = null,
     } = {}) {
+    const readingOwnership = syncOwnership?.(chapterId);
     fitPurposeCopy();
     policies.resolve();
     /* TWO LINES, NOT ONE, AND THE SPELLING IS PINNED. U06 collapsed these
@@ -1022,7 +1028,18 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
        Same measured hazard `destroy()` records at the bottom of this file. */
     const detailNow = isDetailOpen();
     const modalDetail = detailNow && !popover.isPinned();
-    const detail = modalDetail;
+    // A hidden crown must cancel its hover timer and background orbs must
+    // release their hit targets for the whole time the article is open.
+    const detail = modalDetail || readingOwnership;
+    // Hiding a hovered button does not reliably fire pointerleave. Clear
+    // the same latch that lights the portrait and its repeated orbs.
+    if (readingOwnership) {
+      for (const h of hotspots) {
+        if (!h.hover) continue;
+        h.hover = false;
+        h.refresh();
+      }
+    }
 
     rail.update(p, { modalDetail, cameraStateDisagree, railWrap, railFlight });
     // The sheet's visual withholding of the rail — one writer, shared with the

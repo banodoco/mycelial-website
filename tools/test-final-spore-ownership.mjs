@@ -34,9 +34,9 @@ const presence = new Function('amount', 'foot', 'uColonyRetiring', 'uColonyRetir
 const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
 const seatPresence = (amount, foot) => presence(amount, foot,
   far.material.uniforms.uColonyRetiring.value, far.material.uniforms.uColonyRetirementStart.value, smoothstep, mix);
-const rawFarGate = new Function('reveal', 'uBodyAmount', 'uAerialSeatAmount', 'max', 'colonyPresence', 'position', 'uOriginalRingPresence', 'uPurposeAerial', `return ${farExpression}`);
+const rawFarGate = new Function('reveal', 'uBodyAmount', 'uAerialSeatAmount', 'max', 'colonyPresence', 'position', 'uOriginalRingPresence', 'uPurposeAerial', 'min', `return ${farExpression}`);
 const farGate = (reveal, amount, seat, max) => rawFarGate(reveal, amount, seat, max, seatPresence, { xz: { x: 20, y: 15 } },
-  far.material.uniforms.uOriginalRingPresence.value, far.material.uniforms.uPurposeAerial.value);
+  far.material.uniforms.uOriginalRingPresence.value, far.material.uniforms.uPurposeAerial.value, Math.min);
 for (const skyAlpha of [0, .25, 1]) for (const reveal of [0, .4, 1]) {
   assert.equal(nearGate(0, skyAlpha, 0, mix), 0, 'dead near parent cannot leave a plume');
   assert.equal(farGate(reveal, 0, 0, Math.max), 0, 'both dead far parents cannot leave a plume');
@@ -44,6 +44,11 @@ for (const skyAlpha of [0, .25, 1]) for (const reveal of [0, .4, 1]) {
 }
 assert.equal(farGate(1, 0, .6, Math.max), .6, 'living aerial replacement carries its plume');
 assert.equal(farGate(.5, .8, 0, Math.max), .4, 'original ring owns its reveal and retirement');
+for (const seat of [0, .2, .5, .8, 1, .6, .3, 0]) {
+  sky.setOriginalRingPresence(1 - seat);
+  assert.equal(farGate(1, 1, seat, Math.max), 1, 'a visible plume keeps its light throughout the handoff');
+}
+assert.equal(farGate(1, 1, .7, Math.max), 1, 'overlapping parents cannot double-light the plume');
 sky.setOriginalRingPresence(0);
 assert.equal(farGate(1, 1, 0, Math.max), 0, 'a held-hidden ring cannot keep an orphan plume alive');
 sky.setOriginalRingPresence(1);
@@ -71,7 +76,7 @@ assert.equal(far.material.uniforms.uPurposeAerial.value, 0);
 assert.equal(far.material.uniforms.uPullRaw, body.uPullRaw);
 assert.match(far.material.vertexShader, /smoothstep\(aGate\.x, aGate\.x \+ 0\.14, uPullRaw\)/);
 const owner = readFileSync(new URL('../journey/chapters/final/index.js', import.meta.url), 'utf8');
-assert.match(owner, /aerial\.setSeatLight\(seatAmount, seatRetirement\);[\s\S]*?sky\.setAerialSeatAmount\(progress === null \? 0 : seatAmount, seatRetirement\)/);
+assert.match(owner, /aerial\.setSeatLight\(seatAmount, seatRetirement, originalLight\);[\s\S]*?sky\.setAerialSeatAmount\(progress === null \? 0 : seatAmount, seatRetirement\)/);
 assert.match(owner, /ring\.setAerial\(mobile\);\s+sky\.setPurposeAerial\(mobile\)/);
 const holdExpression = owner.match(/ringSeatLevel = (normalSeatLevel[^;]+);/)[1];
 const ringHold = new Function('normalSeatLevel', 'ringSeatHold', 'seatRetirement', `return ${holdExpression}`);

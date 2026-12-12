@@ -216,6 +216,7 @@ test('opening and project lights stay distinct while words sit behind them', asy
       song.volume(0.82, 0, 0.026);
       song.schedule(7);
       if (withCues) {
+        song.shimmer('arca', -0.3, false, 0.2);
         song.grow('stem', 0.55);
         song.grow('gills', 2.2);
         song.arrive('arca', -0.3, 3.8);
@@ -238,6 +239,7 @@ test('opening and project lights stay distinct while words sit behind them', asy
     return {
       downbeat: rms(bed, null, 0.14, 0.08),
       rest: rms(bed, null, 0.39, 0.08),
+      glint: rms(full, bed, 0.2, 0.15),
       attacks: [0.55, 2.2, 3.8, 4.3, 4.8].map(t => rms(full, bed, t, 0.15)),
       word: rms(full, bed, 6, 0.15),
       peak: Math.max(...[0, 1].map(ch => full.getChannelData(ch).reduce((m, n) => Math.max(m, Math.abs(n)), 0))),
@@ -245,6 +247,8 @@ test('opening and project lights stay distinct while words sit behind them', asy
   });
   assert.ok(measurements.downbeat > 1.6 * measurements.rest, JSON.stringify(measurements));
   assert.ok(measurements.attacks.every(level => level > 0.017), JSON.stringify(measurements));
+  assert.ok(measurements.glint > 0.001 && measurements.glint < Math.min(...measurements.attacks) / 4,
+    JSON.stringify(measurements));
   assert.ok(measurements.word > 0.005 && measurements.word < Math.min(...measurements.attacks) / 2,
     JSON.stringify(measurements));
   assert.ok(measurements.peak < 0.5);
@@ -389,8 +393,12 @@ test('the sound button follows the output and rests on mute or reduced motion', 
   });
   const button = page.locator('.sound-toggle');
   await page.waitForFunction(() => heights()[0] >= 4.5);
+  // The meter moves during the 26 ms exponential fade-in. Sample after
+  // the audio clock has advanced, independent of the display frame rate.
+  const start = await page.evaluate(() => output.context.currentTime);
+  await page.waitForFunction(t => output.context.currentTime > t + 0.2, start, { timeout: 2500 });
   const gain = await page.evaluate(() => output.gain.value);
-  assert.ok(gain > 0.4 && gain < 0.5);
+  assert.ok(Math.abs(gain - 0.39) < 0.01, 'quiet default playback gain');
   // Silence the actual output while keeping the transport and UI playing.
   await page.evaluate(() => {
     output.gain.cancelScheduledValues(0);
@@ -420,4 +428,60 @@ test('the sound button follows the output and rests on mute or reduced motion', 
   await button.click();
   assert.equal(await page.evaluate(() => heights().join() === still), true);
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
+});
+
+test('light cues lead the labels once and skip placements, muted frames and completed routes', async t => {
+  const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/').href);
+  await page.evaluate(async () => {
+    const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+    window.starts = window.offset = 0;
+    window.AudioContext = class extends AudioContext {
+      get currentTime() { return super.currentTime + window.offset; }
+      createOscillator() {
+        window.starts++;
+        return super.createOscillator();
+      }
+    };
+    document.body.innerHTML = '<button hidden></button>';
+    window.sound = attachSoundscape(document.querySelector('button'));
+  });
+  await page.waitForSelector('button.playing');
+  const result = await page.evaluate(() => {
+    function played(event) {
+      // Advance past the collision guard so it cannot hide replay bugs.
+      window.offset += 0.2;
+      const before = starts;
+      event();
+      return starts > before;
+    }
+    const marker = { id: 'arca', chapter: 'inspire', sx: 115, a: 0, placeable: true };
+    const inspire = [0, 0.21, 0.41, 0.7, 1, 1].map(level => {
+      marker.reveal = () => level;
+      if (level === 1) { marker.a = 1; marker.ariaShown = true; }
+      return played(() => sound.present('inspire', [marker], null, 0.016));
+    });
+    const front = (id, progress, dt = 0.016) => played(() => sound.trail(id, progress, dt, () => 0.5));
+    const inactive = front('ados', 0.3);
+    sound.present('connect', [], null, 0.016);
+    const connect = [0.02, 0.21, 0.48].map(level => front('ados', level));
+    const skipped = [front('hivemind', 0.41, 0), front('discord', 1)];
+    const reversed = ['ados', 'hivemind', 'discord'].map(id => front(id, 0.35));
+    const toggle = document.querySelector('button');
+    toggle.click();
+    sound.present('equip', [], null, 0.016);
+    sound.present('connect', [], null, 0.016);
+    const muted = front('ados', 0.25);
+    toggle.click();
+    const resumed = front('ados', 0.42);
+    return { inspire, inactive, connect, skipped, reversed, muted, resumed };
+  });
+  assert.deepEqual(result, {
+    inspire: [false, true, false, false, true, false],
+    inactive: false, connect: [false, true, false],
+    skipped: [false, false], reversed: [false, false, false],
+    muted: false, resumed: false,
+  });
 });

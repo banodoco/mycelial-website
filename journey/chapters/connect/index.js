@@ -1260,6 +1260,10 @@ export function createConnect(sceneApi) {
       // on ADOS, by 0.076 of along; Hivemind and Discord are far enough out
       // that the ramp alone still starts them late).
       const headAt = litR[hm.route] * U.uLitMax.value.getComponent(hm.route);
+      // The sound follows the travelling front before the hub itself lights.
+      // Route continuations extend beyond the hub, so use its actual distance.
+      if (dissolveDrawn === null && visualAmount > 0.02 && headAt > 0)
+        sceneApi.soundscape?.trail(hm.id, headAt / hm.along, dt, hubX);
       hubIgnite[i] = sm(Math.max(hm.along * 0.5, hm.along - FRONT_SOFT),
                         hm.along + 0.03, headAt);
       const core = net.cores[i];
@@ -1384,6 +1388,9 @@ export function createConnect(sceneApi) {
     if (!n) return null;
     return _nw.copy(id === FOCAL ? _adosPlaced : n).clone();
   }
+
+  // Project only when a front first sounds. nodeWorld returns a safe copy.
+  function hubX(id) { return sceneApi.steadyProject(nodeWorld(id)).x; }
 
   /** Per-node chip gate (2026-08-16 — see the CHIPS NOW DO FOLLOW note at
    *  LIGHT_ORDER). The exact product the hub core's opacity rides

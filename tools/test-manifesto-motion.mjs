@@ -658,6 +658,22 @@ stem.add(new THREE.Mesh(tissue,new THREE.MeshBasicMaterial()));
 const viewCamera = new THREE.PerspectiveCamera(from.fov, 390 / 844, .1, 1000);
 const colonyScene = {groups:{stem,mushroom:cap}};
 const colony = createAerialColony(colonyScene,[]);
+{
+  const layer = colony.group.children.find(o => o.material.uniforms?.uColonySeatGain).material;
+  const light = new Function('aColonyReveal', 'vColonyFade', 'uColonySeatGain',
+    'return ' + layer.vertexShader.match(/float light = ([^;]+);/)[1]);
+  for (const t of [0, .25, .5, .75, 1, .5, 0]) {
+    const original = 1 - t;
+    colony.setSeatLight(t, false, original);
+    const gain = layer.uniforms.uColonySeatGain.value;
+    assert.equal(layer.uniforms.uColonySeatLight.value, t, 'occlusion correction keeps the shell coverage unchanged');
+    assert.equal(original * (1 - t) + light({x: -1}, t, gain), 1,
+      'Purpose light surviving the opaque shell plus its replacement stays level');
+    assert.equal(light({x: 2}, t, gain), t, 'new mushrooms follow only their own arrival');
+  }
+  colony.setSeatLight(1);
+  assert.equal(layer.uniforms.uColonySeatGain.value, 1, 'no compensation without the original ring');
+}
 window.innerWidth = 1440;
 colony.prepare(from,1440/900);
 const resourceState = () => colony.group.children.map(o => [o,o.geometry,o.material,o.geometry.attributes.position,o.geometry.attributes.aColonyReveal,o.geometry.attributes.aColonyLink]);

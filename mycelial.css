@@ -1314,3 +1314,63 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     bottom: calc(var(--visible-bottom, 0px) + max(6px, env(safe-area-inset-bottom)));
   }
 }
+
+/* The live Owned portrait field stays behind the whole article. */
+.j-ownership-open .j-copy {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  pointer-events: auto;
+  bottom: var(--visible-bottom, 0px);
+  scroll-padding: 7rem 0 5rem;
+  scrollbar-color: #916334 #140c05;
+  scrollbar-width: thin;
+  background: linear-gradient(90deg, #0d07032e, #0d0703d9 max(12%, 50% - 23rem),
+    #0d0703d9 min(88%, 50% + 23rem), #0d07032e);
+}
+.j-ownership-open :is(.j-block, .j-hotzones, .j-hotspots),
+.j-ownership-open .j-rail :is(.j-rail-list, .j-rail-arc, .j-rail-purpose-tree) { display: none; }
+.j-ownership-open :is(.sound-toggle, .ui, .j-rail) { z-index: 8; }
+.j-ownership-open .j-menu-scrim { z-index: 9; }
+.j-ownership-open .j-menu { z-index: 10; }
+.j-ownership-reader { color: var(--parchment); padding-bottom: 5rem; }
+.j-ownership-bar {
+  position: sticky;
+  top: 0;
+  display: grid;
+  place-items: center;
+  height: 7rem;
+  padding-bottom: .5rem;
+  z-index: 2;
+  background: linear-gradient(#0d0703 0%, #0d0703fc 68%, transparent);
+}
+.j-ownership-back {
+  padding: .8rem 1rem;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  font: 400 .86rem var(--mycelial-body);
+  color: var(--parchment);
+}
+.j-ownership-back::before { content: '←'; color: var(--gold); margin-right: .7em; }
+.j-ownership-back:is(:hover, :focus-visible), .j-ownership-status a { color: var(--gold-bright); }
+.j-ownership-status { text-align: center; }
+.j-ownership-article {
+  --hairline: #e6b56547;
+  --panel: #f2ebdd09;
+  font: 400 1.06rem/1.7 var(--mycelial-body);
+  text-align: left;
+  user-select: text;
+}
+@media (max-width: 1000px) {
+  .j-ownership-open .j-copy { background: #0d0703c4; }
+  .j-ownership-bar { height: 6rem; padding-bottom: .75rem; }
+  .j-ownership-reader::after {
+    content: ''; position: fixed; inset: auto 0 var(--visible-bottom, 0px); height: 4.5rem;
+    background: linear-gradient(transparent, #0d0703ef 75%); z-index: 2; pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .j-ownership-article:not([hidden]) { animation: ownership-enter .42s ease-out; }
+  @keyframes ownership-enter { from { opacity: 0; transform: translateY(8px); } }
+}

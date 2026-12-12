@@ -31,7 +31,7 @@ import * as THREE from 'three';
 import { buildLeg } from './leg.js';
 import { buildSubstrate, makeFadePulseMat } from './substrate.js';
 import { buildPortraitField } from './portraits.js';
-import { PHOTOS } from '../../../flags.js';
+import { NOWARM, PHOTOS } from '../../../flags.js';
 import { railDock } from '../../layout/rail-geometry.js';
 import * as H from '../../lib/helpers.js';
 import { isBaked, geometry, registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
@@ -465,6 +465,10 @@ export function createOwned(sceneApi, content) {
   // window in which the journey's state has already arrived and the camera
   // has not (see setBlending there, and the ease-hold in the animator below)
   let blending = false;
+  // A direct jump from the intro bypasses the rest queue's neighbouring
+  // stops. Space the three visible uploads across the above-ground part of
+  // the approach. First sight remains the fallback for a short reversal.
+  let approach = null;
   // The Final-cutaway hold's blend latch (see KEEP_Z0_BLEND): 1 everywhere a
   // blend has not touched; may only fall while one is in flight; eases home
   // after the landing. DELIBERATELY NOT reset by either lifecycle snap: a
@@ -506,6 +510,29 @@ export function createOwned(sceneApi, content) {
      allocation mid-drag. */
   const RECOMPOSE_SETTLE_S = 0.15;
   let dockRevision = -1;
+  // Fetch and prepare the deeper field alongside the article, off the
+  // startup path. A close or a fast scroll can overtake the module load.
+  let readerDepth, readerLoading = false, readerDistance = 0;
+  let leavingReader = false;
+  function setReaderDepth(distance, departing = false) {
+    // When navigation closes the article, leave the visible roots in place.
+    // Back and Escape, in contrast, return directly to the chapter rest.
+    leavingReader = departing && readerDistance > 0;
+    if (leavingReader) return;
+    readerDistance = distance ?? 0;
+    if (readerDepth) {
+      readerDepth.setDepth(readerDistance);
+    } else if (distance != null && !readerLoading) {
+      readerLoading = true;
+      import('./reader-depth.js').then(({ createReaderDepth }) => {
+        readerDepth = createReaderDepth(sceneApi.scene, group, portraits, PAL.gold);
+        readerDepth.setDepth(readerDistance);
+      }).catch(error => {
+        console.warn('Ownership background unavailable', error);
+      }).finally(() => { readerLoading = false; });
+    }
+  }
+
   let recomposeIn = 0;
 
   sceneApi.addAnimator('journey-owned', (t, dt) => {
@@ -527,6 +554,7 @@ export function createOwned(sceneApi, content) {
       recomposeIn = 0;
       const v = dock.viewport;
       if (portraits.recompose(v.w / Math.max(1, v.h))) {
+        readerDepth?.recompose();
         substrate.assignOwners(portraits.nodes.map(n => ({ pos: n.pos, anchors: n.anchors })));
       }
     }
@@ -561,7 +589,9 @@ export function createOwned(sceneApi, content) {
     // (journey.js setBlending) — so PRESENCE is the arm, not the ease, and
     // every mask below is the camera's alone. Identical to `amount`
     // everywhere else, because outside a blend the ease IS the arm settled.
-    const amt = blending ? ((amountTarget > 0 || amount > 0.003) ? 1 : 0) : amount;
+    // A redirect can disarm an arrival while its frozen amount is still
+    // zero. The visible colony must still complete its camera-driven fade.
+    const amt = blending ? ((amountTarget > 0 || amount > 0.003 || group.visible) ? 1 : 0) : amount;
     // AND THE JOURNEY'S PROGRESS IS NOT READ IN THIS ANIMATOR AT ALL. It was
     // `const pNow = window.journey.p`, and it survived fc1e151, 873246f and
     // 783729b — each of which retired one more p-keyed mask and each of which
@@ -578,6 +608,16 @@ export function createOwned(sceneApi, content) {
     // for this frame by the spine-first animator order (journey.js).
     const cp = sceneApi.camera.position;
     const depth = leg.groundY(cp.x, cp.z) - cp.y;
+    if (approach && dt > 0) {
+      if (depth >= FACE_D0) approach = null;
+      else if ((approach.wait -= dt) <= 0) {
+        const texture = approach.sheets.shift();
+        approach.wait = 0.18;
+        if (!approach.sheets.length) approach = null;
+        try { sceneApi.renderer.initTexture(texture); }
+        catch { approach = null; } // the renderer will retry on first draw
+      }
+    }
     const sink = smooth01(depth / SINK_D);
     // Both halves of the Final-cutaway hold: far enough along the leg AND on
     // the side of the ring the epilogue's section is read from (see KEEP_Z0).
@@ -616,6 +656,12 @@ export function createOwned(sceneApi, content) {
     const passA = amt * smooth01(depth / PASS_ON)
                 * (1 - smooth01((depth - passHold) / (passHi - passHold)));
     group.visible = Math.max(eff, lidA, passA) > 0.003;
+    if (leavingReader) {
+      // Rise through at most one screen of roots. Reset the recycled layers
+      // only once out of view, even after reading hundreds of screens.
+      if (!group.visible || depth <= 0 || !blending) setReaderDepth(null);
+      else readerDepth?.setDepth(Math.max(0, readerDistance - 2.05 * (1 - sink)), sink);
+    }
     if (!group.visible) {
       substrate.setFade(0);
       substrate.setLid(0, 0);
@@ -676,9 +722,13 @@ export function createOwned(sceneApi, content) {
     // the same reason every other mask here mirrors: it is a pure function of
     // the camera.
     const faceVis = smooth01((depth - FACE_D0) / (FACE_D1 - FACE_D0));
+    // The ceiling and roots appear before the faces. Submitting transparent
+    // faces here would also upload all their geometry on the crossing frame.
+    portraits.group.visible = faceVis > 0 && readerDepth?.surfaceVisible !== false;
     portraits.setFade(eff * faceVis);
     substrate.update(dt, t);
     portraits.update(dt, t);
+    readerDepth?.tick(t, eff);
     // The mesh answers the SAME node the portrait field is answering, at the
     // same eased strength — hovering a face lights that face's own filaments
     // and nothing else in the network. `faceVis` rides along so the epilogue
@@ -966,6 +1016,7 @@ export function createOwned(sceneApi, content) {
   return {
     id: 'owned',
     group,
+    setReaderDepth,
     substrate, portraits, leg,          // QA / debug access
     counts: { substrate: substrate.counts, portraits: portraits.counts },
     // the routable contributor set — this fixes the grey-box reachability gap
@@ -981,7 +1032,13 @@ export function createOwned(sceneApi, content) {
      *  AFTER its own — the colony reads through the Final cutaway — so the
      *  frame a jump leaves Final is a frame in which Owned is still fully on
      *  screen. See the ease-hold in the animator. */
-    setBlending(on) { blending = !!on; },
+    setBlending(on, _x, _seconds, destination) {
+      blending = !!on;
+      approach = null;
+      if (on && destination === 'owned' && !NOWARM && sceneApi.renderer?.initTexture) {
+        approach = { sheets: portraits.approachTextures(), wait: 0.12 };
+      }
+    },
 
     /** Jump the eased seam state to its target (journey.js placeAt calls this
      *  on every chapter that has it: deep links and hidden-tab / frozen

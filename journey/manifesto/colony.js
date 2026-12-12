@@ -128,6 +128,7 @@ export function createAerialColony(sceneApi, seats, time = { value: 0 }) {
   // the ring's own seats: 1 while aloft, easing to 0 through a Return while
   // Final's original ring comes back underneath them (see setSeatLight)
   const seatLight = { value: 1 }, seatRetiring = { value: 0 }, seatRetirementStart = { value: 1 };
+  const seatGain = { value: 1 };
   // Per-body arrival windows in BODY order (the links read them that way);
   // the instanced attributes below are written in ARRIVAL order instead.
   const plan = new Float32Array(bodies.length * 2);
@@ -170,6 +171,7 @@ ${seatRetirementGLSL}
     uniform float uColonyGate;
     uniform float uColonyGain;
     uniform float uColonySeatLight;
+    uniform float uColonySeatGain;
     varying float vColonyLight;
     varying float vColonyFade;
     float colonyArrival() {
@@ -232,7 +234,8 @@ ${seatRetirementGLSL}
     if (src.isMeshBasicMaterial) { material.opacity = 1; material.transparent = false; material.clippingPlanes = null; }
     // light compensation for the thinning (1 for the unthinned opaque bodies)
     const own = { uniforms: { uColonyFrame: { value: frame }, uColonyGate: gate, uColonyRetiring: retiring, uColonyRetirementStart: retirementStart, uColonySeconds: clock, uColonyPortrait: portrait,
-      uColonyGain: { value: capIndex ? capIndex.gain : stride }, uColonySeatLight: seatLight, uColonySeatRetiring: seatRetiring, uColonySeatRetirementStart: seatRetirementStart } };
+      uColonyGain: { value: capIndex ? capIndex.gain : stride }, uColonySeatLight: seatLight, uColonySeatGain: seatGain,
+      uColonySeatRetiring: seatRetiring, uColonySeatRetirementStart: seatRetirementStart } };
     function vertex(shader) {
       return (src.isMeshBasicMaterial ? 'varying vec3 vBodyDissolvePosition;\n' : '') + header + shader
         .replace(/\bmodelViewMatrix\b/g, '(modelViewMatrix * colonyMatrix())')
@@ -243,13 +246,10 @@ ${seatRetirementGLSL}
           vec4 centre = projectionMatrix * modelViewMatrix * vec4(aColonyPose.xyz,1.);
           vec2 screen = centre.xy / max(0.001, centre.w);
           float quiet = mix(smoothstep(-0.20,0.15,screen.x), smoothstep(0.05,0.4,screen.y), uColonyPortrait);
-          // The ring's own seats (reveal window < 0) are the epilogue's
-          // existing mushrooms, which Final hides the moment the branch
-          // opens (ring.setAerial). They must not ride the colony's fade-in
-          // gate, or they go dark through the first seconds of the flight —
-          // and the last seconds of the Return — and pop back on landing.
+          // Existing Purpose seats crossfade separately from new arrivals.
           vColonyFade = aColonyReveal.x < 0. ? colonySeatPresence(uColonySeatLight, aColonyPose.xz) : colonyPresence(uColonyGate, aColonyPose.xz) * colonyArrival();
-          vColonyLight = uColonyGain * aColonyTone.y * vColonyFade * mix(0.60,1.,quiet);`)
+          float light = aColonyReveal.x < 0. ? vColonyFade * uColonySeatGain : vColonyFade;
+          vColonyLight = uColonyGain * aColonyTone.y * light * mix(0.60,1.,quiet);`)
         .replace('float sz = psize', 'float sz = aColonyPose.w * psize')
         .replace('vFade = mix(1.0, 1.0 - exp(-gap), uFadeOn);', 'vFade = mix(1.0, max(0.20, 1.0 - exp(-gap)), uFadeOn);');
     }
@@ -923,11 +923,15 @@ ${seatRetirementGLSL}
     get drawn() { return { near: tiers[0].drawn, far: tiers[1].drawn }; },
     /** QA: the last warm draw (the colony's objects on the GPU after it). */
     get warm() { return { prepared: prepared?.key || null, warmed, report: warmReport }; },
-    setSeatLight(v, retreat = false) {
+    setSeatLight(v, retreat = false, originalLight = 0) {
       const next = Math.max(0, Math.min(1, v));
       if (retreat && !seatRetiring.value) seatRetirementStart.value = Math.max(next, seatLight.value);
       seatRetiring.value = Math.max(0, Math.min(1, Number(retreat)));
       seatLight.value = next;
+      // At coverage t the opaque shell also masks about t of the fading
+      // ring. Restore t * originalLight in the tissue, keeping the actual
+      // shell coverage and the rest of the field on their existing clocks.
+      seatGain.value = 1 + originalLight;
     },
     set(progress, near, far, seconds, retreat = false) {
       if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);

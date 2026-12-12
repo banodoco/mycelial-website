@@ -2073,7 +2073,7 @@ export function createRail({ onNav, ready = true } = {}) {
   // dimensions have not changed. Invalidate on resize rather than forcing
   // layout on every return-flight frame. This rail is document-owned.
   const invalidateRowFrame = () => { rowPx = null; };
-  window.addEventListener('resize', invalidateRowFrame);
+  globalOwner.listen(window, 'resize', invalidateRowFrame);
   visibleViewport.subscribe(invalidateRowFrame);
   function rowFrame() {
     if (rowPx) return rowPx;

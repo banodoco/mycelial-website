@@ -168,7 +168,7 @@ export function buildPortraitField({
         },
         portraits: p.portraits,
       };
-    } catch (e) {
+    } catch {
       return null;
     }
   })();
@@ -1015,7 +1015,7 @@ export function buildPortraitField({
       uniform float uArrive, uArriveSpan;
       uniform vec3 uWaveC;
       uniform vec2 uCellAP;
-      varying vec2 vUvA, vUvB;
+      varying vec2 vUvA, vUvB, vUvH;
       varying vec2 vQ;
       varying float vSeed, vH, vSoft, vDepth, vWv, vAnonF, vSwap, vFlare, vRailVis;
       varying float vArr, vArrR;
@@ -1055,6 +1055,8 @@ export function buildPortraitField({
         float h = step(abs(aNode - uHoverIdx), 0.5) * uHoverAmt;
         float s = step(abs(aNode - uSelIdx), 0.5) * uSelAmt;
         vH = max(h, s * 0.88);
+        // Canvas rows are flipped on upload: hover above, selection below.
+        vUvH = vec2(half01.x, (half01.y + step(abs(aNode - uHoverIdx), 0.5)) * 0.5);
         float wd = distance(position, uWaveC) - uWaveR;
         vWv = exp(-wd * wd / (uWaveW * uWaveW)) * uWaveAmt;
 
@@ -1108,7 +1110,7 @@ export function buildPortraitField({
       uniform vec3 uRim, uCore, uHaze;
       uniform float uTime, uOpacity, uAnon, uPhoto, uExposure;
       uniform float uDeSepia, uCoreMute, uImgMute, uSolid;
-      varying vec2 vUvA, vUvB;
+      varying vec2 vUvA, vUvB, vUvH;
       varying vec2 vQ;
       varying float vSeed, vH, vSoft, vDepth, vWv, vAnonF, vSwap, vFlare, vRailVis;
       varying float vArr, vArrR;
@@ -1148,7 +1150,7 @@ export function buildPortraitField({
         // full-res mip, a distant or fading face keeps enough mip to stay
         // calm, and at vH 0 the term is multiplied away entirely.
         float hlod = slod - 1.25 * vH;
-        vec4 tH = mix(texture2D(uMapH, vUvA, hlod), texture2D(uMapH2, vUvA, hlod), vSwap);
+        vec4 tH = mix(texture2D(uMapH, vUvH, hlod), texture2D(uMapH2, vUvH, hlod), vSwap);
         tP = mix(tP, tH, uDeSepia * vH);
         vec4 tAP = mix(tA, tP, uPhoto);
         // the anonymous glyph is identity, not arrangement — a remix never
@@ -1910,6 +1912,13 @@ export function buildPortraitField({
 
   const api = {
     group, nodes,
+    orbLayers: [portraits.mesh, rimFibres.lines, cores.pts, halos.pts],
+    // The three resting sheets are the only large inputs to first sight.
+    // Read the live slots since the photograph can arrive after boot.
+    approachTextures() {
+      const u = portraitMat.uniforms;
+      return [...new Set([u.uMapA.value, u.uMapB.value, u.uMapP.value])];
+    },
     /** Re-place the sixteen for a viewport aspect. See recompose() above. */
     recompose,
     /** Which band the field is currently COMPOSED for — not which band the
@@ -2083,6 +2092,7 @@ export function buildPortraitField({
       u.uAnon.value = anonTarget;
       hoverAmt = hoverIdx >= 0 ? 1 : 0;
       selAmt = selIdx >= 0 ? 1 : 0;
+      remixer.syncActive(hoverIdx, selIdx);
       u.uHoverIdx.value = hoverIdx; u.uHoverAmt.value = hoverAmt;
       u.uSelIdx.value = selIdx; u.uSelAmt.value = selAmt;
     },
@@ -2143,6 +2153,7 @@ export function buildPortraitField({
       hoverAmt += ((hoverIdx >= 0 ? 1 : 0) - hoverAmt) * Math.min(dt * 5.0, 1);
       selAmt += ((selIdx >= 0 ? 1 : 0) - selAmt) * Math.min(dt * 3.2, 1);
       const u = portraitMat.uniforms;
+      remixer.syncActive(hoverIdx, selIdx);
       u.uHoverIdx.value = hoverIdx; u.uHoverAmt.value = hoverAmt;
       u.uSelIdx.value = selIdx; u.uSelAmt.value = selAmt;
       u.uAnon.value += (anonTarget - u.uAnon.value) * Math.min(dt * 2.6, 1);

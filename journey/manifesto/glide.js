@@ -27,9 +27,10 @@
    Each channel runs from the pose on screen to the landing on ONE quintic
    phase, so the anchor travels a straight line on screen, its size changes
    monotonically, the heading turns one way, and the lens moves with them.
-   The camera's position follows from those channels exactly (glidePose), so
-   it is never interpolated on its own. A press mid-climb carries the
-   presented velocity of every channel into the glide through the quintic's
+   The camera's position follows from those channels exactly (glidePose)
+   on the ordinary Return. Near the soil we also account for the surface
+   (see sampleGlide). A press mid-climb carries the presented velocity
+   of every channel into the glide through the quintic's
    tangent term, which is zero again (with its acceleration) at the landing.
 
    Nothing here knows about phones or desktops: both run the same law from
@@ -100,7 +101,7 @@ export function glidePose(c, aspect, anchor = GLIDE_HERO) {
 export function glideVelocity(before, now, seconds, aspect, anchor = GLIDE_HERO) {
   if (!before || !(seconds > 0)) return null;
   const a = glideChannels(before, aspect, anchor), b = glideChannels(now, aspect, anchor);
-  const v = {};
+  const v = { height: (now.position.y - before.position.y) / seconds };
   for (const k of GLIDE_KEYS) v[k] = (ANGLES.has(k) ? wrapAngle(b[k] - a[k]) : b[k] - a[k]) / seconds;
   return v;
 }
@@ -112,6 +113,12 @@ export function glideVelocity(before, now, seconds, aspect, anchor = GLIDE_HERO)
 export function glideAnchor(from, to, aspect) {
   const a = glideChannels(from, aspect, GLIDE_HERO), b = glideChannels(to, aspect, GLIDE_HERO);
   const shown = c => c.depth > 0.5 && Math.abs(c.sx) < 1 && Math.abs(c.sy) < 1;
+  // From the roots the cap can be four screen heights overhead. Following
+  // its projection there would carry the camera away from the stem first.
+  if (from.position.y < 1 && shown(b)) {
+    const foot = { x: 0, y: 0, z: 0 };
+    if (glideChannels(from, aspect, foot).depth > 0.5 && glideChannels(to, aspect, foot).depth > 0.5) return foot;
+  }
   if (a.depth > 0.5 && shown(b)) return GLIDE_HERO;
   return { x: to.target.x, y: to.target.y, z: to.target.z };
 }
@@ -185,9 +192,13 @@ export function createGlide(from, to, aspect, { velocity = null, seconds = null,
   anchor ||= glideAnchor(from, to, aspect);
   const a = glideChannels(from, aspect, anchor), b = glideChannels(to, aspect, anchor);
   for (const k of ANGLES) b[k] = a[k] + wrapAngle(b[k] - a[k]);
-  const travel = glideTravel(a, b, aspect, anchor);
+  // Ground projections become singular as the camera passes through the
+  // plane. Use the ordinary hop duration and turn limit for a reversal here.
+  const startY = from.position.y;
+  const emerging = startY < 1 && to.position.y > 1;
+  const travel = emerging ? 0 : glideTravel(a, b, aspect, anchor);
   const turn = glideTurn(a, b);
-  return { a, b, aspect, anchor, to, travel, turn, velocity, seconds: seconds ?? glideSeconds(travel, turn, min) };
+  return { a, b, aspect, anchor, to, startY, emerging, travel, turn, velocity, seconds: seconds ?? glideSeconds(travel, turn, min) };
 }
 
 /** The pose at glide time fraction `k` (0..1). At k = 1 it is the landing's
@@ -197,6 +208,31 @@ export function sampleGlide(glide, k) {
   const w = smoother(k), h = k - 6 * k ** 3 + 8 * k ** 4 - 3 * k ** 5;
   const v = glide.velocity, c = {};
   for (const key of GLIDE_KEYS) c[key] = glide.a[key] + (glide.b[key] - glide.a[key]) * w + (v?.[key] || 0) * glide.seconds * h;
-  return glidePose(c, glide.aspect, glide.anchor);
+  const { startY, to } = glide;
+  // Match the upward gaze of the ordinary Ownership departure when the
+  // visitor clicks Home before the descent has completely settled.
+  if (glide.emerging && startY < 0 && glide.b.pitch > -0.15) {
+    const lift = Math.min(0.34, 0.13 + Math.max(0, -glide.a.pitch) * 0.7);
+    c.pitch += lift * Math.sin(Math.PI * w);
+  }
+  const pose = glidePose(c, glide.aspect, glide.anchor);
+  let y = pose.position.y;
+  if (glide.emerging) {
+    // Carry the incoming vertical speed briefly, then rise directly. A
+    // screen-space interpolation alone dives deeper before coming home.
+    const carry = (v?.height || 0) * glide.seconds * h * (1 - k) ** 6;
+    y = startY + (to.position.y - startY) * w + carry;
+  }
+  if (startY > 0 && to.position.y > 0) {
+    // A redirect into the upward-looking Equip shot can otherwise dive
+    // through the soil. Compress only the low part, with slope 1 at entry.
+    const knee = Math.min(1.3, startY, to.position.y);
+    const room = knee * 0.35;
+    if (y < knee) y = knee - room * (knee - y) / (room + knee - y);
+  }
+  // Move the eye and aim together to preserve the continuous turn.
+  pose.target.y += y - pose.position.y;
+  pose.position.y = y;
+  return pose;
 }
 export const glidePhase = k => smoother(k);

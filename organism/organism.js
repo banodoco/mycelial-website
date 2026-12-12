@@ -376,6 +376,7 @@ const _jitterSeq = Array.from({ length: 8 }, (_, i) => [_halton(i + 1, 2) - 0.5,
 let _jitterI = 0;
 const _taaDb = new THREE.Vector2();
 const _taaPrevPos = new THREE.Vector3();
+const _taaViewPos = new THREE.Vector3();
 const _taaPrevQuat = new THREE.Quaternion();
 // The projection EXACTLY as it stood before this frame's jitter went in —
 // captured here rather than reconstructed downstream, because this is the one
@@ -454,7 +455,10 @@ function taaFrame() {
   // History weight backs off with CAMERA motion so orbit drags stay crisp
   // instead of smearing. The sway is object motion and keeps full weight —
   // its couple-px-per-frame drift reads as gentle motion blur, not ghosting.
-  const dPos = camera.position.distanceTo(_taaPrevPos);
+  // Ownership scroll moves the world under a fixed camera. Measure the
+  // relative motion so old frames do not trail the portraits and roots.
+  _taaViewPos.subVectors(camera.position, scene.position);
+  const dPos = _taaViewPos.distanceTo(_taaPrevPos);
   const dAng = _taaPrevQuat.angleTo(camera.quaternion);
   const motion = dPos + dAng * camera.position.distanceTo(controls.target);
   // ~2.5 frames of history: the lightest touch that still holds the moiré
@@ -480,7 +484,7 @@ function taaFrame() {
   const jitterGain = taaLive ? taaPass.weight / 0.6 : 0;
   camera.projectionMatrix.elements[8] += j[0] * 1.6 * jitterGain / db.width;
   camera.projectionMatrix.elements[9] += j[1] * 1.6 * jitterGain / db.height;
-  _taaPrevPos.copy(camera.position);
+  _taaPrevPos.copy(_taaViewPos);
   _taaPrevQuat.copy(camera.quaternion);
 }
 
@@ -706,6 +710,8 @@ function injectDraw(mat, navPocket = false) {
     const pocketPaint = navPocket
       ? '\nvec2 navD = (gl_FragCoord.xy - uGroundNavPocketPx.xy) / max(uGroundNavPocketPx.zw, vec2(1.0));\n' +
         'float navPocket = mix(1.0, smoothstep(0.68, 1.08, length(navD)), uGroundNavPocketAmount);\n' +
+        // A ribbon intersecting the lens becomes a screen-wide triangle.
+        'diffuseColor.a *= smoothstep(0.10, 0.65, 1.0 / gl_FragCoord.w);\n' +
         'diffuseColor.rgb *= navPocket;'
       : '';
     sh.fragmentShader = sh.fragmentShader
@@ -786,6 +792,20 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
         // floor size and dim it by the area it lost, so the light it carries
         // stays the same while the flicker goes away.
         float sz = psize * vTw * (300.0 / -mv.z) * (1.0 + 1.35 * vBlur);
+        #ifdef GROUND_MOTES
+          // At the soil crossing, let the nearest junctions fall out of
+          // focus before their sprites fill the frame or hit the near plane.
+          float ground = smoothstep(0.18, 1.45, vFogDepth);
+          vDraw *= ground;
+          sz *= ground;
+        #endif
+        #ifdef AIR_MOTES
+          // On the orbit into Inspire, nearby dust can cross the whole
+          // frame in a few ticks. Dissolve it before it fills the lens.
+          float air = smoothstep(1.75, 3.75, vFogDepth);
+          vDraw *= air;
+          sz *= air;
+        #endif
         vShrink = 1.0;
         if (sz < MIN_PT) { vShrink = (sz * sz) / (MIN_PT * MIN_PT); sz = MIN_PT; }
         gl_PointSize = sz;
@@ -2001,6 +2021,7 @@ ctx.groundGroup = groundGroup;
   const ATTACHED_RADIUS = 1.45;
   const FEATHER_RADIUS = 2.80;
   for (const child of groundGroup.children) {
+    if (child.isPoints) child.material.defines.GROUND_MOTES = 1;
     const pos = child.geometry && child.geometry.getAttribute('position');
     if (!pos) continue;
     const weight = new Float32Array(pos.count);
@@ -2098,7 +2119,9 @@ await yieldBuildFrame();
     pushC(pc, 0.08 + Math.pow(rand(), 2) * 0.25);
     ps.push(0.012 + Math.pow(rand(), 2.2) * 0.045);
   }
-  scene.add(makePoints(pp, pc, ps, 0.7));
+  const motes = makePoints(pp, pc, ps, 0.7);
+  motes.material.defines.AIR_MOTES = 1;
+  scene.add(motes);
 }
 
 // =====================================================================

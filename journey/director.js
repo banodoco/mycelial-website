@@ -323,6 +323,11 @@ export function createDirector(sceneApi, { steady = false } = {}) {
       hhSpeed += (inst - hhSpeed) * Math.min(1, dt * 4);
     }
     hhLastP = p;
+    // The opening orbit skips a stationary stretch of route progress on its
+    // first moving frame. Handheld sway would switch on partway through its
+    // fade in that single frame, then drift across the slow landing. Track
+    // the clock for later chapters but keep this orbit on its authored arc.
+    if (p <= ARRIVAL_END) return;
     let dMin = Infinity;
     for (const a of HH_ANCHORS) { const d = Math.abs(p - a); if (d < dMin) dMin = d; }
     const amp = smooth01(dMin / HANDHELD.restFadeP)

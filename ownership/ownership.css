@@ -301,6 +301,22 @@ main > section:last-of-type { padding-bottom: 7rem; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
 }
 .plate img { display: block; max-width: 100%; height: auto; }
+.plate img[hidden], .plate-key { display: none; }
+.plate img[hidden] + .plate-key {
+  display: block;
+  max-width: 16rem;
+  margin: auto;
+  font: 400 .9rem/1.6 var(--mycelial-body);
+  text-align: center;
+  color: var(--parchment);
+  text-wrap: balance;
+}
+.plate:has(img[hidden]) {
+  border: 1px solid var(--hairline);
+  background: #1b1005a6;
+  box-shadow: none;
+}
+.plate-key b { color: var(--gold-bright); font-weight: 500; }
 .plate-frame figcaption {
   margin-top: 0.7rem;
   text-align: center;
@@ -723,3 +739,15 @@ footer {
   overflow: hidden;
   white-space: nowrap;
 }
+
+/* Only the inline reader has a shadow host. Frame the article with the
+   journey's own typography and leave the live portrait field in the margins. */
+:host :is(h1, h2) { font-family: var(--mycelial-display); }
+:host .hero-sec { padding: clamp(2rem, 7vh, 5rem) 0 3.25rem; }
+:host section { padding-top: 3.25rem; }
+:host .prose { padding-bottom: 2rem; }
+:host main > section:last-of-type { padding-bottom: 0; }
+:host footer { padding-top: 3rem; }
+:host .table-frame { overflow-x: auto; }
+:host :is(.table-frame, .contributors-list) { background: #110a05af; }
+:host .filter-frame input { font-size: 1rem; }

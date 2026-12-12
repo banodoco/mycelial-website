@@ -39,7 +39,7 @@ import { registerChapterInteractions } from './chapter-interactions.js';
 import { RUNTIME_CHAPTER_IDS } from './structure.js';
 import { createChapterRegistry } from './chapter-registry.js';
 import { createFailureGuard } from './failure-guard.js';
-import { blendEase, blendEaseRate } from './camera-blend.js';
+import { blendEase, blendEaseRate, blendPhase, blendPhaseRate } from './camera-blend.js';
 import { arcLength, arcLerp, azTurn } from './camera-path.js';
 import { controlWrapDirection, navSense, normaliseNode, travelSense } from './navigation.js';
 import { navigationDurationSeconds } from './navigation-timing.js';
@@ -488,6 +488,7 @@ export function boot(opts = {}) {
   ui = createUI({
     rail: opts.rail || null,
     onNav: handleNavIntent,
+    onReaderDepth: (id, distance, departing) => chapters[id]?.setReaderDepth?.(distance, departing),
     onOpen: (nodeId, trigger) => openDetail(nodeId, trigger),
     onClose: () => closeDetail(),
     isDetailOpen: () => !!detailNode,
@@ -1070,9 +1071,9 @@ export function boot(opts = {}) {
     if (!blend || blend.routeFaithful || !(blend.dur > 0)) return 0;
     const f = Math.min(blend.t / blend.dur, 1);
     const k = blend.easeK || CONTINUE_EASE_K;
-    const rate = blendEaseRate(f, blend.easeSlope || 0, k);
+    const rate = blend.easeSlope ? blendEaseRate(f, blend.easeSlope, k) : blendPhaseRate(blend, f);
     if (!Number.isFinite(rate) || rate === 0) return 0;
-    const ease = blendEase(f, blend.easeSlope || 0, k);
+    const ease = blend.easeSlope ? blendEase(f, blend.easeSlope, k) : blendPhase(blend, f);
     const span = Number.isFinite(blend.az1) ? blend.az1
       : ease > 1e-3 ? azTurn(blend.pos0, camPos, 0) / ease : 0;
     return span * rate * (blend.play || 1) / blend.dur;
@@ -1364,8 +1365,13 @@ export function boot(opts = {}) {
         - Math.hypot(cam.position.x, cam.position.z));
       const bow = wrap ? WRAP_BOW : equipLeg ? Math.min(2.2, radGap * 0.35) : 0;
       const rise = wrap ? WRAP_RISE : 0;
-      const tgtDip = equipLeg
-        ? -Math.min(1.0, Math.abs(ctl.target.y - tgt0.y) * 0.35) : 0;
+      // Equip -> Connect already pitches down ~100 degrees as it climbs.
+      // Keep only a hint of the dip so the gaze doesn't dive during the turn.
+      // Look up through the soil before the cap comes into view. Only lift
+      // the gaze if the previous flight actually reached the roots.
+      const emerging = fromChapterId === 'owned' && chapterId === 'mission' && pos0.y < 0;
+      const tgtDip = emerging ? Math.min(1.25, -pos0.y * 1.25) : equipLeg
+        ? -Math.min(1.0, Math.abs(ctl.target.y - tgt0.y) * 0.35) * (slowedEquipExit ? 0.25 : 1) : 0;
       const skim = flybyLeg ? {
         depth: FLYBY_DEPTH, lift: FLYBY_LIFT,
         gx: 0, gy: FLYBY_GAZE_Y, gz: 0,
@@ -1465,7 +1471,10 @@ export function boot(opts = {}) {
       // let lens.update() write the destination's per-leg curve.
       const look1 = lens.lookOf(journey.progress);
       transition.beginBlend({ t: 0, dur, play: 1, pos0, tgt0, fov0, roll0, fog, fogN0, fogF0, fogN1, fogF1,
-        az1, bow, rise, tgtDip, skim, look0, look1, look: { ...look1 },
+        az1, bow, rise, tgtDip, slowedEquipExit, skim, look0, look1, look: { ...look1 },
+        // The direct descent passes through Inspire's rail coordinates,
+        // but never visits its plumes. Keep their buffers out of this shot.
+        directRoots: chapterId === 'owned' && fromChapterId === 'mission' && !overtaken,
         // THE INTERRUPT'S MOMENTUM (priced above): the azimuth ease's opening
         // slope and the decay that shapes it. Zero on every un-overtaken jump.
         easeSlope, easeK,
@@ -1776,8 +1785,8 @@ export function boot(opts = {}) {
       // windows. Admit Inspire's destination now; its camera-azimuth reveal
       // still controls what resolves as the descent approaches the specimen.
       // Camera/UI travel keep their actual continuous presented coordinate.
-      scenePresentedP: manifestoPassage?.kind === 'leave' && manifestoPassage.target === 'inspire'
-        ? p : travelP,
+      scenePresentedP: blendThisFrame?.directRoots ||
+        (manifestoPassage?.kind === 'leave' && manifestoPassage.target === 'inspire') ? p : travelP,
       transition,
       gliding: scroll.gliding,
     });

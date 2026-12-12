@@ -601,9 +601,11 @@ console.log('\nT — the funnelled surfaces, TEXTUAL (they cannot be built in no
    a `#/<chapter>` deep link (the Epilogue's Ownership button) diverts its
    same-document click through the journey's own nav handle. Registered
    through `owner.listen` like the rest, so both zeros hold. */
-pin('UIL-T1', 'the UI surface: zero raw addEventListener sites, 30 owner.listen; zero raw setTimeout, 10 owner.timer',
-  readSiteCensus, { src: SRC.uiSurface }, [0, 30, 0, 10],
-  'the 30 and the 10 are POSITIVE literals, not a zero over a discovered set (qa-01 Engine 3)');
+/* One font-load listener for Purpose and seven for the inline Ownership
+   article, including the original footer return link. */
+pin('UIL-T1', 'the UI surface: zero raw addEventListener sites, 38 owner.listen; zero raw setTimeout, 10 owner.timer',
+  readSiteCensus, { src: SRC.uiSurface }, [0, 38, 0, 10],
+  'the 38 and the 10 are POSITIVE literals, not a zero over a discovered set (qa-01 Engine 3)');
 
 /* 19 -> 20 owner.listen, DEFECT-01 (2026-08-23). The added site is the rail's
    own `mobileRail` media-query `change` subscription — the owner of the
@@ -635,8 +637,10 @@ pin('UIL-T1', 'the UI surface: zero raw addEventListener sites, 30 owner.listen;
    answers still animate in CSS, so no timer. Both zeros hold. */
 /* 27 -> 25 owner.listen, primer removed (2026-10-04, Hannah: "remove the
    who what why in the sidebar"): its click and keydown sites went with it. */
-pin('UIL-T2', 'journey/rail.js: zero raw addEventListener sites, 25 owner.listen; zero raw setTimeout, 8 owner.timer (including both Purpose subtree routes and menu Ownership)',
-  readSiteCensus, { src: SRC.rail }, [0, 25, 0, 8]);
+/* Include the phone Purpose labels, nested menu links, and the window
+   resize listener that invalidates the rail while the article is open. */
+pin('UIL-T2', 'journey/rail.js: zero raw addEventListener sites, 28 owner.listen; zero raw setTimeout, 8 owner.timer (including both Purpose subtree routes and menu Ownership)',
+  readSiteCensus, { src: SRC.rail }, [0, 28, 0, 8]);
 
 pin('UIL-T3', 'journey/rail.js: both requestAnimationFrame sites went through owner.raf',
   readRailRaf, { src: SRC.rail }, [0, 2]);

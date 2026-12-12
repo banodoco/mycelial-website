@@ -15,8 +15,10 @@ const publisher = createFramePublisher({ camera, controls: { target: new THREE.V
 const source = readFileSync(new URL('../journey/journey.js', import.meta.url), 'utf8');
 const expression = source.match(/scenePresentedP: ([\s\S]*?),\n\s+transition,/);
 assert.ok(expression, 'read the real scoped presentation expression');
-const resolveScene = new Function('manifestoPassage', 'p', 'travelP', `return ${expression[1]};`);
+const resolveScene = new Function('manifestoPassage', 'p', 'travelP', 'blendThisFrame', `return ${expression[1]};`);
 const stateP = 0.2, presentedP = 0.7;
+assert.equal(resolveScene(null, 0.725, 0.2, { directRoots: true }), 0.725, 'skip Inspire during the direct descent');
+assert.equal(resolveScene(null, 0.725, 0.2, { directRoots: false }), 0.2, 'respect a flight that already showed Inspire');
 const args = { dt: 1 / 60, stateP, routeP: stateP, presentedP, transition: {}, gliding: false };
 for (const passage of [null, { kind: 'open', target: 'inspire' }, { kind: 'leave', target: 'connect' }]) {
   assert.equal(resolveScene(passage, stateP, presentedP), presentedP);

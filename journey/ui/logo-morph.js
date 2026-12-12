@@ -42,8 +42,8 @@ export function createLogoMorph(element) {
           to = away ? 1 : 0;
         }
         const f = Math.max(0, Math.min(1, blend.t / blend.dur));
-        const ease = blend.routeFaithful ? blendPhase(blend, f)
-          : blendEase(f, blend.easeSlope || 0, blend.easeK || 4);
+        const ease = !blend.routeFaithful && blend.easeSlope
+          ? blendEase(f, blend.easeSlope, blend.easeK || 4) : blendPhase(blend, f);
         value = Math.max(0, Math.min(1, from + (to - from) * ease));
       } else {
         ticket = null;

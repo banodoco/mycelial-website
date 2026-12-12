@@ -1395,15 +1395,16 @@ export function createFinal(sceneApi) {
     // Still gated by the arm — `rise` says where the lens is, not which
     // chapter owns the frame, and the lens is below the onset on every other
     // leg anyway. `amountTarget > 0` keeps an arriving jump live before the
-    // ease has moved; `amount > 0.003` keeps a departing one live while it
-    // retires on the camera.
+    // ease has moved. When a flight turns back before landing, the frozen
+    // arm can still be zero even though the field is already on screen.
+    // Let that visible field finish retiring on the same clock as its light.
     // The gate takes the BRIGHTER of the two fades (§31). On today's lap it is
     // `eff` at every frame in both directions, so the draw-call edge does not
     // move — but a gate that reads only `eff` is a gate that can cut a lit bed,
     // and the bed is now the one thing in the chapter `eff` does not govern.
     if (manifesto) manifesto.shown = eff;
     group.visible = manifesto ? Math.max(eff, bed, skyv) > 0.003 : blending
-      ? (amountTarget > 0 || amount > 0.003) && Math.max(eff, bed, skyv) > 0.003
+      ? (amountTarget > 0 || amount > 0.003 || (retiring && wasVisible)) && Math.max(eff, bed, skyv) > 0.003
       : amount > 0.003;
     if (!group.visible) {
       lastPull = pullOf(sceneApi.camera.position.x);
@@ -1743,10 +1744,6 @@ export function createFinal(sceneApi) {
       // (2026-11 — "the mushrooms at the back flash up a little when it lands").
       const seatAmount = mobile ? held + (1 - held) * (progress ?? 0) : progress === null ? 0 : seats;
       const seatRetirement = progress === null ? 0 : Math.max(0, Math.min(1, seatRetreat));
-      aerial.setSeatLight(seatAmount, seatRetirement);
-      sky.setPurposeAerial(false);
-      sky.setAerialSeatAmount(progress === null ? 0 : seatAmount, seatRetirement);
-      aerial.set(progress ?? 0, sceneApi.scene.fog.near, sceneApi.scene.fog.far, seconds, retreat);
       // The original ring recedes continuously as its aerial replacements
       // arrive, and returns on the same seat clock during descent. Mobile
       // keeps the detailed aerial representation throughout Purpose.
@@ -1759,6 +1756,13 @@ export function createFinal(sceneApi) {
       ringSeatRetirement = seatRetirement;
       ring.setAerial(mobile ? 1 : ringSeatLevel);
       sky.setOriginalRingPresence(mobile ? 0 : 1 - ringSeatLevel);
+      // Only a visible desktop Purpose ring can lose light behind the new
+      // shells. Direct flights from other chapters have no such overlap.
+      const originalLight = mobile ? 0 : held * (1 - ringSeatLevel);
+      aerial.setSeatLight(seatAmount, seatRetirement, originalLight);
+      sky.setPurposeAerial(false);
+      sky.setAerialSeatAmount(progress === null ? 0 : seatAmount, seatRetirement);
+      aerial.set(progress ?? 0, sceneApi.scene.fog.near, sceneApi.scene.fog.far, seconds, retreat);
       if (progress === null) {
         if (manifesto) {
           shownPull = manifesto.shownPull;
@@ -1856,7 +1860,7 @@ export function createFinal(sceneApi) {
          anything is lit, which is not a departure. See RETIRE_SPAN. */
       const here = shownPull === null ? pullOf(sceneApi.camera.position.x) : shownPull;
       retiring = blendPull < here - 1e-4;
-      retireEff = 1;
+      retireEff = retiring && wasBlending && wasVisible ? uniforms.uAmount.value : 1;
       floorHold = null;
       retireScale = 1;
       retireCost = 0;
@@ -1866,7 +1870,9 @@ export function createFinal(sceneApi) {
          re-announcement (blending already true) keeps the latched span —
          re-normalising mid-flight would be the arm-frame step relocated to
          the steer frame. Full-band paths latch exactly PULL_MAX. */
-      if (!wasBlending) {
+      // The arrival spread can outlive the camera flight. Reversing during
+      // that tail must keep its scale or the half-lit soil jumps to full.
+      if (!wasBlending && !spreadTail) {
         spreadSpan = Math.min(PULL_MAX, Math.max(here, blendPull, 1e-3));
       }
       /* THE BED'S SPREAD IS ARMED BY THE MOVE'S LENGTH AND NOTHING ELSE (§31)

@@ -147,29 +147,26 @@ export function createPortraitRemix({
   function bakePhotos(v) {
     return photoSet ? makePortraitAtlas(nodeCount, cols, cell, drawPhotoCell, photoSpecs(v)) : null;
   }
-  /** The same sixteen tiles, graded gently — what a hovered face crossfades
-   *  to. Baked wherever bakePhotos is, so the pair can never disagree about
-   *  who is in the field.
-   *
-   *  Baked at DOUBLE the cell resolution, deliberately. Measured 2026-08-18
-   *  (blur probe, dpr 2): a hovered near face renders its disc at ~440 device
-   *  px, and the 256-cell's 190px disc — itself a bilinear blow-up of the
-   *  96px source tile — was being magnified a second time by the GPU. Two
-   *  stacked bilinear upscales is exactly the mush Hannah kept calling
-   *  blurred. One high-quality 96 -> 380 resample at bake (see makeAtlas's
-   *  imageSmoothingQuality) plus a ~1.16x GPU step is the sharpest chain the
-   *  96px source can support. Costs ~4x the bake pixels and ~17MB of GPU
-   *  memory for the pair — paid only in photo mode, only for the two hover
-   *  atlases; the resting atlases and the goldens' bust path are untouched. */
+  // The hover grade needs 512px cells for crisp near faces, but at most
+  // two faces can use it at once. Three uploads every sampler it binds,
+  // even when the shader mixes it out. Keep the 4096x1024 sheet off the
+  // approach entirely and reuse a two-row canvas for hover and selection.
   const HOVER_CELL = cell * 2;
-  function bakePhotosHover(v) {
-    if (!photoSet) return null;
-    const tex = makePortraitAtlas(nodeCount, cols, HOVER_CELL, drawPhotoCell, photoSpecs(v, HOVER_GRADE));
-    // The hovered plane tilts and breathes fractionally off-axis; anisotropic
-    // sampling keeps the magnified face from smearing on that slight skew.
-    // Hover atlases only — the resting atlas feeds the goldens untouched.
-    tex.anisotropy = 8;
-    return tex;
+  const painted = new WeakMap();
+  const pickCells = (specs, hover, selected) => [specs[hover], specs[selected]];
+  function paintActive(slot, v, hover, selected) {
+    const last = painted.get(slot.value);
+    if (last && last.v === v && last.hover === hover && last.selected === selected) return;
+    slot.value = makePortraitAtlas(2, 1, HOVER_CELL,
+      drawPhotoCell, pickCells(photoSpecs(v, HOVER_GRADE), hover, selected),
+      last ? slot.value : null);
+    slot.value.anisotropy = 8;
+    painted.set(slot.value, { v, hover, selected });
+  }
+  function syncActive(hover, selected) {
+    if (disposed || !photosAvailable || (hover < 0 && selected < 0)) return;
+    paintActive(uniforms.uMapH, swap ? variant - 1 : variant, hover, selected);
+    if (swap) paintActive(uniforms.uMapH2, variant, hover, selected);
   }
 
   let disposed = false;
@@ -187,7 +184,6 @@ export function createPortraitRemix({
     // sheet is in flight.
     seatPeople(dealFor(0));
     uniforms.uMapP.value = bakePhotos(0);
-    uniforms.uMapH.value = bakePhotosHover(0);
     photosAvailable = true;
     return true;
   }).catch((e) => {
@@ -220,8 +216,8 @@ export function createPortraitRemix({
     if (disposed) return;
     const v = variant + 1;
     if (pending && pending.v === v && (!photoSet || pending.photo)) return;
-    if (pending) { retire(pending.bust); retire(pending.photo); retire(pending.photoHover); }
-    pending = { v, bust: bakeBusts(v), photo: bakePhotos(v), photoHover: bakePhotosHover(v) };
+    if (pending) { retire(pending.bust); retire(pending.photo); }
+    pending = { v, bust: bakeBusts(v), photo: bakePhotos(v) };
   }
   function schedulePrepare() {
     if (disposed || prepareTimer) return;
@@ -250,16 +246,16 @@ export function createPortraitRemix({
     // moment the field genuinely becomes the new cast, so it is the moment the
     // rows do too.
     seatPeople(dealFor(variant));
-    const oldBust = u.uMapA.value, oldPhoto = u.uMapP.value, oldHover = u.uMapH.value;
+    const oldBust = u.uMapA.value, oldPhoto = u.uMapP.value;
     u.uMapA.value = u.uMapA2.value;
     u.uMapP.value = u.uMapP2.value;
-    u.uMapH.value = u.uMapH2.value;
+    // Retain both small canvases. The incoming pair is now the current one.
+    [u.uMapH.value, u.uMapH2.value] = [u.uMapH2.value, u.uMapH.value];
     u.uSwap.value = 0;
     u.uSwapFlare.value = 0;    // back to an exactly-unlit resting field
     swap = null;
     if (oldBust !== u.uMapA.value) retire(oldBust);
     if (oldPhoto !== u.uMapP.value) retire(oldPhoto);
-    if (oldHover !== u.uMapH.value) retire(oldHover);
     schedulePrepare();
   }
 
@@ -270,11 +266,6 @@ export function createPortraitRemix({
     if (disposed) return;
     prepareNext();
     if (renderer && renderer.initTexture && pending) {
-      /* Keep the 4096×1024 hover atlas lazy. Chromium's software WebGL path
-         can block indefinitely inside initTexture() for that one upload,
-         preventing journey.ready from ever publishing. The two resting
-         atlases are the visible remix path we need to warm at startup; the
-         hover-only texture is first sampled by an explicit pointer action. */
       for (const tex of [pending.bust, pending.photo]) {
         if (tex) renderer.initTexture(tex);
       }
@@ -296,7 +287,7 @@ export function createPortraitRemix({
   function remix() {
     if (disposed || swap) return null;
     const reduced = !!reduceMotion.matches;
-    if (!pending || pending.v !== variant + 1 || (photoSet && !(pending.photo && pending.photoHover))) {
+    if (!pending || pending.v !== variant + 1 || (photoSet && !pending.photo)) {
       if (prepareTimer) {
         if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prepareTimer);
         else clearTimeout(prepareTimer);
@@ -310,7 +301,6 @@ export function createPortraitRemix({
     // way they are at boot before the photos land — so a procedural-only
     // build still genuinely remixes (different busts) instead of no-oping.
     u.uMapP2.value = pending.photo || pending.bust;
-    u.uMapH2.value = pending.photoHover || pending.bust;
     u.uSwapSpan.value = reduced ? 1 : SWAP_SPAN;
     u.uSwapFlare.value = reduced ? 0 : 1;
     u.uSwap.value = 0;
@@ -358,7 +348,6 @@ export function createPortraitRemix({
       u.uMapA.value, u.uMapP.value, u.uMapA2.value,
       u.uMapP2.value, u.uMapH.value, u.uMapH2.value,
       pending && pending.bust, pending && pending.photo,
-      pending && pending.photoHover,
     ]);
     pending = null;
     for (const texture of textures) if (texture && typeof texture.dispose === 'function') texture.dispose();
@@ -366,6 +355,7 @@ export function createPortraitRemix({
 
   return {
     photosReady,
+    syncActive,
     prepareRemix,
     get photosAvailable() { return photosAvailable; },
     dispose,

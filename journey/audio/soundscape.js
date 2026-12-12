@@ -1,8 +1,10 @@
 import { createColony } from './score.js';
 
 const preference = 'mycelial.sound';
-const playbackGain = 0.46;
+const playbackGain = 0.39;
 const panAt = x => Math.min(0.6, Math.max(-0.6, (x / window.innerWidth - 0.5) * 1.2));
+const markerPan = h => Number.isFinite(h.sx) ? panAt(h.sx) : 0;
+const worldPan = x => Math.max(-0.65, Math.min(0.65, x * 0.65));
 const controls = 'a[href], button, .j-hotzone, [data-strand]';
 
 // These are the camera coordinates used to render the Gills study. Measure
@@ -235,6 +237,9 @@ export function attachSoundscape(button, landingStatus) {
     score.grow(stage, ctx.currentTime + lead);
   }
 
+  // Light and label are separate moments. Consume each on its visual
+  // frame, including silent placements, so enabling audio cannot replay it.
+  const lit = new Set();
   const revealed = new Set();
   let chapter;
   function present(id, hotspots, manifesto, dt) {
@@ -247,22 +252,37 @@ export function attachSoundscape(button, landingStatus) {
     }
     if (chapter !== id) {
       chapter = id;
+      lit.clear();
       revealed.clear();
     }
     if (sky || !['inspire', 'equip', 'connect'].includes(id)) return;
     for (const h of hotspots) {
       if (h.chapter !== id || revealed.has(h.id)) continue;
+      const light = h.reveal?.() ?? 0;
+      // The lip's glow leads the slower formation of its text marker.
+      if (id === 'inspire' && !lit.has(h.id) && light > 0.08) {
+        lit.add(h.id);
+        if (dt > 0 && audible()) score.shimmer(h.id, markerPan(h), false);
+      }
       // A small screen can suppress the label while the actual hub still
       // lights. In that case follow the ember's own reveal.
       const shown = h.ariaShown && h.a >= 0.2;
-      if (!shown && (h.placeable || (h.reveal?.() ?? 0) < 0.78)) continue;
+      if (!shown && (h.placeable || light < 0.78)) continue;
       revealed.add(h.id);
-      if (dt > 0 && audible()) score.arrive(h.id, Number.isFinite(h.sx) ? panAt(h.sx) : 0);
+      if (dt > 0 && audible()) score.arrive(h.id, markerPan(h));
     }
   }
 
+  function trail(id, progress, dt, hubX) {
+    if (chapter !== 'connect' || sky || progress < 0.12 || lit.has(id)) return;
+    lit.add(id);
+    // If a slow frame has already reached the hub, keep just its pluck.
+    if (progress < 0.85 && dt > 0 && audible())
+      score.shimmer(id, worldPan(hubX(id)), true);
+  }
+
   function bloom(index, tier, x) {
-    if (audible() && !sky) score.bloom(index, tier, Math.max(-0.65, Math.min(0.65, x * 0.65)));
+    if (audible() && !sky) score.bloom(index, tier, worldPan(x));
   }
 
   function highlight(strand, delay) {
@@ -305,5 +325,5 @@ export function attachSoundscape(button, landingStatus) {
     mix = next;
     score.listen(mix.height, mix.turn, mix.approach, mix.climb, now, mix.wind);
   }
-  return { contact, update, growth, present, bloom, highlight };
+  return { contact, update, growth, present, trail, bloom, highlight };
 }

@@ -919,10 +919,9 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
           float depth = -mv.z;
           float fogF = clamp((uFogFar - depth) / max(1., uFogFar - uFogNear), 0., 1.);
           float tw = 0.8 + 0.2 * sin(uTime * 1.4 + aShed.x * 7.);
-          // These seats can be drawn by the original ring or its aerial
-          // replacement during their crossfade. Either living parent can
-          // carry the plume; the ambient sky cannot keep an orphan alight.
-          float owner = max(reveal * uBodyAmount * max(uOriginalRingPresence, uPurposeAerial),
+          // Both representations share one plume. Sum their complementary
+          // contributions so it stays alight through the midpoint.
+          float owner = min(1., reveal * uBodyAmount * max(uOriginalRingPresence, uPurposeAerial) +
             colonyPresence(uAerialSeatAmount, position.xz));
           vAlpha = life * glow * owner * fogF * tw;
           vColor = mix(vec3(1.0, 0.70, 0.36), vec3(1.0, 0.86, 0.60), h2);

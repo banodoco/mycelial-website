@@ -80,9 +80,20 @@ export function lapHomeBridge(f) {
 
 /** Shared camera/rail/wordmark phase for a flight. */
 export function blendPhase(blend, f) {
-  // One quintic for every hop: the first outward leg used to launch on a
-  // cubic (~21 u/s^2 at t=0, -10 at touchdown), the one jolt in the set.
-  return blendEase(f);
+  const e = blendEase(f);
+  if (!blend.slowedEquipExit) return e;
+  // The climb out from under the cap turns through ~228 degrees. Broaden
+  // the speed peak and save a little more of the turn for after the tilt.
+  // Cubic zeros keep both velocity and acceleration at rest at either end.
+  const q = f * (1 - f);
+  return e + q ** 3 * (6 - 20 * f);
+}
+
+/** Match the painted phase when another click inherits this flight's turn. */
+export function blendPhaseRate(blend, f) {
+  if (!blend.slowedEquipExit) return blendEaseRate(f);
+  const q = f * (1 - f);
+  return q * q * (30 + 3 * (1 - 2 * f) * (6 - 20 * f) - 20 * q);
 }
 
 /** Build the frame-critical direct-jump camera compositor once. */
@@ -95,7 +106,7 @@ export function createCameraBlendStepper(sceneApi, director, lens, guarded, onEn
     if (blend.t < 0) blend.t = 0;
     const f = Math.min(blend.t / blend.dur, 1);
     // The first outward leg's distance table skips its authored stationary
-    // prelude, so the same quintic as every other hop starts moving promptly.
+    // prelude, so the quintic starts moving promptly.
     // Rail and camera share this phase so the wordmark stays synchronized.
     const e = blendPhase(blend, f);
     // The rail consumes the camera's exact eased clock for both ordinary
@@ -129,14 +140,13 @@ export function createCameraBlendStepper(sceneApi, director, lens, guarded, onEn
     const fv = blend.fov0 * (1 - e) + cam.fov * e;
     /* THE AZIMUTH ALONE CARRIES THE INTERRUPT'S MOMENTUM (journey.js prices
        it). Every other channel — radius, height, fov, fog, the target and the
-       grade, and the rail phase published above — keeps the shipped quintic;
+       grade, and the rail phase published above — keeps the shared phase;
        a blend with no slope makes eAz identical to e. */
     const eAz = blend.easeSlope ? blendEase(f, blend.easeSlope, blend.easeK) : e;
     arcLerp(blend.pos0, dstPos, e, cam.position, blend.az1, blend.bow, blend.rise, eAz);
     ctl.target.lerpVectors(blend.tgt0, dstTgt, e);
-    /* The gaze-height swell of the shaped Equip leg (directJumpTo's ONE ARC
-       block prices it; zero on every other jump, and absent from fixture
-       blends). Same sin(pi*e) family as `bow`/`rise` above, driven by the
+    /* The gaze-height swell on the Equip legs and the ascent from
+       Ownership to Mission (priced in directJumpTo). Same sin(pi*e) family as `bow`/`rise` above, driven by the
        SAME ease as the target it perturbs, so its velocity is zero at both
        ends and a settled or dt = 0 frame is byte-identical by construction. */
     if (blend.tgtDip) ctl.target.y += blend.tgtDip * Math.sin(Math.PI * e);

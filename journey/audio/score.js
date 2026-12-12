@@ -407,6 +407,33 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     }
   }
 
+  // Let the upper partials of the coming project pluck catch the light.
+  // Connect fans out from the root, while Inspire glints at the lit lip.
+  let lastGlint = -1;
+  function shimmer(id, position, trail, t = ctx.currentTime) {
+    const notes = projects.get(id);
+    if (!notes || t - lastGlint < 0.09) return;
+    lastGlint = t;
+    const hz = root * notes[0] * 2 * tune();
+    const length = (trail ? 0.48 : 0.27) * vary(0.08);
+    const out = pan(dust, trail ? 0 : position);
+    if (trail) {
+      out.pan.setValueAtTime(0, t);
+      out.pan.linearRampToValueAtTime(position, t + length * 0.8);
+    }
+    const glow = gain(out, 0);
+    curve(glow.gain, t, length, x => 0.012 * Math.sin(Math.PI * x) ** 1.5);
+    for (const k of [2, 3, 4]) {
+      const mode = gain(glow, 0);
+      const peak = 0.24 + 0.15 * (k - 2);
+      curve(mode.gain, t, length, x => Math.exp(-65 * (x - peak) ** 2) * 2 / k);
+      osc(mode, hz * k * tune(), t, length);
+    }
+    const glint = filter(glow, 'bandpass', hz * 3, 2);
+    curve(glint.frequency, t, length, x => hz * (2 + 3 * x));
+    air(gain(glint, 0.9), t, length, variation);
+  }
+
   let nextProject = -1;
   function arrive(id, position, t = ctx.currentTime) {
     const notes = projects.get(id);
@@ -573,5 +600,5 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   function volume(v, t = ctx.currentTime, s = 0.18) {
     master.gain.setTargetAtTime(v, t, s);
   }
-  return { schedule, listen, touch, cue, grow, bloom, arrive, word, endReading, volume, output: master };
+  return { schedule, listen, touch, cue, grow, bloom, shimmer, arrive, word, endReading, volume, output: master };
 }

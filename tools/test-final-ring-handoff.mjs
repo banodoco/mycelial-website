@@ -37,6 +37,12 @@ assert.equal(level(.4, 1, 1), 1, 'away retirement holds old proxies hidden');
 assert.equal(level(.4, 1, .5), .7, 'Purpose retarget releases the hold continuously');
 assert.match(owner, /sky\.setOriginalRingPresence\(mobile \? 0 : 1 - ringSeatLevel\)/,
   'far spores see the actual original ring representation');
+const originalLight = new Function('mobile', 'held', 'ringSeatLevel',
+  'return ' + owner.match(/const originalLight = ([^;]+);/)[1]);
+assert.equal(originalLight(false, 1, .5), .5, 'half the desktop ring remains under the incoming shells');
+assert.equal(originalLight(false, 0, .5), 0, 'a direct flight from another chapter has no ring to compensate');
+assert.equal(originalLight(true, 1, .5), 0, 'mobile already uses the detailed mushrooms throughout');
+assert.equal(originalLight(false, 1, 1), 0, 'a retired ring contributes no extra light');
 // The landing hand-back (progress null) must not relight the colony's copies
 // of the ring over the returned originals (2026-11 landing flash): on
 // desktop they stay at the 0 the descent faded them to, whatever `seats`
