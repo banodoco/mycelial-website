@@ -39,12 +39,14 @@
  *   V12 the browser read: on a fine pointer the fixed probe (a forced
  *       layout) is measured only when a cheap source moved; on a coarse
  *       pointer, every read — the phone path is byte-for-byte the old one
+ *   V13 large desktop controls and rail geometry share a bounded scale
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  computeVisible, createVisibleViewport, createBrowserViewport, visibleSize, SETTLE_MS, SETTLED_MS, QUICK_FRAMES,
+  computeVisible, createVisibleViewport, createBrowserViewport, visibleSize, journeyScale, SETTLE_MS, SETTLED_MS, QUICK_FRAMES,
 } from '../visible-viewport.js';
+import { rowLayout } from '../journey/layout/rail-geometry.js';
 
 let failed = 0;
 const row = (id, name, fn) => {
@@ -299,6 +301,24 @@ row('V12', 'the browser read: a fine pointer measures the probe only when a chea
   const coarse = make(true);
   for (let i = 0; i < 10; i++) coarse.frame();
   assert.equal(coarse.rects, 11, 'coarse: every read measures, as before');
+});
+
+row('V13', 'large desktop UI and navigation grow together within both axes', () => {
+  const base = rowLayout(1920, 1080);
+  assert.equal(journeyScale(390, 844), 1);
+  for (const [w, h, expected] of [
+    [1440, 900, 1], [1750, 780, 1], [3840, 740, 1],
+    [1920, 1080, 1], [2560, 1440, 1 + 0.7 / 3], [3440, 1275, 1.35],
+    [3840, 1700, 1.7], [3840, 2160, 1.7], [7680, 4320, 1.7],
+  ]) {
+    assert.ok(Math.abs(journeyScale(w, h) - expected) < 1e-6);
+    const rail = rowLayout(w, h);
+    for (const key of ['major', 'minor', 'gap', 'width', 'majorRingD', 'minorRingD', 'majorFit', 'minorFit']) {
+      assert.ok(Math.abs(rail[key] - base[key] * expected) < 1e-6, w + 'px ' + key);
+    }
+    assert.ok(Math.abs(rail.left + rail.width / 2 - w / 2) < 1e-6);
+    assert.ok(Math.abs(h - rail.centreY - (1080 - base.centreY) * expected) < 1e-6);
+  }
 });
 
 if (failed) { console.log(`visible viewport: ${failed} FAILED`); process.exit(1); }

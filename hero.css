@@ -8,6 +8,11 @@
   :root {
     /* Cold page arrival only; independent of specimen growth and travel. */
     --hero-entry-duration: 1.8s;
+    /* The viewport publisher sets this before the entry animation.
+       Rem-based copy, measures, panels and spacing follow the same scale
+       as the fixed-size controls without resizing the WebGL canvas. */
+    font-size: calc(100% * var(--journey-scale, 1));
+    --ui-unit: calc(1px * var(--journey-scale, 1));
     --gold:        #d9a441;
     --gold-bright: #f0c877;
     --parchment:   #f2ebdd;

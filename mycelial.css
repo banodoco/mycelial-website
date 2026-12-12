@@ -57,18 +57,19 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   /* Position and wordmark share the journey's frame-stepped passage clock. */
   translate: calc(var(--brand-reading-offset) * var(--logo-reading-u, 0)) 0;
   transition: none;
-  --brand-width: 240px;
-  width: calc(44px + (var(--brand-width) - 44px) * (1 - var(--brand-away)));
-  min-width: 44px;
-  height: 44px;
+  --control-d: calc(44 * var(--ui-unit, 1px));
+  --brand-width: 15rem;
+  width: calc(var(--control-d) + (var(--brand-width) - var(--control-d)) * (1 - var(--brand-away)));
+  min-width: var(--control-d);
+  height: var(--control-d);
   gap: 0;
 }
 .ui .logo .wordmark-window {
   position: absolute;
-  left: 44px;
+  left: var(--control-d);
   top: 50%;
   transform: translateY(-50%);
-  width: calc(var(--brand-width) - 44px);
+  width: calc(var(--brand-width) - var(--control-d));
   overflow: hidden;
   /* Fade on the slide's frame clock, gently at first because its mask also
      removes ink. Keep the lettering's font-ready fade independent. */
@@ -80,12 +81,12 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
      Otherwise the visible name is clipped before the camera arrives. */
   width: max-content;
   font-family: var(--mycelial-body);
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 400;
   line-height: 1;
   letter-spacing: .2em;
   text-transform: uppercase;
-  padding-left: 12px;
+  padding-left: .75rem;
   color: var(--parchment);
   opacity: 1;
   filter: none;
@@ -95,7 +96,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 }
 .wordmark-font-pending .ui .logo .wordmark { opacity: 0; }
 .ui .logo .mushroom-mark {
-  width: 44px; height: 44px; left: 0;
+  width: var(--control-d); height: var(--control-d); left: 0;
   overflow: visible;
   clip-path: none; opacity: 1; filter: none;
   transform: translateY(-50%);
@@ -103,9 +104,9 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   z-index: 1;
 }
 .ui .logo .mushroom-mark img {
-  width: 60.5px;
-  height: 60.5px;
-  inset: -7.43px auto auto -8.25px;
+  width: calc(60.5 * var(--ui-unit, 1px));
+  height: calc(60.5 * var(--ui-unit, 1px));
+  inset: calc(-7.43 * var(--ui-unit, 1px)) auto auto calc(-8.25 * var(--ui-unit, 1px));
 }
 .ui .logo .mushroom-glow { display: none; }
 .ui .logo:hover .wordmark { color: var(--gold-bright); }
@@ -144,7 +145,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   max-width: 34rem;
   text-wrap: balance;
   color: #d0c2af;
-  font-size: 13px;
+  font-size: .8125rem;
   line-height: 2.1;
   letter-spacing: .24em;
   text-transform: uppercase;
@@ -187,7 +188,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   font-weight: 400;
   text-shadow: none;
 }
-.j-sub { font-family: var(--mycelial-body); font-size: 13px; line-height: 2; letter-spacing: .2em; text-transform: uppercase; }
+.j-sub { font-family: var(--mycelial-body); font-size: .8125rem; line-height: 2; letter-spacing: .2em; text-transform: uppercase; }
 .j-rail-name, .j-menu-kicker { font-family: var(--mycelial-body); letter-spacing: .16em; }
 .j-manifesto-panel h1 { color: var(--parchment); font-size: clamp(3rem, 5vw, 5rem); }
 .j-manifesto .j-manifesto-line {
@@ -283,11 +284,11 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
    The sub's own leading is in both gaps and cancels to within .02em. */
 .ui .hero .hero-cues {
   --hero-cue-pad: .55rem;
-  --hero-cue-arrow: 12px;
+  --hero-cue-arrow: .75rem;
   display: flex;
   flex-wrap: wrap;
   gap: 0 2.5rem;
-  font: 400 11px/1 var(--mycelial-body);
+  font: 400 .6875rem/1 var(--mycelial-body);
   margin-top: calc(var(--hero-copy-gap)
     + var(--hero-h1-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
@@ -409,11 +410,11 @@ body:has(.mycelial-secondary-name) h2 { font-family: var(--mycelial-display); }
 }
 .j-rail .j-rail-slot .j-rail-name {
   font-family: var(--mycelial-body) !important;
-  font-size: 10px !important;
+  font-size: calc(10 * var(--ui-unit, 1px)) !important;
   letter-spacing: .16em !important;
 }
 .j-rail .j-rail-slot:is([data-chapter="inspire"], [data-chapter="equip"], [data-chapter="connect"]) .j-rail-name {
-  font-size: 9px !important;
+  font-size: calc(9 * var(--ui-unit, 1px)) !important;
 }
 body:has(.mycelial-secondary-name) .sub:not([data-src="manifesto.body"]) {
   font-family: var(--mycelial-body);
@@ -1273,8 +1274,8 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   bottom: calc(var(--visible-bottom, 0px) + max(2.1rem, env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: calc(44 * var(--ui-unit, 1px));
+  height: calc(44 * var(--ui-unit, 1px));
   padding: 0;
   border: 1px solid rgb(217 164 65 / 65%);
   border-radius: 50%;
@@ -1285,13 +1286,13 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   transition: color .25s, border-color .25s, background .25s;
 }
 body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
-.sound-toggle svg { width: 20px; height: 20px; pointer-events: none; }
+.sound-toggle svg { width: calc(20 * var(--ui-unit, 1px)); height: calc(20 * var(--ui-unit, 1px)); pointer-events: none; }
 .sound-toggle::before {
   content: attr(data-action);
   position: absolute;
-  right: calc(100% + 12px);
+  right: calc(100% + .75rem);
   white-space: nowrap;
-  font: 500 10px var(--mycelial-body);
+  font: 500 .625rem var(--mycelial-body);
   letter-spacing: .16em;
   text-transform: uppercase;
   text-shadow: 0 0 6px var(--bg), 0 0 12px var(--bg);

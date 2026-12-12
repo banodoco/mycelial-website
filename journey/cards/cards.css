@@ -1682,9 +1682,12 @@
    projected world point, so the visual change does not lie about its node. */
 .j-hot.j-hot--icon-tab {
   --j-chip-bg: rgba(12, 8, 3, 0.48);
+  /* Keep the icon centre and hit pad pinned to the projected node. */
+  --tab-radius: calc(11 * var(--ui-unit, 1px));
+  margin-top: calc(-1 * var(--tab-radius));
   display: grid;
   grid-template-columns: max-content;
-  grid-template-rows: 22px auto;
+  grid-template-rows: calc(2 * var(--tab-radius)) auto;
   justify-items: center;
   align-items: start;
   gap: 0;
@@ -1692,13 +1695,16 @@
   background: transparent;
   border-radius: 0;
 }
+.j-hot--icon-tab .j-hot-hit {
+  top: calc(var(--tab-radius) + var(--j-dot-dy, 0px));
+}
 .j-hot.j-hot--icon-tab::after {
   content: "";
   position: absolute;
   z-index: 0;
   /* Four pixels above the label's ink, matching its four-pixel lower pad.
      Starting at 12px made the capsule look top-heavy and swallowed the tab. */
-  top: 16px;
+  top: calc(16 * var(--ui-unit, 1px));
   right: 0;
   bottom: 0;
   left: 0;
@@ -1717,9 +1723,9 @@
   position: relative;
   z-index: 1;
   box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  padding: 4.5px;
+  width: calc(2 * var(--tab-radius));
+  height: calc(2 * var(--tab-radius));
+  padding: calc(4.5 * var(--ui-unit, 1px));
   margin: 0;
   border-radius: 0;
   background: transparent;
@@ -1737,17 +1743,17 @@
   z-index: -1;
   top: 0;
   left: 0;
-  width: 22px;
-  height: 16px;
-  border-radius: 5px 5px 0 0;
+  width: calc(2 * var(--tab-radius));
+  height: calc(16 * var(--ui-unit, 1px));
+  border-radius: .3125rem .3125rem 0 0;
   background: var(--j-chip-bg);
   pointer-events: none;
 }
 .j-hot--icon-tab .j-hot-dot.j-hot-ico svg {
   position: relative;
   z-index: 1;
-  width: 13px;
-  height: 13px;
+  width: calc(13 * var(--ui-unit, 1px));
+  height: calc(13 * var(--ui-unit, 1px));
   transform-origin: center;
   transition: transform 0.3s ease;
 }
@@ -1759,9 +1765,9 @@
   z-index: 1;
   grid-row: 2;
   box-sizing: border-box;
-  min-height: 17px;
-  margin-top: -4px;
-  padding: 2px 12px 4px;
+  min-height: calc(17 * var(--ui-unit, 1px));
+  margin-top: calc(-4 * var(--ui-unit, 1px));
+  padding: .125rem .75rem .25rem;
   border-radius: 0;
   background: transparent;
   line-height: 1.05;

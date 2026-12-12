@@ -226,6 +226,14 @@ export function createVisibleViewport({ read, now, raf = null, publish = null,
   };
 }
 
+// Keep normal desktop windows at their authored size. Above that, use
+// 70% of the extra room so the type and controls leave space for the scene.
+// Measure CSS pixels on both axes to respect display scaling and short windows.
+export function journeyScale(width, height) {
+  const room = Math.min(width / 1920, height / 850);
+  return 1 + 0.7 * Math.max(0, Math.min(1, room - 1));
+}
+
 export function createBrowserViewport(win) {
   const doc = win.document;
   let probe = null;
@@ -276,6 +284,7 @@ export function createBrowserViewport(win) {
   const publish = (s, prev) => {
     if (root && root.style) {
       const set = (k, v) => root.style.setProperty(k, `${v}px`);
+      root.style.setProperty('--journey-scale', String(journeyScale(s.width, s.height)));
       set('--visible-w', s.width);
       set('--visible-h', s.height);
       set('--visible-top', s.top);

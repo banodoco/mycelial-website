@@ -403,7 +403,7 @@ assert.match(handoffCss,
   /\.j-rail-purpose-children > \.j-rail-slot\.j-rail-purpose-manifesto \{[\s\S]*?--purpose-manifesto-x[\s\S]*?--purpose-manifesto-y[\s\S]*?purpose-child-scale/,
   'Manifesto is placed by its own centre and grows in place');
 assert.match(handoffCss,
-  /\.j-rail-purpose-manifesto \.j-rail-name,[\s\S]*?top: auto !important;[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 4px\) !important;/,
+  /\.j-rail-purpose-manifesto \.j-rail-name,[\s\S]*?top: auto !important;[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 4 \* var\(--ui-unit, 1px\)\) !important;/,
   'the up-branch\'s word sits above its mark');
 assert.match(handoffCss,
   /\.j-rail-purpose-child \.j-rail-mark[\s\S]*?clip-path: circle\(var\(--purpose-mark-clip-radius/,
@@ -491,7 +491,7 @@ assert.match(railSource,
   /gatheredAway = slot\.id !== 'final' && gatherU >= 0\.9999[\s\S]*?slot\.item\.inert = gatheredAway/,
   'fully absorbed non-Purpose controls leave interaction and accessibility surfaces');
 assert.match(geometrySource,
-  /centreFromBottom: phone \? 70 : tablet \? 84 : 92,[\s\S]*?purposeLift: phone \? 10 \+ PHONE_FINAL_COMPOSITION_LIFT_PX : tablet \? 30 : 34/,
+  /centreFromBottom: phone \? 70 : tablet \? 84 : 92 \* scale,[\s\S]*?purposeLift: phone \? 10 \+ PHONE_FINAL_COMPOSITION_LIFT_PX : tablet \? 30 : 34 \* scale/,
   'ordinary chapters keep their established seat while mobile Purpose adds the shared Final composition lift and 5px lower nudge');
 assert.match(geometrySource,
   /return Object\.freeze\(\{[\s\S]*?purposeLift: m\.purposeLift/,
@@ -575,7 +575,7 @@ assert.match(css,
 assert.doesNotMatch(handoffCss, /background: radial-gradient|backdrop-filter/,
   'the subtree pocket cannot regress into a visible DOM scrim');
 assert.match(css,
-  /\.j-rail\.j-rail-purpose-labels-leaving \.j-rail-list > \.j-rail-slot[\s\S]*?opacity: var\(--purpose-label-fade, 0\) !important;[\s\S]*?\.j-rail:is\(\.j-rail-purpose-labels-above, \.j-rail-purpose-labels-gathering\)[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 5px\);[\s\S]*?opacity: 0;/,
+  /\.j-rail\.j-rail-purpose-labels-leaving \.j-rail-list > \.j-rail-slot[\s\S]*?opacity: var\(--purpose-label-fade, 0\) !important;[\s\S]*?\.j-rail:is\(\.j-rail-purpose-labels-above, \.j-rail-purpose-labels-gathering\)[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 5 \* var\(--ui-unit, 1px\)\);[\s\S]*?opacity: 0;/,
   'Purpose fades below-mark labels before seating their hover answer above each mark');
 assert.match(css,
   /\.j-rail\.j-rail-purpose-labels-above \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item:is\(:hover, :focus-visible\) > \.j-rail-name[\s\S]*?opacity: 1;/,

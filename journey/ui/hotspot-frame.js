@@ -76,7 +76,7 @@
  * it either way. Recorded here rather than left implicit.
  * ==================================================================== */
 
-import { ndcToClientX, ndcToClientY, visibleSize } from '../../visible-viewport.js';
+import { journeyScale, ndcToClientX, ndcToClientY, visibleSize } from '../../visible-viewport.js';
 import { bandOpacity, clamp01, smoothA } from './bands.js';
 import {
   HOTSPOT_STAGGER_MS, HOTSPOT_IN_K, HOTSPOT_OUT_K, HOTSPOT_HOLD_HOME_K,
@@ -238,7 +238,13 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       copyBounds.set(block, copyContentBounds(block.getBoundingClientRect(),
         globalThis.getComputedStyle?.(block)));
     }
-    for (const h of hotspots) { h.pillW = h.btn.offsetWidth; h.pillH = h.btn.offsetHeight; }
+    const { width, height } = visibleSize();
+    const tabRadius = 11 * journeyScale(width, height);
+    for (const h of hotspots) {
+      h.pillW = h.btn.offsetWidth;
+      h.pillH = h.btn.offsetHeight;
+      h.pinY = h.iconTab ? tabRadius : 11;
+    }
   }
 
   /** May this chip be drawn at the point it projects to? Three refusals, in
@@ -632,8 +638,8 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         if (f.chapter !== h.chapter) continue;
         const fx0 = f.pendX - 11, fx1 = fx0 + f.pillW;
         if (x1 <= fx0 || fx1 <= x0) continue;
-        const fTop = f.sy - 11 - f.dodgeY;
-        const myBot = h.sy - 11 - dy + h.pillH;
+        const fTop = f.sy - f.pinY - f.dodgeY;
+        const myBot = h.sy - h.pinY - dy + h.pillH;
         const need = myBot + HOTSPOT_DODGE_GAP - fTop;
         if (need > 0) dy = Math.min(dy + need, HOTSPOT_DODGE_MAX);
       }
@@ -779,8 +785,8 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         h.pendX = tx;
         // The pad is placed against the NODE, in the button's own coordinates,
         // so the flip above and the nudge above it move the label and leave
-        // the target where the thing is drawn. (`margin: -11px 0 0 -11px` on
-        // .j-hot is why the node sits at local (sx - tx + 11, 11).)
+        // the target where the thing is drawn. (The fixed -11px left margin
+        // places the node at local x = sx - tx + 11.)
         if (h.radius) {
           const worldR = h.radius() || 0;
           if (worldR > 0) {

@@ -46,7 +46,7 @@
 // reconstructed it, each with its own copy of the table and its own
 // `getBoundingClientRect()` on the same element.
 
-import { visibleSize } from '../../visible-viewport.js';
+import { journeyScale, visibleSize } from '../../visible-viewport.js';
 import { CONTENT } from '../../content/content.js';
 import { PHONE_FINAL_COMPOSITION_LIFT_PX } from './final-composition.js';
 
@@ -88,6 +88,7 @@ export const NAV_ROW_ITEMS = Object.freeze(
  *  the stylesheet cannot drift from the frame JS paints in. */
 export function rowMetrics(w, h) {
   const { phone, tablet } = bandOf(w, h);
+  const scale = journeyScale(w, h);
   /* THE QUIET ROW (owner's design review, 2026-08-26). No containing
      circles any more — `major`/`minor` are HIT-TARGET boxes, not drawn
      diameters: the visible object is the glyph alone (core three ~26px of
@@ -95,18 +96,18 @@ export function rowMetrics(w, h) {
      network's own lit nodes. The gap is air between hit boxes; the row is
      deliberately a small cluster, not a bar. */
   return {
-    major: phone ? 40 : tablet ? 42 : 44,   // the three core hit boxes
-    minor: phone ? 34 : tablet ? 36 : 40,   // the two bookend hit boxes
-    majorRingD: phone ? 30 : tablet ? 34 : 36,
-    minorRingD: phone ? 24 : tablet ? 26 : 28,
+    major: phone ? 40 : tablet ? 42 : 44 * scale,   // the three core hit boxes
+    minor: phone ? 34 : tablet ? 36 : 40 * scale,   // the two bookend hit boxes
+    majorRingD: phone ? 30 : tablet ? 34 : 36 * scale,
+    minorRingD: phone ? 24 : tablet ? 26 : 28 * scale,
     // One optical clearance for every hairline endpoint: top-row rings,
     // the Purpose dot, the branch split and the two child rings.
-    connectorAir: phone ? 5 : tablet ? 5 : 6,
-    gap: phone ? 20 : tablet ? 28 : 36,     // air between hit boxes
+    connectorAir: phone ? 5 : tablet ? 5 : 6 * scale,
+    gap: phone ? 20 : tablet ? 28 : 36 * scale,     // air between hit boxes
     // The ordinary journey seat. Purpose adds its own camera-projected lift;
     // keeping that delta separate prevents the subtree's clearance from
     // silently moving the hero and every other chapter.
-    centreFromBottom: phone ? 70 : tablet ? 84 : 92,
+    centreFromBottom: phone ? 70 : tablet ? 84 : 92 * scale,
     // Purpose's lower-left copy now carries a third desktop sub-line. Lift
     // the complete Purpose row/tree clear of that fixed copy seat while the
     // ordinary journey row keeps its established baseline.
@@ -116,7 +117,7 @@ export function rowMetrics(w, h) {
     // should sit lower at Purpose). The lift made room for a subtree that
     // hung entirely BELOW the row; its children now stand one above and one
     // below it, so most of that room is no longer needed.
-    purposeLift: phone ? 10 + PHONE_FINAL_COMPOSITION_LIFT_PX : tablet ? 30 : 34,
+    purposeLift: phone ? 10 + PHONE_FINAL_COMPOSITION_LIFT_PX : tablet ? 30 : 34 * scale,
     // Ink scale per tier, as a multiple of the authored ~24px symbol
     // boxes: ~21.5px of core ink inside the 36px drawn circles, ~20px
     // bookend glyphs. THE LIVE HALF OF A TWIN — site.css's preboot
@@ -126,8 +127,8 @@ export function rowMetrics(w, h) {
     // virtual clock: sym 27.65px -> 33.18px at vt 133ms while this table
     // still said 1.08 against the stylesheet's 0.9 — owner: "the icon
     // also jumps up in size after the page loads").
-    majorFit: phone ? 0.85 : 0.9,
-    minorFit: phone ? 0.72 : 0.83,
+    majorFit: phone ? 0.85 : 0.9 * scale,
+    minorFit: phone ? 0.72 : 0.83 * scale,
   };
 }
 
