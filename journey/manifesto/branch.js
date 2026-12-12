@@ -22,6 +22,9 @@ const DEPART_SECONDS = 3.2;
 const RETARGET_SECONDS = 2.6;
 // how long the colony's copies of the epilogue's bodies take to rise in
 const SEAT_IN_SECONDS = 3.0;
+// Let the six coloured words start to emerge before answering them.
+// The closing links share their colours but keep their own beats.
+const STRAND_DELAY_SECONDS = 0.3;
 // how long the page's own copy takes to arrive (keep in step with site.css
 // j-manifesto-reenter); it is released so that it finishes as the glide lands
 const CHROME_FADE_MS = 1600;
@@ -171,7 +174,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
         }
         const suffix = endsThread ? '' : concept.suffix || '';
         if (inkWord(span, lead, [ink, suffix, endsThread ? '' : trail], `${concept.ink || word}${suffix}`))
-          inkList.push({ el: span, w: beat, accent: !concept.offset && strand });
+          inkList.push({ el: span, w: beat, accent: !concept.offset && strand,
+            audioOffset: concept.role === 'organism' ? STRAND_DELAY_SECONDS : 0 });
       } else if (destination) {
         if (i === destination.start) {
           const link = document.createElement('a');
@@ -297,6 +301,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   const lineSeconds = lineSecondsFor(sentences.map(s => manifestoVerse(s).span), MANIFESTO_HOLDS);
   const mobileSchedule = mobileReadingSchedule(lineSeconds, lastWordBeats);
   let readingStarts = lineSeconds, readingAdmissions = lineSeconds;
+  const strokeLine = lineInk.findIndex(words => words.some(word => word.accent === 'synthesis'));
+  const strokeBeat = lineInk[strokeLine]?.find(word => word.accent === 'synthesis')?.w;
   let cameraSeconds = CAMERA_SECONDS;
   let scrollReading = false;
 
@@ -304,6 +310,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   const camera = sceneApi.camera;
   const controls = sceneApi.controls;
   let active = false;
+  let networkVisible = false;
   let paused = false;
   let direction = 0;
   let u = 0;
@@ -471,6 +478,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     const stay = descending ? glideFrom.stay + (stayTo - glideFrom.stay) * smoother(e / 0.4) : 1;
     const fieldPresence = descending ? glideFrom.presence * fieldPresenceAt(e) : 1;
     lastStay = stay; lastPresence = fieldPresence;
+    networkVisible = !!field && pose.field > 0;
     if (field) field.setManifesto(pose.field * fieldPresence, value * CAMERA_SECONDS, null, camera.aspect, seatLight, stay, direction < 0, direction < 0 ? 1 - stay : 0);
   }
   /* NOTHING HERE SCROLLS. Every line is laid out from the start (unshown
@@ -696,8 +704,15 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       const elapsed = (now - run.t0) / 1000;
       while (run.next < run.words.length
         && run.words[run.next].w * WORD_STAGGER_SECONDS - run.lateness - elapsed < INK_LEAD_SECONDS) {
-        const { el, w, accent } = run.words[run.next++];
-        if (accent) sceneApi.soundscape?.highlight(accent, w * WORD_STAGGER_SECONDS - run.lateness - elapsed);
+        const { el, w, accent, audioOffset = 0 } = run.words[run.next++];
+        if (accent) {
+          // Only the three story notes sustain into the brush stroke. Keep
+          // their common arrival fixed when the attacks move later.
+          const beat = w * WORD_STAGGER_SECONDS + audioOffset;
+          const hold = i > 0 && i <= strokeLine
+            ? Math.max(0, readingStarts[strokeLine] - readingStarts[i] + strokeBeat * WORD_STAGGER_SECONDS - beat) : 0;
+          sceneApi.soundscape?.highlight(accent, beat - run.lateness - elapsed, hold);
+        }
         el.style.setProperty('--act', `${elapsed}s`);
         el.classList.add('is-arriving');
       }
@@ -773,6 +788,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   function begin({ anchor = null, departFrom = null } = {}) {
     if (active) return;
     active = true;
+    networkVisible = false;
     scrollReading = window.innerWidth <= 720;
     root.classList.toggle('is-scroll-reading', scrollReading);
     const timedMobile = scrollReading && !reduceMotion.matches;
@@ -1062,6 +1078,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     retarget,
     update,
     get active() { return active; },
+    get networkVisible() { return networkVisible; },
     get returning() { return active && direction < 0; },
     /** The navigation's clock for the way IN: the row and its dot travel to
      *  Manifesto over the flight's opening beat (or its departure, when it

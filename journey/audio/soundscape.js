@@ -272,14 +272,21 @@ export function attachSoundscape(button, landingStatus) {
   // frame, including silent placements, so enabling audio cannot replay it.
   const lit = new Set();
   const revealed = new Set();
-  let chapter;
+  let chapter, networkSeen = false;
   function present(id, hotspots, manifesto, dt) {
     const direction = manifesto?.active ? (manifesto.returning ? -1 : 1) : 0;
     if (direction !== sky) {
       if (sky === 1) score?.endReading();
       sky = direction;
+      networkSeen = false;
       windStart = null;
       windDuration = 0.88 + 0.24 * Math.random();
+    }
+    // The mobile camera exposes the ground later. Follow the actual field
+    // gate once, consuming silent placements and never sounding the descent.
+    if (sky === 1 && manifesto.networkVisible && !networkSeen) {
+      networkSeen = true;
+      if (dt > 0 && audible()) score.ground();
     }
     if (chapter !== id) {
       chapter = id;
@@ -316,9 +323,12 @@ export function attachSoundscape(button, landingStatus) {
     if (audible() && !sky) score.bloom(index, tier, worldPan(x));
   }
 
-  function highlight(strand, delay) {
-    if (audible() && sky === 1 && delay > -0.15)
-      score.word(strand, false, 0, ctx.currentTime + Math.max(0, delay));
+  function highlight(strand, delay, hold = 0) {
+    // Allow one slow flight frame, but never catch up a backlog. A late
+    // attack shortens the held note so it still blooms on the brush beat.
+    if (!audible() || sky !== 1 || delay < -0.25) return;
+    const remaining = Math.max(0, hold + Math.min(0, delay));
+    score.word(strand, false, 0, ctx.currentTime + Math.max(0, delay), remaining);
   }
 
   // A field mushroom can claim a provisional floor hit later in the same

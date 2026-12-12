@@ -562,12 +562,86 @@ test('light cues lead the labels once and skip placements, muted frames and comp
     const muted = front('ados', 0.25);
     toggle.click();
     const resumed = front('ados', 0.42);
-    return { inspire, inactive, connect, skipped, reversed, muted, resumed };
+    const flight = (networkVisible, returning = false, dt = 0.016) => played(() =>
+      sound.present('final', [], { active: true, networkVisible, returning }, dt));
+    const ground = [flight(false), flight(true), flight(true), flight(true, true),
+      flight(true, false, 0), flight(true), flight(true, true), flight(true)];
+    const lateNotes = [-0.26, -0.24].map(delay => played(() => sound.highlight('passage', delay, 3)));
+    return { inspire, inactive, connect, skipped, reversed, muted, resumed, ground, lateNotes };
   });
   assert.deepEqual(result, {
     inspire: [false, true, false, false, true, false],
     inactive: false, connect: [false, true, false],
     skipped: [false, false], reversed: [false, false, false],
     muted: false, resumed: false,
+    ground: [false, true, false, false, false, false, false, true],
+    lateNotes: [false, true],
   });
+});
+
+test('the ground opens out, three pitches meet on strokes and vibrato releases after five seconds', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/').href);
+  const result = await page.evaluate(async () => {
+    const { createColony } = await import('/journey/audio/score.js');
+    const rate = 22050;
+    async function render(phrases) {
+      const ctx = new OfflineAudioContext(2, 16 * rate, rate);
+      const song = createColony(ctx, 8723, () => 0.5);
+      song.volume(0.39);
+      if (phrases) {
+        song.ground();
+        // Scale the story's pauses down, keeping a common arrival on the brush.
+        song.word('passage', false, 0, 4, 3);
+        song.word('soil', false, 0, 5, 2);
+        song.word('sun', false, 0, 6, 1);
+        song.word('synthesis', false, 0, 7);
+        song.word('vitality', false, 0, 10);
+      }
+      return ctx.startRendering();
+    }
+    const full = await render(true), base = await render(false);
+    const [l, r] = [0, 1].map(ch => {
+      const floor = base.getChannelData(ch);
+      return full.getChannelData(ch).map((v, i) => v - floor[i]);
+    });
+    function rms(start, end, side = false) {
+      let sum = 0;
+      for (let i = Math.floor(start * rate); i < end * rate; i++)
+        sum += side ? (l[i] - r[i]) ** 2 : (l[i] ** 2 + r[i] ** 2) / 2;
+      return Math.sqrt(sum / ((end - start) * rate));
+    }
+    // A windowed projection of the sounding pitch distinguishes a chord
+    // from a succession of attacks or an increase in master volume.
+    function amplitude(t, hz) {
+      let re = 0, im = 0;
+      const n = Math.round(0.32 * rate);
+      for (let j = 0; j < n; j++) {
+        const i = Math.round(t * rate) + j;
+        const x = (l[i] + r[i]) * Math.sin(Math.PI * j / n) ** 2;
+        const phase = 2 * Math.PI * hz * j / rate;
+        re += x * Math.cos(phase);
+        im += x * Math.sin(phase);
+      }
+      return Math.hypot(re, im) / n;
+    }
+    return {
+      growth: [rms(0, 0.4), rms(1.6, 2.2), rms(3.55, 3.95)],
+      width: [rms(0, 0.4, true), rms(1.6, 2.2, true)],
+      notes: [2, 2.25, 2.5].map((ratio, i) => [3.45 + i, 4.3 + i, 7.24].map(t => amplitude(t, 146.8324 * ratio))),
+      layers: [rms(4.3, 4.8), rms(7.25, 8)],
+      vibrato: [amplitude(12, 293.66 - 5.3), amplitude(12, 293.66 + 5.3)],
+      tail: [rms(13.8, 14.45), rms(15.45, 15.95)],
+    };
+  });
+  const detail = JSON.stringify(result);
+  assert.ok(result.growth[1] > 4 * Math.max(result.growth[0], result.growth[2]), detail);
+  assert.ok(result.width[1] > 6 * result.width[0], detail);
+  for (const [before, start, chord] of result.notes)
+    assert.ok(start > 0.0005 && start > 4 * before && chord > 0.65 * start, detail);
+  assert.ok(result.layers[1] > 1.8 * result.layers[0], detail);
+  assert.ok(result.vibrato.every(level => level > 0.0003), detail);
+  assert.ok(result.tail[0] > 0.001 && result.tail[1] < 0.12 * result.tail[0], detail);
 });

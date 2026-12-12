@@ -374,7 +374,7 @@ export function setupIntro(ctx) {
       const p = this.growthProgress;
       if (p >= GROWTH.spores[0]) return 'spores';
       if (p >= GROWTH.gills[0]) return 'gills';
-      return p >= GROWTH.stem[0] ? 'stem' : null;
+      return p >= GROWTH.stem[0] ? 'stem' : 'ground';
     },
     get capStartProgress() { return GROWTH.gills[0]; },
     get started() { return introClock.started; },

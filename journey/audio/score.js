@@ -8,7 +8,8 @@ const projects = new Map([
   ['hivemind', [2.25, 4 / 3]], ['discord', [1.5, 0.75]], ['ados', [2, 1.5]],
 ]);
 const strands = new Map([
-  ['passage', 2.25], ['soil', 1.5], ['sun', 2.5], ['synthesis', 2],
+  // Blue, rose and green sing do, re, mi above the score's D pedal.
+  ['passage', 2], ['soil', 2.25], ['sun', 2.5], ['synthesis', 2],
   ['hollow', 0.75], ['vitality', 1.875], ['kinship', 1.25], ['imagination', 3],
 ]);
 
@@ -375,8 +376,28 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     bed.gain.setTargetAtTime(1, t + 0.115, 0.14);
   }
 
+  // Follow the spreading ground filaments with one finite swell. The low
+  // centre opens first, then the upper harmonics fan out to either side.
+  function network(out, t) {
+    const length = 3.45;
+    const breath = gain(out, 0);
+    curve(breath.gain, t, length, x => 0.024 * Math.sin(Math.PI * x) ** 1.5);
+    const soil = filter(breath, 'lowpass', 240, -3);
+    curve(soil.frequency, t, length, x => 240 + 1350 * Math.sin(Math.PI * x * x));
+    osc(soil, root, t, length).setPeriodicWave(soft);
+    for (const side of [-1, 1]) {
+      const branch = pan(soil, 0);
+      curve(branch.pan, t, length, x => side * 0.86 * Math.sin(Math.PI * x / 2));
+      const tip = gain(branch, 0);
+      curve(tip.gain, t, length, x => 0.54 * Math.sin(Math.PI * x * x));
+      osc(tip, root * (side < 0 ? 1.5 : 2) * tune(), t, length).setPeriodicWave(soft);
+      air(gain(filter(tip, 'bandpass', 1150, 1.8), 0.8), t, length, variation);
+    }
+  }
+
   let nextGrowth = -1;
   function grow(stage, t = ctx.currentTime) {
+    if (stage === 'ground') return network(room, t);
     // Separate attacks if a slow frame delivers multiple growth cues together.
     t = Math.max(t, nextGrowth);
     nextGrowth = t + beat / 16;
@@ -469,6 +490,25 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
 
   // One gesture for each phrase. Only the first word starts it. Hovering
   // across the letters afterwards answers with a single quiet note.
+  // Keep the plucked onset clear, then carry its pitch underneath the next
+  // word. The three story voices release together as the brush opens up.
+  function sustain(out, ratio, t, hold) {
+    const env = gain(out, 0);
+    const level = hold ? 0.021 : 0.019;
+    const length = hold ? hold + 1.7 : 2.25;
+    const voice = osc(env, root * ratio * tune(), t, length);
+    voice.setPeriodicWave(soft);
+    // Slight independent pitch drift keeps the held tones breathing.
+    curve(voice.detune, t, length, x => 4 * Math.sin(x * length * ratio * 2.3));
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.26);
+    if (hold) {
+      env.gain.linearRampToValueAtTime(level * 0.66, t + Math.max(0.27, hold - 0.24));
+      env.gain.linearRampToValueAtTime(level * 1.75, t + hold + 0.4);
+    } else env.gain.linearRampToValueAtTime(level * 0.65, t + 0.92);
+    env.gain.exponentialRampToValueAtTime(0.00001, t + length);
+  }
+
   function strokes(out, t) {
     // Brush across the three strand colours, then flick up on "strokes".
     const sweep = pan(out, -0.55);
@@ -482,9 +522,19 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     curve(grain.gain, t, 0.49, x => 0.073 * Math.sin(Math.PI * x) ** 2);
     air(grain, t, 0.49, variation);
     for (const [i, colour] of ['passage', 'soil', 'sun'].entries()) {
-      const hz = root * strands.get(colour) * 2 * tune();
-      spark(sweep, hz, t + i * 0.11, 0.043, 0.41, 0.9);
+      const ratio = strands.get(colour);
+      const start = t + i * 0.11;
+      spark(sweep, root * ratio * 2 * tune(), start, 0.043, 0.41, 0.9);
+      // Revoice the three colours up an octave, under the moving brush.
+      const bloom = gain(pan(out, seats[i]), 0);
+      curve(bloom.gain, start + 0.2, 1.58, x => 0.027 * Math.sin(Math.PI * x) ** 1.6);
+      osc(bloom, root * ratio * 2 * tune(), start + 0.2, 1.58).setPeriodicWave(soft);
     }
+    // A low open fifth carries the chord after the higher voices recede.
+    const fifth = gain(out, 0);
+    curve(fifth.gain, t + 0.3, 1.76, x => 0.032 * Math.sin(Math.PI * x) ** 1.4);
+    osc(fifth, root, t + 0.3, 1.76).setPeriodicWave(soft);
+    osc(gain(fifth, 0.8), root * 1.5, t + 0.3, 1.76);
     bead(sweep, root * 7.5, t + 0.31, 0.017, 0.72, 0.84);
   }
 
@@ -510,8 +560,19 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
       [0.5, 2.25, -0.35], [0.64, 4.5, 0.46]]) {
       spark(pan(out, side), root * ratio * tune(), t + delay, 0.034, 0.44, 0.56);
     }
-    open(pan(out, -0.34), 2, t + 0.55, 0.034, 1.34, 1.5);
-    open(pan(out, 0.34), 3, t + 0.65, 0.025, 1.12, 1.5);
+    // Two bowed voices take over on "creative life". Let the vibrato widen
+    // and then settle back onto D and A.
+    for (const [ratio, side, rate, level] of [[2, -0.34, 4.7, 0.048], [3, 0.34, 5.1, 0.034]]) {
+      const start = t + 0.55, length = 4.45;
+      const env = gain(pan(out, side), 0);
+      curve(env.gain, start, length, x => level * Math.sin(Math.PI * x) ** 0.83 * (1.42 - x));
+      const voice = osc(env, root * ratio * tune(), start, length);
+      voice.setPeriodicWave(soft);
+      const depth = gain(voice.detune, 0);
+      curve(depth.gain, start, length, x => 25 * Math.sin(Math.PI * x) ** 1.3);
+      const vibrato = osc(depth, rate, start, length);
+      curve(vibrato.frequency, start, length, x => rate + 0.7 * Math.sin(Math.PI * x));
+    }
   }
 
   let verse, wordAt = -1, responseAt = -1;
@@ -523,7 +584,16 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     wordAt = responseAt = -1;
   }
 
-  function word(strand, interaction, position, t = ctx.currentTime) {
+  function readingBus() {
+    if (!verse) {
+      const voices = filter(close, 'lowpass', 2400, -4);
+      voices.connect(gain(reverb, 0.32));
+      verse = gain(voices, 0.53);
+    }
+    return verse;
+  }
+
+  function word(strand, interaction, position, t = ctx.currentTime, hold = 0) {
     const ratio = strands.get(strand);
     if (!ratio) return;
     // The closing links are just 330 ms apart. A pointer crossing one
@@ -537,9 +607,8 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     }
     // Keep the words behind the beat. Their own gain and gentle roll-off
     // leave the project, growth and navigation gestures at full presence.
-    verse ??= gain(filter(close, 'lowpass', 2400, -4), 0.53);
-    const out = pan(verse, position);
-    const hz = root * ratio * 2 * tune();
+    const out = pan(readingBus(), position);
+    const hz = root * ratio * tune();
     if (interaction) {
       bead(out, hz, t, 0.026, 0.73 * vary(0.2), 1.012);
       return;
@@ -549,8 +618,9 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     else if (strand === 'hollow') machines(out, t);
     else if (strand === 'vitality') vitality(out, t);
     else {
-      spark(out, hz, t, 0.048 * vary(0.08), 0.48, 0.66);
-      open(out, ratio, t, 0.025, 0.82, 1.5);
+      spark(out, hz, t, 0.036 * vary(0.08), 0.48, 0.66);
+      const side = strand === 'passage' ? -0.46 : strand === 'sun' ? 0.46 : 0;
+      sustain(pan(out, side), ratio, t, hold);
     }
   }
 
@@ -600,5 +670,6 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   function volume(v, t = ctx.currentTime, s = 0.18) {
     master.gain.setTargetAtTime(v, t, s);
   }
-  return { schedule, listen, touch, cue, grow, bloom, shimmer, arrive, word, endReading, volume, output: master };
+  function ground() { network(readingBus(), ctx.currentTime); }
+  return { schedule, listen, touch, cue, grow, bloom, shimmer, arrive, ground, word, endReading, volume, output: master };
 }
