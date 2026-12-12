@@ -244,11 +244,18 @@ try{
   await quick.keyboard.press('ArrowLeft');
   await quick.waitForFunction(()=>document.querySelector('.vc-host.dt-return')&&document.querySelector('.earth').width>1);
   await settled(quick,0);
+  const sphere=quick.locator('.world');
   assert.ok(await quick.locator('.world[data-mode="2"]').isVisible());
+  const cultural=await sphere.boundingBox();
+  assert.ok(Math.abs(cultural.y+cultural.height/2-quick.viewportSize().height/2)<1,'globe centred vertically');
   await quick.hover('.lens-trigger');
   await quick.getByRole('menuitem',{name:'economic'}).click();
   await quick.waitForSelector('.world[data-mode="1"] .pin:enabled');
   assert.equal(await quick.locator('.world video,.vc-flight').count(),0);
+  assert.deepEqual(await sphere.boundingBox(),cultural,'the forecast must not move the globe');
+  const forecast=await quick.locator('.world-forecast').boundingBox();
+  const footer=await quick.locator('.chrome').boundingBox();
+  assert.ok(forecast.y>=cultural.y+cultural.height && forecast.y+forecast.height<=footer.y);
   await quick.locator('.lens-next').click();
   await quick.waitForSelector('.world[data-mode="2"]');
   await quick.locator('.lens-next').click();

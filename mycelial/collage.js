@@ -296,17 +296,25 @@
     root.classList.toggle('is-small', cw < 200); // a narrow card names its film on two short lines
     // The label: centred under the ring, as wide as the room either side of its middle allows.
     const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, vis.clientWidth - mid - 8, 300);
-    // Fit the visible sphere into the space beside or below the copy. Keep the
-    // same centre in both modes, with room for the Economic forecast below.
+    // Centre the sphere itself, independent of the forecast. On stacked layouts
+    // and short phones, use the space between the copy and the controls.
     const worldLeft = under2 ? 0 : words.right;
     const worldTop = under2 ? Math.max(0, tb.bottom - vb.top) : 0;
     const worldWidth = vis.clientWidth - worldLeft;
-    const forecast = innerHeight <= 490 || innerWidth <= 375 ? 50 : 68;
-    const worldHeight = Math.max(1, Math.min(vis.clientHeight, footer - vb.top) - worldTop - forecast);
+    const worldBottom = Math.min(vis.clientHeight, footer - vb.top);
+    const compact = innerHeight <= 490 || innerWidth <= 375;
+    const forecast = compact ? 50 : 64;
+    const limit = worldBottom - forecast;
+    let y = vis.clientHeight / 2;
+    let size = Math.min(worldWidth * 0.84, 2 * (limit - y));
+    if (under2 || compact) {
+      size = Math.min(worldWidth * 0.84, (limit - worldTop) * 0.91);
+      y = Math.min((worldTop + worldBottom) / 2, limit - size / 2);
+    }
     vis.style.setProperty('--world-x', `${worldLeft + worldWidth / 2}px`);
-    vis.style.setProperty('--world-y', `${worldTop + worldHeight / 2}px`);
+    vis.style.setProperty('--world-y', `${y}px`);
     vis.style.setProperty('--world-width', `${worldWidth}px`);
-    vis.style.setProperty('--world-diameter', `${Math.min(worldWidth * 0.84, worldHeight * 0.91)}px`);
+    vis.style.setProperty('--world-diameter', `${Math.max(1, size)}px`);
     vis.style.setProperty('--ring-x', `${mid.toFixed(1)}px`);
     vis.style.setProperty('--ring-half', `${Math.max(120, half).toFixed(1)}px`);
     vis.style.setProperty('--ring-foot', `${capTop.toFixed(1)}px`);

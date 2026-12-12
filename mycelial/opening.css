@@ -138,7 +138,7 @@ html:not(.deck-motion-off) .lens-next:is(:hover, :focus-visible)::after {
 }
 .world-forecast {
   position: absolute;
-  top: calc(100% + clamp(14px, 2.6vh, 32px));
+  top: calc(100% + clamp(12px, 2vh, 16px));
   width: max-content;
   max-width: min(calc(var(--world-width) - 12px), 32em);
   display: flex;
@@ -328,6 +328,10 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
   .world-forecast {
     font-size: 14px;
     top: calc(100% + 10px);
+    gap: 7px;
+  }
+  .world-forecast svg {
+    width: 25px;
   }
   .world-forecast small {
     font-size: 10px;
