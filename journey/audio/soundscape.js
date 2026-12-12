@@ -34,7 +34,7 @@ export function windEnvelope(seconds) {
 // Read the final mix on a parallel tap. The five strokes cover the kick,
 // low strings, voice, upper harmonics and fine grain, from left to right.
 function soundMeter(button) {
-  const paths = [...button.querySelectorAll('svg path:not(.mute-slash)')];
+  const paths = [...button.querySelectorAll('svg path')];
   const still = paths.map(p => p.getAttribute('d'));
   const edges = [35, 118, 245, 520, 1300, 6000];
   const floor = [-60, -66, -68, -74, -92];

@@ -1302,7 +1302,29 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 .sound-toggle:focus-visible::before { opacity: 1; }
 .sound-toggle.waiting::before { pointer-events: auto; }
 .sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
-.sound-toggle[aria-pressed="false"] path:not(.mute-slash) { opacity: .43; }
+.sound-toggle[aria-pressed="false"] path { opacity: .55; }
+/* Echo the 94 bpm pulse while the audio clock is suspended. The live
+   analyser takes over as soon as the button switches to playing. */
+@media (prefers-reduced-motion: no-preference) {
+  .sound-toggle[aria-pressed="false"] path {
+    transform-origin: center;
+    animation: muted-wave 2.55s ease-in-out infinite;
+  }
+  .sound-toggle[aria-pressed="false"] path:nth-child(2) { animation-delay: -.48s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(3) { animation-delay: -1.12s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(4) { animation-delay: -1.76s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(5) { animation-delay: -2.08s; }
+}
+@keyframes muted-wave {
+  0%, 100% { transform: scaleY(.65); }
+  8%       { transform: scaleY(1.1); }
+  25%      { transform: scaleY(.52); }
+  38%      { transform: scaleY(.85); }
+  50%      { transform: scaleY(.62); }
+  58%      { transform: scaleY(1); }
+  75%      { transform: scaleY(.48); }
+  86%      { transform: scaleY(.8); }
+}
 @media (hover: hover) and (pointer: fine) {
   .sound-toggle:hover { color: var(--parchment); background: #191005; border-color: var(--gold-bright); }
   .sound-toggle:hover::before { opacity: 1; }

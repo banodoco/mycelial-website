@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "hash": "60b42c8b35b8372c77db2ec81cb5dbb6dbdb69054aaf2cfac5af8567c1362074",
-  "sourceHash": "3031baa3e0ae1a72fc47215da821e37057c3dcc6c74a847938363f3f268835d7",
+  "hash": "aa019bc316a572978ce102b405bd077f4a67858721db408e3d9b9f42791452fe",
+  "sourceHash": "8aa91bb7ad13b7e8299cdae7eddaf54960889beaec298be7f9496833b2485c9b",
   "styles": {
     "hero.css": {
       "sourceSha256": "287ba103e6b073fe6874e9569cb606cf8d2da79585ff10210d75bb957870d3b7",
@@ -16,8 +16,8 @@
       "sha256": "a15f1797fca3f66118949b026b4ea99da4661cb1abf2c1952f68f4bbd93f2176"
     },
     "mycelial.css": {
-      "sourceSha256": "6152ff1ab38304ed4a32655f4e20288f60e7ecfc1fef7172e55a424f52f607f1",
-      "sha256": "62b9096f631d7328d68906522ff5d04ddaf47526380c7f945e35fe6ae9af7f4a"
+      "sourceSha256": "ed0f29d2ae070f4b4418631cee87bffcf5b9bddb02199636c89deb46da3f7b78",
+      "sha256": "0df2b2e7a3f51b06ec17642aa34abec2488ebda5cbd8c5463d85c5603c949d63"
     }
   }
 }

@@ -174,8 +174,24 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   await sound.tap();
   await page.waitForSelector('.sound-toggle.playing');
   assert.equal(await page.evaluate(() => window.journey.chapter), 'mission');
+  const wave = sound.locator('svg');
+  const bar = wave.locator('path').nth(2);
+  const slash = wave.locator('.mute-slash');
+  const brightness = () => bar.evaluate(el => Number(getComputedStyle(el).opacity));
+  assert.equal(await slash.isVisible(), false);
+  const playing = await brightness();
   await sound.tap();
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+  assert.equal(await wave.locator('path').count(), 5);
+  assert.equal(await slash.isVisible(), true);
+  const muted = await brightness();
+  assert.ok(muted > 0 && muted < playing, 'the five bars stay visible and dim on mute');
+  const height = await bar.evaluate(el => el.getBoundingClientRect().height);
+  await page.waitForFunction(([el, h]) => Math.abs(el.getBoundingClientRect().height - h) > 1,
+    [await bar.elementHandle(), height], { timeout: 3000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await bar.evaluate(el => el.getAnimations().length), 0);
+  assert.equal(await slash.isVisible(), true);
 });
 
 test('only explicit play requests the media session and releases it on mute or page hide', async t => {
@@ -435,7 +451,7 @@ test('the bass holds its pitch as the voice opens and closes over eight bars', a
   }
 });
 
-test('the sound button follows the output and rests on mute or reduced motion', async t => {
+test('the live meter follows the output and releases the bars on mute or reduced motion', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -445,7 +461,7 @@ test('the sound button follows the output and rests on mute or reduced motion', 
     const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
     const button = doc.querySelector('.sound-toggle');
     document.body.replaceChildren(button);
-    const bars = [...button.querySelectorAll('path:not(.mute-slash)')];
+    const bars = [...button.querySelectorAll('path')];
     window.heights = () => bars.map(p => Number(p.getAttribute('d').split('v')[1]));
     window.still = heights().join();
     window.AudioContext = class extends AudioContext {
