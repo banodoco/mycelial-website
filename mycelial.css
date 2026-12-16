@@ -144,7 +144,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   font-family: var(--mycelial-body);
   max-width: 35ch;
   text-wrap: balance;
-  color: #e4d8c8;
+  color: #cdc2b4;
   font-size: clamp(1rem, 1.4vw, 1.4rem);
   line-height: 1.48;
   letter-spacing: .035em;
@@ -275,7 +275,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   display: flex;
   flex-wrap: wrap;
   gap: 0 2.5rem;
-  font: 400 .8125rem/1 var(--mycelial-body);
+  font: 500 .875rem/1 var(--mycelial-body);
   margin-top: calc(var(--hero-copy-gap)
     + var(--hero-h1-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
@@ -353,7 +353,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
    higher instead (the header keeps its own padding). */
 @media (max-width: 600px) {
   .ui .hero { padding-top: 0; }
-  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; font-size: 11px; }
+  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; font-size: 12px; }
   .ui .hero .hero-cue { letter-spacing: .22em; }
   .ui .hero .hero-cue-word { margin-right: -.22em; }
 }
@@ -1298,7 +1298,7 @@ body:has(.j-rail[data-layout="mission"]) #stage::after { opacity: 1; }
 @media (orientation: landscape) and (max-height: 480px) {
   .ui #site-nav { padding-block: 1.05rem; }
   .ui .hero { padding-bottom: 14vh; --hero-h1-size: min(6vw, 8.6vh); }
-  .ui .hero .hero-cues { --hero-cue-pad: .25rem; font-size: 10px; }
+  .ui .hero .hero-cues { --hero-cue-pad: .25rem; font-size: 11px; }
   :root { --menu-ring-top: 1.05rem; }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
