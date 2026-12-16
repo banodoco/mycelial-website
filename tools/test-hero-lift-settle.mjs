@@ -1,17 +1,5 @@
-// The phone hero copy's start pose must not hop when the browser's viewport
-// settles after the copy is on screen (fix/load-polish; owner: opening the
-// homepage from the deck, "the text ... jumps up a little").
-//
-// On iOS, above all in a tab just opened from a link, the fixed inset:0 box
-// can still be the large viewport (~880 px on a phone showing ~738) when
-// index.html first measures the lift, and shrink a moment later. The lift is
-// centred between the header and the rail, so measured against the large box
-// and then re-measured against the settled one the copy hopped 62 px up in a
-// single frame. Modelled here as a 430x880 page whose visualViewport reports
-// the 738 px that is really visible, settling to 430x738 after the reveal;
-// then the reverse (bars collapsing, a real change of visible height), which
-// must ease rather than jump.
-//
+// iOS can settle its fixed box and its visual viewport independently.
+// Pin the mushroom clock so only layout can move the headline.
 // Needs the dev server: TEST_URL (default http://localhost:8137/).
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
@@ -30,40 +18,55 @@ try {
     Object.defineProperty(VisualViewport.prototype, 'height', { configurable: true,
       get() { return window.__fakeVisible || real.get.call(this); } });
   }, VISIBLE);
-  await page.goto(URL);
+  const url = new globalThis.URL(URL);
+  url.searchParams.set('introat', '0');
+  await page.goto(url.href);
   await page.waitForFunction(() => document.body.classList.contains('hero-entry-ready'),
     null, { timeout: 30000 });
   const top = () => page.evaluate(() =>
     document.querySelector('.ui .hero h1 .hl').getBoundingClientRect().top);
   const before = await top();
 
-  // 1. The box settles to the visible height: the start pose is already the
-  //    visible one, so nothing but the headline's own vh-sized reflow moves.
-  await page.setViewportSize({ width: 430, height: VISIBLE });
-  await page.evaluate(() => { window.__fakeVisible = 0; });
-  await page.waitForTimeout(1200);
-  const settled = await top();
-  console.log(JSON.stringify({ before, settled }));
-  assert.ok(Math.abs(settled - before) < 12,
-    `copy moved ${(settled - before).toFixed(1)} px when the box settled (was a 62 px hop)`);
+  assert.ok(before > 200 && before < 260, 'starts centred in the shorter visible area');
 
-  // 2. A real change of visible height after the reveal eases: the frame
-  //    after the change still shows the centred top in transition.
-  const glideP = page.evaluate(() => new Promise(resolve => {
-    const hero = document.querySelector('.ui .hero');
-    const from = parseFloat(getComputedStyle(hero).getPropertyValue('--hero-lift-target'));
-    addEventListener('resize', () => requestAnimationFrame(() => resolve({ from,
-      to: parseFloat(hero.style.getPropertyValue('--hero-lift-target')),
-      now: parseFloat(getComputedStyle(hero).getPropertyValue('--hero-lift-target')),
-      transition: getComputedStyle(hero).transition })), { once: true });
-  }));
-  await page.waitForTimeout(50);
+  const checkStable = async label => {
+    // Includes the end of the former 600ms re-centring transition.
+    const positions = await page.evaluate(async () => {
+      const line = document.querySelector('.ui .hero h1 .hl');
+      const end = performance.now() + 800;
+      const samples = [];
+      do {
+        await new Promise(requestAnimationFrame);
+        samples.push(line.getBoundingClientRect().top);
+      } while (performance.now() < end);
+      return samples;
+    });
+    const drift = Math.max(...positions.map(y => Math.abs(y - before)));
+    console.log({ label, before, drift });
+    assert.ok(drift < 3, `${label}: headline moved ${drift}px`);
+  };
+  const visibleHeight = height => page.evaluate(value => {
+    window.__fakeVisible = value;
+    visualViewport.dispatchEvent(new Event('resize'));
+  }, height);
+
+  await visibleHeight(880);
+  await checkStable('toolbar collapsed');
+  await visibleHeight(VISIBLE);
+  await checkStable('toolbar restored');
+  await page.setViewportSize({ width: 430, height: VISIBLE });
+  await visibleHeight(0);
+  await checkStable('layout box settled');
   await page.setViewportSize({ width: 430, height: 880 });
-  const glide = await glideP;
-  console.log(JSON.stringify(glide));
-  assert.match(glide.transition, /--hero-lift-target/, 'the centred top is a transition');
-  assert.ok(glide.to - glide.from > 30, 'the taller viewport re-centres the copy');
-  assert.ok(glide.now < glide.to - 1, 'the re-centre is eased, not applied in one frame');
+  await checkStable('layout box expanded');
+
+  // Rotation must release the old start position, even on return to portrait.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => matchMedia('(orientation: landscape)').matches);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() =>
+    document.querySelector('.ui .hero h1 .hl').getBoundingClientRect().top > 260,
+    null, { timeout: 5000 });
   console.log('hero lift settle: ok');
 } finally {
   await browser.close();
