@@ -375,13 +375,17 @@
           // sub-two-thirds screen reading iOS can send while opening a tab.
           const visual = vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0 ? vv.height : boxHeight;
           const shortRead = visual < screen.height * 2 / 3 && boxHeight < screen.height;
+          const useSmallViewport = boxHeight < largeHeight || shortRead;
           const visibleHeight = Math.min(boxHeight, window.innerHeight || boxHeight,
-            boxHeight < largeHeight || shortRead ? boxHeight : visual);
+            useSmallViewport ? boxHeight : visual);
+          // Only protect a small-viewport measurement from a transient dip.
+          // Using the first full height as a floor masks silent toolbar
+          // changes from visible-viewport.js and leaves the opening too low.
+          if (portrait.matches && useSmallViewport) {
+            body.dataset.heroSmallHeight = samePose ? Math.min(measuredHeight, visibleHeight) : visibleHeight;
+          } else delete body.dataset.heroSmallHeight;
           if (samePose && visibleHeight >= measuredHeight) return;
           measuredHeight = visibleHeight;
-          // Share this bound with the camera during the descent.
-          if (portrait.matches) body.dataset.heroSmallHeight = visibleHeight;
-          else delete body.dataset.heroSmallHeight;
           const railTop = visibleHeight - railInset;
           const uiTop = hero.offsetParent?.getBoundingClientRect().top || 0;
           const normalTop = hero.offsetTop + parseFloat(heroStyle.paddingTop);

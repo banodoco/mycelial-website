@@ -105,6 +105,18 @@ try {
     const lateToolbar = visual === 836;
     assert.equal(first.stage, lateToolbar ? 836 : 682);
     assert.equal(first.spores, first.stage);
+    if (lateToolbar) {
+      // iOS can silently change just the visible area. Keep the fixed box
+      // tall until the title and camera have both corrected themselves.
+      await phone.evaluate(() => { window.__fakeVisible = 682; });
+      await phone.waitForFunction(() => window.__visibleViewport.get().height === 682,
+        null, { timeout: 3000 });
+      const silent = await opening();
+      assert.equal(silent.stage, 682);
+      assert.equal(silent.spores, 682);
+      assert.ok(Math.abs(silent.gapAbove - silent.gapBelow) < 3, 'centred without any resize event');
+      assert.ok(Math.abs(silent.target - 584.75) < 1, 'camera follows the silent change');
+    }
     await phone.evaluate(() => {
       window.__fakeInner = 682;
       window.__fakeVisible = 682;
