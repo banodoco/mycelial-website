@@ -65,18 +65,22 @@ const SCALE_EPS = 0.01;
 export const QUICK_FRAMES = 3;
 
 /** Pure: the visible box from one set of readings. */
-export function computeVisible({ layoutWidth, layoutHeight, vv, dpr = 1, coarse = false }) {
+export function computeVisible({ layoutWidth, layoutHeight, innerWidth = layoutWidth,
+  innerHeight = layoutHeight, openingHeight = 0, vv, dpr = 1, coarse = false }) {
   const lw = Math.max(0, +layoutWidth || 0), lh = Math.max(0, +layoutHeight || 0);
   const facts = { dpr: +dpr || 1, coarse: !!coarse };
   const usable = vv && Math.abs((+vv.scale || 1) - 1) < SCALE_EPS
     && vv.width > 0 && vv.height > 0;
-  if (!usable) {
-    return { width: lw, height: lh, top: 0, left: 0, layoutWidth: lw, layoutHeight: lh, ...facts };
-  }
-  const width = Math.min(vv.width, lw);
-  const height = Math.min(vv.height, lh);
-  const top = Math.min(Math.max(0, +vv.offsetTop || 0), lh - height);
-  const left = Math.min(Math.max(0, +vv.offsetLeft || 0), lw - width);
+  // innerHeight can settle before fixed-position CSS. It can bound what
+  // is visible, but subtract the visible bottom from the FULL fixed box
+  // or the canvases and the navigation extend under the phone toolbar.
+  const width = Math.min(lw, innerWidth, usable ? vv.width : lw);
+  // During the phone opening, use the same small-viewport floor as the
+  // heading. Ignore transient short reads without enlarging the fixed box.
+  const height = Math.min(lh, Math.max(usable ? openingHeight : 0,
+    Math.min(innerHeight, usable ? vv.height : lh)));
+  const top = usable ? Math.min(Math.max(0, +vv.offsetTop || 0), lh - height) : 0;
+  const left = usable ? Math.min(Math.max(0, +vv.offsetLeft || 0), lw - width) : 0;
   return { width, height, top, left, layoutWidth: lw, layoutHeight: lh, ...facts };
 }
 
@@ -239,16 +243,21 @@ export function createBrowserViewport(win) {
   let probe = null;
   const coarseQuery = typeof win.matchMedia === 'function' ? win.matchMedia('(pointer: coarse)') : null;
   const fine = () => !(coarseQuery && coarseQuery.matches);
+  // The opening read lives in the HTML because the copy can be revealed
+  // before modules load. Stop applying its floor when growth takes over.
+  const openingFloor = () => doc?.body?.classList?.contains('scene-preparing')
+    ? Number(doc.body.dataset?.heroSmallHeight) || 0 : 0;
   // The cheap sources, as one string: no layout read (see the watch below).
   const sign = () => {
     const v = win.visualViewport;
-    return `${win.innerWidth},${win.innerHeight},${win.devicePixelRatio},`
+    return `${win.innerWidth},${win.innerHeight},${win.devicePixelRatio},${openingFloor()},`
       + (v ? `${v.width},${v.height},${v.offsetTop},${v.offsetLeft},${v.scale}` : '');
   };
   // the probe's last measured box and the cheap sources it was measured under
   let probeBox = null, probeSig = null;
   const read = () => {
-    let layoutWidth = win.innerWidth, layoutHeight = win.innerHeight;
+    const { innerWidth, innerHeight } = win;
+    let layoutWidth = innerWidth, layoutHeight = innerHeight;
     // What fixed-position CSS actually lays out in. innerHeight can report
     // the large viewport while this box (and the visual viewport) do not.
     const host = doc && (doc.body || doc.documentElement);
@@ -273,11 +282,12 @@ export function createBrowserViewport(win) {
         probeSig = sig;
       }
       if (r.width > 0 && r.height > 0) {
-        layoutWidth = Math.min(layoutWidth, r.width);
-        layoutHeight = Math.min(layoutHeight, r.height);
+        layoutWidth = r.width;
+        layoutHeight = r.height;
       }
     }
-    return { layoutWidth, layoutHeight, vv: win.visualViewport || null,
+    const openingHeight = layoutWidth <= 600 && layoutHeight > layoutWidth ? openingFloor() : 0;
+    return { layoutWidth, layoutHeight, innerWidth, innerHeight, openingHeight, vv: win.visualViewport || null,
       dpr: win.devicePixelRatio || 1, coarse: !!(coarseQuery && coarseQuery.matches) };
   };
   const root = doc && doc.documentElement;

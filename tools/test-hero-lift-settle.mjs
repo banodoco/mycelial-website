@@ -67,6 +67,52 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('.ui .hero h1 .hl').getBoundingClientRect().top > 260,
     null, { timeout: 5000 });
+  await page.close();
+
+  // Isolate the first frame from the later camera move. Test both a
+  // temporary short visual viewport and a fixed box taller than innerHeight.
+  for (const [fixed, visual] of [[682, 480], [852, 682]]) {
+    const phone = await browser.newPage({ viewport: { width: 393, height: fixed },
+      screen: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(height => {
+      Object.defineProperty(window, 'innerHeight', { get: () => 682 });
+      window.__fakeVisible = height;
+      Object.defineProperty(VisualViewport.prototype, 'height',
+        { get: () => window.__fakeVisible });
+    }, visual);
+    await phone.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    await phone.goto(URL);
+    await phone.waitForSelector('body.hero-entry-ready');
+    const opening = () => phone.evaluate(async () => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const mark = rect('.j-rail [data-chapter="equip"] .j-rail-mark');
+      const { mobileLandingY } = await import(window.__runtimeBase + 'journey/layout/rail-geometry.js');
+      const vp = window.__visibleViewport.get();
+      return {
+        title: rect('.hero h1').top,
+        gapAbove: rect('.hero h1').top - rect('#site-nav .logo').bottom,
+        gapBelow: mark.top + mark.height / 2 - 17.25 - rect('.hero-cues').bottom,
+        stage: rect('#stage').height, spores: rect('#stage + div canvas').height,
+        target: mobileLandingY(vp.width, vp.height),
+      };
+    });
+    const first = await opening();
+    console.log({ fixed, visual, first });
+    assert.ok(Math.abs(first.gapAbove - first.gapBelow) < 3, 'opening copy centred between logo and rail');
+    assert.equal(first.stage, 682);
+    assert.equal(first.spores, 682);
+    assert.ok(Math.abs(first.target - 584.75) < 1, 'opening camera aims just above Equip');
+    await phone.evaluate(() => {
+      window.__fakeVisible = 682;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await phone.setViewportSize({ width: 393, height: 682 });
+    await phone.waitForFunction(() => window.__visibleViewport.get().layoutHeight === 682);
+    const settled = await opening();
+    assert.ok(Math.abs(settled.title - first.title) < 2, 'opening stays put as browser settles');
+    assert.equal(settled.target, first.target);
+    await phone.close();
+  }
   console.log('hero lift settle: ok');
 } finally {
   await browser.close();

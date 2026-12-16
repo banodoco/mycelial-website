@@ -356,30 +356,42 @@
           if (released && width === measuredWidth && portrait.matches === measuredPortrait) return;
           measuredWidth = width;
           measuredPortrait = portrait.matches;
-          if (width > 600) return;
+          if (width > 600) {
+            delete body.dataset.heroSmallHeight;
+            return;
+          }
           const heading = hero.querySelector('h1');
           const sub = hero.querySelector('.sub');
           const header = document.querySelector('#site-nav');
           if (!heading || !sub || !header) return;
           const heroStyle = getComputedStyle(hero);
           const headingStyle = getComputedStyle(heading);
-          // Resolve the rail inset without its entrance animation. Cap the
-          // fixed box at the small viewport even if iOS initially reports
-          // the large height for both the layout and visual viewports.
+          // Chrome on iPhone can briefly report a visual viewport shorter
+          // than the screen with both toolbars open. Freezing that reading
+          // leaves the heading high for the entire spore descent. Measure
+          // the small viewport independently of the fixed box.
           const railRadius = portrait.matches
             ? 'var(--nav-ring-d) * var(--nav-content-max) / 2'
             : 'var(--nav-major) / 2';
-          probe.style.cssText = 'position:fixed;visibility:hidden;top:0;bottom:0;max-height:100svh;'
+          probe.style.cssText = 'position:fixed;visibility:hidden;top:0;bottom:0;height:100svh;max-height:100lvh;'
             + 'box-sizing:border-box;padding-bottom:calc(var(--nav-centre-bottom) + var(--nav-hero-lift) + ' + railRadius + ');';
           body.append(probe);
           const boxHeight = probe.getBoundingClientRect().height;
-          const railInset = parseFloat(getComputedStyle(probe).paddingBottom);
+          const style = getComputedStyle(probe);
+          const railInset = parseFloat(style.paddingBottom);
+          const largeHeight = parseFloat(style.maxHeight);
           probe.remove();
-          // Measure relative to the UI, which already tracks the visual
-          // viewport origin. Pinch zoom is a magnifier, not a toolbar.
-          const visibleHeight = vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0
+          // If the browser exposes no separate small viewport and returns
+          // the whole display, the visual viewport still bounds the page.
+          const hasSmallViewport = Number.isFinite(largeHeight)
+            && (boxHeight < largeHeight || boxHeight < screen.height);
+          // Share the same lower bound with the camera during the descent.
+          if (portrait.matches && hasSmallViewport) body.dataset.heroSmallHeight = boxHeight;
+          else delete body.dataset.heroSmallHeight;
+          const visibleHeight = !hasSmallViewport && vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0
             ? Math.min(boxHeight, vv.height) : boxHeight;
           const railTop = visibleHeight - railInset;
+          const uiTop = hero.offsetParent?.getBoundingClientRect().top || 0;
           const normalTop = hero.offsetTop + parseFloat(heroStyle.paddingTop);
           // The cues ride with the copy, so they belong to the block being centred.
           const cues = hero.querySelector('.hero-cues');
@@ -390,8 +402,7 @@
           // half of that padding is counted as part of the header and pushes
           // the optical centre of the copy too far down on portrait phones.
           const headerEdge = portrait.matches ? (header.querySelector('.logo') || header) : header;
-          const headerBottom = headerEdge.getBoundingClientRect().bottom
-            - (hero.offsetParent?.getBoundingClientRect().top || 0);
+          const headerBottom = headerEdge.getBoundingClientRect().bottom - uiTop;
           const centeredTop = (headerBottom + railTop - contentHeight) / 2;
           const lift = Math.max(0, centeredTop - normalTop).toFixed(2);
           if (lift === lastLift) return;
