@@ -55,17 +55,21 @@ const SYMBOL_DEFINITIONS = {
     ],
   },
   owned: {
-    label: 'the root crown and the colony',
+    label: 'three roots sharing a stem',
     parts: [
-      { c: [11, 3.6, 1.35] },                          // the crown
-      { p: 'M11 3.6 L3.4 15.6' },                      // strands, down to bodies
-      { p: 'M11 3.6 L8.2 17.8' },
-      { p: 'M11 3.6 L13.8 17.8' },
-      { p: 'M11 3.6 L18.6 15.6' },
-      { c: [3.4, 15.6, 0.9] },                         // the bodies
-      { c: [8.2, 17.8, 1.05] },
-      { c: [13.8, 17.8, 1.05] },
-      { c: [18.6, 15.6, 0.9] },
+      { p: 'M11 4 V17 M3 15 Q11 14 11 6 Q11 14 19 15' },
+      { c: [3, 15, 1.4] },
+      { c: [11, 17, 1.4] },
+      { c: [19, 15, 1.4] },
+    ],
+  },
+  manifesto: {
+    label: 'the colony from above',
+    parts: [
+      { p: 'M6 11 A4.6 4.6 0 1 0 15.2 11 A4.6 4.6 0 1 0 6 11 Z M14 4.5 A2.5 2.5 0 1 0 19 4.5 A2.5 2.5 0 1 0 14 4.5 Z M14.5 17.5 A2.1 2.1 0 1 0 18.7 17.5 A2.1 2.1 0 1 0 14.5 17.5 Z' },
+      { c: [3, 11.5, 1.45] },
+      { c: [7, 4, 1.1] },
+      { c: [8, 18.5, 1.15] },
     ],
   },
   final: {
@@ -96,6 +100,7 @@ const SYMBOL_DEFINITIONS = {
 // and, worse, would have kept a hand-maintained copy of something derived.
 export const SYMBOLS = Object.fromEntries([
   ...JOURNEY_SCHEMA.chapters.map(({ symbol }) => [symbol, SYMBOL_DEFINITIONS[symbol]]),
+  ['manifesto', SYMBOL_DEFINITIONS.manifesto],
   [JOURNEY_SCHEMA.menuSymbol, SYMBOL_DEFINITIONS[JOURNEY_SCHEMA.menuSymbol]],
 ]);
 

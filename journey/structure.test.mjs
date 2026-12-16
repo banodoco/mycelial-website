@@ -65,7 +65,7 @@ assert.deepEqual(COPY_BANDS, {
    reach a mark with no chapter behind it. Equip has a chapter now; the explicit
    entry is gone and the mark arrives through the same derivation as every
    other, which is why `menu` is the only trailing key left. */
-assert.deepEqual(Object.keys(SYMBOLS), [...CHAPTER_IDS, 'menu']);
+assert.deepEqual(Object.keys(SYMBOLS), [...CHAPTER_IDS, 'manifesto', 'menu']);
 assert.deepEqual(JOURNEY_SCHEMA.chapters.filter((c) => c.hotspots.kind === 'fixed')
   .map((c) => [c.id, c.hotspots.ids]), [
   ['inspire', ['artcompute', 'arca', 'tworp']],

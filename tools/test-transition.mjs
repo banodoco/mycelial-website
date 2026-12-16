@@ -592,8 +592,10 @@ const SCENARIOS = {
     r.log.push(`exiting:${r.t.heroExiting}`);
     r.setShown(0.8); r.t.armHeroExit(true);
     r.log.push(`exit:${n3(r.t.stepHeroExit(0.15))}`);
+    r.t.beginBlend(blendOf({ wrapDir: 1, homeP: 0.75 }));
     r.t.armHeroEntry('mission', 1);                     // arming clears the exit
     r.log.push(`exiting:${r.t.heroExiting}`);
+    r.log.push(`entry:${n3(r.t.stepHeroEntry(0))}`);    // phase zero still shows Purpose
     r.log.push(`entry:${n3(r.t.stepHeroEntry(0.85))}`); // past the 0.55 lead
     r.t.setHeroEntryPlay(-1);
     r.log.push(`entry:${n3(r.t.stepHeroEntry(0.1))}`);  // the lap, rewinding
@@ -685,7 +687,7 @@ pin('E5', 'ENTRY — the wrap departure term survives its two placeAt passes plu
   ['exiting:true', 'exit:0.800', 'exit:0.800', 'exit:0.800', 'exiting:true', 'exit:0.799',
     'exiting:false', 'exit:0.000', 'exiting:false',
     'exit:0.799', 'paintHero(0.000)', 'exiting:false',
-    'entry:0.500', 'entry:0.210', 'entry:0.000',
+    'entry:0.000', 'entry:0.500', 'entry:0.210', 'entry:0.000',
     'paintHero(1.000)', 'paintHero(0.000)',
     'entry:0.240', 'entry:1.000',
     '>> exiting=false'],

@@ -851,11 +851,12 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
     max-width: var(--purpose-copy-measure, 36ch);
     text-wrap: pretty;
   }
-  /* Names sit beside their branch rings; rail.js retains sole ownership
+  /* Names sit beside their branch marks; rail.js retains sole ownership
      of their arrival/hover opacity on touch devices. */
   .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child .j-rail-name,
   .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
-    left: calc(50% + var(--item-d) / 2 + 7px);
+    /* Keep the longest label inside the edge on 320px screens. */
+    left: calc(50% + clamp(14px, 50vw - 146px, var(--item-d) / 2 + 7px));
     top: 50% !important;
     bottom: auto !important;
     transform: translateY(-50%);
@@ -1230,27 +1231,24 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
 }
-/* Let the ground fall into shadow before it meets the navigation.
-   The rest of the journey owns its lighting as soon as the hero departs. */
-#stage::after {
+/* The ground shadow shares the hero light's continuous arrival and
+   departure, including a reversed flight between Purpose and Intro. */
+.spill::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
   height: calc(var(--nav-centre-bottom) + var(--nav-hero-lift) + 4.5rem);
   background: linear-gradient(transparent, rgb(10 6 3 / 70%) 46%, #0c0703);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity .55s;
 }
-body:has(.j-rail[data-layout="mission"]) #stage::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #stage::after { transition: none; }
   .j-rail.j-rail-wave .j-rail-mark .j-sym { color: var(--parchment); }
 }
 
 /* The five marks remain full-size buttons. Only their ink changes. */
-.j-rail[data-layout="mission"] .j-rail-list > .j-rail-slot::after,
-.j-rail .j-rail-list > .j-rail-slot:is(.j-rail-major, .j-rail-minor) .j-rail-mark::after {
+.j-rail .j-rail-list > .j-rail-slot::after,
+.j-rail .j-rail-purpose-mark::after,
+.j-rail .j-rail-slot:is(.j-rail-major, .j-rail-minor) .j-rail-mark::after {
   content: none;
 }
 .j-rail .j-rail-slot .j-rail-item:focus-visible,
@@ -1264,8 +1262,42 @@ body:has(.j-rail[data-layout="mission"]) #stage::after { opacity: 1; }
 }
 .j-rail[data-layout="mission"] .j-rail-major .j-rail-mark { color: #efc783; }
 .j-rail[data-layout="mission"] .j-rail-minor .j-rail-mark { color: #c19a5e; }
-.j-rail[data-layout="mission"] .j-rail-slot .j-rail-item:is(:hover, :focus-visible) .j-rail-mark {
-  color: var(--parchment);
+.j-rail .j-rail-item { -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  .j-rail[data-layout="mission"] .j-rail-slot .j-rail-item:hover .j-rail-mark {
+    color: var(--parchment);
+  }
+}
+/* On touch, :hover can outlive a tap. Leave the selected state and
+   keyboard focus in charge of brightness and scale. */
+@media (hover: none), (pointer: coarse) {
+  .j-rail:not(.j-rail-column) .j-rail-slot .j-rail-item:hover:not(:focus-visible) {
+    --glyph-hot: 0;
+  }
+  .j-rail:not(.j-rail-column) .j-rail-slot:is(.now, .active)
+    .j-rail-item:hover:not(:focus-visible) .j-rail-mark {
+    transform: scale(var(--glyph-scale, 1));
+  }
+}
+.j-rail .j-rail-slot.j-rail-purpose-child .j-rail-mark > .j-sym {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 2px #090501) drop-shadow(0 0 4px #090501);
+}
+.j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
+  font-family: var(--mycelial-body) !important;
+  font-size: calc(9 * var(--ui-unit, 1px)) !important;
+  letter-spacing: clamp(.075em, 1vw - 2.55px, .12em) !important;
+  text-shadow: 0 1px 2px #090501, 0 0 5px #090501;
+}
+/* Bright caps can pass directly behind either label. Fade this local
+   shade along with the word, without adding a frame around the mark. */
+.j-rail .j-rail-purpose-child .j-rail-name::before {
+  content: "";
+  position: absolute;
+  inset: -1.6em -3em;
+  z-index: -1;
+  background: radial-gradient(ellipse closest-side, #090501c9 20%, transparent);
 }
 .j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
 .j-rail:not(.j-rail-column) .j-rail-menu.j-rail-menu {

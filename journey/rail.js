@@ -167,8 +167,6 @@ function clearOfMark(d, r) {
   return c * c * (3 - 2 * c);
 }
 
-const MANIFESTO_ICON = '<svg class="j-menu-dot-disc" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="2.1" r=".72"/><circle cx="4.7" cy="4" r=".72"/><circle cx="8" cy="4" r=".72"/><circle cx="11.3" cy="4" r=".72"/><circle cx="2.6" cy="6.7" r=".72"/><circle cx="5.3" cy="6.7" r=".72"/><circle cx="8" cy="6.7" r=".72"/><circle cx="10.7" cy="6.7" r=".72"/><circle cx="13.4" cy="6.7" r=".72"/><circle cx="2.6" cy="9.3" r=".72"/><circle cx="5.3" cy="9.3" r=".72"/><circle cx="8" cy="9.3" r=".72"/><circle cx="10.7" cy="9.3" r=".72"/><circle cx="13.4" cy="9.3" r=".72"/><circle cx="4.7" cy="12" r=".72"/><circle cx="8" cy="12" r=".72"/><circle cx="11.3" cy="12" r=".72"/><circle cx="8" cy="13.9" r=".72"/></svg>';
-
 /* THE END OF THE HERO'S LEG is the handoff while scrolling: the rail should
    join as the first chapter proper begins, not wait until that chapter's late
    rest pose. Direct jumps still use cameraStateDisagree below, so they reveal
@@ -832,9 +830,7 @@ export function createRail({ onNav, ready = true } = {}) {
   purposeChildren.appendChild(ownershipSlot);
 
   const manifestoSlot = el('div', 'j-rail-slot j-rail-minor j-rail-purpose-child j-rail-purpose-manifesto');
-  /* Manifesto is unavailable, not unlit. Give it Ownership's resting branch
-     colour explicitly so its specimen remains warm and legible before hover;
-     the Soon swap changes the answer, not whether the icon exists. */
+  // Both branches start with the same warm ink before either is selected.
   const manifestoBase = GLYPH_COLOURS.future;
   manifestoSlot.style.setProperty('--glyph-r', String(manifestoBase.rgb[0]));
   manifestoSlot.style.setProperty('--glyph-g', String(manifestoBase.rgb[1]));
@@ -846,10 +842,7 @@ export function createRail({ onNav, ready = true } = {}) {
   manifestoItem.type = 'button';
   manifestoItem.setAttribute('aria-label', 'Open Manifesto');
   const manifestoMark = el('span', 'j-rail-mark');
-  // The whole-specimen mark is appropriate here: the manifesto describes
-  // the purpose as a whole, and its unavailable semantics are the ones stated
-  // at the block above.
-  manifestoMark.appendChild(buildSymbol('mission'));
+  manifestoMark.appendChild(buildSymbol('manifesto'));
   manifestoMark.appendChild(reticle());
   manifestoItem.appendChild(manifestoMark);
   const manifestoName = el('span', 'j-rail-name', 'Manifesto');
@@ -1046,7 +1039,7 @@ export function createRail({ onNav, ready = true } = {}) {
         {
           id: 'manifesto', label: 'Manifesto',
           short: 'Action at a pivotal moment',
-          icon: MANIFESTO_ICON, action: 'manifesto',
+          symbol: 'manifesto', action: 'manifesto',
         },
         {
           id: 'ownership', label: 'Ownership',
@@ -1110,11 +1103,7 @@ export function createRail({ onNav, ready = true } = {}) {
         if (it.label) {
           label = el('span', 'j-menu-il');
           const icon = el('span', 'j-menu-pict');
-          if (it.icon) {
-            icon.classList.add('j-menu-pict-dots');
-            icon.innerHTML = it.icon;
-          }
-          else if (it.symbol) icon.appendChild(buildSymbol(it.symbol));
+          if (it.symbol) icon.appendChild(buildSymbol(it.symbol));
           else if (CARD_ICONS[it.id]) icon.innerHTML = CARD_ICONS[it.id];
           if (icon.childNodes.length) label.appendChild(icon);
           label.appendChild(document.createTextNode(it.label));
@@ -2526,7 +2515,7 @@ export function createRail({ onNav, ready = true } = {}) {
        degrees each off the row's axis. */
     const ownU = gatherU * gatherU * (3 - 2 * gatherU);
     const { x: OWN_REACH_X, y: OWN_REACH_Y } = purposeBranchReach(L);
-    // Phone branch names sit to the right of their rings. Give them eight
+    // Phone branch names sit to the right of their icons. Give them eight
     // pixels more edge clearance without moving the main row or gathered tree.
     const labelAir = phonePurposeLabels.matches ? 8 * (1 - ownU) : 0;
     const REST_X = -pitch / 2 + (-OWN_REACH_X + pitch / 2) * ownU - labelAir;

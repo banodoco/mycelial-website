@@ -762,7 +762,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     color: rgba(240, 200, 119, 0.78);
     filter: drop-shadow(0 0 4px rgba(240, 170, 60, 0.35));
   }
-  .j-menu-pict-dots { width: 17px; height: 17px; flex-basis: 17px; }
+  .j-menu-pict:has(.j-sym) { width: 17px; height: 17px; flex-basis: 17px; }
   .j-menu-pict svg {
     display: block;
     width: 100%;
@@ -773,7 +773,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .j-menu-pict .j-menu-dot-disc { fill: currentColor; stroke: none; }
   .j-menu-il::after { content: " \2014"; margin-right: 0.6em; color: rgba(201, 191, 168, 0.45); font-weight: 400; }
   .j-menu-ia {
     display: inline-block;   /* transform (the hover nudge) needs a box */
@@ -820,8 +819,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
       justify-content: center;
     }
     .j-menu-pict svg { width: 0.8125rem; }
-    .j-menu-pict-dots { height: 1.0625rem; }
-    .j-menu-pict-dots svg { width: 1.0625rem; }
+    .j-menu-pict:has(.j-sym) { height: 1.0625rem; }
+    .j-menu-pict svg.j-sym { width: 1.0625rem; }
   }
 
   .j-menu-owned {
@@ -948,7 +947,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     }
     .j-menu-il::after { content: none; }
     .j-menu-pict { width: 18px; height: 18px; flex-basis: 18px; }
-    .j-menu-pict-dots { width: 20px; height: 20px; flex-basis: 20px; }
+    .j-menu-pict:has(.j-sym) { width: 20px; height: 20px; flex-basis: 20px; }
     .j-menu-is {
       grid-column: 1;
       grid-row: 2;

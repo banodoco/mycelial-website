@@ -467,6 +467,9 @@ export function createTransitionController({
     // hold just before placeAt) — the departure term's `holdSnaps` rule,
     // applied to the arrival term. See clearHeroTerms.
     if (dt === 0) {
+      // A wrap also publishes its launch pose with dt=0, AFTER arming
+      // the arrival. Keep the scrim and spill on the flight clock.
+      if (heroEntry && camBlend?.wrapDir) return heroGate;
       heroEntry = null;
       if (heroGateHold > 0) { heroGateHold--; return heroGate; }
       heroGate = 1;

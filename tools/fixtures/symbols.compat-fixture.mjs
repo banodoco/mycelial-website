@@ -51,6 +51,7 @@ assert.deepEqual(Object.keys(SYMBOLS), [
   "connect",
   "owned",
   "final",
+  "manifesto",
   "menu"
 ], '[symbols fixture] SYMBOLS key set/order drifted');
 
@@ -122,15 +123,15 @@ const EXPECTED = [
   },
   {
     "id": "owned",
-    "label": "the root crown and the colony",
-    "partCount": 9,
+    "label": "three roots sharing a stem",
+    "partCount": 4,
     "svgClass": "j-sym j-sym-owned",
     "svgViewBox": "0 0 22 22",
     "svgAriaHidden": "true",
     "svgFocusable": "false",
-    "childCount": 9,
-    "signature": "c:11,3.6,1.35|p:M11 3.6 L3.4 15.6|p:M11 3.6 L8.2 17.8|p:M11 3.6 L13.8 17.8|p:M11 3.6 L18.6 15.6|c:3.4,15.6,0.9|c:8.2,17.8,1.05|c:13.8,17.8,1.05|c:18.6,15.6,0.9",
-    "signatureSha256": "345b92cf5de8d747277ce7cc6d88be163e5a8350dc7a58c6cf3d45b87e422ee6"
+    "childCount": 4,
+    "signature": "p:M11 4 V17 M3 15 Q11 14 11 6 Q11 14 19 15|c:3,15,1.4|c:11,17,1.4|c:19,15,1.4",
+    "signatureSha256": "28194ae585723ba698420c9bb77b7bed0b71dbe4d5c61b8204a30d3b95e46689"
   },
   {
     "id": "final",
@@ -143,6 +144,18 @@ const EXPECTED = [
     "childCount": 1,
     "signature": "p:M6.5 8 Q11 2 15.5 8 Z M11 8 V18 M1 13 Q4.5 8 8 13 Z M4.5 13 V18 M14 14 Q17.5 9 21 14 Z M17.5 14 V18",
     "signatureSha256": "cca25e8fc165818be78439b89773c3d5f8593861776ef7112132f2802fe4316d"
+  },
+  {
+    "id": "manifesto",
+    "label": "the colony from above",
+    "partCount": 4,
+    "svgClass": "j-sym j-sym-manifesto",
+    "svgViewBox": "0 0 22 22",
+    "svgAriaHidden": "true",
+    "svgFocusable": "false",
+    "childCount": 4,
+    "signature": "p:M6 11 A4.6 4.6 0 1 0 15.2 11 A4.6 4.6 0 1 0 6 11 Z M14 4.5 A2.5 2.5 0 1 0 19 4.5 A2.5 2.5 0 1 0 14 4.5 Z M14.5 17.5 A2.1 2.1 0 1 0 18.7 17.5 A2.1 2.1 0 1 0 14.5 17.5 Z|c:3,11.5,1.45|c:7,4,1.1|c:8,18.5,1.15",
+    "signatureSha256": "b9002e9e10592850822fb696a98cca0f1cc05a81c76992a96ccba59a8122c040"
   },
   {
     "id": "menu",
