@@ -488,6 +488,9 @@ export function createSpores(ctx) {
       if (lastDriveFrame >= 0 && lastDriveFrame < frameNo - 1) releaseSeat();
       // sway state for this frame, written by 'breeze' earlier in the frame
       const gust = 0.72 + 0.28 * breeze(t);   // gusts surge the drift as the body leans
+      // A slow ebb between releases at the hero. Leave chapter lighting
+      // to the seat driver when the visitor enters the plume.
+      const breath = lastDriveFrame < 0 ? 0.72 + 0.22 * Math.sin(t * 0.96) : 1;
       const k = Math.min(dt, 0.033) * 60;     // advance per 60fps-equivalent frame
       // cursor wind for this frame (see the mouse-wind comment above)
       let windOn = false, wdx = 0, wdy = 0, wdz = 0,
@@ -621,7 +624,7 @@ export function createSpores(ctx) {
         if (remaining < 0) {
           x = gx; y = gy; z = gz; sporeAge[i] = 0;
           sporeFade[i] = 0;
-        } else sporeFade[i] = sporeLifetimeOpacity(remaining, sporeAge[i]);
+        } else sporeFade[i] = breath * sporeLifetimeOpacity(remaining, sporeAge[i]);
         arr[i3] = x; arr[i3 + 1] = y; arr[i3 + 2] = z;
       }
       previousCapInverse.copy(capInverse);

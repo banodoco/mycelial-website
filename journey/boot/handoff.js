@@ -23,7 +23,7 @@
  *   States, in the order a normal load walks them:
  *     PREPARING     the module graph, baked geometry and chapters are
  *                   being built; the hero has not started drawing.
- *     INTRO-LIVE    `introReleased` — the specimen's 5.4s draw is
+ *     INTRO-LIVE    `introReleased` — the specimen's 3s draw is
  *                   running. Reached by releaseIntro().
  *     FAST-DEPART   `fastHandoffStarted` — a chapter request asked to
  *                   leave early; the intro is accelerating.
@@ -148,7 +148,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   if (FREE_CAM) document.body.classList.add('free-cam');
   else scene.setInputPolicy('journey');
 
-  // The organism reports its own real completion after the 5.4s draw and
+  // The organism reports its own real completion after the 3s draw and
   // 0.7s shell restore. This old page-level duration remains only as a
   // defensive fallback for a suspended/missing animation frame.
   const HERO_INTRO_MS = 7600;
@@ -404,7 +404,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   function beginNormalIntro() {
     const waitStarted = performance.now();
     const PREPARE_CAP_MS = 10000;
-    const JOURNEY_GRACE_MS = 1500;
+    const JOURNEY_GRACE_MS = 350;
     const LANDING_CAP_MS = 7000;
     const releaseOnStrike = () => {
       cancelPreludeWait();

@@ -9,7 +9,7 @@ import { INTROAT } from '../flags.js';
 import { createIntroClock } from './intro-clock.js';
 
 /* ---- THE GROWTH'S ONE TIMELINE (2026-10-04) ------------------------------
-   Fractions of the intro (main.js INTRO_S, 5.4 s). Hannah, of the growth:
+   Fractions of the intro (main.js INTRO_S). Hannah, of the growth:
    "there's like half a second before the head starts to grow, which makes
    it feel like two processes"; the ground "feels like it explodes out, as
    opposed to an organic growth"; and the order she asked for — the stalk

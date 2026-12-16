@@ -268,16 +268,16 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   const playing = await brightness();
   await sound.tap();
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
-  assert.equal(await wave.locator('path').count(), 5);
-  assert.equal(await slash.isVisible(), true);
+  assert.equal(await wave.locator('path').count(), 7);
+  assert.equal(await slash.count(), 0);
   const muted = await brightness();
-  assert.ok(muted > 0 && muted < playing, 'the five bars stay visible and dim on mute');
+  assert.ok(muted > 0 && muted < playing, 'the seven bars stay visible and dim on mute');
   const height = await bar.evaluate(el => el.getBoundingClientRect().height);
   await page.waitForFunction(([el, h]) => Math.abs(el.getBoundingClientRect().height - h) > 1,
-    [await bar.elementHandle(), height], { timeout: 3000 });
+    [await bar.elementHandle(), height], { timeout: 7500 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await bar.evaluate(el => el.getAnimations().length), 0);
-  assert.equal(await slash.isVisible(), true);
+  assert.equal(await slash.count(), 0);
 });
 
 test('only explicit play requests the media session and releases it on mute or page hide', async t => {
@@ -567,6 +567,7 @@ test('the live meter follows the output and releases the bars on mute or reduced
     attachSoundscape(button);
   });
   const button = page.locator('.sound-toggle');
+  assert.equal(await button.locator('path').count(), 7);
   await page.waitForFunction(() => heights()[0] >= 4.5);
   // The meter moves during the 26 ms exponential fade-in. Sample after
   // the audio clock has advanced, independent of the display frame rate.

@@ -87,58 +87,9 @@ export const CONTENT = {
   chapters: {
     mission: {
       nav: 'Intro',
-      // Locked verbatim — 13-content-ops.md locked copy table, "Mission H1" / "Mission sub".
-      // Also the do-not-touch DOM copy in 06-mission-preservation.md.
-      heading: 'We’re working to help the open-source AI art ecosystem thrive.',
-      // LOCK OVERRIDE — Hannah, 2026-08-14. The HEADING above is untouched and
-      // is still the locked string; the SUB below is not.
-      //
-      // Direction, transcribed from voice: the hero description "should come
-      // down to TWO lines — it is three now and that looks awkward", with a
-      // sketch — "Banodoco builds tools, spaces, and initiatives for the
-      // open-source AI art ecosystem" — and an explicit invitation to find a
-      // better phrasing.
-      //
-      // PROVENANCE, kept deliberately rather than deleted. The previous sub,
-      // locked verbatim by 13-content-ops.md's "Mission sub" row (and named as
-      // do-not-touch DOM copy in 06-mission-preservation.md), was:
-      //
-      //     'Banodoco builds tools, spaces, and shared infrastructure for the
-      //      open-source AI art ecosystem.'
-      //
-      // Hannah owns this copy and overrode that lock knowingly.
-      //
-      // TWO CHANGES, and only one of them is hers.
-      //
-      // 1. "shared infrastructure" -> "initiatives" is hers, and it is better
-      //    than a synonym swap: the site has three chapters, and "tools,
-      //    spaces, and initiatives" names them — Inspire's initiatives,
-      //    Connect's spaces, the tools throughout. "shared infrastructure"
-      //    named nothing on the page.
-      //
-      // 2. "for the open-source AI art ecosystem" -> "for open-source AI art"
-      //    is the two-line promise, and it is drafted rather than dictated.
-      //    Her sketch renders at 2 / 2 / **3** lines (1440x900 / 1280x800 /
-      //    375x812) against a 24rem (384px) measure — the desktop ask met, the
-      //    phone unchanged at the three she called awkward. Dropping four words
-      //    takes the natural line 635.5px -> 520.2px and renders **2 / 2 / 2**:
-      //    two lines at every size, with no font step-down and no fallback to
-      //    explain. COPY GAVE WAY; THE TYPE SCALE DID NOT — the principle the
-      //    Final heading set on 2026-08-07 and the Final sub followed on
-      //    2026-08-11, and the first time on this site that it has bought the
-      //    promise at ALL THREE sizes rather than desktop-only.
-      //
-      //    The four words were also the weakest on the page. The H1 directly
-      //    above this line ENDS with "open-source AI art ecosystem thrive." —
-      //    so the sub was repeating its neighbour's closing phrase verbatim,
-      //    one line down. "ecosystem" is still the site's word: it survives in
-      //    that H1, in the Owned sub and in the Final sub.
-      //
-      // This string is mirrored in the Tier-1 DOM (`index.html`, the hero's own
-      // `<p class="sub">` — Mission's copy is the hero block, not a `.j-block`)
-      // and in the Tier-3 twin (`static/index.html`, twice, plus its
-      // `<meta name="description">`). All four moved together.
-      sub: 'Mycelial builds spaces, initiatives and tools for the open source AI art community.',
+      // Mirrored in the opening copy in index.html and the static journey.
+      heading: 'Helping open-source AI art thrive.',
+      sub: 'We build spaces, tools and initiatives for the open-source AI art community.',
     },
     inspire: {
       nav: 'Inspire',

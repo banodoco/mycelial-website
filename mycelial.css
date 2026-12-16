@@ -121,7 +121,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   /* The headline's size and leading and the gap under it, named on the block
      so the cue row can be spaced from the same numbers (.hero-cues below).
      The breakpoints set these, never the h1's own properties. */
-  --hero-h1-size: clamp(3.8rem, 5.8vw, 6.2rem);
+  --hero-h1-size: min(6.6vw, 11vh, 7rem);
   --hero-h1-leading: .96;
   --hero-copy-gap: 1.7rem;
 }
@@ -142,13 +142,13 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 }
 .ui .hero .sub {
   font-family: var(--mycelial-body);
-  max-width: 34rem;
+  max-width: 35ch;
   text-wrap: balance;
-  color: #d0c2af;
-  font-size: .8125rem;
-  line-height: 2.1;
-  letter-spacing: .24em;
-  text-transform: uppercase;
+  color: #e4d8c8;
+  font-size: clamp(1rem, 1.4vw, 1.4rem);
+  line-height: 1.48;
+  letter-spacing: .035em;
+  text-transform: none;
   text-shadow: none;
   margin-bottom: 0;
 }
@@ -228,7 +228,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .logo .wordmark { font-size: 18px; }
   .ui .hero { max-width: 100%; padding: 4.5vh 6vw 0; justify-content: flex-start;
     --hero-h1-size: clamp(2.9rem, 6.4vw, 4.5rem); --hero-h1-leading: 1; }
-  .ui .hero .sub { max-width: 32rem; font-size: 12px; line-height: 2; }
+  .ui .hero .sub { max-width: 35ch; font-size: 1rem; }
   .j-h { font-size: clamp(2rem, 5vw, 3rem); }
 }
 @media (max-width: 600px) {
@@ -236,10 +236,10 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .logo { --brand-width: 180px; }
   .ui .logo .wordmark { font-size: 16px; }
   .ui .hero { padding: calc(var(--visible-h, 100vh) * 0.035) 6vw 0; text-align: center;
-    --hero-h1-size: clamp(2.65rem, 10.8vw, 4rem); --hero-h1-leading: .97; --hero-copy-gap: 1.3rem; }
+    --hero-h1-size: min(11.25vw, 4rem); --hero-h1-leading: .97; --hero-copy-gap: 1.3rem; }
   .ui .hero h1 { width: calc(100% + 6vw); margin: 0 -3vw var(--hero-copy-gap); text-wrap: balance; }
   .ui .hero h1 .hl { display: inline; white-space: normal; }
-  .ui .hero .sub { max-width: 100%; font-size: 11px; line-height: 2; letter-spacing: .18em; margin: 0; }
+  .ui .hero .sub { max-width: 26ch; font-size: clamp(13px, 3.9vw, 17px); margin: 0 auto; }
   .j-h { font-size: clamp(2rem, 8vw, 2.8rem); }
   .j-sub { font-size: 11px; line-height: 1.9; letter-spacing: .16em; }
   .j-manifesto-panel h1 { font-size: 2.8rem; }
@@ -249,23 +249,10 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .hero { --hero-h1-size: clamp(3rem, 5vw, 4.5rem); }
 }
 @media (max-height: 740px) and (max-width: 600px) {
-  .ui .hero { padding-top: 1vh; --hero-h1-size: 9.6vw; }
+  .ui .hero { padding-top: 0; --hero-h1-size: 11vw; }
 }
 
-/* THE HERO'S TWO CUES. Wayfinding, not calls to action: the reference's
-   spaced small capitals in the headline's accent gold, no fill and no frame,
-   so the headline stays the only loud thing. Each arrow says where its
-   control lives: Explore's is aimed at the navigator by hero-cues.js,
-   Overview's at the menu in the top-right. Inside .hero, so they leave with
-   the copy.
-
-   THEY ARRIVE AS THE COPY'S LAST BEAT (2026-10-19, owner: "there's an appear
-   sequence for the text; they should show with it"). The same fade-on, the
-   same --hero-entry-duration and ease, released by the same barrier
-   (index.html's hero-entry-pending, below), one short step after the
-   headline and sub's 0.15s. They used to wait 0.5s and read as a second
-   event.
-
+/* Explore leads the eye to the navigator and fades in with the copy.
    SPACED AS THE HEADLINE IS FROM THE SUB (2026-10-19, owner: "the same
    distance from the secondary text as the primary text is"). Measured the
    way the eye reads it: from the last baseline above to the cap height
@@ -288,7 +275,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   display: flex;
   flex-wrap: wrap;
   gap: 0 2.5rem;
-  font: 400 .6875rem/1 var(--mycelial-body);
+  font: 400 .8125rem/1 var(--mycelial-body);
   margin-top: calc(var(--hero-copy-gap)
     + var(--hero-h1-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
@@ -304,14 +291,13 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   padding: var(--hero-cue-pad) 0;
   border: 0;
   background: none;
-  color: #f3bd7c;
+  color: #f4c888;
   font: inherit;
   letter-spacing: .24em;
   text-transform: uppercase;
   cursor: pointer;
   transition: color .2s;
 }
-.ui .hero .hero-cue-overview { --cue-aim: -45deg; }
 /* Tracking trails the last letter; pull it back so the arrow keeps the gap. */
 .ui .hero .hero-cue-word { margin-right: -.24em; }
 .ui .hero .hero-cue-arrow {
@@ -326,8 +312,6 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   rotate: var(--cue-aim);
   transition: translate .25s cubic-bezier(.22, 1, .36, 1);
 }
-/* Overview has its own centered diagonal path; only Explore needs rotation. */
-.ui .hero .hero-cue-overview .hero-cue-arrow { rotate: none; }
 /* Touch browsers can retain :hover after a tap. Only a real hover pointer
    should nudge the arrow; touch gets momentary colour feedback instead. */
 @media (hover: hover) and (pointer: fine) {
@@ -342,12 +326,6 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   outline-offset: 4px;
   border-radius: 2px;
 }
-/* An Overview pressed before the site map exists waits in place: its arrow
-   breathes until the panel opens (hero-cues.js). Quiet on purpose. */
-.ui .hero .hero-cue.is-pending .hero-cue-arrow {
-  animation: hero-cue-wait 1.2s ease-in-out infinite;
-}
-@keyframes hero-cue-wait { 50% { opacity: .3; } }
 /* PL-1.4's 44px touch box, padded rather than drawn (hero.css .cta). */
 @media (pointer: coarse), (max-width: 720px), (max-height: 560px) {
   .ui .hero .hero-cue { position: relative; }
@@ -375,7 +353,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
    higher instead (the header keeps its own padding). */
 @media (max-width: 600px) {
   .ui .hero { padding-top: 0; }
-  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; font-size: 10px; }
+  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; font-size: 11px; }
   .ui .hero .hero-cue { letter-spacing: .22em; }
   .ui .hero .hero-cue-word { margin-right: -.22em; }
 }
@@ -388,7 +366,6 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
 @media (prefers-reduced-motion: reduce) {
   .ui .hero .hero-cues { animation: none; }
   .ui .hero .hero-cue-arrow { transition: none; }
-  .ui .hero .hero-cue.is-pending .hero-cue-arrow { animation: none; opacity: .45; }
 }
 /* Secondary documents use the same recognizable signature. */
 .logo:has(.mycelial-secondary-name) { display: flex; align-items: center; gap: 10px; width: auto; min-width: 170px; color: var(--parchment); }
@@ -1253,81 +1230,177 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
 }
-/* The sound control mirrors the menu ring, clear of the chapter row. */
+/* Let the ground fall into shadow before it meets the navigation.
+   The rest of the journey owns its lighting as soon as the hero departs. */
+#stage::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--nav-centre-bottom) + var(--nav-hero-lift) + 4.5rem);
+  background: linear-gradient(transparent, rgb(10 6 3 / 70%) 46%, #0c0703);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .55s;
+}
+body:has(.j-rail[data-layout="mission"]) #stage::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  #stage::after { transition: none; }
+  .j-rail.j-rail-wave .j-rail-mark .j-sym { color: var(--parchment); }
+}
+
+/* The five marks remain full-size buttons. Only their ink changes. */
+.j-rail[data-layout="mission"] .j-rail-list > .j-rail-slot::after,
+.j-rail .j-rail-list > .j-rail-slot:is(.j-rail-major, .j-rail-minor) .j-rail-mark::after {
+  content: none;
+}
+.j-rail .j-rail-slot .j-rail-item:focus-visible,
+.sound-toggle:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
+}
+.j-rail .j-rail-slot.j-rail-major .j-rail-mark > .j-sym {
+  width: 30px;
+  height: 30px;
+}
+.j-rail[data-layout="mission"] .j-rail-major .j-rail-mark { color: #efc783; }
+.j-rail[data-layout="mission"] .j-rail-minor .j-rail-mark { color: #c19a5e; }
+.j-rail[data-layout="mission"] .j-rail-slot .j-rail-item:is(:hover, :focus-visible) .j-rail-mark {
+  color: var(--parchment);
+}
+.j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
+.j-rail:not(.j-rail-column) .j-rail-menu.j-rail-menu {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.j-rail:not(.j-rail-column) .j-rail-menu .j-sym-menu { width: 29px; height: 29px; }
+
+/* Keep the portrait line breaks stable throughout the entrance. */
+@media (orientation: portrait) and (max-width: 900px) {
+  .ui .hero h1 .hl { display: inline; white-space: nowrap; }
+  .ui .hero h1 .hl:last-child { display: block; }
+  .ui .hero .sub { margin-inline: auto; }
+}
+@media (max-height: 620px) {
+  .ui .hero { --hero-copy-gap: .85rem; --hero-h1-size: min(8.7vw, 9.3vh); }
+  .ui .hero .sub { font-size: 13px; line-height: 1.35; }
+}
+@media (orientation: landscape) and (max-width: 1024px) {
+  .ui .hero { max-width: 51vw; padding: 0 0 10vh 5vw; justify-content: center; text-align: left; }
+  .ui .hero h1 .hl { display: block; white-space: nowrap; }
+  .ui .hero .hero-cues { justify-content: flex-start; }
+  .ui .hero .sub { max-width: 35ch; font-size: clamp(12px, 1.65vw, 16px); margin: 0; }
+}
+@media (max-width: 360px) {
+  .ui .logo .wordmark { font-size: 13px; }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .ui #site-nav { padding-block: 1.05rem; }
+  .ui .hero { padding-bottom: 14vh; --hero-h1-size: min(6vw, 8.6vh); }
+  .ui .hero .hero-cues { --hero-cue-pad: .25rem; font-size: 10px; }
+  :root { --menu-ring-top: 1.05rem; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .j-rail-item:hover .j-sym-inspire circle { animation: lift-spores 1.4s ease-in-out infinite; }
+  .j-rail-item:hover .j-sym-inspire circle:last-child { animation-delay: .18s; }
+  .j-rail-item:hover .j-sym-equip path,
+  .j-rail-item:hover .j-sym-connect circle { animation: glint 1.6s ease-in-out infinite; }
+  .j-rail-item:hover .j-sym-connect circle:nth-child(odd) { animation-delay: .25s; }
+}
+@keyframes lift-spores { 50% { transform: translate(1px, -2px); opacity: .5; } }
+@keyframes glint { 50% { filter: drop-shadow(0 0 2px currentColor); } }
+
+/* The waveform sits on the same axis as the chapter glyphs at entry. */
 .sound-toggle:not([hidden]) {
+  --sound-size: max(44px, calc(44 * var(--ui-unit, 1px)));
   position: fixed;
   z-index: 4;
-  right: max(3.4rem, env(safe-area-inset-right));
-  bottom: calc(var(--visible-bottom, 0px) + max(2.1rem, env(safe-area-inset-bottom)));
+  right: max(var(--menu-ring-right), env(safe-area-inset-right));
+  bottom: calc(var(--visible-bottom, 0px) + max(var(--nav-centre-bottom), env(safe-area-inset-bottom)) - var(--sound-size) / 2);
   display: grid;
   place-items: center;
-  width: calc(44 * var(--ui-unit, 1px));
-  height: calc(44 * var(--ui-unit, 1px));
+  width: var(--sound-size);
+  height: var(--sound-size);
   padding: 0;
-  border: 1px solid rgb(217 164 65 / 65%);
+  border: none;
   border-radius: 50%;
-  color: #e6bd6e;
-  background: rgb(12 7 2 / 64%);
+  color: #f0c47a;
+  background: transparent;
   cursor: pointer;
   touch-action: manipulation;
-  transition: color .25s, border-color .25s, background .25s;
+  transition: color .25s, bottom .45s ease;
+}
+body:has(.j-rail[data-layout="mission"]) .sound-toggle:not([hidden]) {
+  bottom: calc(var(--visible-bottom, 0px) + var(--nav-centre-bottom) + var(--nav-hero-lift) - var(--sound-size) / 2);
 }
 body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
-.sound-toggle svg { width: calc(20 * var(--ui-unit, 1px)); height: calc(20 * var(--ui-unit, 1px)); pointer-events: none; }
+.sound-toggle svg {
+  width: 76%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px #090501) drop-shadow(0 0 6px #090501);
+}
 .sound-toggle::before {
-  content: attr(data-action);
+  content: 'Listen';
   position: absolute;
-  right: calc(100% + .75rem);
-  white-space: nowrap;
-  font: 500 .625rem var(--mycelial-body);
+  top: 100%;
+  padding-top: .6rem;
+  font: 400 .6875rem/1 var(--mycelial-body);
   letter-spacing: .16em;
   text-transform: uppercase;
-  text-shadow: 0 0 6px var(--bg), 0 0 12px var(--bg);
+  text-shadow: 0 0 5px #090501, 0 0 9px #090501;
   opacity: 0;
-  transition: opacity .2s;
+  transition: opacity .25s;
   pointer-events: none;
 }
-.sound-toggle:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 4px; }
-.sound-toggle.waiting::before,
-.sound-toggle:focus-visible::before { opacity: 1; }
+.sound-toggle.playing { color: var(--parchment); }
+.sound-toggle.playing::before { content: 'Mute'; }
+.sound-toggle.waiting::before, .sound-toggle:focus-visible::before { opacity: 1; }
 .sound-toggle.waiting::before { pointer-events: auto; }
-.sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
-.sound-toggle[aria-pressed="false"] path { opacity: .55; }
-/* Echo the 94 bpm pulse while the audio clock is suspended. The live
-   analyser takes over as soon as the button switches to playing. */
+.sound-toggle[aria-pressed="false"] path { opacity: .9; }
 @media (prefers-reduced-motion: no-preference) {
   .sound-toggle[aria-pressed="false"] path {
     transform-origin: center;
-    animation: muted-wave 2.55s ease-in-out infinite;
+    animation: muted-wave 6s ease-in-out infinite;
   }
-  .sound-toggle[aria-pressed="false"] path:nth-child(2) { animation-delay: -.48s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(3) { animation-delay: -1.12s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(4) { animation-delay: -1.76s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(5) { animation-delay: -2.08s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(2) { animation-delay: .08s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(3) { animation-delay: .16s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(4) { animation-delay: .24s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(5) { animation-delay: .32s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(6) { animation-delay: .4s; }
+  .sound-toggle[aria-pressed="false"] path:nth-child(7) { animation-delay: .48s; }
+  body.scene-intro-live .sound-toggle.invite::before {
+    animation: sound-invitation 3.6s ease 1.95s;
+  }
 }
 @keyframes muted-wave {
-  0%, 100% { transform: scaleY(.65); }
-  8%       { transform: scaleY(1.1); }
-  25%      { transform: scaleY(.52); }
-  38%      { transform: scaleY(.85); }
-  50%      { transform: scaleY(.62); }
-  58%      { transform: scaleY(1); }
-  75%      { transform: scaleY(.48); }
-  86%      { transform: scaleY(.8); }
+  0%, 17%, 100% { transform: scaleY(1); }
+  7% { transform: scaleY(1.35); }
+  12% { transform: scaleY(.85); }
+}
+@keyframes sound-invitation {
+  0%, 100% { opacity: 0; }
+  15%, 82% { opacity: 1; pointer-events: auto; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .sound-toggle:hover { color: var(--parchment); background: #191005; border-color: var(--gold-bright); }
-  .sound-toggle:hover::before { opacity: 1; }
+  .sound-toggle svg { transition: scale .25s; }
+  .sound-toggle:hover svg { scale: 1.08; }
+  .sound-toggle:hover { color: var(--parchment); }
+  .sound-toggle:hover::before { opacity: 1; pointer-events: auto; }
 }
-/* Pair the two rings above the journey on phones. A floating label here
-   would cover the wordmark or the reader's back button. */
+@media (prefers-reduced-motion: reduce) {
+  .sound-toggle:not([hidden]), .sound-toggle::before, .sound-toggle svg { transition: none; }
+  .sound-toggle.invite::before { opacity: 1; pointer-events: auto; }
+}
+/* Leave the full bottom row to the chapter controls on small screens. */
 @media (max-width: 720px), (max-height: 480px), (orientation: portrait) and (max-width: 900px) {
   .sound-toggle::before { display: none; }
-  .sound-toggle:not([hidden]) {
+  .sound-toggle:not([hidden]), body:has(.j-rail[data-layout="mission"]) .sound-toggle:not([hidden]) {
     top: var(--menu-ring-top);
-    right: calc(var(--menu-ring-right) + 44px + 10px);
+    right: calc(var(--menu-ring-right) + var(--sound-size) + 10px);
     bottom: auto;
   }
+  .sound-toggle svg { width: 65%; }
 }
 
 /* The live Owned portrait field stays behind the whole article. */

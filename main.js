@@ -247,7 +247,7 @@ const TRACKS = heroMode.tracks;
 
 // --- scene init ---
 // The entry choreography (see the ENTRY comment in hero.css) hangs off the
-// scene's 5.4s grow-in; honor reduced-motion, and let ?nointro=1 skip the
+// scene's 3s grow-in; honor reduced-motion, and let ?nointro=1 skip the
 // whole sequence for design-review screenshots of the settled page.
 // ?capture=<p> (M5) implies nointro: a frozen still has no choreography.
 const captureQ = CAPTURE;
@@ -263,7 +263,7 @@ if (skipIntro) {
 // ?introat=P freezes the page half of the choreography at progress P (0..1);
 // the scene half freezes itself off the same param (see introStateAt)
 const introAt = INTROAT;
-const INTRO_S = 5.4; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
+const INTRO_S = 3; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
 if (introAt !== null) {
   addEventListener('load', () => {
     const ms = Math.min(1, Math.max(0, parseFloat(introAt) || 0)) * INTRO_S * 1000;
@@ -357,7 +357,7 @@ if (logoLink) {
   });
 }
 
-// The hero's Explore and Overview cues call into the navigator and the menu.
+// Explore cues the navigator from the first paint.
 // Wired here with the other hero controls, before the scene is awaited: they
 // appear with the copy, so a press during loading answers at once, and the
 // handoff gives them the live rail as soon as it exists (hero-cues.js).
@@ -395,7 +395,7 @@ try {
 }
 
 if (sceneApi && !skipIntro && heroMode.current() === 'mobile') {
-  // The scene's own growth clock also drives the copy. Register before the
+  // The scene's own growth clock drives the camera. Register before the
   // journey director so navigation can relinquish this writer synchronously.
   let releaseTilt;
   const followGrowth = () => {

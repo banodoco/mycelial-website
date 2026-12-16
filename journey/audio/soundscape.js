@@ -31,15 +31,15 @@ export function windEnvelope(seconds) {
   return Math.exp(-Math.max(0, seconds - 0.48) / 0.34);
 }
 
-// Read the final mix on a parallel tap. The five strokes cover the kick,
+// Read the final mix on a parallel tap. The seven strokes cover the kick,
 // low strings, voice, upper harmonics and fine grain, from left to right.
 function soundMeter(button) {
   const paths = [...button.querySelectorAll('svg path')];
   const still = paths.map(p => p.getAttribute('d'));
-  const edges = [35, 118, 245, 520, 1300, 6000];
-  const floor = [-60, -66, -68, -74, -92];
-  const travel = [6, 9, 12, 9, 6];
-  const range = [16, 20, 18, 19, 25];
+  const edges = [35, 118, 190, 300, 520, 900, 1800, 6000];
+  const floor = [-60, -66, -67, -68, -74, -80, -92];
+  const travel = [6, 9, 12, 10, 12, 9, 6];
+  const range = [16, 20, 19, 18, 19, 22, 25];
   const levels = new Float32Array(paths.length);
   let connected, analyser, bins, edgesInBins, frame, lastTime;
 
@@ -58,14 +58,14 @@ function soundMeter(button) {
       const delta = target - levels[i];
       levels[i] += delta * (delta > 0 ? attack : release);
       const half = 1 + Math.round(levels[i] * travel[i] * 2) / 4;
-      const d = `M${3 + 4.5 * i} ${12 - half}v${2 * half}`;
+      const d = `M${4 + 4 * i} ${12 - half}v${2 * half}`;
       if (paths[i].getAttribute('d') !== d) paths[i].setAttribute('d', d);
     }
     frame = requestAnimationFrame(draw);
   }
 
   return source => {
-    if (source === connected || paths.length !== 5) return;
+    if (source === connected || paths.length !== travel.length) return;
     if (source) {
       const ctx = source.context;
       analyser = ctx.createAnalyser();
@@ -98,6 +98,15 @@ export function attachSoundscape(button, landingStatus) {
   // leaves this visit silent until the visitor presses the button.
   let enabled = false;
   try { enabled = localStorage.getItem(preference) === 'on'; } catch {}
+  // Only count an invitation the visitor actually saw on a large screen.
+  const invitationKey = 'mycelial.listen';
+  let invited = false;
+  try { invited = sessionStorage.getItem(invitationKey) === 'shown'; } catch {}
+  if (!invited && !enabled) button.classList.add('invite');
+  button.addEventListener('animationstart', event => {
+    if (event.animationName !== 'sound-invitation') return;
+    try { sessionStorage.setItem(invitationKey, 'shown'); } catch {}
+  });
   let ctx, score, timer, pauseTimer, previous, pending, mix;
   let explicitPlay = false, usingPlayback = false;
   let sampledAt = -1;
@@ -218,6 +227,7 @@ export function attachSoundscape(button, landingStatus) {
   }
 
   button.addEventListener('click', () => {
+    button.classList.remove('invite');
     enabled = !audible();
     explicitPlay = enabled;
     try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}
