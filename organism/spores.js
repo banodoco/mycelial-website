@@ -387,9 +387,12 @@ export function createSpores(ctx) {
       new THREE.BufferAttribute(sporeFade, 1).setUsage(THREE.DynamicDrawUsage));
     // Lifetime belongs to the particle, independently of chapter emphasis,
     // plume dimming, and the opening-spore field's one-time dismissal.
-    sporePts.material.vertexShader = sporePts.material.vertexShader
-      .replace('attribute float psize;', 'attribute float psize;\nattribute float aSporeFade;')
-      .replace('vColor = color;', 'vColor = color * aSporeFade;');
+    // Drift updates this same inverse every frame, so the light follows the
+    // swaying cap without another pass over the particles.
+    const material = sporePts.material;
+    material.defines.SPORE_PLUME = 1;
+    material.uniforms.uCapInverse = { value: capInverse };
+    material.uniforms.uCapShape = { value: new THREE.Vector3(ctx.CAP_R, ctx.CAP_Y, ctx.CAP_H) };
     scene.add(sporePts);
   }
 

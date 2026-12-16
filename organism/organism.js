@@ -11,7 +11,7 @@ import { createHighlights, registerTrackers } from './furniture.js';
 import { createRandomGeometryHelpers } from './random.js';
 import { createAnimationLifecycle } from './animation.js';
 import { createAdaptiveResolution } from './performance.js';
-import { DRAW_GLSL, PULSE_GLSL } from './shaders.js';
+import { DRAW_GLSL, PULSE_GLSL, SPORE_WAVE_GLSL } from './shaders.js';
 import { createRendererSetup, createViewportSync } from './renderer.js';
 import { NOTAA, TAA_CLASSIC, NOFADE, DBG, PIN_PR, CAPTURE } from '../flags.js';
 import { createRestCadence } from './rest-cadence.js';
@@ -768,11 +768,18 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       varying float vBlur;
       uniform float time;
       uniform vec3 uGroundAdosDelta;
-      ${DRAW_GLSL}
+      #ifdef SPORE_PLUME
+        ${SPORE_WAVE_GLSL}
+      #else
+        ${DRAW_GLSL}
+      #endif
       ${PULSE_GLSL}
       void main() {
         vec3 placed = position + uGroundAdosDelta * aGroundAdosW;
         vColor = color;
+        #ifdef SPORE_PLUME
+          vColor *= aSporeFade;
+        #endif
         vDraw = drawAt(placed);
         vTw = 0.85 + 0.15 * sin(time * 1.4 + pseed * 7.0);
         // energy pulses travel outward along the network from the mushroom
@@ -1031,6 +1038,8 @@ function capUnderPt(u, a) { // gill skirt underside — shallow, so the cap keep
 // form-language consts for the extracted spore system (see the ctx note)
 ctx.LEAN_DIR = LEAN_DIR;
 ctx.CAP_Y = CAP_Y;
+ctx.CAP_R = CAP_R;
+ctx.CAP_H = CAP_H;
 
 const mushroom = new THREE.Group();
 scene.add(mushroom);

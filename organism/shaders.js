@@ -17,6 +17,49 @@ export const DRAW_GLSL = `
       }
 `;
 
+// Only the main mushroom's drifting shed uses this draw function. The
+// opening current and the spores that land before growth have their own clock.
+export const SPORE_WAVE_GLSL = `
+      uniform float uProg;
+      uniform vec2 uWin;
+      uniform mat4 uCapInverse;
+      uniform vec3 uCapShape; // radius, rim height, dome height
+      attribute float aSporeFade;
+      varying float vDraw;
+      float drawAt(vec3 p) {
+        if (uProg <= uWin.x) return 0.0;
+        if (uProg >= uWin.y) return 1.0;
+        float progress = (uProg - uWin.x) / (uWin.y - uWin.x);
+
+        // Distance from the cap's broad surface, including the underside.
+        // Approximate the dome and gill plane in the moving cap frame.
+        vec3 local = (uCapInverse * (modelMatrix * vec4(p, 1.0))).xyz;
+        float r = length(local.xz);
+        float h = local.y - uCapShape.y;
+        float u = min(1.0, r / uCapShape.x);
+        float dome = uCapShape.z * (1.0 - u * u);
+        float gap = length(vec2(max(0.0, r - uCapShape.x), h - clamp(h, 0.0, dome)));
+
+        // Soft pockets of light stretch along the breeze. Neighbours lead
+        // or lag together, with a much smaller phase offset per spore.
+        float across = h - 0.62 * local.x;
+        float eddy = 0.55 * sin(3.1 * across + 1.4 * local.z + 0.8 * r)
+                   + 0.30 * sin(4.7 * local.z - 1.9 * h + local.x)
+                   + 0.15 * sin(7.3 * across - 3.2 * local.z);
+        float front = pow(min(gap / 5.0, 1.0), 0.68);
+        float phase = pseed / 6.2831853;
+        float arrival = clamp(0.74 * front + 0.105 * eddy + 0.045 * phase, 0.0, 0.78);
+
+        // A warm leading edge, then a slower return to normal intensity.
+        // Even the last cluster settles inside the original growth window.
+        float age = progress - arrival;
+        float rise = mix(0.06, 0.115, phase);
+        float light = smoothstep(0.0, rise, age);
+        float crest = 1.0 - smoothstep(rise, 0.22, age);
+        return light * (1.0 + (0.8 + 0.25 * eddy) * crest);
+      }
+`;
+
 export const PULSE_GLSL = `
       uniform vec3 uPulseC;
       uniform float uPulseT;
