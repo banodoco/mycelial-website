@@ -31,6 +31,21 @@ export function windEnvelope(seconds) {
   return Math.exp(-Math.max(0, seconds - 0.48) / 0.34);
 }
 
+// Two bars of the site's score rendered offline at playbackGain (seed 8723,
+// beats 5–12). Each group is one sample of the seven bands, scaled to 0–9.
+// The muted meter can follow the music without starting an AudioContext.
+const previewBands = `
+  1454040 1351342 9640022 0140333 0352342 1062023 1462443 1052334
+  6275334 3254024 2774024 2135234 2235133 2235334 2336434 2226235
+  1347046 1237343 8554215 3105025 0015225 0015333 2754345 1344433
+  7353434 2045323 0656334 1256333 1367545 1367444 1868444 1357434
+  1546534 1026134 9534323 5125322 1326233 1026332 1436132 1015232
+  7454430 3123010 1823220 1104430 1304430 1314430 6422110 0003321
+  0116640 1115631 9531412 1202523 0002533 1013532 2755743 1224743
+  1024623 1024622 1644632 1114643 1103642 1003742 1103740 1103730
+`.trim().split(/\s+/);
+const sampleMs = 60000 / 94 / 8; // Eight samples per beat at the score's tempo.
+
 // Read the final mix on a parallel tap. The seven strokes cover the kick,
 // low strings, voice, upper harmonics and fine grain, from left to right.
 function soundMeter(button) {
@@ -41,10 +56,18 @@ function soundMeter(button) {
   const travel = [6, 9, 12, 10, 12, 9, 6];
   const range = [16, 20, 19, 18, 19, 22, 25];
   const levels = new Float32Array(paths.length);
-  let connected, analyser, bins, edgesInBins, frame, lastTime;
+  let connected = null, frame = null;
+  let analyser, bins, edgesInBins, lastTime;
+
+  function liveLevel(i) {
+    let db = floor[i];
+    for (let j = edgesInBins[i]; j < edgesInBins[i + 1]; j++) db = Math.max(db, bins[j]);
+    return Math.min(1, (db - floor[i]) / range[i]);
+  }
 
   function draw(time) {
-    analyser.getFloatFrequencyData(bins);
+    analyser?.getFloatFrequencyData(bins);
+    const sample = previewBands[Math.floor(time / sampleMs) % previewBands.length];
     // Ease into each hit and let go more slowly. Cap the elapsed time
     // so one long frame cannot snap a bar across its full range.
     const dt = Math.min(40, Math.max(0, time - lastTime));
@@ -52,9 +75,7 @@ function soundMeter(button) {
     const release = 1 - Math.exp(-dt / 190);
     lastTime = time;
     for (let i = 0; i < paths.length; i++) {
-      let db = floor[i];
-      for (let j = edgesInBins[i]; j < edgesInBins[i + 1]; j++) db = Math.max(db, bins[j]);
-      const target = Math.min(1, (db - floor[i]) / range[i]);
+      const target = analyser ? liveLevel(i) : Number(sample[i]) / 9;
       const delta = target - levels[i];
       levels[i] += delta * (delta > 0 ? attack : release);
       const half = 1 + Math.round(levels[i] * travel[i] * 2) / 4;
@@ -64,8 +85,19 @@ function soundMeter(button) {
     frame = requestAnimationFrame(draw);
   }
 
-  return source => {
-    if (source === connected || paths.length !== travel.length) return;
+  return (source, animate) => {
+    if (!animate) source = null;
+    if (paths.length !== travel.length || (source === connected && animate === (frame !== null))) return;
+    if (connected) connected.disconnect(analyser);
+    connected = source;
+    analyser = null;
+    if (!animate) {
+      cancelAnimationFrame(frame);
+      frame = null;
+      levels.fill(0);
+      paths.forEach((p, i) => p.setAttribute('d', still[i]));
+      return;
+    }
     if (source) {
       const ctx = source.context;
       analyser = ctx.createAnalyser();
@@ -73,17 +105,12 @@ function soundMeter(button) {
       analyser.smoothingTimeConstant = 0;
       bins = new Float32Array(analyser.frequencyBinCount);
       edgesInBins = edges.map(hz => Math.min(bins.length, Math.ceil(hz * analyser.fftSize / ctx.sampleRate)));
-      connected = source;
       connected.connect(analyser);
+    }
+    // Keep the same animation and bar heights across a mute or unmute.
+    if (frame === null) {
       lastTime = performance.now();
       frame = requestAnimationFrame(draw);
-    } else if (analyser) {
-      cancelAnimationFrame(frame);
-      connected.disconnect(analyser);
-      connected = null;
-      analyser = null;
-      levels.fill(0);
-      paths.forEach((p, i) => p.setAttribute('d', still[i]));
     }
   };
 }
@@ -120,7 +147,7 @@ export function attachSoundscape(button, landingStatus) {
     button.dataset.action = playing ? 'Mute sound' : enabled ? 'Play sound' : 'Enable sound';
     button.classList.toggle('waiting', enabled && !playing);
     button.classList.toggle('playing', playing);
-    meter(playing && !reduced.matches ? score.output : null);
+    meter(playing ? score.output : null, !reduced.matches && !document.hidden && !button.hidden);
   }
 
   // On iOS, Web Audio in the default session can run silently with the
@@ -141,7 +168,6 @@ export function attachSoundscape(button, landingStatus) {
 
   function pause() {
     playbackSession(false);
-    meter(null);
     clearInterval(timer);
     timer = null;
     clearTimeout(pauseTimer);
@@ -157,6 +183,7 @@ export function attachSoundscape(button, landingStatus) {
 
   function failed() {
     playbackSession(false);
+    meter(null, false);
     enabled = false;
     clearInterval(timer);
     releaseInput(button);
@@ -239,9 +266,10 @@ export function attachSoundscape(button, landingStatus) {
     document.addEventListener(type, gesture, true);
   for (const type of ['pointerover', 'focusin', 'click'])
     document.addEventListener(type, cue, true);
-  const restore = () => start();
-  document.addEventListener('visibilitychange', () => document.hidden ? pause() : restore());
-  window.addEventListener('pagehide', pause);
+  const hide = () => { meter(null, false); pause(); };
+  const restore = () => enabled ? start() : paint();
+  document.addEventListener('visibilitychange', () => document.hidden ? hide() : restore());
+  window.addEventListener('pagehide', hide);
   window.addEventListener('pageshow', restore);
   // The intro and journey capture touchmove and can cancel the native click.
   // Leave contacts that start on this button with the browser.

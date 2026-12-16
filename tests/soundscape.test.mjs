@@ -249,10 +249,10 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   });
   const mutedInk = await ink();
   const checkMotion = async () => {
-    const height = await bar.evaluate(el => el.getBoundingClientRect().height);
-    await page.waitForFunction(([el, h]) => Math.abs(el.getBoundingClientRect().height - h) > 1,
-      [await bar.elementHandle(), height], { timeout: 3500 });
-    assert.deepEqual(await ink(), mutedInk, 'the muted ripple keeps a steady stroke colour');
+    const shape = await bar.getAttribute('d');
+    await page.waitForFunction(([el, d]) => el.getAttribute('d') !== d,
+      [await bar.elementHandle(), shape], { timeout: 3500 });
+    assert.deepEqual(await ink(), mutedInk, 'the muted meter keeps a steady stroke colour');
   };
   assert.ok(await slash.isVisible(), 'muted from first paint');
   assert.equal(await sound.evaluate(el => getComputedStyle(el).webkitTapHighlightColor), 'rgba(0, 0, 0, 0)');
@@ -549,7 +549,7 @@ test('the bass holds its pitch as the voice opens and closes over eight bars', a
   }
 });
 
-test('the live meter follows the output and releases the bars on mute or reduced motion', async t => {
+test('one meter follows the live mix or silent score preview and respects reduced motion', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -612,8 +612,13 @@ test('the live meter follows the output and releases the bars on mute or reduced
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => heights()[0] >= 4.5);
   await button.click();
-  assert.equal(await page.evaluate(() => heights().join() === still), true);
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await page.waitForFunction(() => output.context.state === 'suspended');
+  const muted = await page.evaluate(() => heights().join());
+  await page.waitForFunction(previous => heights().join() !== previous, muted, { timeout: 2500 });
+  assert.ok(await page.evaluate(() => heights().every(h => h >= 2 && h <= 14)));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => heights().join() === still);
 });
 
 test('light cues lead the labels once and skip placements, muted frames and completed routes', async t => {

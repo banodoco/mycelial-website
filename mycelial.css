@@ -1357,29 +1357,11 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 .sound-toggle.playing::before { content: 'Mute'; }
 .sound-toggle.waiting::before, .sound-toggle:focus-visible::before { opacity: 1; }
 .sound-toggle.waiting::before { pointer-events: auto; }
-/* Keep the gold stroke steady. A quiet travelling wave under the slash
-   gives way to the live audio meter when playback starts. */
 .sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .sound-toggle[aria-pressed="false"] path {
-    transform-origin: center;
-    animation: muted-wave 2.8s ease-in-out infinite;
-  }
-  .sound-toggle[aria-pressed="false"] path:nth-child(1) { animation-delay: -1.08s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(2) { animation-delay: -.90s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(3) { animation-delay: -.72s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(4) { animation-delay: -.54s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(5) { animation-delay: -.36s; }
-  .sound-toggle[aria-pressed="false"] path:nth-child(6) { animation-delay: -.18s; }
   body.scene-intro-live .sound-toggle.invite::before {
     animation: sound-invitation 3.6s ease 1.95s;
   }
-}
-@keyframes muted-wave {
-  0%, 100% { transform: scaleY(.78); }
-  26% { transform: scaleY(1.18); }
-  54% { transform: scaleY(.68); }
-  78% { transform: scaleY(1.04); }
 }
 @keyframes sound-invitation {
   0%, 100% { opacity: 0; }
