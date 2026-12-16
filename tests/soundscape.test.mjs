@@ -240,6 +240,9 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   await page.evaluate(() => window.sceneApi.setRenderEnabled(false));
   const sound = page.locator('.sound-toggle');
   assert.equal(await sound.getAttribute('data-action'), 'Enable sound');
+  const wave = sound.locator('svg');
+  const slash = wave.locator('.mute-slash');
+  assert.ok(await slash.isVisible(), 'muted from first paint');
   const box = await sound.boundingBox();
   const menu = await page.locator('.j-rail-menu').boundingBox();
   const logo = await page.locator('.ui .logo').boundingBox();
@@ -260,24 +263,20 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   await sound.tap();
   await page.waitForSelector('.sound-toggle.playing');
   assert.equal(await page.evaluate(() => window.journey.chapter), 'mission');
-  const wave = sound.locator('svg');
   const bar = wave.locator('path').nth(2);
-  const slash = wave.locator('.mute-slash');
   const brightness = () => bar.evaluate(el => Number(getComputedStyle(el).opacity));
   assert.equal(await slash.isVisible(), false);
   const playing = await brightness();
   await sound.tap();
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
   assert.equal(await wave.locator('path').count(), 7);
-  assert.equal(await slash.count(), 0);
+  assert.ok(await slash.isVisible(), 'mute mark returns when playback stops');
   const muted = await brightness();
   assert.ok(muted > 0 && muted < playing, 'the seven bars stay visible and dim on mute');
-  const height = await bar.evaluate(el => el.getBoundingClientRect().height);
-  await page.waitForFunction(([el, h]) => Math.abs(el.getBoundingClientRect().height - h) > 1,
-    [await bar.elementHandle(), height], { timeout: 7500 });
+  assert.equal(await bar.evaluate(el => getComputedStyle(el).transform), 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await bar.evaluate(el => el.getAnimations().length), 0);
-  assert.equal(await slash.count(), 0);
+  assert.ok(await slash.isVisible(), 'muted state is independent of motion');
 });
 
 test('only explicit play requests the media session and releases it on mute or page hide', async t => {

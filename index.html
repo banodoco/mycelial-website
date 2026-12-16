@@ -163,6 +163,10 @@
     <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
       <path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 9v6"/>
       <path d="M20 5v14"/><path d="M24 8v8"/><path d="M28 10v4"/>
+      <g class="mute-slash">
+        <line x1="6" y1="22" x2="26" y2="2" stroke="#100b06" stroke-width="5"/>
+        <line x1="6" y1="22" x2="26" y2="2" stroke-width="2"/>
+      </g>
     </svg>
   </button>
   <!-- Crawler/no-JS door: agents that never run the module graph get the
@@ -326,17 +330,18 @@
       let remeasureLift = () => {};
       if (!skipLift) {
         body.classList.add('hero-growth-lift');
-        // Centre once in the space available with the phone's bars shown.
-        // After reveal, toolbar events must not move the copy independently
-        // of mushroom growth. A new width or orientation needs a new pose.
+        // Keep the smallest reliable opening height. A tab can report the
+        // large viewport until after reveal, then settle with both bars up.
+        // Expanding the viewport must never pull the copy back down.
         const vv = window.visualViewport;
         const portrait = matchMedia('(orientation: portrait)');
         const probe = document.createElement('span');
         let lastLift = null;
-        let measuredWidth, measuredPortrait;
+        let measuredWidth, measuredPortrait, measuredHeight;
         const measureLift = () => {
           const width = document.documentElement.clientWidth;
-          if (released && width === measuredWidth && portrait.matches === measuredPortrait) return;
+          const samePose = released && width === measuredWidth && portrait.matches === measuredPortrait;
+          if (samePose && (width > 600 || !body.classList.contains('scene-preparing'))) return;
           measuredWidth = width;
           measuredPortrait = portrait.matches;
           if (width > 600) {
@@ -364,15 +369,19 @@
           const railInset = parseFloat(style.paddingBottom);
           const largeHeight = parseFloat(style.maxHeight);
           probe.remove();
-          // If the browser exposes no separate small viewport and returns
-          // the whole display, the visual viewport still bounds the page.
-          const hasSmallViewport = Number.isFinite(largeHeight)
-            && (boxHeight < largeHeight || boxHeight < screen.height);
-          // Share the same lower bound with the camera during the descent.
-          if (portrait.matches && hasSmallViewport) body.dataset.heroSmallHeight = boxHeight;
+          // A status bar alone can make 100svh shorter than screen.height.
+          // Only a distinct svh/lvh pair proves the browser measured its
+          // bars. Otherwise use the visible bounds, discounting the brief
+          // sub-two-thirds screen reading iOS can send while opening a tab.
+          const visual = vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0 ? vv.height : boxHeight;
+          const shortRead = visual < screen.height * 2 / 3 && boxHeight < screen.height;
+          const visibleHeight = Math.min(boxHeight, window.innerHeight || boxHeight,
+            boxHeight < largeHeight || shortRead ? boxHeight : visual);
+          if (samePose && visibleHeight >= measuredHeight) return;
+          measuredHeight = visibleHeight;
+          // Share this bound with the camera during the descent.
+          if (portrait.matches) body.dataset.heroSmallHeight = visibleHeight;
           else delete body.dataset.heroSmallHeight;
-          const visibleHeight = !hasSmallViewport && vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0
-            ? Math.min(boxHeight, vv.height) : boxHeight;
           const railTop = visibleHeight - railInset;
           const uiTop = hero.offsetParent?.getBoundingClientRect().top || 0;
           const normalTop = hero.offsetTop + parseFloat(heroStyle.paddingTop);

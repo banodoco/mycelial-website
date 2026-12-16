@@ -71,15 +71,18 @@ try {
 
   // Isolate the first frame from the later camera move. Test both a
   // temporary short visual viewport and a fixed box taller than innerHeight.
-  for (const [fixed, visual] of [[682, 480], [852, 682]]) {
+  // A status bar can make the fixed box a little shorter than the screen
+  // even when that box still includes both browser toolbars.
+  for (const [fixed, visual, inner = 682] of [[682, 480], [852, 682], [836, 682, 836], [836, 836, 836]]) {
     const phone = await browser.newPage({ viewport: { width: 393, height: fixed },
       screen: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
-    await phone.addInitScript(height => {
-      Object.defineProperty(window, 'innerHeight', { get: () => 682 });
+    await phone.addInitScript(([height, layout]) => {
+      window.__fakeInner = layout;
+      Object.defineProperty(window, 'innerHeight', { get: () => window.__fakeInner });
       window.__fakeVisible = height;
       Object.defineProperty(VisualViewport.prototype, 'height',
         { get: () => window.__fakeVisible });
-    }, visual);
+    }, [visual, inner]);
     await phone.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
     await phone.goto(URL);
     await phone.waitForSelector('body.hero-entry-ready');
@@ -99,18 +102,23 @@ try {
     const first = await opening();
     console.log({ fixed, visual, first });
     assert.ok(Math.abs(first.gapAbove - first.gapBelow) < 3, 'opening copy centred between logo and rail');
-    assert.equal(first.stage, 682);
-    assert.equal(first.spores, 682);
-    assert.ok(Math.abs(first.target - 584.75) < 1, 'opening camera aims just above Equip');
+    const lateToolbar = visual === 836;
+    assert.equal(first.stage, lateToolbar ? 836 : 682);
+    assert.equal(first.spores, first.stage);
     await phone.evaluate(() => {
+      window.__fakeInner = 682;
       window.__fakeVisible = 682;
       visualViewport.dispatchEvent(new Event('resize'));
     });
     await phone.setViewportSize({ width: 393, height: 682 });
     await phone.waitForFunction(() => window.__visibleViewport.get().layoutHeight === 682);
     const settled = await opening();
-    assert.ok(Math.abs(settled.title - first.title) < 2, 'opening stays put as browser settles');
-    assert.equal(settled.target, first.target);
+    assert.ok(Math.abs(settled.gapAbove - settled.gapBelow) < 3, 'copy centred after toolbar settlement');
+    assert.ok(Math.abs(settled.target - 584.75) < 1, 'opening camera aims just above Equip');
+    if (!lateToolbar) {
+      assert.ok(Math.abs(settled.title - first.title) < 2, 'opening stays put as browser settles');
+      assert.equal(settled.target, first.target);
+    }
     await phone.close();
   }
   console.log('hero lift settle: ok');

@@ -1357,11 +1357,12 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 .sound-toggle.playing::before { content: 'Mute'; }
 .sound-toggle.waiting::before, .sound-toggle:focus-visible::before { opacity: 1; }
 .sound-toggle.waiting::before { pointer-events: auto; }
-.sound-toggle[aria-pressed="false"] path { opacity: .9; }
+/* The slash cuts through a still waveform. Only audible sound moves the bars. */
+.sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
+.sound-toggle[aria-pressed="false"] path { opacity: .75; }
 @media (prefers-reduced-motion: no-preference) {
   .sound-toggle[aria-pressed="false"] path {
-    transform-origin: center;
-    animation: muted-wave 6s ease-in-out infinite;
+    animation: muted-glint 6s ease-in-out infinite;
   }
   .sound-toggle[aria-pressed="false"] path:nth-child(2) { animation-delay: .08s; }
   .sound-toggle[aria-pressed="false"] path:nth-child(3) { animation-delay: .16s; }
@@ -1373,10 +1374,9 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     animation: sound-invitation 3.6s ease 1.95s;
   }
 }
-@keyframes muted-wave {
-  0%, 17%, 100% { transform: scaleY(1); }
-  7% { transform: scaleY(1.35); }
-  12% { transform: scaleY(.85); }
+@keyframes muted-glint {
+  0%, 22%, 100% { opacity: .75; }
+  11% { opacity: .98; }
 }
 @keyframes sound-invitation {
   0%, 100% { opacity: 0; }
