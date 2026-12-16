@@ -220,14 +220,10 @@ function viewFor(mode) {
     v.camY += lowerBy;
     v.targetY = 3.09 + 1.2 * t + lowerBy;
     v.camZ = 11.5 + 1.3 * t;
-    // Mobile optical rebalance (owner, 2026-11-25): the completed cap was
-    // too close to Explore / Overview, with much more air below the stalk.
-    // The supplied phone screenshot calls for about 17 CSS px downward
-    // relative to the previous -13px lift. Keep the aspect-dependent pose,
-    // horizontal Equip alignment and independently solved growth landing.
-    // Follow-up visual review: keep the opening copy where it is, but
-    // lower the fully grown specimen by another ten CSS pixels.
-    const restPitchDownPx = 14;
+    // Keep the cap and stalk midway between Explore and the chapter icons.
+    // Tall phones need the full downward offset. Ease it out as toolbars
+    // shorten the frame, leaving the spore landing to growthView below.
+    const restPitchDownPx = 14 * (1 - t);
     v.targetY += restPitchDownPx * 2 * v.camZ * Math.tan(v.fov * Math.PI / 360) / frameH;
   }
   /* ONE LANDSCAPE HERO BALANCE FIELD. Physical screen inches are not a web
