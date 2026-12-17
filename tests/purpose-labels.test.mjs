@@ -45,3 +45,34 @@ test('both desktop labels fade when the open tree returns to Purpose', async t =
   assert.deepEqual(samples.landed, samples.mid, 'retiring the ticket preserves the fade');
   assert.deepEqual(samples.end, [1, 1]);
 });
+
+test('top-row labels keep their camera-paced fade during a Purpose arrival', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  for (const path of ['journey/site.css', 'mycelial.css']) await page.addStyleTag({ path });
+  const samples = await page.evaluate(() => {
+    const rail = document.createElement('nav');
+    rail.dataset.layout = 'chapter';
+    rail.className = 'j-rail on j-rail-purpose-visible j-rail-purpose-travelling j-rail-purpose-arriving j-rail-purpose-labels-leaving';
+    rail.style.setProperty('--purpose-label-fade', '0.5');
+    rail.innerHTML = `<ul class="j-rail-list">
+      <li class="j-rail-slot j-rail-major"><a class="j-rail-item"><span class="j-rail-name">Inspire</span></a></li>
+      <li class="j-rail-slot j-rail-minor"><a class="j-rail-item"><span class="j-rail-name">Purpose</span></a></li>
+    </ul>`;
+    document.body.append(rail);
+    const [major, minor] = rail.querySelectorAll('.j-rail-name');
+    const opacity = () => [Number(getComputedStyle(major).opacity), Number(getComputedStyle(minor).opacity)];
+    const leaving = opacity();
+    rail.classList.remove('j-rail-purpose-labels-leaving');
+    rail.classList.add('j-rail-purpose-labels-above');
+    opacity();
+    for (const label of [major, minor]) for (const fade of label.getAnimations()) fade.finish();
+    const above = opacity();
+    return { leaving, above };
+  });
+  assert.deepEqual(samples.leaving, [0.36, 0.24],
+    'arrival fades from each label\'s resting opacity instead of snapping to zero');
+  assert.deepEqual(samples.above, [0, 0],
+    'the arrival hover guard still silences the above-seat labels');
+});

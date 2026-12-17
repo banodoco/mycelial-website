@@ -575,8 +575,8 @@ assert.match(css,
 assert.doesNotMatch(handoffCss, /background: radial-gradient|backdrop-filter/,
   'the subtree pocket cannot regress into a visible DOM scrim');
 assert.match(css,
-  /\.j-rail\.j-rail-purpose-labels-leaving \.j-rail-list > \.j-rail-slot[\s\S]*?opacity: var\(--purpose-label-fade, 0\) !important;[\s\S]*?\.j-rail:is\(\.j-rail-purpose-labels-above, \.j-rail-purpose-labels-gathering\)[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 5 \* var\(--ui-unit, 1px\)\);[\s\S]*?opacity: 0;/,
-  'Purpose fades below-mark labels before seating their hover answer above each mark');
+  /\.j-rail\.j-rail-purpose-labels-leaving \.j-rail-list > \.j-rail-slot[\s\S]*?opacity: calc\(var\(--purpose-label-rest, 1\) \* var\(--purpose-label-fade, 0\)\) !important;[\s\S]*?\.j-rail:is\(\.j-rail-purpose-labels-above, \.j-rail-purpose-labels-gathering\)[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 5 \* var\(--ui-unit, 1px\)\);[\s\S]*?opacity: 0;/,
+  'Purpose fades below-mark labels from their resting opacity before seating their hover answer above each mark');
 assert.match(css,
   /\.j-rail\.j-rail-purpose-labels-above \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item:is\(:hover, :focus-visible\) > \.j-rail-name[\s\S]*?opacity: 1;/,
   'top-row labels reveal individually for pointer and keyboard focus');
@@ -584,8 +584,11 @@ assert.match(railSource,
   /j-rail-purpose-arriving'[\s\S]*?!!ticket && selectedChapterId === 'final'/,
   'only an explicit in-flight Purpose arrival raises the transient label guard');
 assert.match(css,
-  /\.j-rail\.j-rail-purpose-arriving \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item > :is\(\.j-rail-name, \.j-rail-soon-note\)[\s\S]*?opacity: 0 !important;[\s\S]*?transition: none;/,
+  /\.j-rail\.j-rail-purpose-arriving\.j-rail-purpose-labels-above\s+\.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item > :is\(\.j-rail-name, \.j-rail-soon-note\)[\s\S]*?opacity: 0 !important;/,
   'moving marks cannot turn an incidental pointer crossing into a Purpose hover label');
+assert.doesNotMatch(css,
+  /\.j-rail\.j-rail-purpose-arriving\s+\.j-rail-list/,
+  'the arrival hover guard does not collapse the camera-paced leaving fade');
 assert.match(css,
   /\.j-rail\.j-rail-wrap-progress \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item > :is\(\.j-rail-name, \.j-rail-soon-note\)[\s\S]*?opacity: 0 !important;/,
   'a cyclic bookend lap suppresses every intermediate top-row label seat');
