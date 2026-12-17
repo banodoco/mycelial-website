@@ -267,7 +267,7 @@ if (skipIntro) {
 // ?introat=P freezes the page half of the choreography at progress P (0..1);
 // the scene half freezes itself off the same param (see introStateAt)
 const introAt = INTROAT;
-const INTRO_S = heroSpores.mode === 'macro' ? 3.85 : 3.35; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
+const INTRO_S = heroSpores.mode === 'macro' ? 5.775 : 5.025; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
 if (introAt !== null) {
   addEventListener('load', () => {
     const ms = Math.min(1, Math.max(0, parseFloat(introAt) || 0)) * INTRO_S * 1000;
