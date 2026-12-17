@@ -4933,6 +4933,7 @@ body.j-manifesto-open .j-manifesto {
   letter-spacing: 0.02em !important;
   text-transform: none;
   text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9);
+  --purpose-label-rest: 0;
   opacity: 0;
   white-space: nowrap;
   transition: opacity 0.45s ease, color 0.35s ease;
@@ -4941,30 +4942,34 @@ body.j-manifesto-open .j-manifesto {
 /* Core labels are always visible; active or pointed-at lifts one to full.
    Bookend labels stay silent in the hero, where their ring and symbol carry
    the click affordance, then appear in persistent navigation. */
-.j-rail .j-rail-slot.j-rail-major .j-rail-name { opacity: 0.72; }
+.j-rail .j-rail-slot.j-rail-major .j-rail-name { --purpose-label-rest: 0.72; opacity: 0.72; }
 .j-rail .j-rail-slot.j-rail-minor .j-rail-name {
   font-size: 0.66rem !important;
   letter-spacing: 0.015em !important;
 }
 .j-rail .j-rail-slot.active .j-rail-name { color: var(--gold-bright); }
 .j-rail .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-.j-rail .j-rail-slot.at .j-rail-item .j-rail-name,
-.j-rail .j-rail-slot.j-rail-major.active .j-rail-name {
+.j-rail .j-rail-slot.at .j-rail-item .j-rail-name {
+  --purpose-label-rest: 1;
   opacity: 1;
 }
-.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor .j-rail-name { opacity: 0.48; }
+.j-rail .j-rail-slot.j-rail-major.active .j-rail-name { opacity: 1; }
+.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor .j-rail-name { --purpose-label-rest: 0.48; opacity: 0.48; }
 .j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor.active .j-rail-name { opacity: 0.85; }
 .j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor
   .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
 .j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor.at .j-rail-item .j-rail-name {
+  --purpose-label-rest: 1;
   opacity: 1;
 }
 .j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor .j-rail-name {
+  --purpose-label-rest: 0;
   opacity: 0;
 }
 .j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor
   .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
 .j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor.at .j-rail-item .j-rail-name {
+  --purpose-label-rest: 1;
   opacity: 1;
 }
 /* Purpose's children use the same editorial label specimen as Inspire, even
@@ -5032,6 +5037,7 @@ body.j-manifesto-open .j-manifesto {
   line-height: 1;
   letter-spacing: 0.02em;
   text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9);
+  --purpose-label-rest: 0;
   opacity: 0;
   white-space: nowrap;
   transition: opacity 0.45s ease;
@@ -5040,6 +5046,7 @@ body.j-manifesto-open .j-manifesto {
 .j-rail .j-rail-slot .j-rail-soon-item:is(:hover, :focus-visible) .j-rail-soon-note,
 .j-rail .j-rail-slot.at .j-rail-soon-item .j-rail-soon-note,
 .j-rail .j-rail-slot.j-rail-note .j-rail-soon-item .j-rail-soon-note {
+  --purpose-label-rest: 1;
   opacity: 1;
 }
 .j-rail .j-rail-slot .j-rail-soon-item:is(:hover, :focus-visible) .j-rail-name,
@@ -5058,9 +5065,9 @@ body.j-manifesto-open .j-manifesto {
   > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
   top: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px));
   bottom: auto;
-  opacity: var(--purpose-label-fade, 0) !important;
+  opacity: calc(var(--purpose-label-rest, 1) * var(--purpose-label-fade, 0)) !important;
   transform: translateX(-50%);
-  transition: opacity 0.40s ease, color 0.30s ease;
+  transition: opacity 0.14s ease, color 0.30s ease;
 }
 .j-rail:is(.j-rail-purpose-labels-above, .j-rail-purpose-labels-gathering)
   .j-rail-list > .j-rail-slot > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
@@ -5097,13 +5104,14 @@ body.j-manifesto-open .j-manifesto {
 }
 
 /* A direct Inspire/Connect -> Purpose flight can carry a stationary pointer
-   across a moving mark. That crossing is not an intentional hover: keep the
-   top-row labels quiet until the camera ticket retires. Child subtree labels
-   are outside this direct-child selector. */
-.j-rail.j-rail-purpose-arriving .j-rail-list > .j-rail-slot
-  > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
+   across a moving mark. Once the labels have faded out and move to their
+   hover-only seat above, suppress that incidental hover until the camera
+   ticket retires. The leaving stage stays governed by --purpose-label-fade
+   so the top-row text fades with the camera instead of snapping out. Child
+   subtree labels are outside this direct-child selector. */
+.j-rail.j-rail-purpose-arriving.j-rail-purpose-labels-above
+  .j-rail-list > .j-rail-slot > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
   opacity: 0 !important;
-  transition: none;
 }
 
 /* A bookend orbit is one route with two endpoints, not a tour of the chapter
