@@ -213,3 +213,52 @@ test('the slow and failed loading messages keep Reload legible and usable', asyn
     await Promise.all([page.waitForEvent('load'), page.locator('#runtime-load-failure button').click()]);
   }
 });
+
+test('Intro lighting travels with the camera and keeps its value on reversal', async t => {
+  const browser = await chromium.launch({ executablePath, args: ['--enable-unsafe-swiftshader'] });
+  t.after(() => browser.close());
+  for (const [width, height] of [[1280, 790], [393, 682]]) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600 });
+    await page.goto(new URL('?nointro=1&nowarm=1&pr=0.32', base).href, { waitUntil: 'commit' });
+    await page.waitForFunction(() => !!window.journey, null, { timeout: 80000 });
+    // Keep the real camera, navigation and DOM running without a GPU draw
+    // for every sample. Measure the fade against motion, not wall time.
+    const result = await page.evaluate(async () => {
+      const { journey, sceneApi } = window;
+      sceneApi.setRenderEnabled(false);
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const go = id => document.querySelector(`.j-rail-list [data-chapter="${id}"] .j-rail-item`).click();
+      const opacity = s => Number(getComputedStyle(document.querySelector(s)).opacity);
+      const light = () => opacity('.spill');
+      async function sample(id) {
+        const points = [];
+        go(id);
+        do {
+          await frame();
+          points.push([sceneApi.camera.position.z, light(), opacity('.scrim')]);
+        } while (journey.transitionSeconds);
+        const middle = (points[0][0] + points.at(-1)[0]) / 2;
+        const closest = points.reduce((a, b) => Math.abs(a[0] - middle) < Math.abs(b[0] - middle) ? a : b);
+        return { midpoint: closest[1], end: points.at(-1)[1], matched: points.every(([, a, b]) => a === b) };
+      }
+      const outward = await sample('inspire');
+      const home = await sample('mission');
+      go('inspire');
+      while (light() > .55 && journey.transitionSeconds) await frame();
+      const before = light();
+      go('mission');
+      const after = light();
+      while (journey.transitionSeconds) await frame();
+      return { outward, home, before, after, end: light() };
+    });
+    for (const flight of [result.outward, result.home]) {
+      assert.ok(flight.matched && flight.midpoint > .15 && flight.midpoint < .85, JSON.stringify(result));
+    }
+    assert.equal(result.outward.end, 0);
+    assert.equal(result.home.end, 1);
+    assert.ok(result.before > .35 && result.before <= .55);
+    assert.equal(result.after, result.before, 'changing direction preserves the painted light');
+    assert.equal(result.end, 1);
+    await page.close();
+  }
+});

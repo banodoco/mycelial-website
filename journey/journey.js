@@ -521,73 +521,14 @@ export function boot(opts = {}) {
   /* ================================================================
      THE HERO FURNITURE — ONE AUTHORITY
      ================================================================
-     The world-tracked callouts and the hero scrim / spill are Mission-pose
-     compositions, so they release as the journey leaves the hero and come
-     back on the way in. Untouched at p = 0.
-
-     ONE CONDITION DECIDES WHETHER THEY ARE THERE (2026-08-12, Hannah: "the
-     hero labels currently flash into view immediately and then disappear,
-     before later appearing again ... there should be a single authoritative
-     condition controlling their visibility"). Before this there were three
-     writers with two different clocks, and they disagreed for the whole
-     length of a jump:
-
-       1. THIS loop, keyed to `p` alone. `p` is journey STATE, and a nav jump
-          snaps state to the destination in one dt = 0 tick (directJumpTo)
-          while the camera takes 0.85-4.00 s to get there. So the furniture
-          was written to full opacity on the CLICK frame. Measured through the
-          logo from each rest, 1440x900: labels reached alpha 1 one frame
-          after the click (t = 146-314 ms, the click itself landing at ~120)
-          against camera landings at 1178, 1300, 1218 and 1538 ms — and at
-          140 ms against 3938 on the scroll wrap, which is 3.8 s of hero
-          furniture riding a camera that is somewhere else entirely.
-          THIS is the writer that made them appear early.
-       2. organism/furniture.js's tracker projection, keyed to the CAMERA:
-          `visibility = z < 1`. Honest, and the only one of the three that
-          was — but with (1) holding the container open it was doing its
-          frustum cull IN FRONT OF THE VISITOR. From the Owned rest the
-          INSPIRE anchor sits behind the camera plane, so the trace shows
-          exactly the sentence Hannah wrote: visible at 155 ms, gone at 167 ms
-          (one frame), back at 461 ms, camera still 700 ms away. THAT is the
-          disappear-and-reappear. It is a cull, not a reveal, and it needs no
-          change: hold the container shut for the flight and the whole flicker
-          happens inside something nobody can see.
-       3. ui.js's `calloutsEl.inert = !(p <= 0.01)`, keyed to `p` — the same
-          fault in the a11y channel, handing three off-screen links to the tab
-          order a second early. It has moved HERE, onto the same scalar, so
-          the picture and the tab order can no longer be timed differently.
-
-     The condition is therefore: PRESENCE x ARRIVAL.
-
-       presence(p)  the shipped composition term, byte-for-byte. It owns the
-                    scrub in both directions, so leaving the hero releases
-                    exactly as before and scrolling back up returns exactly
-                    as before — neither route has a camera that disagrees.
-       arrival      the missing half. 0 while a jump is flying INTO the hero,
-                    easing to 1 from the same lead and with the same C2 ease
-                    as the destination copy (d1ecc23 / COPY_JUMP_LEAD). The
-                    copy now gets a longer, scroll-paced finish of its own;
-                    the furniture keeps its compact post-camera beat. Both
-                    remain parts of the same arrival rather than click-time
-                    effects. 1 at every other moment,
-                    which is why a cold load, a deep link and every ?capture=
-                    still are bit-identical to before: none of them has a
-                    blend in flight, so this term is not in play.
-
-     AND THE LOAD-TIME CSS ENTRANCE? It stays, and it stays subordinate. The
-     1-2-3 instrument power-up in hero.css (`co-on` .. `no-flicker`, --d
-     5.55/6.20/6.85 s) is the PAGE's entrance, not the SECTION's, and the two
-     systems were never really in competition — they multiply. What made them
-     read as independent is that this side had no notion of "the hero has been
-     arrived at", so it asserted presence at moments the entrance had never
-     sanctioned. Giving it that notion is the whole fix. Re-running the
-     power-up on every logo click was considered and rejected: the hero COPY
-     does not re-run its ink wipes on arrival either (ui.js builds no
-     'mission' block by construction), the callouts are that copy's furniture,
-     and a 1.5 s boot sequence every time the home control is pressed would
-     make the mark feel heavy. One authority over whether they are there; the
-     load choreography stays the load's. */
-  const heroFurniture = ['.callouts', '.scrim', '.spill'].map(s => document.querySelector(s)).filter(Boolean);
+     The callouts follow copy visibility, including the gate that keeps
+     them out of the hit tree during camera jumps. The light is continuous
+     across the whole camera move. During a jump the destination is already
+     selected and the route coordinate can be nearly stationary, so neither
+     is a clock for the light. Scroll, wraps and direct placements retain
+     their own presence and arrival rules. */
+  const heroLightLayers = ['.scrim', '.spill'].map(s => document.querySelector(s)).filter(Boolean);
+  let heroLight = 1;
   const calloutsEl = document.querySelector('.callouts');
 
   /* THE TWO TRAVEL TERMS ARE THE TRANSITION CONTROLLER'S (J01). The arrival
@@ -603,7 +544,7 @@ export function boot(opts = {}) {
   const heroPresence = (p) => 1 - smooth01((p - HERO_PRESENCE_START) / HERO_PRESENCE_FADE);
 
   // Ordinary departures publish one scalar for both DOM copy and hero
-  // furniture. Route progress reaches the old fade threshold much earlier
+  // callouts. Route progress reaches the old fade threshold much earlier
   // than the presented camera flight, which made desktop text and spores
   // vanish on separate clocks. Scroll and ceremonial wraps retain their
   // authored position/lap envelopes.
@@ -621,24 +562,19 @@ export function boot(opts = {}) {
   /** The ONE place the hero furniture's visibility reaches the DOM. */
   function paintHeroFurniture(a) {
     heroShown = a;
-    // A departing set leaves the hit tree on the CLICK frame, not at the 0.05
-    // threshold — the fade is for the eye; a callout must not keep arming
-    // region highlights while the lap lifts off through it.
-    const inert = a < 0.05 || transition.heroExiting;
-    for (const f of heroFurniture) {
-      f.style.opacity = a;
-      // Swarm census finding (2026-08-03): opacity-0 elements are still
-      // hit-testable — a cursor parked over the faded 01-INSPIRE callout kept
-      // driving sceneApi.setHighlight('spores') via the hero page's own hover
-      // bindings, flaring the old curtain up to ~2x with a breathing pulse at
-      // exactly the moment it should cede. Faded furniture must leave the hit
-      // tree, not just the eye.
-      f.style.pointerEvents = inert ? 'none' : '';
-    }
-    // ...and the tab order says the same thing, from the same number. It used
-    // to be a second threshold on raw `p` over in ui.js, which is how three
-    // invisible links stayed tabbable through a whole jump.
+    // .spill also owns the full-width shadow below the navigation.
+    // The camera phase is already eased. Capture the starting light once
+    // per flight so reversing direction continues from the painted frame.
+    const flight = transition.railFlight;
+    heroLight = flight?.lightFrom == null ? a
+      : flight.lightFrom + (heroPresence(flight.targetP) - flight.lightFrom) * flight.phase;
+    for (const layer of heroLightLayers) layer.style.opacity = heroLight;
+
     if (calloutsEl) {
+      // Retire hover and keyboard access together when callouts leave.
+      const inert = a < 0.05 || transition.heroExiting;
+      calloutsEl.style.opacity = a;
+      calloutsEl.style.pointerEvents = inert ? 'none' : '';
       const live = !inert;
       if (calloutsEl.inert === live) calloutsEl.inert = !live;
     }
@@ -999,9 +935,9 @@ export function boot(opts = {}) {
      eye actually sees. Re-measured: peak 38.6 u/s / 180 deg/s, opening
      176 u/s^2, motion from 0.18 s — inside the family on every axis.
 
-     Return flights retain a small pace floor so the hero furniture has time
+     Return flights retain a small pace floor so the hero callouts have time
      to return across the route's stationary end. Departures no longer need
-     that floor: ordinaryDepartureOpacity already fades the furniture on the
+     that floor: ordinaryDepartureOpacity already fades the callouts on the
      flight's clock. Charging time for a stationary stretch here made Inspire
      wait before moving even though the flight had started immediately. */
   const ROUTE_PACE_FLOOR = 0.15;
@@ -1197,7 +1133,7 @@ export function boot(opts = {}) {
     try {
       transition.beginFlight({
         railWrap: wrapTicket,
-        railFlight: wrap ? null : { fromP: railFromP, targetP, phase: 0 },
+        railFlight: wrap ? null : { fromP: railFromP, targetP, phase: 0, lightFrom: heroLight },
         chapterEntry: routeFaithful
           ? null
           : startChapterEntry(chapterId, chapters[chapterId], guarded),
