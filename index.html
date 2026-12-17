@@ -438,6 +438,34 @@
         requestAnimationFrame(settle);
         remeasureLift = measureLift;
       }
+      // The entry timeout can beat both module graphs. On iOS a fixed
+      // bottom can then be below the toolbar even as the centred title
+      // is visible. Seed the same inset visible-viewport.js will own,
+      // including when reduced motion skips the title measurement.
+      if (matchMedia('(pointer: coarse), (max-width: 900px)').matches) {
+        const fixed = document.createElement('span');
+        fixed.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none;contain:strict';
+        body.append(fixed);
+        const until = performance.now() + 5000;
+        let lastInset;
+        const seedViewport = () => {
+          if (window.__visibleViewport) return fixed.remove();
+          const height = fixed.getBoundingClientRect().height;
+          const vv = window.visualViewport;
+          const visual = vv && Math.abs(vv.scale - 1) < .01 && vv.height > 0;
+          const floor = Number(body.dataset.heroSmallHeight) || 0;
+          const visible = visual ? Math.max(floor, Math.min(innerHeight, vv.height)) : innerHeight;
+          const top = visual ? Math.max(0, vv.offsetTop) : 0;
+          const bottom = Math.max(0, height - visible - top);
+          if (bottom !== lastInset) {
+            document.documentElement.style.setProperty('--visible-bottom', bottom + 'px');
+            lastInset = bottom;
+          }
+          if (performance.now() < until) requestAnimationFrame(seedViewport);
+          else fixed.remove();
+        };
+        seedViewport();
+      }
       const ENTRY_WAIT_CAP = 1800;
       const release = (timestamp = performance.now()) => {
         if (released) return;

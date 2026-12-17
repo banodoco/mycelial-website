@@ -13,7 +13,9 @@
 // VERBATIM from journey-v6-plan/13-content-ops.md's locked copy table and
 // from the chapter docs (07/08/09/10) where they mark additional strings
 // "(locked)". See COPY-TABLE.md in this directory for the source table and
-// a full placeholder inventory.
+// a full placeholder inventory. The earlier copy notes below record history.
+// The current Inspire, Equip, Connect and Purpose subheads reflect the
+// December 2026 wording and supersede those earlier drafts and line counts.
 //
 // DECISION D10 IS DISCHARGED — Hannah, 2026-08-16. Until this date everything
 // outside the locked copy was PLACEHOLDER per DECISIONS.md D10 ("Contributors,
@@ -164,7 +166,7 @@ export const CONTENT = {
       // echo of the heading's "inspire" is hers and is deliberately kept.
       //
       // 171 characters -> 101. Rendered 4 / 4 / 6 lines -> 2 / 2 / 3.
-      sub: 'We launch and steward initiatives that aim to inspire more people to care about open-source AI art.',
+      sub: 'We aim to inspire more people to care about open-source AI art.',
     },
     equip: {
       nav: 'Equip',
@@ -177,7 +179,7 @@ export const CONTENT = {
       // now records that they have moved rather than claiming to still hold
       // them.
       heading: 'Equip the ecosystem.',
-      sub: 'We build extendable tools that help the community collectively push open models further.',
+      sub: 'We build extensible tools that help the community collectively push open models further.',
     },
     connect: {
       nav: 'Connect',
@@ -217,7 +219,7 @@ export const CONTENT = {
       // problem, not a copy one, and not a single character of the locked
       // string was spent on it. Held in journey/site.css by the CONNECT
       // MEASURE block; desktop-only, as the Final sub's is.
-      sub: 'We bring together artists and builders who are passionate about this space, in the real world and online.',
+      sub: 'We bring together artists and builders online and in the real world.',
     },
     owned: {
       nav: 'Ownership',
@@ -474,7 +476,7 @@ export const CONTENT = {
       // while the responsive phone measure naturally remains four lines. The
       // copy and house type scale stay unchanged; only the Purpose text measure
       // is scoped in journey/site.css.
-      sub: 'In a world with a thriving open AI art ecosystem, humanity and AI will maximize their collective creative potential.',
+      sub: 'Open-source AI art will help humanity maximize its collective creative potential.',
       // Ownership now lives exclusively in the Purpose navigator subtree.
       // Keep the copy surface free of the retired duplicate editorial CTA.
       actions: [],

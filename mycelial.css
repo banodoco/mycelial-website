@@ -1246,7 +1246,6 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 }
 
 /* The five marks remain full-size buttons. Only their ink changes. */
-.j-rail .j-rail-list > .j-rail-slot::after,
 .j-rail .j-rail-purpose-mark::after,
 .j-rail .j-rail-slot:is(.j-rail-major, .j-rail-minor) .j-rail-mark::after {
   content: none;
@@ -1343,13 +1342,14 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @keyframes lift-spores { 50% { transform: translate(1px, -2px); opacity: .5; } }
 @keyframes glint { 50% { filter: drop-shadow(0 0 2px currentColor); } }
 
-/* The waveform sits on the same axis as the chapter glyphs at entry. */
+/* Mirror the menu across the visible viewport. Playback and chapter
+   travel never reposition the button. */
 .sound-toggle:not([hidden]) {
   --sound-size: max(44px, calc(44 * var(--ui-unit, 1px)));
   position: fixed;
   z-index: 4;
   right: max(var(--menu-ring-right), env(safe-area-inset-right));
-  bottom: calc(var(--visible-bottom, 0px) + max(var(--nav-centre-bottom), env(safe-area-inset-bottom)) - var(--sound-size) / 2);
+  bottom: calc(var(--visible-bottom, 0px) + max(var(--menu-ring-top), env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
   width: var(--sound-size);
@@ -1362,10 +1362,6 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: bottom .45s ease;
-}
-body:has(.j-rail[data-layout="mission"]) .sound-toggle:not([hidden]) {
-  bottom: calc(var(--visible-bottom, 0px) + var(--nav-centre-bottom) + var(--nav-hero-lift) - var(--sound-size) / 2);
 }
 body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 .sound-toggle svg {
@@ -1376,8 +1372,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 .sound-toggle::before {
   content: 'Listen';
   position: absolute;
-  top: 100%;
-  padding-top: .6rem;
+  bottom: 100%;
+  padding-bottom: .4rem;
   font: 400 .6875rem/1 var(--mycelial-body);
   letter-spacing: .16em;
   text-transform: uppercase;
@@ -1387,18 +1383,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   pointer-events: none;
 }
 .sound-toggle.playing::before { content: 'Mute'; }
-.sound-toggle.waiting::before, .sound-toggle:focus-visible::before { opacity: 1; }
-.sound-toggle.waiting::before { pointer-events: auto; }
+.sound-toggle:focus-visible::before { opacity: 1; }
 .sound-toggle[aria-pressed="true"] .mute-slash { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  body.scene-intro-live .sound-toggle.invite::before {
-    animation: sound-invitation 3.6s ease 1.95s;
-  }
-}
-@keyframes sound-invitation {
-  0%, 100% { opacity: 0; }
-  15%, 82% { opacity: 1; pointer-events: auto; }
-}
 @media (hover: hover) and (pointer: fine) {
   .sound-toggle svg { transition: scale .25s; }
   .sound-toggle:hover svg { scale: 1.08; }
@@ -1408,13 +1394,12 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   .sound-toggle:active svg { scale: .94; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sound-toggle:not([hidden]), .sound-toggle::before, .sound-toggle svg { transition: none; }
-  .sound-toggle.invite::before { opacity: 1; pointer-events: auto; }
+  .sound-toggle::before, .sound-toggle svg { transition: none; }
 }
 /* Leave the full bottom row to the chapter controls on small screens. */
 @media (max-width: 720px), (max-height: 480px), (orientation: portrait) and (max-width: 900px) {
   .sound-toggle::before { display: none; }
-  .sound-toggle:not([hidden]), body:has(.j-rail[data-layout="mission"]) .sound-toggle:not([hidden]) {
+  .sound-toggle:not([hidden]) {
     top: var(--menu-ring-top);
     right: calc(var(--menu-ring-right) + var(--sound-size) + 10px);
     bottom: auto;

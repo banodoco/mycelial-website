@@ -125,15 +125,6 @@ export function attachSoundscape(button, landingStatus) {
   // leaves this visit silent until the visitor presses the button.
   let enabled = false;
   try { enabled = localStorage.getItem(preference) === 'on'; } catch {}
-  // Only count an invitation the visitor actually saw on a large screen.
-  const invitationKey = 'mycelial.listen';
-  let invited = false;
-  try { invited = sessionStorage.getItem(invitationKey) === 'shown'; } catch {}
-  if (!invited && !enabled) button.classList.add('invite');
-  button.addEventListener('animationstart', event => {
-    if (event.animationName !== 'sound-invitation') return;
-    try { sessionStorage.setItem(invitationKey, 'shown'); } catch {}
-  });
   let ctx, score, timer, pauseTimer, previous, pending, mix;
   let explicitPlay = false, usingPlayback = false;
   let sampledAt = -1;
@@ -254,7 +245,6 @@ export function attachSoundscape(button, landingStatus) {
   }
 
   button.addEventListener('click', () => {
-    button.classList.remove('invite');
     enabled = !audible();
     explicitPlay = enabled;
     try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}

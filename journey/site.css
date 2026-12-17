@@ -445,51 +445,13 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   @media (hover: hover) and (pointer: fine) {
     .j-rail-menu:hover { color: var(--gold-bright); }
   }
-  /* NO ENTRY DRAW (2026-10-04, Hannah: "remove the entry animation on the
-     menu button ... should only play upon hover"). The filaments used to
-     draw themselves in as the rail first revealed; the mark is now simply
-     there, drawn, from the first frame, and the hover/focus rewrite below is
-     its only gesture. The dash pattern stays declared because that gesture
-     animates it. */
+  /* Both menu strokes run from x=3 to x=19. A shorter dash clips
+     their right edges and shifts the visible centre off the audio axis.
+     Only a deliberate hover or focus retracts them halfway. */
   .j-rail-menu .j-sym path {
-    stroke-dasharray: 12;
+    stroke-dasharray: 16;
     stroke-dashoffset: 0;
   }
-  /* ---- …and it says so again when someone stops on it ----
-     The MENU pill is gone from the half moon (THE HUB HAS NO PILL, below) and
-     this stands in for it: after a second of dwell the three filaments draw
-     themselves a second time. Same element, same property, same 12 units of
-     dash the mark is declared with directly above.
-
-     IT RETRACTS FIRST, AND THAT IS THE WHOLE DIFFERENCE FROM A REPLAY. The
-     entry runs 12 -> 0 because it begins from a glyph that is not there yet.
-     Replaying it on a glyph that IS there has to put the dash back to 12 to
-     start, and `from` is instantaneous: shot at 0.05x, the first frame of that
-     candidate is an already-erased mark. That is a BLINK — the exact shape
-     `b079f84` went and removed from the popover — so the wind-up is animated
-     instead. Nothing on screen ever jumps: the filaments withdraw towards
-     their nodes and write back out, and the mark begins and ends drawn.
-
-     RETRACTS TO 8 OF THE 12, NOT ALL OF IT. Shot side by side at 0.05x: at a
-     full retract the mark spends ~0.15s as three bare dots and reads as the
-     icon having blinked out; at 8 it never stops being a list of three lines
-     and the motion still plainly reads as the lines being redrawn. Her word
-     is "gently", and that is the difference between the two frames.
-
-     THE STAGGER IS DOING MORE WORK THAN THE DEPTH. Shot with and without:
-     drawn together the three lines read as the whole glyph breathing — a
-     pulse, and a pulse is a thing asking for attention. Drawn 0.07s apart
-     they read as an INDEX being written line by line, which is what the mark
-     is (three filaments leaving three nodes, symbols.js). The nodes do not
-     move: they are lit points, lit before the gesture and after it, and
-     flickering them would be the second gesture on one control that the
-     popover pass had to go and unpick.
-
-     The keyframe BEGINS AND ENDS at the resting style — dashoffset 0, the
-     drawn glyph — which is this file's contract for anything animated, and is
-     why the reduced-motion path is a switch-off rather than a rewrite. rail.js
-     arms it on the first hover/focus frame and drops the class on
-     animationend, so a fresh arrival is what re-arms it. */
   @keyframes j-menu-rewrite {
     0%   { stroke-dashoffset: 0; }
     38%  { stroke-dashoffset: 8; }
@@ -3636,6 +3598,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
      once the intro is left, continuous in journey progress between); the
      preboot default 1 means the shell boots in the content pose. */
   --nav-content-u: 1;
+  /* Faint tips let each mark stand clear, even when the row folds into Purpose. */
+  --nav-thread: linear-gradient(90deg, transparent, rgb(220 170 76 / 16%) 35% 65%, transparent);
   --nav-content-max: 1.28;
   /* EMBEDDED, NOT STACKED (owner, fifth pass: "move it further away from
      the content... near the threshold of the hero, not directly underneath
@@ -3722,8 +3686,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 .j-rail.on,
 .j-rail:focus-within { opacity: 1; }
 .j-rail.on.dim { opacity: 0.1; }
-.j-rail-preboot {
-  animation: fade-on var(--hero-entry-duration) ease 0.15s both;
+@media (prefers-reduced-motion: no-preference) {
+  .j-rail-preboot {
+    animation: fade-on var(--hero-entry-duration) ease 0.15s both;
+  }
 }
 
 .j-rail .j-rail-inner,
@@ -3956,7 +3922,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
                   - var(--nav-connector-air)));
   height: 1px;
   margin-top: -0.5px;
-  background: rgba(220, 170, 76, 0.3);
+  background: var(--nav-thread);
   pointer-events: none;
 }
 .j-rail .j-rail-slot:last-child::after { content: none; }
@@ -4114,7 +4080,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   left: 0;
   top: -0.5px;
   height: 1px;
-  background: rgba(220, 170, 76, 0.3);
+  background: var(--nav-thread);
   transform-origin: 0 50%;
   pointer-events: none;
 }
@@ -5288,7 +5254,7 @@ body.j-manifesto-open .j-manifesto {
   height: calc(21 * var(--ui-unit, 1px));
 }
 .j-rail .j-rail-menu .j-sym-menu {
-  transform: translateX(0.5px);
+  transform: none;
   transform-origin: center;
 }
 .j-rail .j-rail-menu .j-rail-name { display: none !important; }
@@ -5325,7 +5291,6 @@ body.j-manifesto-open .j-manifesto {
     width: 20px;
     height: 20px;
   }
-  .j-rail .j-rail-menu .j-sym-menu { transform: none; }
 }
 
 /* The retired edge file dimmed chapter copy and chips whenever the rail's
