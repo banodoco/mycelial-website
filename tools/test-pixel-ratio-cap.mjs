@@ -13,7 +13,7 @@
  *       (stored before the ceiling existed) is held to the ceiling
  */
 import assert from 'node:assert/strict';
-import { initialPixelRatio, DESKTOP_MAX_PR, TOUCH_MAX_PR } from '../organism/performance.js';
+import { createAdaptiveResolution, initialPixelRatio, DESKTOP_MAX_PR, TOUCH_MAX_PR } from '../organism/performance.js';
 
 const pr = (o) => initialPixelRatio({ pinPr: null, stored: null, dpr: 1, coarse: false, ...o });
 
@@ -40,3 +40,32 @@ assert.equal(pr({ dpr: 2, stored: 2 }), 1.5, 'P5: an old full-Retina verdict is 
 assert.equal(pr({ dpr: 2, stored: 1.75, coarse: true }), 1.75, 'P5: phones keep their verdicts');
 
 console.log('pixel ratio cap: P1-P5 passed');
+
+// On a first visit the calibration window can end during the first orbit.
+for (const dt of [1 / 60, 1 / 30]) {
+  const saved = [], changes = [];
+  let rest = false, ratio = 2, syncs = 0;
+  const frame = createAdaptiveResolution({
+    renderer: {
+      getPixelRatio: () => ratio,
+      setPixelRatio: next => { changes.push(next); ratio = next; },
+    },
+    policy: { stored: null, remember: value => saved.push(value) },
+    syncSizes: () => { syncs++; },
+    calibrateAt: 1,
+    canStep: () => rest,
+  });
+  for (let i = 0; i < 100; i++) frame(i * dt, dt);
+  assert.deepEqual(changes, [], 'no resize while camera is moving');
+  assert.equal(syncs, 0);
+  rest = true;
+  for (let i = 100; i < 120; i++) frame(i * dt, dt);
+  if (dt === 1 / 60) {
+    assert.deepEqual(changes, [], 'smooth landing avoids a speculative live resize');
+    assert.deepEqual(saved, [1.75], 'projection still tunes the next visit');
+  } else {
+    assert.deepEqual(changes, [1.25], 'the full measured reduction waits for rest');
+    assert.equal(syncs, 1);
+    assert.deepEqual(saved, changes);
+  }
+}

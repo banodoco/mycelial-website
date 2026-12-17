@@ -1,8 +1,6 @@
 /**
- * Own the intro's wall-clock transform without changing the browser clock.
- * Keeping the ramp on its own rAF callback preserves the existing ordering:
- * the scene renders first, then the acceleration skew is prepared for the
- * following scene frame.
+ * The scene supplies its own elapsed time. Only the legacy non-exact
+ * fast-forward uses a separate rAF to prepare the next frame's skew.
  */
 export function createIntroClock({
   now = () => performance.now(),
@@ -11,6 +9,7 @@ export function createIntroClock({
   let startedAt = null;
   let accelerated = false;
   let skew = 0;
+  let exact = null;
 
   function start() {
     if (startedAt !== null) return false;
@@ -19,7 +18,13 @@ export function createIntroClock({
   }
 
   function elapsedMs() {
-    return startedAt === null ? 0 : now() - startedAt + skew;
+    if (startedAt === null) return 0;
+    const elapsed = now() - startedAt;
+    if (!exact) return elapsed + skew;
+    // Sample on the same frame as the flight. A second rAF here would
+    // apply the previous frame's correction after a dropped frame.
+    const delta = Math.min(exact.duration, elapsed - exact.from);
+    return elapsed + delta * (exact.scale - 1);
   }
 
   function accelerate({ totalMs, rampMs = 480, exactDuration = false }) {
@@ -47,13 +52,13 @@ export function createIntroClock({
         || !Number.isFinite(rampMs)) return false;
     accelerated = true;
     const duration = Math.max(80, rampMs);
+    if (exactDuration) {
+      exact = { from: rampT0 - startedAt, duration, scale: remaining / duration };
+      return true;
+    }
     (function ramp() {
       const f = Math.min((now() - rampT0) / duration, 1);
-      // Exact mode maps the remaining draw onto the requested wall-time
-      // window, subtracting natural clock advance rather than adding to it.
-      skew = exactDuration
-        ? remaining * f - Math.min(now() - rampT0, duration)
-        : remaining * (f * f * (3 - 2 * f));
+      skew = remaining * (f * f * (3 - 2 * f));
       if (f < 1) requestFrame(ramp);
     })();
     return true;
@@ -64,5 +69,21 @@ export function createIntroClock({
     elapsedMs,
     accelerate,
     get started() { return startedAt !== null; },
+  };
+}
+
+// A single missed frame costs at most the scene's usual 50 ms. On sustained
+// sub-20 fps displays a hard 50 ms ceiling would stretch growth far beyond
+// its handoff. Allow the shortest of three consecutive slow intervals there,
+// bounded even after suspension. Explicit travel always follows camera dt.
+export function createGrowthStep() {
+  let last = null, previous = 0, older = 0;
+  return (t, dt, flying) => {
+    const interval = last === null ? dt : t - last;
+    last = t;
+    const steady = Math.min(interval, previous, older, 0.2);
+    older = previous;
+    previous = interval;
+    return flying || dt < 0.05 ? dt : Math.max(dt, steady);
   };
 }

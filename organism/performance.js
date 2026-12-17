@@ -205,7 +205,7 @@ export function createPixelRatioPolicy(pinPr) {
  *        the pre-2026-09-01 behaviour and is kept only so this parameter is a
  *        pure addition for any other caller.
  * @param {function} [deps.canStep] Returns false while a step would land in
- *        visible motion (a camera flight). A post-settle step decided then is
+ *        visible motion (a camera flight). Any resolution change decided then is
  *        held and applied on the first frame it returns true. Omitted, a step
  *        applies when decided, as before.
  * @returns {function(number, number): void} `frame(t, dt)`
@@ -213,7 +213,18 @@ export function createPixelRatioPolicy(pinPr) {
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
                                            bootSettled = null, canStep = null }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
-  let stepHeld = false;
+  // Keep the actual target. The first calibration can request a larger
+  // change than the later quarter-step backstop.
+  let pendingRatio = null;
+  function applyRatio(target) {
+    if (canStep && !canStep()) { pendingRatio = target; return; }
+    pendingRatio = null;
+    if (target < renderer.getPixelRatio()) {
+      renderer.setPixelRatio(target);
+      syncSizes();
+    }
+    policy.remember(renderer.getPixelRatio());
+  }
   /* The shared-clock reading at which sampling actually began — the first
      frame after bootSettled() went true, NOT t = 0. `calibrateAt` is measured
      from here, which is what restores its authored meaning (see
@@ -275,36 +286,24 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
          the post-boot projection 1.35x, both of which only bite machines that
          were already missing 60: a machine averaging under ~14.8 ms projected
          still clears 20 and keeps full retina untouched. */
-      const projected = (starved ? 50 : (calSum / calN) * 1000) * CAL_PROJECTION;
+      const measured = starved ? 50 : (calSum / calN) * 1000;
+      const projected = measured * CAL_PROJECTION;
       const pr = renderer.getPixelRatio();
       if (projected > CAL_BUDGET_MS && pr > 1) {
         const afford = pr * Math.sqrt(CAL_BUDGET_MS / projected);
         const target = Math.max(1, Math.floor(afford / 0.25) * 0.25);
-        if (target < pr) {
-          renderer.setPixelRatio(target);
-          syncSizes();
-        }
+        // A 60 Hz screen can be comfortably in budget at 16.7 ms, yet
+        // projection alone asks for a downgrade. Use that headroom on the
+        // next visit without interrupting an already smooth landing.
+        if (target < pr && measured <= CAL_BUDGET_MS) return policy.remember(target);
+        if (target < pr) return applyRatio(target);
       }
-      // Remember the DECISION either way — a machine that cleared the budget
-      // remembers full ratio, one that stepped remembers its landing — so every
-      // later visit applies it at the first frame and never steps in view.
-      policy.remember(renderer.getPixelRatio());
+      policy.remember(pr);
       return;
     }
-    /* NEVER MID-FLIGHT. The step reallocates every target and flushes the
-       TAA history (a stall plus a one-frame flash); during a flight that is
-       the hitch itself. The decision stands; only its frame waits. */
-    if (stepHeld) {
-      if (canStep && !canStep()) return;
-      stepHeld = false;
-      const held = renderer.getPixelRatio();
-      if (held > 1) {
-        renderer.setPixelRatio(Math.max(1, held - 0.25));
-        syncSizes();
-        policy.remember(renderer.getPixelRatio());
-      }
-      return;
-    }
+    // A cold visit can reach calibration just as the visitor presses
+    // Explore. Resizing here would stall the flight and clear TAA history.
+    if (pendingRatio !== null) return applyRatio(pendingRatio);
     perfTime += dt;
     perfFrames++;
     if (dt >= 0.0499) perfClamped++;
@@ -321,10 +320,7 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
     if (clampedShare > 0.5 && pr > 1) {
       if (++perfStrikes < 2) return;
       perfStrikes = 0;
-      if (canStep && !canStep()) { stepHeld = true; return; }
-      renderer.setPixelRatio(Math.max(1, pr - 0.25));
-      syncSizes();
-      policy.remember(renderer.getPixelRatio());   // the memory follows the machine
+      applyRatio(Math.max(1, pr - 0.25));
     } else {
       perfStrikes = 0;
     }

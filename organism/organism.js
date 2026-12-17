@@ -2564,9 +2564,8 @@ if (PIN_PR === null)
        A page with no intro to wait for (?nointro, a skipped or frozen entry)
        has no boot window to sit out and settles immediately. */
     bootSettled: () => introApi.started || introApi.complete || intro <= 0,
-    // A catastrophic-ratchet step waits for the camera to land, on the same
-    // at-rest predicate the journey's warm queue uses (journey.js isAtRest).
-    canStep: () => !(globalThis.journey && globalThis.journey.atRest === false),
+    // A late journey may still be loading while growth runs.
+    canStep: () => introApi.complete && globalThis.journey?.atRest !== false,
   }));
 
 /* REST CADENCE (2026-11-11 — mobile stability; ./rest-cadence.js has the

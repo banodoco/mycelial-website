@@ -247,7 +247,7 @@ const TRACKS = heroMode.tracks;
 
 // --- scene init ---
 // The entry choreography (see the ENTRY comment in hero.css) hangs off the
-// scene's 3s grow-in; honor reduced-motion, and let ?nointro=1 skip the
+// scene's grow-in; honor reduced-motion, and let ?nointro=1 skip the
 // whole sequence for design-review screenshots of the settled page.
 // ?capture=<p> (M5) implies nointro: a frozen still has no choreography.
 const captureQ = CAPTURE;
@@ -263,7 +263,7 @@ if (skipIntro) {
 // ?introat=P freezes the page half of the choreography at progress P (0..1);
 // the scene half freezes itself off the same param (see introStateAt)
 const introAt = INTROAT;
-const INTRO_S = 3; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
+const INTRO_S = 3.35; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
 if (introAt !== null) {
   addEventListener('load', () => {
     const ms = Math.min(1, Math.max(0, parseFloat(introAt) || 0)) * INTRO_S * 1000;

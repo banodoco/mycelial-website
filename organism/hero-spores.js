@@ -52,7 +52,7 @@
  *             continuous event, not a crossfade between two worlds.
  *
  *   The machine is elastic, not a five-second movie. sceneReady can
- *   arrive at any time: landings compress rather than skip, causality
+ *   arrive at any time. The opening descent keeps its pace, causality
  *   (cloud -> landing -> ground -> convergence) is always preserved, and
  *   a slow load holds gracefully — the current keeps flowing (every
  *   recycle is a fresh draw, so it never reads as a loop), occasional
@@ -246,7 +246,7 @@ const COMPOSITION = {
   // crosses the copy column (few dots, dimmed by the corridor) and exits
   // to the right around mid-height. It remains a travelling current.
   mobile: {
-    nA: 620, nH: 5, land: 1, sparse: 10, faint: 0.75, landFromBottom: true, landDuration: 1.45, xIn: -1.34, xOut: 1.36, e: [0.58, 1.18],
+    nA: 620, nH: 5, land: 1, sparse: 10, faint: 0.75, landFromBottom: true, openingFall: 4.65, xIn: -1.34, xOut: 1.36, e: [0.58, 1.18],
     fall: [0.50, 1.05], depth: [6.5, 15.5], gain: 4.4, dpr: 1.5, lum: 0.8,
   },
 };
@@ -313,25 +313,12 @@ const OPACITY = 1.05;
 // legible as weather while the words stay unmistakably in front.
 const QUIET_DIM = 0.55;
 
-/* ---- the wind-settle choreography's clock table (field seconds) ------
- * Nominal windows from the spec §5: arrival 0.2-1.2, landings 0.8-2.2,
- * ground response 1.6-3.5, handoff 2.5-5.0 — read as targets for the
- * FIRST SETTLE, not for a scheduled dive. `PEEL_AT` opens each settle's
- * window; the settle itself waits for the wind: it begins at the next
- * LULL of the gust field (bounded by LULL_WAIT so the elastic clock
- * still holds), because a spore that loses lift when the wind drops is
- * CHANCE, and a spore that departs on a timer is a stunt. When
- * sceneReady arrives early the remaining settles COMPRESS (RATE_FAST)
- * rather than skip — "accelerate the next landing rather than hard-cut". */
+// The opening spore gets the same time on cold and cached loads. Its first
+// second overlaps the layer fade-in, leaving at least 2.6 s in full view.
+// The phone path starts behind the heading and travels further. Subsequent
+// particles on unusually slow loads can still respond to wind and readiness.
+const OPENING_FALL_S = 3.65;
 const PEEL_AT = [0.65, 1.85, 3.15];
-/* THE SETTLE IS UNHURRIED (2026-10-04, Hannah: the spore that travels to the
- * ground should come "from closer and move a little slower, it currently
- * feels too hectic"). It was picked up to 0.85 NDC upwind of its site and up
- * to 1.3 above it, then hauled in over ~1.1 s on a ready scene (the
- * compression divided its flutter by 1.6) with 2.4 sway swings — a long,
- * fast, wagging arc. It is now picked from just upwind and not far above
- * (UPWIND below), floats down over ~2 s whatever the scene is doing, and
- * sways one and a half times: a seed being set down, not thrown. */
 const FLUT_S = [2.05, 2.25, 2.40];  // base flutter durations, priced by drop
 const FLUT_MIN_S = 1.85;        // the shortest a settle may be, compressed or not
 const LULL_THR = 0.60;          // the wind is a lull below this gust value
@@ -703,7 +690,8 @@ function planLandings(F) {
   for (let k = 0; k < F.comp.land; k++) {
     F.landings.push({
       hi: F.nA + k, site: k % LANDING_SITES.length,
-      tPeel: F.comp.earlyLanding && k === 0 ? 0 : PEEL_AT[k], dur: FLUT_S[k],
+      tPeel: F.comp.earlyLanding && k === 0 ? 0 : PEEL_AT[k],
+      dur: k === 0 ? (F.comp.openingFall || OPENING_FALL_S) : FLUT_S[k],
       state: 0, impactAt: 0, swayA: SWAY_AMP, phase: 0,
       p0: [0, 0, 0], p3: [0, 0, 0],
     });
@@ -993,16 +981,10 @@ function advance(F, dt, gust) {
   for (const L of F.landings) {
     if (L.state === 3) continue;
     if (L.state === 0) {
-      // compression: a ready scene pulls the remaining settles forward
-      if (rate > 1 && L.tPeel > F.t + 0.15) L.tPeel = F.t + 0.15;
-      // A RIPE SETTLE WAITS FOR ITS LULL. tPeel opens the window; the
-      // descent begins when the shared gust actually drops (LULL_THR) —
-      // the wind slackens, the river sags, and one low-riding spore
-      // happens to lose its lift. The wait is bounded (LULL_WAIT) so the
-      // elastic clock holds, and compression skips it entirely: a ready
-      // scene gets its causality at pace, not a meteorology lesson.
+      const opening = L === F.landings[0];
+      if (!opening && rate > 1 && L.tPeel > F.t + 0.15) L.tPeel = F.t + 0.15;
       if (F.t >= L.tPeel
-          && (c.earlyLanding && L.site === 0 || rate > 1 || gust < LULL_THR || F.t >= L.tPeel + LULL_WAIT)) {
+          && (opening || rate > 1 || gust < LULL_THR || F.t >= L.tPeel + LULL_WAIT)) {
         // THE SETTLE CHOOSES ITS SPORE AT THE LAST MOMENT: whichever free
         // stream spore is riding low, close to the site — the one
         // for whom losing lift RIGHT NOW would deliver it here. A fixed
@@ -1012,18 +994,16 @@ function advance(F, dt, gust) {
         if (peeler < 0 || F.released) continue;
         L.hi = peeler;
         L.state = 1;
-        // Recruitment is only a light envelope. Start travelling now and
-        // spend the former kindle dwell on the same descent instead, so
-        // the authored selection-to-impact budget does not shorten.
-        const kindle = rate > 1 ? KINDLE_FAST_S : KINDLE_S;
         L.kAt = F.t;
         L.t0 = F.t;
         L.aimed = true;
         const drop = aimFlutter(F, L, F.frame, peeler * 3);
-        const halfH = F.frame[peeler * 3 + 2] * F.tanHalfFov;
-        L.dur *= Math.min(1.25, Math.max(0.85, (drop / halfH) / 0.45));
-        if (rate > 1) L.dur /= 1.15;
-        L.dur = kindle + Math.max(FLUT_MIN_S, L.dur) * (c.landDuration || 1);
+        if (!opening) {
+          const halfH = F.frame[peeler * 3 + 2] * F.tanHalfFov;
+          L.dur *= Math.min(1.25, Math.max(0.85, (drop / halfH) / 0.45));
+          if (rate > 1) L.dur /= 1.15;
+          L.dur = (rate > 1 ? KINDLE_FAST_S : KINDLE_S) + Math.max(FLUT_MIN_S, L.dur);
+        }
         kindleBegin(F, L);
       }
       continue;
@@ -2061,21 +2041,11 @@ function strikeNeed(S) {
   if (S.firstImpactAt >= 0) {
     return Math.max(0, NET_MIN_S - (S.t - S.firstImpactAt)) + CONV_S;
   }
-  // earliest settle under compression: the nearest landing, pulled
-  // forward (no lull wait when the scene is ready) and fluttered
-  // at the compressed duration. A recruited landing already includes its
-  // former kindle budget in dur and starts at t0 without a separate wait.
-  let eta = Infinity;
-  for (const L of S.landings) {
-    if (L.state === 2) continue;
-    const peelIn = L.state === 1
-      ? Math.max(0, L.t0 - S.t)
-        + (L.aimed ? Math.max(0, L.dur - Math.max(0, S.t - L.t0)) : Math.max(FLUT_MIN_S, L.dur / 1.15))
-      : Math.max(0.15, Math.min(L.tPeel - S.t, 0.15)) + KINDLE_FAST_S
-        + Math.max(FLUT_MIN_S, L.dur / 1.15);
-    eta = Math.min(eta, peelIn);
-  }
-  if (!Number.isFinite(eta)) eta = 0.8;
+  // Before impact, the worker and main thread both publish the same
+  // planned opening duration, including any remaining wait for selection.
+  const first = S.landings[0];
+  const start = first?.t0 ?? Math.max(S.t, first?.tPeel ?? S.t);
+  const eta = first ? Math.max(0, start + first.dur - S.t) : 0.8;
   return eta + NET_MIN_S + CONV_S;
 }
 
@@ -2837,13 +2807,8 @@ function createPreload() {
        preludeStrike() as it starts the intro. The number is the earliest
        moment the causal chain can deliver a convergence pulse to the
        mushroom origin: if a landing has already happened, that is the
-       remainder of NET_MIN_S plus the pulse's travel; if not — a very
-       fast load — the remaining flutter is compressed (advance's
-       RATE_FAST is already running by then, because handOff set
-       sceneReady, and compression skips the lull wait) and the wait is
-       first-settle + response + travel. Bounded by construction to
-       ~2.8 s worst case; a load slower than ~4 s (nearly
-       all of them) has settled already and waits only for the pulse. A
+       remainder of NET_MIN_S plus the pulse's travel. Before impact,
+       the estimate includes the remaining opening descent. A
        gesture never waits — beginFastHandoff() releases immediately and
        the strike fires with the pulse mostly arrived.
        On the worker path the arithmetic reads the worker's posted mirror
@@ -3005,9 +2970,7 @@ function createPreload() {
      *  Called only when a scene exists to hand to. If the scene never
      *  builds, nothing calls this, and the layer — stream, landings,
      *  network and all, or the static haze if WebGL was refused — simply
-     *  stays as the hero. sceneReady is the choreography's compression
-     *  signal: from here the remaining landings accelerate rather than
-     *  waiting out their nominal windows. */
+     *  stays as the hero. Only extra landings can be accelerated. */
     handOff(seconds) {
       if (state.handedOff) return null;
       state.handedOff = true;

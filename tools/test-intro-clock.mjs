@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createIntroClock } from '../organism/intro-clock.js';
+import { createIntroClock, createGrowthStep } from '../organism/intro-clock.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -67,3 +67,34 @@ assert.equal(clock.accelerate({ totalMs: 8500, rampMs: 400 }), false,
   'the intro acceleration remains one-shot');
 
 console.log('intro local clock contract: PASS');
+
+// A tap near the end of growth can slow the remaining draw. Sample exactly
+// on the flight clock at irregular intervals, including a missed frame.
+for (const at of [0, 3300]) {
+  let motion = 0;
+  const flight = createIntroClock({ now: () => motion, requestFrame: () => assert.fail('extra frame') });
+  flight.start();
+  motion = at;
+  assert.ok(flight.accelerate({ totalMs: 4050, rampMs: 2700, exactDuration: true }));
+  for (const delta of [0, 16, 33, 83, 91, 1350, 2699, 2700]) {
+    motion = at + delta;
+    const expected = at + (4050 - at) * delta / 2700;
+    assert.ok(Math.abs(flight.elapsedMs() - expected) < 1e-8);
+  }
+  motion += 10;
+  assert.equal(flight.elapsedMs(), 4060);
+}
+
+const step = createGrowthStep();
+let t = 0;
+const advance = (delta, flying = false) => step(t += delta, Math.min(0.05, delta), flying);
+for (const hz of [30, 60, 120]) {
+  for (let i = 0; i < hz; i++) assert.equal(advance(1 / hz), 1 / hz);
+  assert.equal(advance(.18), .05, 'isolated stall cannot skip the stalk');
+  assert.equal(advance(1 / hz), 1 / hz, 'no catch-up burst');
+}
+assert.equal(advance(20), .05, 'resume from background');
+assert.equal(advance(.1), .05);
+assert.ok(Math.abs(advance(.12) - .1) < 1e-8, 'sustained slow rendering gets a bounded step');
+assert.equal(advance(.2, true), .05, 'early press stays locked to camera');
+assert.equal(advance(0), 0);

@@ -148,7 +148,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   if (FREE_CAM) document.body.classList.add('free-cam');
   else scene.setInputPolicy('journey');
 
-  // The organism reports its own real completion after the 3s draw and
+  // The organism reports its own real completion after the draw and
   // 0.7s shell restore. This old page-level duration remains only as a
   // defensive fallback for a suspended/missing animation frame.
   const HERO_INTRO_MS = 7600;
@@ -448,7 +448,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
       }
       /* The fallback is for a prelude that will never land (hidden tab,
          failed worker, no field) — not for a slow, unhurried settle. The
-         settle now floats down over ~2 s after its kindle and lull, so a
+         phone descent takes 4.65 s once the spore is chosen, so a
          live prelude with a landing still to come can take longer than
          the old 2.8 s, and the growth would start under a spore still in
          the air. While the prelude reports a landing pending, wait up to

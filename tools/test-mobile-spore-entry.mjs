@@ -23,6 +23,7 @@ for (const [w,h] of [[390,664],[390,844],[430,932],[1440,900]]) {
   } else assert.deepEqual(v,settled,'desktop opening composition stays unchanged');
   const view={mode:m,camX:.15+v.panX,camY:v.camY,camZ:v.camZ,tgtX:v.panX,
     tgtY:v.targetY,tanHalfFov:Math.tan(v.fov*Math.PI/360),aspect:w/h};
+  let cold;
   for(const ready of [false,true]) {
     const f=createField(view,0x5be1); f.sceneReady=ready;
     const streamOnly=createField(view,0x5be1);
@@ -32,10 +33,10 @@ for (const [w,h] of [[390,664],[390,844],[430,932],[1440,900]]) {
       advance(f,1/60,.72);
       advance(streamOnly,1/60,.72);
       const l=f.landings[0];
-      if(m==='mobile' && l.state===1 && !l.aimed) {
+      if(m==='mobile' && l.state===1 && l.t0===f.t) {
         const idx=l.hi*3;
         assert.deepEqual(f.frame.slice(idx,idx+3),streamOnly.frame.slice(idx,idx+3),
-          'recruited spore rides exactly the real stream throughout kindling');
+          'recruited spore rides exactly the real stream at selection');
         if(!recruitmentChecked) {
           assert.ok(f.q[l.hi]>=f.comp.e[0] && f.q[l.hi]<=f.comp.e[1],
             'source has an ordinary entry streamline, not a separately positioned seed');
@@ -72,23 +73,18 @@ for (const [w,h] of [[390,664],[390,844],[430,932],[1440,900]]) {
         assert.ok(Math.abs(start)<=.23, 'landing leaves the central original stream behind the heading');
         assert.ok(startY>endY+.08, 'landing falls from the original current to ground');
         assert.ok(Math.abs(end)<.12 && endY<-.6, 'only the landing path reaches lower centre');
-        assert.ok(l.dur>=1.85*1.45, 'mobile fall retains its slower duration in normal and ready paths');
-        // Same seed without the mobile tempo multiplier must choose exactly
-        // the same source; only the descent clock changes.
-        const baseline=createField(view,0x5be1); baseline.sceneReady=ready;
-        baseline.comp={...baseline.comp,landDuration:1};
-        while(!baseline.landings[0].aimed) advance(baseline,1/60,.72);
-        assert.deepEqual(l.p0,baseline.landings[0].p0);
-        assert.ok(Math.abs(l.dur/baseline.landings[0].dur-1.45)<1e-9);
+        assert.equal(l.dur,4.65,'the longer phone path keeps its full descent');
         const position=f.frame.slice(l.hi*3,l.hi*3+3);
         advance(f,1/60,.72);
         assert.ok(Math.hypot(...position.map((x,j)=>f.frame[l.hi*3+j]-x))<.08,
           'the selected spore continues its path without teleporting');
       } else {
         assert.ok(start<end-.1, 'desktop retains its upwind source');
-        assert.equal(start, ready ? .24262626704819998 : .23252493856201553,
-          'desktop still selects exactly its original spore/path');
+        assert.equal(l.dur,3.65, 'the spore remains in motion for 2.6s after fade-in');
       }
+      const plan={start,startY,end,endY,t0:l.t0,dur:l.dur};
+      if (!ready) cold=plan;
+      else assert.deepEqual(plan,cold,'a cached scene cannot hurry the landing or change its path');
       console.log(`${w}x${h} ready=${ready}: start=${start.toFixed(3)},${startY.toFixed(3)} end=${end.toFixed(3)},${endY.toFixed(3)} fall=${l.dur.toFixed(2)}s`);
       found=true; break;
     }

@@ -62,8 +62,8 @@ function ride(source, dur) {
 }
 const dur = navigationDurationSeconds(1.2, 'mission', 'inspire');
 const back = navigationDurationSeconds(1.2, 'inspire', 'mission');
-assert.equal(dur, back, 'mission<->inspire is symmetric');
-assert.ok(dur > 3.2 && dur < 3.5, 'preserve the existing camera arc');
+assert.ok(dur > 3.6 && dur < 3.7, 'the first outward arc has time to unfold');
+assert.ok(back > 3.2 && back < 3.5, 'preserve the return tempo');
 const intro = ride('mission', dur);
 const reverse = ride('equip', 2.6);
 const short = ride('equip', 1.6);

@@ -1011,11 +1011,12 @@ export function boot(opts = {}) {
   function buildRoutePace(fromP, toP) {
     const cam = sceneApi.camera;
     const aspect = ASPECT ?? cam.aspect;   // mirror director.apply's composition
+    const width = visibleSize().width;
     const cum = new Float64Array(ROUTE_PACE_N + 1);
     let pathLen = 0;
     for (let i = 0; i <= ROUTE_PACE_N; i++) {
       poseAt(fromP + (toP - fromP) * (i / ROUTE_PACE_N), _pacePose,
-        director.heroPose, aspect, visibleSize().width);
+        director.heroPose, aspect, width);
       if (i) { cum[i] = pathLen += _pacePose.pos.distanceTo(_pacePrev); }
       _pacePrev.copy(_pacePose.pos);
     }

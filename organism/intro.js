@@ -6,7 +6,7 @@
 // exactly as the inline block did.
 import * as THREE from 'three';
 import { INTROAT } from '../flags.js';
-import { createIntroClock } from './intro-clock.js';
+import { createIntroClock, createGrowthStep } from './intro-clock.js';
 
 /* ---- THE GROWTH'S ONE TIMELINE (2026-10-04) ------------------------------
    Fractions of the intro (main.js INTRO_S). Hannah, of the growth:
@@ -220,8 +220,14 @@ export function setupIntro(ctx) {
   const _introAt = INTROAT;
   // This clock is local to the draw choreography. Its acceleration never
   // leaks into scroll, readiness, seam, tooling, or other scene clocks.
+  // Use the scene's frame delta (bounded at 50 ms), just like the camera.
+  // A slow frame cannot consume the next several stages of growth.
+  const growthStep = createGrowthStep();
+  let motionMs = 0;
+  let flying = false;
   let accelerationRaf = null;
   const introClock = createIntroClock({
+    now: () => motionMs,
     requestFrame(callback) {
       accelerationRaf = requestAnimationFrame(() => {
         accelerationRaf = null;
@@ -242,31 +248,30 @@ export function setupIntro(ctx) {
        a literal today, so this is latent rather than live; it is closed here
        because the class is what bites, not the instance. */
     if (_introAt !== null || !(intro > 0) || introClock.started || completed) return false;
-    // Wall clock, not accumulated rAF dt: the page's CSS choreography runs on
-    // the wall clock, and rAF stops entirely in a hidden tab — accumulating dt
-    // would let the text finish while the specimen was still being drawn.
-    introClock.start();
-    addAnimator('intro-draw', () => {
-      const lived = introClock.elapsedMs() / 1000;
-      if (lived >= intro) {
-        // Don't snap to the parked value: glide uProg from 1 to 2 over 0.7s
-        // so the stem's buried joint fades in behind the cap.
-        const over = (lived - intro) / 0.7;
-        if (over >= 1) {
-          drawU.value = 2;
-          shellsRestore();
-          completed = true;
-          animators.delete('intro-draw');
-          return;
-        }
-        drawU.value = 1 + over;
-        shellsAt(1);
+    return introClock.start();
+  }
+
+  function drawFrame(t, dt) {
+    if (!introClock.started) return;
+    motionMs += growthStep(t, dt, flying) * 1000;
+    const lived = introClock.elapsedMs() / 1000;
+    if (lived >= intro) {
+      // Don't snap to the parked value: glide uProg from 1 to 2 over 0.7s
+      // so the stem's buried joint fades in behind the cap.
+      const over = (lived - intro) / 0.7;
+      if (over >= 1) {
+        drawU.value = 2;
+        shellsRestore();
+        completed = true;
+        animators.delete('intro-draw');
         return;
       }
-      drawU.value = lived / intro;
-      shellsAt(lived / intro);
-    });
-    return true;
+      drawU.value = 1 + over;
+      shellsAt(1);
+      return;
+    }
+    drawU.value = lived / intro;
+    shellsAt(lived / intro);
   }
 
   function finish() {
@@ -285,27 +290,18 @@ export function setupIntro(ctx) {
   } else if (intro > 0) {
     drawU.value = 0; // blank page before the first frame renders
     shellsAt(0);
+    // Reserve this slot before the mobile camera, even on a deferred start.
+    // The camera, lift and light all read the same progress painted here.
+    addAnimator('intro-draw', drawFrame);
     if (!deferIntro) start();
   }
 
-  /* ---- accelerate(): the intro fast-forward (ride-through #4) -----------
-     Scrolling during the entry choreography must never be a locked door.
-     The grow-in above runs on an intro-owned transform of wall time, so the
-     ramp fast-forwards the ENTIRE draw through its own real math — growth,
-     ember release, shell restore — in ~0.5 s. The browser's performance
-     clock and every unrelated consumer continue to observe native time. The
-     page merely wires the trigger events and its CSS half (the
-     body.intro-fast compression classes ride with the hero stylesheet).
-
-     `totalMs` is the PAGE's total choreography length (scene grow-in plus
-     the callout boots plus the caller's settle margin) — the page knows
-     that number; the intro only knows its own seconds, hence the argument.
-     Returns true when the skew engaged; false when there is nothing to
-     accelerate (intro skipped/frozen/finished, or < 200 ms left — "intro
-     basically done anyway"), in which case the caller must not compress
-     its CSS half either. */
+  // An early chapter press maps the remaining growth and shell restore
+  // onto the first three quarters of its camera flight. Both use scene dt.
   function accelerate({ totalMs = intro * 1000, rampMs = 480, exactDuration = false } = {}) {
-    return introClock.accelerate({ totalMs, rampMs, exactDuration });
+    const accepted = introClock.accelerate({ totalMs, rampMs, exactDuration });
+    if (accepted && exactDuration) flying = true;
+    return accepted;
   }
 
   /** Retire the draw animator and the intro-local acceleration ramp.
@@ -368,7 +364,7 @@ export function setupIntro(ctx) {
     get growthProgress() {
       if (completed || !(intro > 0)) return 1;
       if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0));
-      return Math.min(1, Math.max(0, introClock.elapsedMs() / (intro * 1000)));
+      return Math.min(1, Math.max(0, drawU.value));
     },
     get growthStage() {
       const p = this.growthProgress;

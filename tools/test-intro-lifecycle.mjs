@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, '..');
 const THREE_URL = pathToFileURL(join(REPO_ROOT, 'vendor/three/three.module.js')).href;
 const FLAGS_URL = pathToFileURL(join(REPO_ROOT, 'flags.js')).href;
-const RUN_START_SHA = '6967a36ab309af7057336be64d6f0f9dd3c41b21';
+const RUN_START_SHA = '1eb8f108109be3036d48c61ebfe95f5f17aa8c21';
 const STAGE_ROOT = mkdtempSync(join(tmpdir(), 'intro-local-clock-'));
 process.on('exit', () => {
   try { rmSync(STAGE_ROOT, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -24,28 +24,11 @@ process.on('exit', () => {
 
 const CURRENT_SOURCE = readFileSync(join(REPO_ROOT, 'organism/intro.js'), 'utf8');
 const CLOCK_SOURCE = readFileSync(join(REPO_ROOT, 'organism/intro-clock.js'), 'utf8');
-const BASELINE_SOURCE_LEGACY = execFileSync(
-  'git',
-  ['show', RUN_START_SHA + ':organism/intro.js'],
-  { cwd: REPO_ROOT, encoding: 'utf8' },
-);
-// The shipped baseline predates the ground-direction correction. Preserve its
-// clock and lifecycle behavior while comparing the scene against the approved
-// outward wake property.
-const OUTWARD_BASELINE_SOURCE = BASELINE_SOURCE_LEGACY.replace(
-  'a.setX(i, (rMax - r) / span);',
-  'a.setX(i, (r - rMin) / span);',
-);
-assert.notEqual(OUTWARD_BASELINE_SOURCE, BASELINE_SOURCE_LEGACY,
-  'the legacy oracle contains the inward ground key that this order corrects');
-
-// Requested earlier emergence: preserve the legacy lifecycle oracle while
-// explicitly advancing the verticals and their occluder together. The ends
-// stay fixed so this does not move the cap or completion/activation timing.
-const BASELINE_SOURCE = OUTWARD_BASELINE_SOURCE
-  .replace('[stemVerts, 0.296, 0.515]', '[stemVerts, 0.096, 0.515]')
-  .replace('((p - 0.296) / 0.219)', '((p - 0.096) / 0.419)')
-  .replace('(p - 0.30) / 0.24', '(p - 0.10) / 0.44');
+// Compare smooth playback with the release immediately before frame pacing.
+// The historic pre-split commit was absent from the standalone website repo.
+const shipped = file => execFileSync('git', ['show', RUN_START_SHA + ':organism/' + file],
+  { cwd: REPO_ROOT, encoding: 'utf8' });
+const BASELINE_SOURCE = shipped('intro.js');
 assert.notEqual(CURRENT_SOURCE, BASELINE_SOURCE, 'the behavior oracle differs from current');
 assert.match(CURRENT_SOURCE, /from '.\/intro-clock\.js'/,
   'setupIntro consumes the isolated clock owner');
@@ -80,7 +63,7 @@ async function loadIntro(introSource, label, clockSource = CLOCK_SOURCE) {
 }
 
 const current = await loadIntro(CURRENT_SOURCE, 'current');
-const baseline = await loadIntro(BASELINE_SOURCE, 'baseline');
+const baseline = await loadIntro(BASELINE_SOURCE, 'baseline', shipped('intro-clock.js'));
 
 function makeEnvironment() {
   const state = { t: 0 };
@@ -131,7 +114,7 @@ function makeEnvironment() {
     get rafInvocations() { return rafInvocations; },
     frame(animators, dtMs) {
       state.t += dtMs;
-      for (const [, animator] of animators) animator(0, 0);
+      for (const [, animator] of animators) animator(state.t / 1000, Math.min(.05, dtMs / 1000));
       const due = [...pending.values()];
       pending.clear();
       for (const callback of due) {
@@ -177,6 +160,7 @@ function makeGeometry(count, seed) {
 function makeDrawable(seed) {
   return {
     isMesh: false,
+    userData: {},
     visible: true,
     geometry: makeGeometry(6, seed),
     material: {
@@ -397,8 +381,7 @@ assert.ok(new Set(desktopCurrent.trace.map((row) => row[0])).size > 25,
 assert.equal(desktopCurrent.trace.at(-1)[0], 2, 'desktop intro parks at drawU=2');
 assert.ok(desktopCurrent.rafInvocations > 20, 'desktop acceleration uses a real rAF ramp');
 assertGlobalClockUntouched(desktopCurrent, 'desktop success');
-assert.ok(desktopBaseline.writes.length > 0,
-  'the pinned legacy oracle exercises the former global-clock mutation');
+assertGlobalClockUntouched(desktopBaseline, 'shipped clock');
 
 const mobileCurrent = runScenario(current.setupIntro, { rampMs: 220 });
 const mobileBaseline = runScenario(baseline.setupIntro, { rampMs: 220 });
@@ -409,13 +392,13 @@ assertGlobalClockUntouched(mobileCurrent, 'mobile success');
 
 const unacceleratedCurrent = runScenario(current.setupIntro, { accelAtFrame: null });
 const unacceleratedBaseline = runScenario(baseline.setupIntro, { accelAtFrame: null });
-assert.deepEqual(unacceleratedCurrent.trace, unacceleratedBaseline.trace,
-  'ordinary unaccelerated intro remains byte-identical');
+assertTraceEquivalent(unacceleratedCurrent.trace, unacceleratedBaseline.trace,
+  'ordinary unaccelerated intro keeps the same smooth-frame timing');
 assertGlobalClockUntouched(unacceleratedCurrent, 'ordinary intro');
 
 const lateCurrent = runScenario(current.setupIntro, { accelAtFrame: 380 });
 const lateBaseline = runScenario(baseline.setupIntro, { accelAtFrame: 380 });
-assert.deepEqual(lateCurrent.trace, lateBaseline.trace,
+assertTraceEquivalent(lateCurrent.trace, lateBaseline.trace,
   'late declined acceleration preserves the shipped scene trace');
 assert.deepEqual(lateCurrent.events[0], ['accelerate', false],
   'acceleration declines after the choreography is complete');
@@ -434,11 +417,17 @@ assertGlobalClockUntouched(zeroCurrent, 'intro=0');
   try {
     const api = current.setupIntro(scene.ctx);
     assert.equal(api.started, false, 'deferred intro begins unstarted');
-    assert.equal(scene.animators.has('intro-draw'), false,
-      'deferred intro has no animator before start');
+    let cameraProgress;
+    scene.animators.set('camera', () => { cameraProgress = api.growthProgress; });
+    environment.frame(scene.animators, 180);
+    assert.equal(cameraProgress, 0, 'deferred growth waits for the spore');
+    assert.equal(scene.drawU.value, 0);
     assert.equal(api.start(), true, 'deferred intro starts exactly once');
     assert.equal(api.start(), false, 'second deferred start is rejected');
     assert.equal(api.started, true, 'started getter reflects the local clock');
+    environment.frame(scene.animators, 180);
+    assert.equal(cameraProgress, scene.drawU.value, 'camera sees the current draw');
+    assert.ok(Math.abs(cameraProgress - .05 / 5.4) < 1e-10, 'first slow frame is bounded');
     for (let i = 0; i < 8; i++) environment.frame(scene.animators, 16.6667);
     assert.equal(api.accelerate({ totalMs: 6300, rampMs: 480 }), true,
       'deferred intro accelerates after start');
@@ -550,10 +539,10 @@ assert.ok(globalWriteRun.writes.length > 0,
   'runtime trap rejects a transient or identity-preserving performance.now write');
 
 for (const [label, from, to, field] of [
-  ['window mutant', '[capBeads, 0.776, 0.885]', '[capBeads, 0.777, 0.885]', 'windows'],
+  ['window mutant', '[capBeads, 0.625, 0.850]', '[capBeads, 0.626, 0.850]', 'windows'],
   ['clamp mutant', 'uClampY.value = stemJoinY;', 'uClampY.value = stemJoinY + 0.0000001;', 'clampY'],
-  ['draw-key mutant', 'a.setX(i, (r - rMin) / span);',
-    'a.setX(i, (r - rMin) / span + 1e-9);', 'aDraw'],
+  ['draw-key mutant', 'a.setX(i, key);',
+    'a.setX(i, key + 1e-9);', 'aDraw'],
 ]) {
   const mutantSource = mutate(CURRENT_SOURCE, from, to, label);
   const mutant = await loadIntro(mutantSource, label.replace(/ /g, '-'));
