@@ -1100,7 +1100,18 @@ function bodyColor(a, u, stem = false) {
 // fragments must be discarded, rather than just faded to black.
 function capGrowthKey(x, z) {
   const a = Math.atan2(z, x + 0.075);
-  return Math.min(0.985, Math.hypot(x + 0.075, z) / rimRad(a));
+  const radial = Math.hypot(x + 0.075, z) / rimRad(a);
+  const t = Math.min(1, Math.max(0, radial));
+  // The underside grows out from the throat as a living lip, not a perfect
+  // ring: nearby gills lead and lag a little, and the irregularity settles
+  // out at both the throat and the rim so the closing ring still meets the
+  // edge cleanly. Without the fingers this front reads as one straight
+  // horizontal line across the top of the growing stalk, edge-on.
+  const edges = Math.sin(Math.PI * t);
+  const finger = 0.085 * Math.sin(3 * a + 0.8 + 0.9 * radial)
+               + 0.045 * Math.sin(5 * a - 1.6 - 0.6 * radial)
+               + 0.025 * Math.sin(9 * a + 2.2);
+  return Math.max(0, Math.min(0.985, radial + finger * edges));
 }
 /* THE TOP GROWS IN FROM THE RING LIKE A TIDE, NOT A COMB (2026-10-04 —
    Hannah: once the ring is in, "the edge of the mushroom gets built out in
