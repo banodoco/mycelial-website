@@ -62,8 +62,10 @@ const MEMBER_SPEC = [
   // (y 2.73) sees them side-on like every other body, not down into an
   // open bowl — Hannah's "the first mushroom looks different" was partly
   // these two reading as lit cups from above.
-  { az: 104, r: 7.3, h: 2.0, m: 0.55 },
-  { az: 123, r: 7.9, h: 1.85, m: 0.40 },  // near-right, on the lip
+  // The phone camera puts these two foreground caps behind the
+  // Manifesto label and the Purpose copy. Keep both in the desktop arc.
+  { az: 104, r: 7.3, h: 2.0, m: 0.55, omitOnPhone: true },
+  { az: 123, r: 7.9, h: 1.85, m: 0.40, omitOnPhone: true },
   // az 279 -> 273 and az 303 -> 311 (2026-08-16, Hannah: "some of the
   // mushrooms feel a bit cluttered and overlapping"). The 17-final-field
   // pass separated 291 from 279 by six degrees and the SAME pancake
@@ -139,7 +141,7 @@ export const MEMBERS = MEMBER_SPEC.flatMap((s, i) => {
   // seeded from the member index, no shared-stream order dependence.
   const shed = s.m >= 0.55 ? 0.35 + 0.65 * makeRng(0x5eed + i * 7919)() : 0;
   return [{
-    i, x, z, r, az: a,
+    i, x, z, r, az: a, omitOnPhone: !!s.omitOnPhone,
     gy: groundY(x, z),
     h: s.h,
     // Rim radius. 18-one-species.md: this was `h * (0.40 + 0.10 * maturity)`

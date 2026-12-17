@@ -20,7 +20,10 @@
 // coverage as 120 separate files would be ~900 KB across 120 requests, on a
 // site with no build step and a ten-deep module waterfall already.
 
-const BASE = new URL('./', import.meta.url).href;
+// The release bundle lives alongside the journey, away from the sprite.
+const BASE = globalThis.__runtimeBase
+  ? new URL('assets/contributor-portraits/', new URL(globalThis.__runtimeBase, document.baseURI)).href
+  : new URL('./', import.meta.url).href;
 
 /** The published sprite sheet and its grid. TILE * COLS/ROWS must equal the
  *  image's real pixel size (1920x960) — the drawing code slices by these. */

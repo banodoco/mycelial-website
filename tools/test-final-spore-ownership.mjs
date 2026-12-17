@@ -7,7 +7,7 @@ installVendorResolver();
 globalThis.document = { createElement: () => ({ getContext: () => ({
   createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
 }) }) };
-const { makeUniforms } = await import('../journey/chapters/final/world.js');
+const { makeUniforms, MEMBERS } = await import('../journey/chapters/final/world.js');
 const { createFinalSky } = await import('../journey/chapters/final/sky.js');
 const body = makeUniforms({}), skyAmount = { value: 1 };
 const sky = createFinalSky({}, { ...body, uAmount: skyAmount }, body.uAmount);
@@ -19,6 +19,28 @@ assert.equal(near.material.uniforms.uBodyAmount, body.uAmount);
 assert.equal(far.material.uniforms.uBodyAmount, body.uAmount);
 assert.equal(near.material.uniforms.uAmount, skyAmount);
 assert.equal(far.material.uniforms.uAmount, undefined, 'far parent-bound spores do not inherit ambient sky fade');
+
+// The near-right plume is tied to the cap behind Manifesto. It should
+// disappear on portrait phones and return on rotation with the same seats.
+const hidden = MEMBERS.filter(m => m.omitOnPhone && m.shed > 0);
+assert.deepEqual(hidden.map(m => m.i), [3]);
+const omitted = Math.fround(hidden[0].reveal);
+const gate = near.geometry.attributes.aGate;
+const expected = Array.from({length:gate.count}, (_, i) => i).filter(i => gate.getX(i) !== omitted);
+assert.ok(expected.length > 0 && expected.length < gate.count);
+globalThis.window = { innerWidth:393, innerHeight:682 };
+sky.update(0, 1);
+const mobileIndex = near.geometry.index;
+assert.deepEqual([...mobileIndex.array], expected);
+window.innerWidth = 682;
+window.innerHeight = 393;
+sky.update(1, 1);
+assert.equal(near.geometry.index, null);
+window.innerWidth = 393;
+window.innerHeight = 682;
+sky.update(2, 1);
+assert.equal(near.geometry.index, mobileIndex);
+delete globalThis.window;
 
 // Execute the ownership expressions extracted from the built GPU shaders.
 // The old sky-only formula is an explicit counterexample to the zero-parent

@@ -38,7 +38,7 @@ import {
   makeUniforms, pullOf, pullRawOf, makeRng, TAU, RING_C, HERO_AZ, MEMBERS,
   groundY, REVEAL_W, PULL_MAX,
 } from './world.js';
-import { createAerialColony } from '../../manifesto/colony.js';
+import { buildAerialColony } from '../../manifesto/colony.js';
 import { createFinalRing } from './ring.js';
 import { drawWOf } from './clones.js';
 import { createFinalTerrain } from './terrain.js';
@@ -52,7 +52,7 @@ import {
   purposeNavPocket,
 } from '../../layout/final-composition.js';
 
-export function createFinal(sceneApi) {
+export function* createFinal(sceneApi) {
   const group = new THREE.Group();
   group.visible = false;
   group.userData.jFinal = true;   // QA handle: budget A/Bs isolate this leg
@@ -84,10 +84,13 @@ export function createFinal(sceneApi) {
    *  `?capture=` path are byte-identical by construction rather than by
    *  measurement. */
   const bedUniforms = Object.assign({}, uniforms, { uAmount: { value: 0 } });
-  const ring = createFinalRing(sceneApi, uniforms);
+  const ring = yield* createFinalRing(sceneApi, uniforms);
+  yield;
   const terrain = createFinalTerrain(sceneApi, bedUniforms);
-  const aerial = createAerialColony(sceneApi, ring.seats, uniforms.uTime);
+  yield;
+  const aerial = yield* buildAerialColony(sceneApi, ring.seats, uniforms.uTime);
   group.add(aerial.group);
+  yield;
   /** THE HORIZON IS FAR, AND FAR LEAVES LAST (§39). The sky — this chapter's
    *  own spore cloud, the horizon trees and the mist sprites — has the same
    *  fault as the bed and takes the same cure, but not the same curve: sharing
@@ -101,6 +104,7 @@ export function createFinal(sceneApi) {
   const sky = createFinalSky(sceneApi, skyUniforms, uniforms.uAmount);
   // the horizon breathes from the same colony the Manifesto flies over
   sky.addHorizonPlumes(aerial.bodies);
+  yield;
   // THE ROOT CANOPY (2026-08-07). Built after the ring because it is built
   // FROM it: ring.seats is where every fruiting body in the chapter stands,
   // and canopy.js lays one connected network over the lot, rooted at the

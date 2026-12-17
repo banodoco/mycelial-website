@@ -2515,7 +2515,10 @@ function createPreload() {
       window.__preludeWorker = null;
       return early;
     }
-    return new Worker(new URL('./hero-spores-worker.js', import.meta.url), { type: 'module' });
+    const worker = globalThis.__runtimeBase
+      ? new URL('organism/hero-spores-worker.js', new URL(globalThis.__runtimeBase, document.baseURI))
+      : new URL('./hero-spores-worker.js', import.meta.url);
+    return new Worker(worker, { type: 'module' });
   }
 
   /** An early thread this page then decided not to use (a QA flag or a
@@ -3097,7 +3100,39 @@ function encodeOnCpu(lin) {
  * instance (ESM module cache), and hands the field over when the scene
  * exists.
  * ---------------------------------------------------------------- */
-export const heroSpores = createPreload();
+// The compositor entry owns the only airborne spore. The mushroom's
+// own shed supplies all subsequent spores. Keep the existing boot API so
+// audio, keyboard navigation and the GPU-readiness gate share one clock.
+function macroPreload(entry) {
+  let firstDepth;
+  return {
+    mode: 'macro',
+    takeRoots: () => entry.takeRoots?.(),
+    boot() { performance.mark('hero-spores-live'); },
+    get ownsFrame() { return !entry.released && !entry.gone; },
+    preludeLandingStatus: () => entry.status(),
+    preludeMsUntilStrike: () => entry.gather(),
+    preludeStrike: () => entry.strike(),
+    preludeAbandon: entry.dismiss,
+    preludeFadeGround: entry.dismiss,
+    preludeDismiss: entry.dismiss,
+    stop: entry.stop,
+    adopt() {},
+    syncCamera(camera, projection, seconds) {
+      if (!entry.released || entry.gone) return;
+      camera.updateMatrixWorld();
+      const m = camera.matrixWorldInverse.elements, p = projection.elements;
+      const y = LANDING_SITES[0][1];
+      const depth = -(m[14] + m[6] * y);
+      if (depth < .01) return entry.stop();
+      firstDepth ??= depth;
+      entry.grow((1 + p[0] * (m[12] + m[4] * y) / depth - p[8]) / 2,
+        (1 - p[5] * (m[13] + m[5] * y) / depth + p[9]) / 2, firstDepth / depth, seconds);
+    },
+  };
+}
+
+export const heroSpores = globalThis.__macroEntry ? macroPreload(globalThis.__macroEntry) : createPreload();
 
 // A module script is deferred by definition, so the parser has already
 // reached </body> and #stage exists. boot() is guarded and idempotent

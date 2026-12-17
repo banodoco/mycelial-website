@@ -63,11 +63,11 @@ export function setupIntro(ctx) {
   // cap, the shells are back on occlusion duty.
   const _capShells = mushroom.children.filter(o => o.isMesh && !o.material.userData.uWin);
   const _stemShells = stemGroup.children.filter(o => o.isMesh && !o.material.userData.uWin);
-  // The stem occluder's geometry runs up INSIDE the cap, like the fibres do.
-  // The ink stops at the cap line (uClampY), so during the intro the shell
-  // must be sliced there too — otherwise its naked top stands as a black slab
-  // against the sky where nothing has been drawn yet. The plane is lifted at
-  // park, once the cap's own shells hide the joint.
+  // Allow the 0.2-unit fade and slight sway above the actual attachment.
+  // The compact hero shoulder is complete as the first gills open.
+  const stemLids = [];
+  const finalY = ctx.stemTopY == null ? stemJoinY : ctx.stemTopY + .25;
+  const shoulderY = ctx.stemShoulderY ?? finalY;
   renderer.localClippingEnabled = true;
   const _stemClip = [new THREE.Plane(new THREE.Vector3(0, -1, 0), stemJoinY)];
   function _shellFade(shells, k, clip) {
@@ -100,8 +100,13 @@ export function setupIntro(ctx) {
        the page — the shells are an occlusion detail, not the picture. */
     const _clipP = Number.isFinite(p) ? p : 0;
     const [s0, s1] = GROWTH.stem;
-    // a hair ahead of the ink's front, so the body never pokes above it
-    _stemClip[0].constant = Math.min(stemJoinY,
+    // Only the longer, legacy stipe has a buried extension that must
+    // wait for the dome. Keep the solid core and strokes in step.
+    const closed = THREE.MathUtils.smoothstep(_clipP, GROWTH.dome[1] - 0.10, GROWTH.dome[1]);
+    const open = THREE.MathUtils.smoothstep(_clipP, GROWTH.gills[0], GROWTH.gills[1]);
+    const lid = stemJoinY + (shoulderY - stemJoinY) * open + (finalY - shoulderY) * closed;
+    if (finalY > stemJoinY) for (const limit of stemLids) limit.value = lid;
+    _stemClip[0].constant = Math.min(lid,
       Math.max(0.02, ((_clipP - s0) / (s1 - s0)) * stemJoinY * 0.98));
     _shellFade(_stemShells, Math.min(1, Math.max(0, (p - s0) / (s1 - s0 + 0.02))), _stemClip);
     // the cap's body is solid by the time the rim closes over it
@@ -210,9 +215,11 @@ export function setupIntro(ctx) {
     // The stem's top quarter is built to run up INSIDE the cap (the joint is
     // buried). Left alone it would ink in against open sky and then get
     // swallowed as the cap's body fades in — drawn, then un-drawn. So the
-    // stipe strokes stop at the cap line instead; the buried joint never
-    // draws, and the lid lifts invisibly behind the shells once parked.
-    for (const o of [stemVerts, stemMesh, stemPts]) o.material.uniforms.uClampY.value = stemJoinY;
+    // stipe stops at the cap line until the dome can cover the joint.
+    for (const o of [stemVerts, stemMesh, stemPts]) {
+      o.material.uniforms.uClampY.value = stemJoinY;
+      stemLids.push(o.material.uniforms.uClampY);
+    }
   }
 
   // ?introat=P (0..1) freezes the drawing at that progress for frame inspection
@@ -256,8 +263,7 @@ export function setupIntro(ctx) {
     motionMs += growthStep(t, dt, flying) * 1000;
     const lived = introClock.elapsedMs() / 1000;
     if (lived >= intro) {
-      // Don't snap to the parked value: glide uProg from 1 to 2 over 0.7s
-      // so the stem's buried joint fades in behind the cap.
+      // Keep the existing handoff clock. The specimen is already complete.
       const over = (lived - intro) / 0.7;
       if (over >= 1) {
         drawU.value = 2;
@@ -335,6 +341,7 @@ export function setupIntro(ctx) {
     const saved = all.map(m => [m, m.visible, m.material.transparent,
       m.material.opacity, m.material.clippingPlanes]);
     const clipWas = _stemClip[0].constant;
+    const lidWas = stemLids[0].value;
     try {
       shellsAt(0.25);
       fn();
@@ -350,6 +357,7 @@ export function setupIntro(ctx) {
         m.material.clippingPlanes = clip;
       }
       _stemClip[0].constant = clipWas;
+      for (const limit of stemLids) limit.value = lidWas;
     }
   }
 

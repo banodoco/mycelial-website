@@ -17,7 +17,7 @@
 <link rel="icon" href="./favicon.ico?v=mycelial-3" sizes="48x48 32x32 16x16">
 <link rel="icon" href="./assets/brand/favicon-96.png?v=mycelial-3" type="image/png" sizes="96x96">
 <link rel="apple-touch-icon" href="./assets/brand/apple-touch-icon.png?v=mycelial-3">
-<link rel="manifest" href="./site.webmanifest">
+<link rel="manifest" crossorigin="use-credentials" href="./site.webmanifest">
 <link rel="canonical" href="ORIGIN/">
 <meta name="theme-color" content="#0b0704">
 <meta property="og:type" content="website">
@@ -51,18 +51,16 @@
      (the journey layer's DOM, built by journey/ui*.js at boot); keep that
      link order, the cascade was authored against it. All behaviour lives
      in main.js and the modules it wires (organism/, journey/). -->
+<link rel="preload" href="./assets/brand/mycelial-mark-192.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="preload" href="./organism/macro-entry.js" as="script" fetchpriority="high">
+<link rel="preload" href="./runtime-release.js" as="script">
+<link rel="preload" href="./assets/fonts/mycelial/title-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./hero.css">
 <link rel="stylesheet" href="./journey/site.css">
-<link rel="stylesheet" href="./journey/cards/cards.css">
+<link rel="stylesheet" href="./journey/cards/cards.css" media="print" onload="this.media='all'">
 <link rel="preload" href="./assets/fonts/mycelial/dm-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="./assets/fonts/mycelial/cormorant-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./assets/fonts/mycelial/title-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./mycelial.css">
-<script>
-  // Reveal the signature in its final font, never a wider fallback first.
-  document.documentElement.classList.add('wordmark-font-pending');
-  const revealWordmark = () => document.documentElement.classList.remove('wordmark-font-pending');
-  document.fonts.load('400 16px "DM Sans"').then(revealWordmark, revealWordmark);
-</script>
 <!-- HERO DECORATION EXPLORATION (2026-10-05): inert unless ?deco=filigree|
      hairline|mycelium. Sets html[data-deco] before first paint and links the
      display fonts + hero-deco.css only then; hero-deco.js (after the hero
@@ -84,14 +82,20 @@
 </script>
 <script>
   // A failed entry/import-map request happens before main.js can show its note.
-  window.__runtimeLoadFailed = () => {
+  window.__runtimeLoadFailed = (slow = false) => {
     const show = () => {
-      if (document.getElementById('runtime-load-failure')) return;
+      const previous = document.getElementById('runtime-load-failure');
+      if (previous && (slow || !previous.hasAttribute('data-slow'))) return;
+      previous?.remove();
       const note = document.createElement('p');
       note.id = 'runtime-load-failure';
       note.setAttribute('role', 'status');
-      note.style.cssText = 'position:fixed;bottom:1.5rem;left:1rem;right:1rem;z-index:20;background:#1c160b;color:#f2ebdd;padding:1rem;text-align:center';
-      note.innerHTML = 'The interactive journey could not load. <a href="./static/" style="color:inherit">Open the static journey</a> or <button type="button">reload</button>.';
+      note.style.cssText = 'position:fixed;bottom:calc(var(--visible-bottom, 0px) + max(8rem, 16vh));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 3rem);box-sizing:border-box;margin:0;z-index:20;background:#1c160b;color:#f2ebdd;padding:.65rem 1rem;border-radius:.6rem;text-align:center;text-wrap:balance';
+      if (slow) note.setAttribute('data-slow', '');
+      const message = slow ? 'The animation is taking longer to load.' : 'The interactive journey could not load.';
+      // Keep recovery usable even when the stylesheet requests also fail.
+      note.innerHTML = message + ' <a href="./static/" style="color:inherit;text-decoration:underline;text-underline-offset:.14em;white-space:nowrap">Open the static journey</a> or '
+        + '<button type="button" style="appearance:none;background:transparent;border:0;padding:.2em 0;min-width:44px;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:.14em;cursor:pointer">reload</button>.';
       note.querySelector('button').addEventListener('click', () => location.reload());
       document.body.appendChild(note);
     };
@@ -99,58 +103,6 @@
     else addEventListener('DOMContentLoaded', show, { once: true });
   };
 </script>
-<!-- This small synchronous map pins every ESM/worker dependency to one retained
-     release. serve.py substitutes source mode for local development. -->
-<script src="./runtime-release.js" onerror="window.__runtimeLoadFailed()"></script>
-<!-- THE ATMOSPHERE DOES NOT WAIT FOR THE ORGANISM. Its own module script,
-     discovered here rather than at the foot of <body>, because the whole
-     point is how early it can paint: this module imports nothing but
-     leaves (journey/boot/hero-mode.js, the ground skeleton), so the spore
-     current is crossing the frame once its own graph has arrived, in
-     parallel with the ~1.8 MB
-     main.js needs before it can draw a mushroom. That 57 KB costs first
-     paint 0.25s at 2 Mbps and 1.25s at 400 kbps — measured, and stated at
-     the module's own header beside what it buys. Deferred like every module
-     script, so #stage exists by the time it runs; ahead of main.js in
-     document order, so it evaluates first. main.js imports THE SAME
-     specifier and therefore the same instance, and hands the live field
-     over to the scene when the scene exists — see organism/hero-spores.js.
-     Failing to load costs the page nothing: the hero is unchanged. -->
-<!-- THE PRELUDE'S THREAD STARTS LOADING HERE, before the parser meets
-     main.js. organism/hero-spores.js draws the spore current from a worker,
-     and a worker fetches its own copy of its modules; started from that
-     module (after parse), those fetches queued behind the organism's whole
-     graph and the current's first frame landed 0.3-1.2 s after the page's
-     (measured 2026-10-04). This only starts the fetch: hero-spores.js still
-     decides whether to use a worker at all (chooseMode) and lets this one
-     go if not. The checks below mirror its cheap ones so a QA or
-     reduced-motion load does not fetch a thread it will never use. -->
-<script>
-  (() => {
-    const q = new URLSearchParams(location.search);
-    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function'
-        || typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function'
-        || matchMedia('(prefers-reduced-motion: reduce)').matches
-        || q.has('capture') || q.has('introat') || q.has('nointro')
-        || q.get('prelude') === 'main' || q.get('prelude') === 'none') return;
-    try {
-      window.__preludeWorker = new Worker((window.__runtimeBase || './') + 'organism/hero-spores-worker.js', { type: 'module' });
-    } catch { /* hero-spores.js starts its own, or draws on the page */ }
-  })();
-</script>
-<script>
-  // Give the small geometry manifest a head start while Three loads.
-  // The loader still validates it before requesting any chapter bytes.
-  if (window.__runtimeBase && new URLSearchParams(location.search).get('livebuild') !== '1') {
-    const hint = document.createElement('link');
-    hint.rel = 'preload';
-    hint.as = 'fetch';
-    hint.crossOrigin = 'anonymous';
-    hint.href = window.__runtimeBase + 'static/geom/manifest.json';
-    document.head.appendChild(hint);
-  }
-</script>
-<script type="module">import './organism/hero-spores.js';</script>
 </head>
 <body class="scene-preparing hero-entry-pending">
   <!-- M5 a11y: skip link, first focusable element on the page. The canvas
@@ -169,6 +121,40 @@
       </g>
     </svg>
   </button>
+  <script>
+    // The control belongs to the opening frame. Honour a tap even if the
+    // audio module is still in flight. Unlock Web Audio inside that gesture
+    // (required on iOS), then give the same context to the score.
+    (() => {
+      const button = document.querySelector('.sound-toggle');
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      const query = new URLSearchParams(location.search);
+      if (!Audio || query.has('capture') || query.has('introat')) return;
+      let request;
+      function toggle() {
+        if (request?.enabled) {
+          request.context.close().catch(() => {});
+          request = { enabled: false };
+          button.removeAttribute('aria-busy');
+        } else {
+          try {
+            const context = new Audio();
+            request = { enabled: true, context };
+            context.resume().catch(() => {});
+            button.setAttribute('aria-busy', 'true');
+          } catch { button.disabled = true; }
+        }
+      }
+      button.addEventListener('click', toggle);
+      button.takeSoundRequest = () => {
+        button.removeEventListener('click', toggle);
+        button.removeAttribute('aria-busy');
+        delete button.takeSoundRequest;
+        return request;
+      };
+      button.disabled = false;
+    })();
+  </script>
   <!-- Crawler/no-JS door: agents that never run the module graph get the
        static tier — the crawlable twin, hand-synced against
        content/content.js (see tools/pre-commit's twin warning). -->
@@ -181,6 +167,7 @@
   <a class="static-door" href="./static/">A still version of this journey</a>
   <div id="stage" role="img" aria-label="A glowing mushroom specimen, rendered in three dimensions against a dark studio backdrop"></div>
   <div class="spill"></div>
+  <script src="./organism/macro-entry.js"></script>
   <div class="scrim"></div>
   <div class="vignette"></div>
   <div class="grain"></div>
@@ -231,8 +218,7 @@
       <a class="logo" href="#/mission" aria-label="Mycelial home">
         <span class="wordmark-window"><span class="wordmark">Mycelial</span></span>
         <span class="mushroom-mark" aria-hidden="true">
-          <img class="mushroom-flat" src="./assets/brand/mycelial-mark-256.png" alt="">
-          <img class="mushroom-glow" src="./assets/brand/mycelial-mark-256.png" alt="">
+          <img class="mushroom-flat" src="./assets/brand/mycelial-mark-192.webp" width="192" height="192" fetchpriority="high" alt="">
         </span>
       </a>
     </nav>
@@ -296,17 +282,10 @@
        motion ignores the pending class in CSS and is synchronously visible
        from first paint.
 
-       THE COPY AND THE SPORE CURRENT ARRIVE AS ONE (2026-10-04, Hannah: the
-       sky spores "load in separately to the main text ... they should all
-       load at the same time once they're all ready"). The copy used to fade
-       on the first frame and the current 0.15-0.35 s later (more on a slow
-       device), so the page read as text first, weather second. The copy now
-       waits for organism/hero-spores.js to have its first frame on screen:
-       its reveal() calls window.__heroEntryRelease() in the same task that
-       starts its own fade, so both land in one style recalculation. A
-       prelude that cannot draw (static haze, no module) releases at once;
-       ENTRY_WAIT_CAP is the backstop for one that never reports, so the
-       words are never held hostage by the weather. -->
+       The close-up draws before this block runs. Release the copy and
+       navigation once their fonts settle, leaving them in the final pose.
+       The legacy worker still calls __heroEntryRelease on its first frame
+       and owns the older mobile lift. Both paths have a timeout. -->
   <script>
     (() => {
       const body = document.body;
@@ -321,7 +300,7 @@
       // Resolve the mobile starting pose before the copy is allowed to paint.
       // Only translate is ours: the entry/journey retains its transform fade.
       const query = new URLSearchParams(location.search);
-      const skipLift = ['nointro', 'capture'].some(key => query.has(key))
+      const skipLift = !!window.__macroEntry || ['nointro', 'capture'].some(key => query.has(key))
         || matchMedia('(prefers-reduced-motion: reduce)').matches;
       // When the lift last moved, so the release can wait for a pose that
       // has held still for a few frames (see requestRelease below).
@@ -466,7 +445,7 @@
         };
         seedViewport();
       }
-      const ENTRY_WAIT_CAP = 1800;
+      const ENTRY_WAIT_CAP = window.__macroEntry ? 350 : 1800;
       const release = (timestamp = performance.now()) => {
         if (released) return;
         // Include font settlement and the timeout path in the final read.
@@ -509,6 +488,11 @@
         else wait.then(() => release(), () => release());
       };
       window.__heroEntryRelease = requestRelease;
+      if (window.__macroEntry) {
+        body.classList.add('macro-opening');
+        window.__macroEntry.layout(hero);
+        requestRelease();
+      }
       setTimeout(() => requestAnimationFrame(() => { capped = true; release(); }), ENTRY_WAIT_CAP);
 
       // This is a visual shell, not a queue for unavailable navigation.
@@ -516,6 +500,47 @@
     })();
   </script>
 
+<!-- This small synchronous map pins every ESM/worker dependency to one retained
+     release. serve.py substitutes source mode for local development. -->
+<script src="./runtime-release.js" onerror="window.__runtimeLoadFailed()"></script>
+<!-- The legacy field remains available for comparisons and fallback. -->
+<script>
+  (() => {
+    const q = new URLSearchParams(location.search);
+    if (window.__macroEntry || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function'
+        || typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function'
+        || matchMedia('(prefers-reduced-motion: reduce)').matches
+        || q.has('capture') || q.has('introat') || q.has('nointro')
+        || q.get('prelude') === 'main' || q.get('prelude') === 'none') return;
+    try {
+      window.__preludeWorker = new Worker((window.__runtimeBase || './') + 'organism/hero-spores-worker.js', { type: 'module' });
+    } catch { /* hero-spores.js starts its own, or draws on the page */ }
+  })();
+</script>
+<script>
+  // Discover the renderer and Three before main's dependency graph
+  // finishes. Use the same release as the import map, including rollbacks.
+  if (window.__runtimeBase && window.__macroEntry) {
+    for (const file of ['organism/organism.js', 'vendor/three/three.module.js']) {
+      const module = document.createElement('link');
+      module.rel = 'modulepreload';
+      module.href = window.__runtimeBase + file;
+      module.addEventListener('load', () => window.__macroEntry?.startupProgress?.(), { once: true });
+      document.head.appendChild(module);
+    }
+  }
+  // Give the small geometry manifest a head start while Three loads.
+  // The loader still validates it before requesting any chapter bytes.
+  if (window.__runtimeBase && new URLSearchParams(location.search).get('livebuild') !== '1') {
+    const hint = document.createElement('link');
+    hint.rel = 'preload';
+    hint.as = 'fetch';
+    hint.crossOrigin = 'anonymous';
+    hint.href = window.__runtimeBase + 'static/geom/manifest.json';
+    document.head.appendChild(hint);
+  }
+</script>
+<script type="module">import './organism/hero-spores.js';</script>
 <script type="module" onerror="window.__runtimeLoadFailed()">import './main.js';</script>
 </body>
 </html>

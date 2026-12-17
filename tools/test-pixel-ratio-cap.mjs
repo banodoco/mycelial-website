@@ -69,3 +69,29 @@ for (const dt of [1 / 60, 1 / 30]) {
     assert.deepEqual(saved, changes);
   }
 }
+
+// A full-screen macro landing remains visible when calibration finishes.
+// Keep its render targets intact, including on an already calibrated visit.
+for (const stored of [null, 1.5]) {
+  const saved = [];
+  let ratio = 1.5, syncs = 0, growing = true;
+  const frame = createAdaptiveResolution({
+    renderer: {
+      getPixelRatio: () => ratio,
+      setPixelRatio: next => { ratio = next; },
+    },
+    policy: { stored, remember: value => saved.push(value) },
+    syncSizes: () => { syncs++; },
+    calibrateAt: 5.25,
+    saveCalibrationOnly: true,
+    canStep: () => !growing,
+  });
+  for (let i = 0; i < 170; i++) {
+    growing = i < 95;
+    frame(i * .048, stored ? .05 : .048);
+  }
+  assert.equal(syncs, 0, 'no target reset after the dome closes');
+  if (stored === null) assert.deepEqual(saved, [1], 'remember the measured ratio');
+  for (let i = 0; i < 105; i++) frame(8.16 + i * .05, .05);
+  assert.equal(syncs, 1, 'sustained overload still gets a live reduction');
+}

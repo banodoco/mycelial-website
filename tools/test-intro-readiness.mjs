@@ -12,9 +12,9 @@ const start = journey.indexOf('  async function prepareGpu()');
 // registers tasks against an already constructed journey.
 const end = journey.indexOf('\n  }', start);
 assert(start >= 0 && end > start);
-const prepare = new Function('sceneApi', 'chapters', 'performance', 'prepareGpuWarmup',
+const prepare = new Function('sceneApi', 'chapters', 'performance', 'prepareGpuWarmup', 'opts', 'NOWARM', 'RUNTIME_CHAPTER_IDS',
   journey.slice(start, end + 4) + '\nreturn prepareGpu();');
-function rig(compileAsync) {
+function rig(compileAsync, lateBoot = false) {
   const timers = new Map(), marks = [], warnings = [];
   let nextId = 0, renders = 0;
   const renderer = { getContext: () => ({}), compileAsync,
@@ -26,16 +26,20 @@ function rig(compileAsync) {
   });
   mock.method(globalThis, 'clearTimeout', id => timers.delete(id));
   mock.method(console, 'warn', message => warnings.push(message));
-  const promise = prepare({ renderer, rendererName: 'hardware renderer' },
-    { owned: { portraits: { photosReady: new Promise(() => {}), prepareRemix() { throw new Error('optional remix must not gate startup'); } } } },
-    { mark: name => marks.push(name) }, prepareGpuWarmup).finally(() => mock.restoreAll());
+  const promise = prepare({ renderer, scene: 'full', rendererName: 'hardware renderer' },
+    { inspire: { group: 'next' }, owned: { portraits: { photosReady: new Promise(() => {}), prepareRemix() { throw new Error('optional remix must not gate startup'); } } } },
+    { mark: name => marks.push(name) }, prepareGpuWarmup, { lateBoot }, false, ['inspire', 'owned']).finally(() => mock.restoreAll());
   return { promise, timers, marks, warnings, get renders() { return renders; } };
 }
-const normal = rig(() => Promise.resolve());
+const compiled = [];
+const normal = rig(async target => { compiled.push(target); });
 await normal.promise;
 assert.deepEqual(normal.marks, ['journey-gpu-ready'], 'unresolved portraits do not gate the intro');
 assert.equal(normal.renders, 0, 'normal startup never runs hidden chapter draws');
 assert.equal(normal.timers.size, 0, 'successful compile clears its deadline');
+const late = rig(async target => { compiled.push(target); }, true);
+await late.promise;
+assert.deepEqual(compiled, ['full', 'next'], 'late boot leaves distant chapters to the idle queue');
 let rejectLate;
 const stalled = rig(() => new Promise((_, reject) => { rejectLate = reject; }));
 await Promise.resolve();

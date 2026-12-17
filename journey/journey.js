@@ -52,7 +52,7 @@ import { compileForFrame, prepareGpuWarmup } from './boot/hero-gpu.js';
 import { navCopyDeparture, ticketClock } from './ui/bands.js';
 
 const journeyRegistry = createChapterRegistry();
-export function prepareChapter(sceneApi) { return journeyRegistry.prepare(sceneApi); }
+export function prepareChapter(sceneApi, budgetMs) { return journeyRegistry.prepare(sceneApi, budgetMs); }
 /* J04e / A02's D-A02-4. The page builds the rail with its OWN intro-handoff
    callback and hands it to boot(); `journey/ui.js` then re-points the rail's
    `navigate` at the journey and nothing ever puts it back, so after a journey
@@ -293,7 +293,7 @@ let booted = false;
    chapters in its own single task: measured as a 0.35 s frame freeze warm
    (1.6 s with cold GPU shader caches) landing ~10 s in, right as the settled
    hero was breathing — the visible stagger. prepareChapter() lets the loader
-   spend geometry construction one chapter per painted slice on the unhurried
+   spread geometry construction across painted slices on the unhurried
    path; an early input deliberately flushes it only after main.js has painted
    the short departure handoff. boot() picks up whatever was prebuilt.
    Ordering note: chapter constructors
@@ -2135,9 +2135,10 @@ export function boot(opts = {}) {
   };
 
   async function prepareGpu() {
-    // The hero has already linked its growth variants. This optional pass
-    // covers the built journey, including its hidden chapter materials.
-    const ready = await prepareGpuWarmup(sceneApi, { label: 'journey-v6' });
+    // Once growth has finished, prepare the next stop first. The rest
+    // queue compiles the remaining chapters individually between frames.
+    const target = opts.lateBoot && !NOWARM ? chapters[RUNTIME_CHAPTER_IDS[0]].group : null;
+    const ready = await prepareGpuWarmup(sceneApi, { label: 'journey-v6', target });
     if (ready) performance.mark('journey-gpu-ready');
     return ready;
   }

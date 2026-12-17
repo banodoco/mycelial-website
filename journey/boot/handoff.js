@@ -404,7 +404,9 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   function beginNormalIntro() {
     const waitStarted = performance.now();
     const PREPARE_CAP_MS = 10000;
-    const JOURNEY_GRACE_MS = 350;
+    // The macro entry already budgets a root-spreading beat after impact.
+    // Once that has elapsed, additional chapter work can wait for growth.
+    const JOURNEY_GRACE_MS = heroSpores.mode === 'macro' ? 0 : 350;
     const LANDING_CAP_MS = 7000;
     const releaseOnStrike = () => {
       cancelPreludeWait();
@@ -537,14 +539,14 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
       let stage = 'preparing the first frame';
       try {
         performance.mark('journey-prepare-start');
-        // Give the DOM copy one paint, then construct one chapter per task.
+        // Give the DOM copy one paint, then advance one chapter per task.
         // Hero growth remains live while chapter work yields between slices.
         await nextTask();
         // The hero's programs first, in parallel with everything below:
         // they need only the scene, which already exists. The growth's gate
         // (beginNormalIntro) reads heroReadyAt.
         if (!skipIntro && !frozen) {
-          prepareHeroGpu(scene).then((usable) => {
+          prepareHeroGpu(scene, heroSpores.mode === 'macro' ? { timeoutMs: 3000 } : {}).then((usable) => {
             if (journeyFailed) return;
             if (usable === false) failJourney('preparing hero shaders', new Error('Graphics context unavailable during hero preparation'));
             else heroReadyAt = performance.now();
@@ -575,18 +577,28 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         await growthSettled();
         if (journeyFailed) return null;
         stage = 'building chapters';
-        let remaining = m.prepareChapter ? m.prepareChapter(scene) : 0;
+        // Keep passive work small over a live hero. A queued press or
+        // direct link can spend a little longer between paints.
+        const prepareNext = () => {
+          const urgent = skipIntro || frozen || wantsFastEntry();
+          const budgetMs = urgent ? 18 : introReleased ? 6 : 12;
+          return m.prepareChapter ? m.prepareChapter(scene, budgetMs) : 0;
+        };
+        let remaining = prepareNext();
         while (remaining > 0) {
           await nextTask();
           await growthSettled();
           if (journeyFailed) return null;
-          remaining = m.prepareChapter ? m.prepareChapter(scene) : 0;
+          remaining = prepareNext();
         }
         await nextTask();
         await growthSettled();
         if (journeyFailed) return null;
         stage = 'initializing the journey';
-        const state = m.boot({ heroIntroSkipped: !!skipIntro,
+        // The slow path resumes over a live, swaying mushroom. Leave
+        // distant shader work for the existing idle queue on that path.
+        const lateBoot = !skipIntro && !frozen && scene.intro?.complete && !wantsFastEntry();
+        const state = m.boot({ heroIntroSkipped: !!skipIntro, lateBoot,
           heroFrozen: frozen, deferActivation: true,
           rail: earlyRail,
           onNavigate: handleNavigate,

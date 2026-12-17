@@ -1068,10 +1068,14 @@ pin('D1', 'THE ANTECEDENT: every module in the shipped graph has one bare specif
        journey.js so the growth stops waiting behind the whole journey. One
        imported graph member, reached by one bare specifier form from
        handoff.js and journey.js alike. */
-    referenced: 148,
+    // Before the macro entry the source tree already contained 173 files
+    // and 182 referenced paths. The classic script adds one scanned file
+    // and no imports. Of the 174 files, 169 are module targets, with 13
+    // more targets outside the scanned directories.
+    referenced: 182,
     multiForm: [],
     cacheBusted: [],
-    scanned: 148,
+    scanned: 174,
   },
   'the empty multiForm set is a zero over a DISCOVERED world, not over a string: `referenced` and `scanned` are pinned beside it so a scan that read nothing reports 0/0 rather than a clean empty set (D102)');
 

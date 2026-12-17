@@ -1,4 +1,28 @@
 /* Mycelial — editorial identity. Shared by the live and static journeys. */
+/* DM Sans Regular, subset to MYCELIAL with pyftsubset --no-hinting.
+   Keep the seven glyphs in the first stylesheet so the name is ready
+   even when the full body font misses the opening fade. */
+@font-face {
+  font-family: 'Mycelial Wordmark';
+  font-weight: 400;
+  src: url(data:font/woff2;base64,d09GMgABAAAAAAPIAA8AAAAAB5wAAANuAAQBBgAAAAAAAAAAAAAAAAAAAAAAAAAAGhwbgTgcKgZgP1NUQVReAFwRCAqCXIIaATYCJAMgCxIABCAFhE4HIBtBBgCuCjK5rh1DHKAma1yreiJ/mwiitd6vnt2DAKFiBPViCWRUVBTRB9REkjXS/Py4fP8kTtaZcZHISwkKaV3IbIui1LrQS/QfhSxV5jfqUv3v2uz5F98gZr1Qw4C0ZmcpKLFOHWsbL0ChgAWQEnVj/oeEKNC7Zr8S/USBpoAkCRWhpiYEGuurCGbGrJ4RYBzYmgwDQwk5C8T+nfEwkBAIpaQu1CXT4LCMG14FAMhfkp8D+Yf8NeQ3ybchf5CfI1SF9J9KCVGHJVCgxOkiEG2gzN20P5Mo2gSAMpnimgrpQloDzPfbxiZFMRgoAv6J2Yv72+HMVJPF/f9R/BqjgID4M72GnkSQUFegLSwGwBw+ksgjEji925tEZIi9JxaDSAKjqjUNBNEWA4WQgo52SK+hkKSQAgRIRPCF7oczB2iuLqmaqlmrTr0mcwZjej7Ob+U38xv51fwy3xMYFffOWQtQBy2BOtYBDYASkISyeB2naFoSWI2bBJr4Gs/FzOpx+ujWtc8/j/NffNHk4mcrGw/LGl/49FMNn30Gxb7o00TymlTo0FSvNalQcbZTmozpThQ8mmg8FTgqdgqkGqdPJEW8ulbX4dNl7pZ1e9z0iaWDfBP3rXWLTw8cMLM/z67s4dG2uzcyG7b2jXSHWqobrBOzlHWPLPb8b2y7g9Bd92sPN349Y/LfG4Hoitec+Nm25pq+7Xf+sB161v5e3538/dv6+uvbh5tfPdfplTc9PmwMBMogmF+6sLlFzW/1AvsOX53teQTw1f1hs/M7/1/OLm5RlUDw1UTKIwwKefdfsZ6MutOJ7uk9Q9JI3T7NT0yYX3TqTi14EOp2INoCLwBAIdDMHYUoycBdxgjN3aUT/wyFYa5Q6u4HFeOirV7VNRYZEAk6xj6QoWmsgg7NPQMPKbYgQYujR5GixKnpIqJy4nw8vJJUihQoVEJlhJeLSoteKsMWhSWoDIiL8HNZntWvUUqSV0Sc4zO9bVRSVEIVJycP390vZYnDsojQk29GRHgEubhFhCUlOK0IsaONzFmcY4iLR0rQorgSDgUKlKjWrl+/dtWznEcDuxDXRGIkx7jW4vPlUK+KYVbKbcu8Y1DCtAIOlYwubn027qh+UUk+yxYFqWKU5rmMc+1/slAJU+2UrPVZNiQidL0NC+TbhmkAAAA=) format('woff2');
+}
+/* Tiny faces for the opening headline. Fall through to the complete family
+   for future copy changes and the chapter titles. */
+@font-face {
+  font-family: 'Mycelial Title';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./assets/fonts/mycelial/title-regular.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Mycelial Title';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./assets/fonts/mycelial/title-italic.woff2) format('woff2');
+}
 @font-face {
   font-family: 'Cormorant Garamond';
   font-style: italic;
@@ -38,6 +62,7 @@
 :root {
   --gold: #f6b652;
   --gold-bright: #f6ca8a;
+  --corner-gold: #f0c47a;
   --parchment: #f7ebd7;
   --ink: #f7ebd7;
   --muted: #c9baa4;
@@ -71,8 +96,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   transform: translateY(-50%);
   width: calc(var(--brand-width) - var(--control-d));
   overflow: hidden;
-  /* Fade on the slide's frame clock, gently at first because its mask also
-     removes ink. Keep the lettering's font-ready fade independent. */
+  /* Fade gently at first because the sliding mask also removes ink. */
   opacity: calc(1 - var(--brand-away) * var(--brand-away));
   pointer-events: none;
 }
@@ -80,7 +104,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   /* Translate by the lettering plus its icon gap, not the wider window.
      Otherwise the visible name is clipped before the camera arrives. */
   width: max-content;
-  font-family: var(--mycelial-body);
+  font-family: 'Mycelial Wordmark', var(--mycelial-body);
   font-size: 1.25rem;
   font-weight: 400;
   line-height: 1;
@@ -91,10 +115,8 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   opacity: 1;
   filter: none;
   transform: translateX(calc(var(--brand-away) * -100%));
-  /* Position tracks the journey; opacity only reveals the loaded font. */
-  transition: opacity .18s ease;
+  transition: none;
 }
-.wordmark-font-pending .ui .logo .wordmark { opacity: 0; }
 .ui .logo .mushroom-mark {
   width: var(--control-d); height: var(--control-d); left: 0;
   overflow: visible;
@@ -108,7 +130,6 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   height: calc(60.5 * var(--ui-unit, 1px));
   inset: calc(-7.43 * var(--ui-unit, 1px)) auto auto calc(-8.25 * var(--ui-unit, 1px));
 }
-.ui .logo .mushroom-glow { display: none; }
 .ui .logo:hover .wordmark { color: var(--gold-bright); }
 .ui .logo:focus-visible { outline: 1px solid var(--gold-bright); outline-offset: 12px; }
 .ui .logo:focus-visible::after { display: none; }
@@ -126,7 +147,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   --hero-copy-gap: 1.7rem;
 }
 .ui .hero h1 {
-  font-family: var(--mycelial-display);
+  font-family: 'Mycelial Title', var(--mycelial-display);
   font-weight: 400;
   font-size: var(--hero-h1-size);
   line-height: var(--hero-h1-leading);
@@ -1225,11 +1246,21 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
 }
 
-/* Keep the button in the same fade as the menu even when audio attaches
-   late. Visibility also keeps it out of the tab order until it is usable. */
+/* Only unavailable controls stay hidden. Animate the muted strokes during
+   the opening fade until the score's meter takes over. */
 .sound-toggle:disabled { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
+  .sound-toggle:not([data-action]) svg path {
+    transform-origin: 50% 50%;
+    animation: opening-wave .64s ease-in-out infinite alternate;
+  }
+  .sound-toggle svg path:nth-child(even) { animation-delay: -.42s; }
+  .sound-toggle svg path:nth-child(3n) { animation-delay: -.8s; }
+  @keyframes opening-wave {
+    from { transform: scaleY(.38); }
+    to { transform: scaleY(.91); }
+  }
 }
 /* The ground shadow shares the hero light's continuous arrival and
    departure, including a reversed flight between Purpose and Intro. */
@@ -1259,14 +1290,9 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   width: 30px;
   height: 30px;
 }
-.j-rail[data-layout="mission"] .j-rail-major .j-rail-mark { color: #efc783; }
-.j-rail[data-layout="mission"] .j-rail-minor .j-rail-mark { color: #c19a5e; }
+/* Intro shares the chapter palette. Each mark inherits its item's
+   progress, hover and keyboard-focus colour, including during preboot. */
 .j-rail .j-rail-item { -webkit-tap-highlight-color: transparent; }
-@media (hover: hover) and (pointer: fine) {
-  .j-rail[data-layout="mission"] .j-rail-slot .j-rail-item:hover .j-rail-mark {
-    color: var(--parchment);
-  }
-}
 /* On touch, :hover can outlive a tap. Leave the selected state and
    keyboard focus in charge of brightness and scale. */
 @media (hover: none), (pointer: coarse) {
@@ -1357,7 +1383,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   padding: 0;
   border: none;
   border-radius: 50%;
-  color: #f0c47a;
+  color: var(--corner-gold);
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
@@ -1396,6 +1422,16 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 @media (prefers-reduced-motion: reduce) {
   .sound-toggle::before, .sound-toggle svg { transition: none; }
 }
+/* Match the waveform's ink and optical stroke when the controls occupy
+   opposite corners. The menu's 22-unit viewBox differs from audio's 32. */
+@media (width > 720px) and (height > 480px) and (orientation: landscape),
+       (width > 900px) and (height > 480px) {
+  .j-rail .j-rail-menu .j-sym-menu {
+    color: var(--corner-gold);
+    filter: drop-shadow(0 1px 3px #090501) drop-shadow(0 0 6px #090501);
+  }
+  .j-rail .j-rail-menu .j-sym-menu path { stroke-width: 1.26; }
+}
 /* Leave the full bottom row to the chapter controls on small screens. */
 @media (max-width: 720px), (max-height: 480px), (orientation: portrait) and (max-width: 900px) {
   .sound-toggle::before { display: none; }
@@ -1403,8 +1439,11 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     top: var(--menu-ring-top);
     right: calc(var(--menu-ring-right) + var(--sound-size) + 10px);
     bottom: auto;
+    /* Seven moving strokes carry more visual weight than the two menu lines. */
+    color: #b49560;
   }
-  .sound-toggle svg { width: 65%; }
+  .sound-toggle svg { width: 65%; stroke-width: 1.45; }
+  .sound-toggle .mute-slash line:last-child { stroke-width: 1.65; }
 }
 
 /* The live Owned portrait field stays behind the whole article. */

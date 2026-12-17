@@ -238,7 +238,7 @@ function cloneLum(dist) {
   return 1 - 0.45 * smoothstep(8, 23, dist);
 }
 
-export function createFinalRing(sceneApi, uniforms) {
+export function* createFinalRing(sceneApi, uniforms) {
   const rand = makeRng(20260417);
   const gauss = () => gaussOf(rand);
   const group = new THREE.Group();
@@ -247,6 +247,7 @@ export function createFinalRing(sceneApi, uniforms) {
   // skipped, what stays live either way, and the ONE try/catch that wraps the
   // whole read — travels with the reader it documents.
   const baked = readBakedRing();
+  yield;
 
   const lines = makeBatch();
   const glows = makeBatch();
@@ -262,9 +263,11 @@ export function createFinalRing(sceneApi, uniforms) {
   // pointer picker. Both are addressed per BODY, so both are fed from
   // placeMushroom below — the one place that knows where a body stands.
   const clones = createClones(sceneApi);
+  yield;
   // The poke's spore shed — one pooled Points draw for every body in the
   // chapter, dark and unticked until something is actually poked.
   const shed = createShed(uniforms);
+  yield;
   // Batched (species) bodies that can be poked: each carries a §10c tap
   // ring-down state and the member ID its vertices were stamped with.
   const pokeMembers = [];
@@ -441,9 +444,7 @@ export function createFinalRing(sceneApi, uniforms) {
         lum: cloneLum(dist),
         vary: P.V,                                    // this body's own shape
         seed: P.seed,                                 // ...and its own cap figure
-        // The isolated foreground cap directly below the hero in the phone
-        // Purpose composition. Stable world seat, never a screen-edge rule.
-        omitOnPhone: Math.abs(m.x + 8.5870354163) < .001 && Math.abs(m.z - 3.1836851977) < .001,
+        omitOnPhone: m.omitOnPhone,
       });
     } else {
       if (!baked) buildMushroom(spec);
@@ -792,8 +793,14 @@ export function createFinalRing(sceneApi, uniforms) {
       });
       // members first — the emission order the whole build is authored in —
       // and only now, with the arrival deal in hand for their metas
-      for (const m of MEMBERS) placeMushroom(m, null, true);
-      for (const c of cand) placeMushroom(c, c.tier, c.tier === 3);
+      for (const m of MEMBERS) {
+        placeMushroom(m, null, true);
+        yield;
+      }
+      for (const c of cand) {
+        placeMushroom(c, c.tier, c.tier === 3);
+        yield;
+      }
     }
 
     // The farthest rung: cap-rim HINTS. A short front-facing rim arc
@@ -826,6 +833,7 @@ export function createFinalRing(sceneApi, uniforms) {
         arc: arcOf(x, z),
         reveal: 0.80 + fr() * 0.04,
       }, T_HINT);
+      yield;
       fieldStats.hints++;
     }
 
@@ -999,13 +1007,14 @@ export function createFinalRing(sceneApi, uniforms) {
       }
       // interleave with the existing T4 tail: same range, same by-depth rank
       cand.sort((a, b) => a.dist - b.dist);
-      cand.forEach((c, k) => {
+      for (const [k, c] of cand.entries()) {
         c.reveal = REV_KNEE + (REV_HI - REV_JIT - REV_KNEE)
                  * (cand.length > 1 ? k / (cand.length - 1) : 0) + c.jit;
         placeMushroom(c, 4, false);
         fieldStats.t4++;
         fieldStats.left = (fieldStats.left || 0) + 1;
-      });
+        yield;
+      }
 
       // and the horizon behind them: the hint rung stops at rel -0.50, so
       // the far haze has the same edge the bodies did. Same band, same rung.
@@ -1039,6 +1048,7 @@ export function createFinalRing(sceneApi, uniforms) {
           arc: arcOf(x, z),
           reveal: 0.80 + xr() * 0.04,
         }, T_HINT);
+        yield;
         fieldStats.hints++;
         fieldStats.leftHints = (fieldStats.leftHints || 0) + 1;
       }
@@ -1066,6 +1076,7 @@ export function createFinalRing(sceneApi, uniforms) {
     }
   }
   const strandMat = makeStrandMat(uniforms, 1.15);
+  yield;
   const ringLines = new THREE.LineSegments(baked ? baked.g.ringLines : lines.geo(), strandMat);
   ringLines.frustumCulled = false;
   group.add(ringLines);

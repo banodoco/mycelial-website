@@ -59,13 +59,31 @@ validateJourneyStructure(JOURNEY_SCHEMA, { builders: CHAPTER_BUILDERS });
  */
 export function createChapterRegistry() {
   const prepared = {};
+  const pending = {};
+
+  // Heavy chapters can yield between pieces of geometry. Resume the same
+  // iterator after paint so RNG order and shared scene objects stay intact.
+  function advance(id, sceneApi, budgetMs) {
+    const job = pending[id] || CHAPTER_BUILDERS[id](sceneApi);
+    if (typeof job.next !== 'function') return job;
+    const deadline = performance.now() + budgetMs;
+    do {
+      const step = job.next();
+      if (step.done) {
+        delete pending[id];
+        return step.value;
+      }
+    } while (performance.now() < deadline);
+    pending[id] = job;
+    return null;
+  }
 
   return {
-    /** Build the next not-yet-built chapter; returns how many remain. */
-    prepare(sceneApi) {
+    /** Advance one chapter by a slice; returns how many remain. */
+    prepare(sceneApi, budgetMs = 6) {
       for (const id of Object.keys(CHAPTER_BUILDERS)) {
         if (!prepared[id]) {
-          prepared[id] = CHAPTER_BUILDERS[id](sceneApi);
+          prepared[id] = advance(id, sceneApi, budgetMs);
           break;
         }
       }
@@ -77,7 +95,8 @@ export function createChapterRegistry() {
     build(sceneApi) {
       const chapters = {};
       for (const id of Object.keys(CHAPTER_BUILDERS)) {
-        chapters[id] = prepared[id] || CHAPTER_BUILDERS[id](sceneApi);
+        if (pending[id]) prepared[id] = advance(id, sceneApi, Infinity);
+        chapters[id] = prepared[id] || advance(id, sceneApi, Infinity);
       }
       return chapters;
     },

@@ -648,6 +648,7 @@
      the same style recalculation. This is cold-load-only: later Mission returns
      are inline/p-driven and never see hero-entry-pending. */
   @media (prefers-reduced-motion: no-preference) {
+    body.hero-entry-pending #macro-entry,
     body.hero-entry-pending #site-nav,
     body.hero-entry-pending .sound-toggle,
     body.hero-entry-pending h1 .hl,
@@ -1238,4 +1239,18 @@ body.intro-fast #co-connect { --d: 0.58s; }
   }
   .logo .wordmark > span { display: block; }
   .logo .wordmark > span:first-child { letter-spacing: 0.34em; }
+}
+
+/* The landing is already moving by the time the copy is laid out. Let the
+   header, words and rail come into focus together on that first beat. */
+@media (prefers-reduced-motion: no-preference) {
+  body.macro-opening { --hero-entry-duration: 1.12s; }
+  /* The particles are moving under the same reveal as the text. Leave
+     opacity to the camera once this one-shot fade has finished. */
+  body.macro-opening #macro-entry {
+    animation: fade-on var(--hero-entry-duration) ease backwards;
+  }
+  body.macro-opening :is(#site-nav, .sound-toggle, h1 .hl, .sub, .j-rail-preboot, .hero-cues) {
+    animation-delay: 0s;
+  }
 }

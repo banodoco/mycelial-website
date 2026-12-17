@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "hash": "17698b9a6f778308445cfc326208096df4c7524674f6c3c86179389f18cd2e94",
-  "sourceHash": "386cef281e7c8c576643e1b194ee377339244bb8ae47a60ebc9ac0d16b59c343",
+  "hash": "4b63e52e3132ed6ef56ac50d7d7170b1fb0d86a10b8199c75cde0bcaf7f0d9a7",
+  "sourceHash": "ae32ddcd3385a7dddf3f7aada76155d5f2ea1141907c01d01d3cbb75b848dcc1",
   "styles": {
     "hero.css": {
-      "sourceSha256": "d5d426b268285aa636a062579c4aa640695f42e6874b2d73e1a4c811c0637d6a",
-      "sha256": "1caef66108061a017d6809a04dfb5c93486551c53370b17263e41d9261ebcd61"
+      "sourceSha256": "ce0a0194f77a26880070c4236bcfe5aa0036ed9dde8fe6f1cd4b55e5ed56eaa9",
+      "sha256": "36bd69a6f070d2a0e359310aace13b20cad882388ac19bec9c553a34f762928c"
     },
     "journey/site.css": {
       "sourceSha256": "8b31eb82811228f7f9d9fb6d528655fc7903569c68faa36a9dc69a5c76d738b7",
@@ -16,8 +16,8 @@
       "sha256": "b1405fff0baf6ea35a88261a7e673ad1e6978d9b0197e7d183aaf91c921472c4"
     },
     "mycelial.css": {
-      "sourceSha256": "6bee21db1b7c208dc7d14faea22aa47426f0275a8118a0a52d4075ad39710232",
-      "sha256": "2f5fe6982a2f7e26d28e9089f24dbb32ad2afc755fd16a34537bd03e0f7b6f80"
+      "sourceSha256": "51cebd5774315eafc594f19350990140f79ca2bf761953db762c589429d9ba7b",
+      "sha256": "1a9c5f532bb11687ccb3e18189d7ec4cc8c297deb137dba65b7668ab9d7f68e5"
     }
   }
 }

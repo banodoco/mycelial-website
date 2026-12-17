@@ -5,13 +5,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createSpores } from './spores.js';
+import { capOcclusionFor } from '../journey/cap-occlusion.js';
 import { heroSpores, createHeroSporeField } from './hero-spores.js';
 import { setupIntro, GROWTH } from './intro.js';
 import { createHighlights, registerTrackers } from './furniture.js';
 import { createRandomGeometryHelpers } from './random.js';
 import { createAnimationLifecycle } from './animation.js';
 import { createAdaptiveResolution } from './performance.js';
-import { DRAW_GLSL, PULSE_GLSL, SPORE_WAVE_GLSL } from './shaders.js';
+import { DRAW_GLSL, PULSE_GLSL, SPORE_WAVE_GLSL, SHOOT_GLSL } from './shaders.js';
 import { createRendererSetup, createViewportSync } from './renderer.js';
 import { NOTAA, TAA_CLASSIC, NOFADE, DBG, PIN_PR, CAPTURE } from '../flags.js';
 import { createRestCadence } from './rest-cadence.js';
@@ -885,6 +886,7 @@ function makeDenseLines(positions, colors, tangents, opacity = 1.0, tangents2 = 
       // ?nofade=1 disables the coverage fade, for A/B measuring it
       // (parsed once, in ../flags.js — THE flag registry)
       uFadeOn: { value: NOFADE ? 0 : 1 },
+      uCapSweep: { value: 0 },
       uProg: drawU,
       uWin: { value: new THREE.Vector2(-2, -1) },
       uClampY: { value: 1e3 },
@@ -900,6 +902,7 @@ function makeDenseLines(positions, colors, tangents, opacity = 1.0, tangents2 = 
       attribute vec3 tang2;
       uniform vec2 uRes;
       uniform float uFadeOn;
+      uniform float uCapSweep;
       varying vec3 vColor;
       varying float vFogDepth;
       varying float vFade;
@@ -908,6 +911,30 @@ function makeDenseLines(positions, colors, tangents, opacity = 1.0, tangents2 = 
       void main() {
         vColor = color * pulseAt((modelMatrix * vec4(position, 1.0)).xyz);
         vDraw = drawAt(position);
+        // Keep the growing edge lit as the stalk meets the gills and
+        // their radial sweep gives way to the much brighter rim. Never
+        // light an unbuilt segment or change the finished specimen.
+        if (uProg < 1.0) {
+          float phase = (uProg - uWin.x) / (uWin.y - uWin.x);
+          if (uClampY < 1e3) {
+            // The stalk alone is clipped at the throat. As its tip
+            // crosses the clip plane, leave a short afterglow behind it.
+            float collar = smoothstep(0.86, 0.96, aDraw) * smoothstep(0.956, 1.0, phase);
+            vDraw *= 1.0 + 0.85 * collar * (1.0 - smoothstep(1.0, 1.16, phase));
+          } else if (uCapSweep > 0.0) {
+            float ink = smoothstep(0.0, 0.012, phase - aDraw);
+            float throat = (1.0 - smoothstep(0.07, 0.27, aDraw))
+                         * (1.0 - smoothstep(0.15, 0.45, phase));
+            // All 230 gill tips used to extinguish on the same frame.
+            // Spread that light back along each filament as the rim opens.
+            float edge = smoothstep(0.53, 0.91, aDraw) * smoothstep(0.81, 1.0, phase)
+                       * (1.0 - smoothstep(1.0, 1.24, phase));
+            vDraw = mix(vDraw, ink * (1.0 + 1.32 * edge), smoothstep(0.74, 0.97, phase));
+            vDraw += ink * throat * 0.9;
+          } else if (uCapSweep < 0.0) {
+            vDraw *= mix(0.72, 1.0, smoothstep(0.0, 0.4, phase));
+          }
+        }
         vec4 mv  = modelViewMatrix * vec4(position, 1.0);
         vFogDepth = -mv.z;
         vec4 c0 = projectionMatrix * mv;
@@ -961,6 +988,7 @@ function pushC(arr, t) { heat(t, tmpC); arr.push(tmpC.r, tmpC.g, tmpC.b); }
 // their declarations below. Mutable per-frame sway state lives ON ctx: the
 // 'breeze' animator writes swayCos/swaySin, 'spore-drift' and shedSpores
 // read them — same frame, breeze first (registration order, load-bearing).
+let windOffset = 0;
 const ctx = {
   rand, randRange, gauss, heat, pushC,
   makePoints, makeLines, makeDenseLines,
@@ -1097,6 +1125,10 @@ function capGrowthKey(x, z) {
 const CAP_START_AZ = 1.65;
 /** 0 at the back of the cap (CAP_START_AZ) .. 1 at the front. */
 const capRound = (x, z) => Math.abs(angWrap(Math.atan2(z, x + 0.075) - CAP_START_AZ)) / Math.PI;
+// The margin is nearly constant in radius. A radial key makes its whole
+// depth mask pop in together. Sweep it with the ink, leaving room for the
+// shader's 0.012 inset even where the two fronts meet.
+const rimKey = (x, z) => 0.985 * capRound(x, z);
 function capInKey(x, z) {
   const a = Math.atan2(z, x + 0.075);
   const r = Math.hypot(x + 0.075, z) / rimRad(a);
@@ -1106,12 +1138,12 @@ function capInKey(x, z) {
   const start = 0.24 * round + 0.06 * tide;
   return Math.min(0.985, start + (0.95 - start) * Math.min(1, depth));
 }
-function growCapBody(mesh, start, end, fromRim = false) {
+function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
   const pos = mesh.geometry.attributes.position;
   const keys = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    keys[i] = fromRim ? capInKey(x, z) : capGrowthKey(x, z);
+    keys[i] = keyAt(x, z);
   }
   mesh.geometry.setAttribute('aBodyGrowth', new THREE.BufferAttribute(keys, 1));
   mesh.material.onBeforeCompile = shader => {
@@ -1165,7 +1197,7 @@ function growCapBody(mesh, start, end, fromRim = false) {
     return new THREE.Mesh(geo, shaded);
   }
   // the bodies grow with the strokes they sit under (intro.js GROWTH)
-  mushroom.add(growCapBody(shellGrid(capTopPt, 0.0, 1.0, -0.045, 30, 96), ...GROWTH.dome, true));
+  mushroom.add(growCapBody(shellGrid(capTopPt, 0.0, 1.0, -0.045, 30, 96), ...GROWTH.dome, capInKey));
   mushroom.add(growCapBody(shellGrid(capUnderPt, 0.09, 0.995, 0.03, 24, 96), ...GROWTH.gills));
 
   // margin wall — the visible thickness of the cap's edge
@@ -1185,7 +1217,7 @@ function growCapBody(mesh, start, end, fromRim = false) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
-    mushroom.add(growCapBody(new THREE.Mesh(geo, mat), 0.698, 0.793));
+    mushroom.add(growCapBody(new THREE.Mesh(geo, mat), ...GROWTH.rim, rimKey));
   }
 }
 
@@ -1501,13 +1533,25 @@ const capThroat = new THREE.Vector3(-0.075, capUnderPt(0, 0).y, 0)
 
 // Entry clamps to the same attachment as the refined underside, including tilt.
 ctx.stemJoinY = capThroat.y;
+
 const stemGroup = new THREE.Group();
 scene.add(stemGroup);
 ctx.stemGroup = stemGroup;
+const macroEntry = heroSpores.mode === 'macro';
+const shoot = macroEntry && deferIntro ? new THREE.Vector4(0, 0, 0, 0) : null;
+// The colony uses the full buried length for its range of cap shapes.
+// On the opening mushroom the shoulder ends just inside the first gills.
+const shoulderStart = capThroat.y - .34;
+const shoulderHeight = y => {
+  const d = Math.max(0, y - shoulderStart);
+  return d ? shoulderStart + d / (1 + 1.52 * d) : y;
+};
+ctx.stemTopY = shoot ? shoulderHeight(STEM_TOP) : STEM_TOP;
+if (!shoot) ctx.stemShoulderY = capThroat.y + .14;
 {
-  function stemAxis(y) { // organic curve low down, converging on the cap throat
+  function stemAxis(y, out = new THREE.Vector2()) { // organic curve low down, converging on the cap throat
     const w = Math.pow(Math.min(y / capThroat.y, 1), 2);
-    return new THREE.Vector2(
+    return out.set(
       (0.1 * Math.sin(y * 0.85 + 0.6) - 0.01 * y) * (1 - w) + capThroat.x * w,
       (0.045 * Math.sin(y * 0.7 + 1.7)) * (1 - w) + capThroat.z * w
     );
@@ -1630,9 +1674,60 @@ ctx.stemGroup = stemGroup;
       prev = p; prevT = tf;
     }
   }
-  stemGroup.add(makeDenseLines(flp, flc, flt, 0.27)); // wave 1: vertical strands
+  const fibres = makeDenseLines(flp, flc, flt, 0.27);
+  stemGroup.add(fibres);                                // wave 1: vertical strands
   stemGroup.add(makeDenseLines(lp, lc, lt, 0.075));    // wave 2: lattice mesh
   stemGroup.add(makePoints(pp, pc, ps, 0.24));
+
+  // Keep the mature buffers intact. The Purpose clones and aerial colony
+  // share this geometry but do not inherit the hero's compile hooks.
+  if (shoot) for (const layer of stemGroup.children) {
+    const pos = layer.geometry.attributes.position;
+    const axis = new Float32Array(pos.count * 4);
+    const centre = new THREE.Vector2();
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const h = shoulderHeight(y);
+      stemAxis(y, centre).toArray(axis, 4 * i);
+      axis[4 * i + 2] = h;
+      // Preserve the irregularity of each fibre while turning the upper
+      // rings out toward the gills, with no bulge under the attachment.
+      const flare = Math.max(0, (h - shoulderStart) / (ctx.stemTopY - shoulderStart));
+      axis[4 * i + 3] = y > shoulderStart ? (stemR(h) + .043 * flare * flare) / stemR(y) : 1;
+    }
+    layer.geometry.setAttribute('aStemAxis', new THREE.BufferAttribute(axis, 4));
+    const mat = layer.material;
+    mat.customProgramCacheKey = () => 'hero-shoot-' + (layer === fibres ? 'fibres' : layer.type);
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.uShoot = { value: shoot };
+      const grow = 'mat2 section; float light; vec3 shootPos = shootPoint(position, section, light);';
+      let src = shader.vertexShader;
+      if (layer.isMesh) {
+        src = src.replace('#include <begin_vertex>', grow + '\nvec3 transformed = shootPos;');
+      } else if (layer.isPoints) {
+        src = src.replace('vec3 placed = position', grow + '\nvec3 placed = shootPos')
+          .replace('vDraw = drawAt(placed);', 'vDraw = drawAt(placed) * light;');
+      } else {
+        // Transform the two neighbour offsets too: their projected gap
+        // controls line brightness where the fibres crowd together.
+        // Only the leading strands replace the old horizontal reveal.
+        // Leave the buried joint dark until the cap covers it.
+        const reveal = layer === fibres
+          ? `// Test the *unfolding* tip. Its adult vertices can be well
+             // above the first gills while the tip is still rounded.
+             float lid = 1.0 - smoothstep(uClampY - 0.2 * uShoot.w,
+               uClampY + 0.04 * (1.0 - uShoot.w), shootPos.y);
+             vDraw = mix(light * lid, drawAt(shootPos), smoothstep(0.40, 1.0, uShoot.w));`
+          : 'vDraw = light * drawAt(shootPos);';
+        src = src.replaceAll('vec4(position, 1.0)', 'vec4(shootPos, 1.0)')
+          .replace('void main() {', 'void main() {\n' + grow)
+          .replace('vDraw = drawAt(position);', reveal)
+          .replace('position + tang,', 'shootPos + vec3(section * tang.xz, tang.y).xzy,')
+          .replace('position + tang2,', 'shootPos + vec3(section * tang2.xz, tang2.y).xzy,');
+      }
+      shader.vertexShader = SHOOT_GLSL + src;
+    };
+  }
 }
 
 // =====================================================================
@@ -2168,6 +2263,7 @@ mushroom.position.sub(capThroat); // keep the cap's world placement unchanged
 // live in that range to read as movement at all — slower than this and the eye
 // sees only shimmer. Gusts swell over a much longer cycle on top.
 function breeze(t) {
+  t += windOffset;
   const gust = 0.55 + 0.45 * Math.sin(t * 0.13 + 0.6); // ~48s swell and lull
   return gust * (0.62 * Math.sin(t * 1.20)             // primary sway, ~5.2s
                + 0.26 * Math.sin(t * 1.83 + 1.3)       // second mode, ~3.4s
@@ -2268,7 +2364,19 @@ const highlights = createHighlights(ctx);
 const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
-    heroSpores.syncCamera(camera, _steadyProj, introApi.growthProgress * intro);
+    const progress = introApi.growthProgress;
+    const elapsed = progress * intro;
+    if (shoot && shoot.w < 1) {
+      // Spread first, accelerate into the climb, then uncurl at the throat
+      // as the first gills open. Follow the actual intro, even on a skip.
+      const rise = THREE.MathUtils.clamp((progress - .024) / (GROWTH.gills[0] - .024), 0, 1);
+      const height = capThroat.y * rise * rise * (2.14 - 1.14 * rise);
+      const spread = THREE.MathUtils.smoothstep(progress, .025, .154);
+      const settle = THREE.MathUtils.smoothstep(progress, GROWTH.gills[0] - .010, GROWTH.stem[1] + .012);
+      shoot.set(height, spread, THREE.MathUtils.smoothstep(progress, .025, .08), settle);
+    }
+    heroSpores.syncCamera(camera, _steadyProj, elapsed);
+    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed);
   },
   render: () => { composer.render(); pinSceneTarget(); },
   viewSize: visibleSize,
@@ -2328,7 +2436,7 @@ const HERO_SPORE_FADE_S = 2.4;
    and it would go quietly wrong the first time this layer gains a sibling.
    The return value was discarded here before this reader existed; nothing
    about the adoption itself changes. */
-const heroSporeField = createHeroSporeField(
+const heroSporeField = macroEntry ? null : createHeroSporeField(
   ctx, heroSpores.handOff(HERO_SPORE_FADE_S), HERO_SPORE_FADE_S);
 
 // Collected once — a full scene.traverse() per frame just to poke a uniform
@@ -2359,13 +2467,20 @@ addAnimator('breeze', (t, dt) => {
   tap.vz += (-TAP_W * TAP_W * tap.z - 2 * TAP_ZETA * TAP_W * tap.vz) * dt;
   tap.x += tap.vx * dt;
   tap.z += tap.vz * dt;
-  const b = breeze(t);
+  // Tie the gust phase to growth so loading time cannot put a wind
+  // reversal right at the end of the dome. Keep the final offset for
+  // the free-running breeze and the spore drift on every later frame.
+  const growth = shoot ? introApi.growthProgress : 1;
+  if (growth < 1) windOffset = 4.65 + growth * intro - t;
+  // As the gills spread the cap catches more of that same wind.
+  const catchWind = .42 + .58 * THREE.MathUtils.smoothstep(growth, .24, GROWTH.dome[1]);
+  const b = breeze(t) * catchWind;
   const z = -b * 0.034 + tap.z;
   swayGroup.rotation.z = z;
   swayGroup.rotation.x =  b * 0.007 + tap.x; // a slight nod, so the sway isn't flat
   // the head trails the stalk: same signals, delayed, so the cap whips a beat
   // late (the tap's delay is a first-order Taylor step back along its motion)
-  capBend.rotation.z = -breeze(t - 0.30) * 0.013 + (tap.z - 0.30 * tap.vz) * 0.38;
+  capBend.rotation.z = -breeze(t - 0.30) * catchWind * 0.013 + (tap.z - 0.30 * tap.vz) * 0.38;
   swayGroup.updateMatrixWorld(true); // trackers read this matrix later in the frame
   ctx.swayCos = Math.cos(z);
   ctx.swaySin = Math.sin(z);
@@ -2403,6 +2518,66 @@ registerTrackers(ctx);
 // 'intro-draw' animator lands last in the hero's registration order.
 // Returns the intro lifecycle handle exposed on the public API (M5).
 const introApi = setupIntro(ctx);
+
+// The first-paint canvases trace their paths before Three is available.
+// Back-project the same bends onto the soil once, using the opening camera.
+// From here on they move, bloom and occlude with the rest of the specimen.
+let updateLandingRoots = null;
+if (macroEntry && deferIntro) {
+  let filaments;
+  updateLandingRoots = seconds => {
+    if (seconds >= 1.52) {
+      if (filaments) {
+        filaments.removeFromParent();
+        filaments.geometry.dispose();
+        filaments.material.dispose();
+      }
+      updateLandingRoots = null;
+      return;
+    }
+    if (!filaments) {
+      const traced = heroSpores.takeRoots();
+      if (!traced?.paths.length || !traced.lastArrival) { updateLandingRoots = null; return; }
+      const {paths, rootAge, lastArrival, unit, origin} = traced;
+      const view = new THREE.Matrix4().multiplyMatrices(_steadyProj, camera.matrixWorldInverse);
+      const foot = new THREE.Vector3(0, groundY(0, 0), 0);
+      const centre = foot.clone().applyMatrix4(view);
+      const unproject = view.invert();
+      const ray = new THREE.Vector3();
+      const positions = [], colors = [], indices = [];
+      const {width, height} = visibleSize();
+      const aspect = width / height;
+      // Reuse the normal stroke shader. Its window starts at impact, so
+      // the unfinished tips continue from the last painted canvas frame.
+      const windowMs = lastArrival + 100;
+      const birth = [];
+      for (const {path, side, light, arrival} of paths) {
+        for (let i = 0; i < path.length; i++) {
+          const [x, y] = path[i];
+          ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * (y - origin) * unit * aspect, 0)
+            .applyMatrix4(unproject).sub(camera.position);
+          // During an interrupted entrance the view may already be turning
+          // toward the sky. Discard the temporary trace at the horizon.
+          if (ray.y >= -1e-6) { updateLandingRoots = null; return; }
+          const point = ray.multiplyScalar((foot.y - camera.position.y) / ray.y).add(camera.position);
+          const index = positions.length / 3;
+          positions.push(point.x, point.y, point.z);
+          birth.push(arrival[i] / windowMs);
+          const heat = light * (1 - i / (path.length - 1));
+          colors.push(heat, heat * .48, heat * .14);
+          if (i) indices.push(index - 1, index);
+        }
+      }
+      filaments = makeLines(positions, colors, 0);
+      filaments.name = 'landing-filaments';
+      filaments.geometry.setIndex(indices);
+      filaments.geometry.attributes.aDraw.array.set(birth);
+      drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
+      scene.add(filaments);
+    }
+    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(seconds, .24, 1.52));
+  };
+}
 // Gills open outward from the stalk; the dome then rises inward from the
 // rim. Starting the dome at its apex would leave a disconnected floating lid.
 // The margin keeps its closing sweep after the radial gills reach the edge.
@@ -2411,12 +2586,14 @@ const introApi = setupIntro(ctx);
 for (const object of mushroom.children) {
   const way = object.userData.capGrowth;
   if (way !== 'out' && way !== 'in' && way !== 'round') continue;
+  const sweep = object.material.uniforms?.uCapSweep;
+  if (sweep) sweep.value = way === 'out' ? 1 : way === 'round' ? -1 : 0;
   const pos = object.geometry.attributes.position;
   const draw = object.geometry.attributes.aDraw;
   if (!draw) continue;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    draw.setX(i, way === 'round' ? capRound(x, z) : way === 'in' ? capInKey(x, z) : capGrowthKey(x, z));
+    draw.setX(i, way === 'round' ? rimKey(x, z) : way === 'in' ? capInKey(x, z) : capGrowthKey(x, z));
   }
   draw.needsUpdate = true;
 }
@@ -2431,10 +2608,9 @@ for (const object of mushroom.children) {
    creepDraw) now carries the energy outward, at the pace of growth. The
    pulse itself stays where it belongs — under a visitor's tap. */
 
-// The worker and the full scene share the GPU. Build geometry during
-// descent, but leave the first full-screen draw and shader preparation
-// until the spore has settled. A request to enter a chapter bypasses the
-// wait, and a silent worker cannot keep the scene from starting.
+// Only the legacy worker has a competing WebGL context. The macro sky
+// uses prepainted planes, so warm the hidden scene during its descent.
+// Waiting for impact here would put the entire shader bill on the roots.
 if (deferIntro && heroSpores.mode === 'worker') {
   const deadline = performance.now() + 5500;
   while (!document.hidden && !wantsFastEntry?.() && performance.now() < deadline) {
@@ -2442,6 +2618,15 @@ if (deferIntro && heroSpores.mode === 'worker') {
     if (landing.firstImpact ? landing.impactAgeSeconds >= 0.2 : !landing.pending) break;
     await nextBuildFrame();
   }
+}
+
+if (macroEntry && deferIntro) {
+  animationLifecycle.holdRender(true, 1);
+  const release = addAnimator('macro-warm', () => {
+    if (!introApi.started && !introApi.complete) return;
+    animationLifecycle.holdRender(false);
+    release();
+  });
 }
 
 // Deterministic freeze (M5, ?capture=): while frozen, every animator sees
@@ -2565,6 +2750,9 @@ if (PIN_PR === null)
     policy: pixelRatioPolicy,
     syncSizes: viewport.sync,
     calibrateAt: intro > 0 ? intro + 1.4 : 2.5,
+    // The macro shot stays visible through calibration. Reallocating
+    // its targets here drops a frame and wipes the rim's TAA history.
+    saveCalibrationOnly: macroEntry && deferIntro,
     /* WHEN THE FRAME TIMES START MEANING SOMETHING. The shared clock starts
        here, at createScene — but the prelude has been carrying the page since
        long before that and the mushroom is still arriving, so the seconds
@@ -2715,7 +2903,7 @@ let renderResumeHook = null;
 // =====================================================================
 // 13. PUBLIC API — the object returned by createScene()
 // =====================================================================
-return {
+const sceneApi = {
   /** The THREE.Scene root — everything else here is also reachable through it. */
   scene,
   /** The THREE.PerspectiveCamera driving the view. */
@@ -2744,7 +2932,11 @@ return {
   /* `heroField` is the preload stream after adoption (see the THROUGH-CURRENT
      block above) — a THREE.Points, like `spores`, not a Group. Its one reader
      is journey/hero-field.js. */
-  setGroundEntryLead(seconds) { groundEntryLead.value = Math.max(0, Number(seconds) || 0); },
+  setGroundEntryLead(seconds) {
+    // The macro shot already has a living network. Let the wider web
+    // emerge around it at the same pace even after a long loading pause.
+    groundEntryLead.value = macroEntry ? .6 : Math.max(0, Number(seconds) || 0);
+  },
   groups: {
     mushroom, stem: stemGroup, sway: swayGroup, ground: groundGroup,
     spores: sporePts, heroField: heroSporeField && heroSporeField.points,
@@ -2864,4 +3056,8 @@ return {
   spores: sporeSys,
 };
 
+// Install the dormant Equip uniforms before the first shader warm-up.
+// Otherwise a late chapter build recompiles the visible plume mid-sway.
+capOcclusionFor(sceneApi);
+return sceneApi;
 } // end createScene

@@ -84,7 +84,11 @@ try {
         { get: () => window.__fakeVisible });
     }, [visual, inner]);
     await phone.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
-    await phone.goto(URL);
+    // This case exercises the worker camera. The macro shot instead
+    // starts with its copy high and has its own tests in macro-entry.
+    const workerURL = new globalThis.URL(URL);
+    workerURL.searchParams.set('prelude', 'worker');
+    await phone.goto(workerURL.href);
     await phone.waitForSelector('body.hero-entry-ready');
     const opening = () => phone.evaluate(async () => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
@@ -95,7 +99,7 @@ try {
         title: rect('.hero h1').top,
         gapAbove: rect('.hero h1').top - rect('#site-nav .logo').bottom,
         gapBelow: mark.top + mark.height / 2 - 17.25 - rect('.hero-cues').bottom,
-        stage: rect('#stage').height, spores: rect('#stage + div canvas').height,
+        stage: rect('#stage').height, spores: rect('#stage + .spill + div canvas').height,
         target: mobileLandingY(vp.width, vp.height),
       };
     });

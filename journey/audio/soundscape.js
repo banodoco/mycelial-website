@@ -56,6 +56,16 @@ function soundMeter(button) {
   const travel = [6, 9, 12, 10, 12, 9, 6];
   const range = [16, 20, 19, 18, 19, 22, 25];
   const levels = new Float32Array(paths.length);
+  // Read the opening wave once before paint() retires its CSS animation.
+  // Begin the meter at those heights instead of collapsing all seven bars.
+  if (button.takeSoundRequest && paths.length === travel.length) {
+    const svg = paths[0].ownerSVGElement;
+    const unit = svg.getBoundingClientRect().height / svg.viewBox.baseVal.height;
+    if (unit > 0) paths.forEach((path, i) => {
+      const height = path.getBoundingClientRect().height / unit;
+      levels[i] = Math.max(0, Math.min(1, (height - 2) / travel[i]));
+    });
+  }
   let connected = null, frame = null;
   let analyser, bins, edgesInBins, lastTime;
 
@@ -110,7 +120,7 @@ function soundMeter(button) {
     // Keep the same animation and bar heights across a mute or unmute.
     if (frame === null) {
       lastTime = performance.now();
-      frame = requestAnimationFrame(draw);
+      draw(lastTime); // Commit the starting heights in the same frame as the handoff.
     }
   };
 }
@@ -123,10 +133,16 @@ export function attachSoundscape(button, landingStatus) {
   reduced.addEventListener('change', paint);
   // Only an explicit opt-in can start sound. Missing or unavailable storage
   // leaves this visit silent until the visitor presses the button.
-  let enabled = false;
-  try { enabled = localStorage.getItem(preference) === 'on'; } catch {}
-  let ctx, score, timer, pauseTimer, previous, pending, mix;
-  let explicitPlay = false, usingPlayback = false;
+  const request = button.takeSoundRequest?.();
+  let enabled = request?.enabled ?? false;
+  try {
+    if (request) localStorage.setItem(preference, enabled ? 'on' : 'off');
+    else enabled = localStorage.getItem(preference) === 'on';
+  } catch {}
+  let ctx = request?.context;
+  if (ctx) ctx.onstatechange = stateChanged;
+  let score, timer, pauseTimer, previous, pending, mix;
+  let explicitPlay = !!request?.enabled, usingPlayback = false;
   let sampledAt = -1;
   let liveIntro, heardStage;
   let sky = 0, windStart, windDuration;
@@ -267,7 +283,7 @@ export function attachSoundscape(button, landingStatus) {
   button.hidden = false;
   button.disabled = false;
   paint();
-  start();
+  start(explicitPlay);
 
   // The prelude can arrive before the first scene frame. Sample its worker
   // mirror only until impact. Never replay a landing after a late unlock.

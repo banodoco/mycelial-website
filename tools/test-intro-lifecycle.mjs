@@ -562,4 +562,33 @@ assert.ok(loweredJoin.trace.every(frame => frame[6] === null || frame[6] <= 3.32
   'the opaque stalk never grows beyond the supplied anatomical join');
 assert.ok(loweredJoin.trace.some(frame => frame[6] === 3.32),
   'the rising shell reaches the join');
+// The hero has an extended core inside the dome. Its clip and the luminous
+// fibres must travel together, finishing before the scene is parked.
+{
+  const env = makeEnvironment();
+  const scene = makeScene({ intro: 3.85, stemJoinY: 3.29 });
+  scene.ctx.stemTopY = 3.9;
+  scene.ctx.stemShoulderY = 3.43;
+  try {
+    const api = current.setupIntro(scene.ctx);
+    const lid = () => scene.stemDraw[0].material.uniforms.uClampY.value;
+    let last = lid(), intermediate = false;
+    for (let i = 0; i < 300; i++) {
+      env.frame(scene.animators, 16.6667);
+      const p = api.growthProgress;
+      const clip = scene.stemShells[0].material.clippingPlanes;
+      if (p < .37) assert.equal(lid(), 3.29);
+      if (p >= .56 && p <= .72) assert.ok(Math.abs(lid() - 3.43) < 1e-8);
+      if (p > .72 && p < .82) {
+        assert.ok(lid() >= last && lid() - last < .07);
+        assert.equal(clip[0].constant, lid());
+        assert.ok(scene.stemDraw.every(o => o.material.uniforms.uClampY.value === lid()));
+        intermediate = true;
+      }
+      if (p >= .82) assert.equal(lid(), 4.15);
+      last = lid();
+    }
+    assert.ok(intermediate && api.complete);
+  } finally { env.dispose(); }
+}
 console.log('intro lifecycle/local-clock contract: PASS');

@@ -630,6 +630,24 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
     transparent: true,
     depthWrite: false,
   });
+  // Both baked and live plumes carry the source's unique authored reveal
+  // in aGate.x. Keep the drifting high band and all other mushrooms intact.
+  const hiddenReveals = new Set(SPORE_SOURCES.filter(m => m.omitOnPhone).map(m => Math.fround(m.reveal)));
+  const fullIndex = sporeGeo.index;
+  let phoneIndex;
+  function showPhonePlumes(phone) {
+    if (phone && !phoneIndex) {
+      const gate = sporeGeo.getAttribute('aGate');
+      const keep = [];
+      for (let i = 0; i < gate.count; i++) {
+        if (!hiddenReveals.has(gate.getX(i))) keep.push(i);
+      }
+      sporeGeo.setIndex(keep);
+      phoneIndex = sporeGeo.index;
+    }
+    const index = phone ? phoneIndex : fullIndex;
+    if (sporeGeo.index !== index) sporeGeo.setIndex(index);
+  }
   const sporePts = new THREE.Points(sporeGeo, sporeMat);
   sporePts.frustumCulled = false;
   group.add(sporePts);
@@ -982,6 +1000,7 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
     /** sprite fade + slow lateral mist drift (sprites sit outside the
      *  shared shader uniforms) */
     update(t, amount) {
+      showPhonePlumes(typeof window !== 'undefined' && window.innerWidth <= 620 && window.innerHeight > window.innerWidth);
       for (const s of sprites) {
         s.mat.opacity = s.base * amount * (0.8 + 0.2 * Math.sin(t * 0.05 + s.drift));
         s.spr.position.x = s.x0 + Math.sin(t * 0.03 + s.drift) * 0.6;

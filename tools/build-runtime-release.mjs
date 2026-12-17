@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'espree';
-import { transformSync } from 'esbuild';
+import { buildSync, transformSync } from 'esbuild';
 
 const ENTRIES = ['main.js', 'organism/hero-spores.js', 'organism/hero-spores-worker.js', 'hero-deco.js'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -243,12 +243,39 @@ function compactArtifacts(root, sources, hash) {
   return outputs;
 }
 
+// Keep the public module URLs (including dynamic imports) stable. Pack
+// their dependency trees together so a cold landing doesn't need dozens
+// of round trips. Splitting keeps one copy of shared clocks and state.
+// The original compact files remain available for standalone imports.
+function bundleEntries(root, files) {
+  const entryPoints = [
+    'main.js', 'organism/hero-spores.js', 'organism/organism.js',
+    'journey/journey.js', 'journey/lens.js', 'journey/lib/baked.js',
+  ].filter(path => files.has(path));
+  const result = buildSync({
+    absWorkingDir: root, entryPoints, outbase: '.', outdir: '.',
+    write: false, allowOverwrite: true, bundle: true, splitting: true, format: 'esm',
+    // Same depth as journey/lib/baked.js for its import.meta-relative manifest.
+    chunkNames: '_build/shared/[hash]',
+    external: ['three'], alias: { 'three/addons': './vendor/three/addons' },
+    minifyWhitespace: true, legalComments: 'inline', charset: 'utf8',
+  });
+  for (const output of result.outputFiles) {
+    const path = relative(root, output.path).split(sep).join('/');
+    if (!entryPoints.includes(path) && !/^_build\/shared\/[A-Z0-9]+\.js$/.test(path)) {
+      throw new Error(`Unexpected bundled output: ${path}`);
+    }
+    files.set(path, Buffer.from(output.contents));
+  }
+}
+
 export function buildRuntimeRelease({ root, check = false }) {
   const sources = collectRuntime(root);
   const files = new Map(sources);
   for (const [path, bytes] of sources) {
     if (path.endsWith('.js') && !path.startsWith('vendor/')) files.set(path, compact(bytes, path, 'js'));
   }
+  bundleEntries(root, files);
   const hash = releaseHash(files);
   const artifacts = compactArtifacts(root, sources, hash);
   const base = `./runtime/${hash}/`;

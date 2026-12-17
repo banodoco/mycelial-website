@@ -71,7 +71,9 @@ def verify_runtime_release(root: Path) -> dict:
             if checksum != entry["sha256"]:
                 raise ValueError(f"modified immutable runtime: {release.name}/{relative}")
             digest.update(entry["path"].encode() + b"\0" + checksum.encode() + b"\n")
-            if release.name == current:
+            # Shared chunks are generated from the same source modules
+            # recorded above. Their bytes still count in the release hash.
+            if release.name == current and not re.fullmatch(r"_build/shared/[A-Z0-9]+\.js", entry["path"]):
                 source_checksum = hashlib.sha256((root / relative).read_bytes()).hexdigest()
                 sources.update(entry["path"].encode() + b"\0" + source_checksum.encode() + b"\n")
         if digest.hexdigest() != release.name:

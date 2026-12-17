@@ -51,8 +51,12 @@ import { visibleViewport, visibleSize } from './visible-viewport.js';
    The journey's film grade (journey/lens.js) is created at scene init
    rather than at journey boot — see THE GRADE IS ON FROM THE FIRST FRAME
    below. */
+window.__macroEntry?.startupProgress?.();
 const organismModuleP = import('./organism/organism.js');
-const lensModuleP = import('./journey/lens.js');
+const lensModuleP = import('./journey/lens.js').catch(err => {
+  console.error('[glowshroom] lens failed to load', err);
+  return null;
+});
 const bakedModuleP = import('./journey/lib/baked.js');
 const bakedGeomReady = bakedModuleP.then((m) => m.ready);
 /* THE FOUR OWNERS THIS FILE COMPOSES (B01). Everything that is left below is
@@ -263,7 +267,7 @@ if (skipIntro) {
 // ?introat=P freezes the page half of the choreography at progress P (0..1);
 // the scene half freezes itself off the same param (see introStateAt)
 const introAt = INTROAT;
-const INTRO_S = 3.35; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
+const INTRO_S = heroSpores.mode === 'macro' ? 3.85 : 3.35; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
 if (introAt !== null) {
   addEventListener('load', () => {
     const ms = Math.min(1, Math.max(0, parseFloat(introAt) || 0)) * INTRO_S * 1000;
@@ -373,11 +377,39 @@ const heroCues = attachHeroCues(document.querySelector('.ui .hero-cues'));
    trace a callback to find out what still runs and when.
    A rejected module lands in the same catch as a thrown createScene, and
    the visitor gets the same note. */
+// Start close to the crossing in the prelude. Pull the camera itself
+// back as the stem climbs, ending at the exact Mission pose used by flight.
+function openingView(mode, progress) {
+  const view = growthView(heroMode.viewFor(mode), mode, progress);
+  const narrow = mode === 'mobile' || mode === 'tablet';
+  const pullback = narrow ? .42 : .6;
+  if (heroSpores.mode !== 'macro' || progress >= pullback) return view;
+  const { width, height } = visibleSize();
+  const u = progress / pullback;
+  const ease = u * u * (3 - 2 * u);
+  const startZ = narrow ? 5.25 : 4.12;
+  const tangent = Math.tan(view.fov * Math.PI / 360);
+  const startY = narrow ? 1.65 : .85;
+  const distance = Math.hypot(startZ, .15);
+  // Match the opening composition, including the measured mobile gap. The
+  // controls put the eye .15 world units to the right of their target.
+  const horizontal = .38 * tangent * width / height;
+  const startX = narrow ? 0 : -horizontal * Math.hypot(distance, startY - .031)
+    / (startZ / distance + horizontal * .15 / Math.hypot(distance, startY - .031));
+  const pitch = Math.atan2(.031 - startY, distance + startX * .15 / distance)
+    + Math.atan((2 * window.__macroEntry.landingY - 1) * tangent);
+  const target = startY + Math.tan(pitch) * distance;
+  const blend = (from, to) => from + (to - from) * ease;
+  return { ...view, camZ:blend(startZ, view.camZ), panX:blend(startX, view.panX),
+    camY:blend(startY, view.camY), targetY:blend(target, view.targetY) };
+}
+
 let sceneApi = null;
 try {
   const { createScene } = await organismModuleP;
+  window.__macroEntry?.startupProgress?.();
   sceneApi = await createScene({
-    ...growthView(heroMode.viewFor(heroMode.current()), heroMode.current(),
+    ...openingView(heroMode.current(),
       skipIntro ? 1 : (introAt === null ? 0 : Number(introAt))),
     container: document.getElementById('stage'),
     soundscape: sound,
@@ -389,20 +421,21 @@ try {
     deferIntro: !skipIntro && introAt === null,
     wantsFastEntry: entryQueue.wantsFast,
   });
+  window.__macroEntry?.startupProgress?.();
 } catch (err) {
   document.body.classList.remove('scene-preparing');
   console.error('[glowshroom] scene failed to start', err);
   note.show(NOTE.sceneFailed);
 }
 
-if (sceneApi && !skipIntro && heroMode.current() === 'mobile') {
+if (sceneApi && !skipIntro && (heroMode.current() === 'mobile' || heroSpores.mode === 'macro')) {
   // The scene's own growth clock drives the camera. Register before the
   // journey director so navigation can relinquish this writer synchronously.
   let releaseTilt;
   const followGrowth = () => {
     const mode = heroMode.resolve();
     const progress = sceneApi.intro.growthProgress;
-    sceneApi.setView(growthView(heroMode.viewFor(mode), mode, progress));
+    sceneApi.setView(openingView(mode, progress));
     if (progress >= 1) {
       releaseTilt();
       sceneApi.releaseIntroCamera = null;
@@ -497,8 +530,12 @@ if (sceneApi) {
     if (intro.started && !intro.complete) sound.growth(intro);
     sound.update(sceneApi.frame?.(), sceneApi.groundY);
   });
-  try { (await lensModuleP).createLens(sceneApi); }
-  catch (err) { console.error('[glowshroom] lens failed to start — the grade will arrive with the journey instead', err); }
+  // A pending grade must never block the growth gate. Install it during
+  // preparation if available. Once the stalk is moving, leave a late
+  // grade to journey boot so the colour cannot jump during the climb.
+  lensModuleP.then(lens => {
+    if (lens && !sceneApi.intro.started) lens.createLens(sceneApi);
+  }).catch(err => console.error('[glowshroom] lens failed to start', err));
 }
 
 heroMode.mount();

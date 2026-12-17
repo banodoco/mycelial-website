@@ -69,6 +69,9 @@ test('desktop sound stays opposite the menu through playback and section changes
   const menu = await page.locator('.j-rail-menu').boundingBox();
   assert.ok(Math.abs(900 - box.y - box.height - menu.y) < .1);
   assert.equal(box.x, menu.x);
+  const stroke = selector => page.locator(selector).first().evaluate(path => getComputedStyle(path).stroke);
+  const gold = await stroke('.sound-toggle svg path');
+  assert.equal(await stroke('.j-rail-menu .j-sym-menu path'), gold);
   const wave = await button.locator('svg').boundingBox();
   const bars = await page.locator('.j-rail-menu svg').boundingBox();
   assert.equal(wave.x + wave.width / 2, bars.x + bars.width / 2);
@@ -79,9 +82,134 @@ test('desktop sound stays opposite the menu through playback and section changes
   }), ['none', '0']);
   await button.click();
   await page.waitForSelector('.sound-toggle.playing');
+  assert.equal(await stroke('.sound-toggle svg path'), gold);
   await page.locator('.j-rail').evaluate(el => { el.dataset.layout = 'chapter'; });
   assert.deepEqual(await button.boundingBox(), box);
   await button.click();
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
   assert.deepEqual(await button.boundingBox(), box);
+});
+
+test('the opening waveform responds before sound or scene code has loaded', async t => {
+  const browser = await chromium.launch({ executablePath,
+    args: ['--autoplay-policy=document-user-activation-required'] });
+  t.after(() => browser.close());
+  for (const cancel of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 393, height: 682 }, isMobile: true, hasTouch: true });
+    const logos = [];
+    page.on('request', r => { if (r.url().includes('mycelial-mark-')) logos.push(r.url()); });
+    await page.addInitScript(() => {
+      window.starts = 0;
+      window.AudioContext = class extends AudioContext {
+        constructor(...args) { super(...args); window.starts++; }
+      };
+    });
+    for (const name of ['main.js', 'hero-spores.js']) {
+      await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    }
+    await page.route('**/dm-sans-regular.woff2', route => route.abort());
+    await page.goto(base);
+    await page.waitForSelector('body.hero-entry-ready');
+    const sound = page.locator('.sound-toggle');
+    assert.ok(await sound.isVisible());
+    assert.ok(await sound.isEnabled());
+    assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+    assert.equal(logos.length, 1);
+    assert.ok(await page.locator('.mushroom-flat').evaluate(img => img.naturalWidth >= 180));
+    assert.ok(await page.evaluate(() => document.fonts.check('16px "Mycelial Wordmark"', 'MYCELIAL')));
+    const opening = await page.evaluate(() => ['#site-nav', 'h1 .hl', '.sound-toggle'].map(selector => {
+      const animation = document.querySelector(selector).getAnimations().find(a => a.animationName === 'fade-on');
+      return [animation.startTime, animation.effect.getTiming()];
+    }));
+    assert.deepEqual(opening[0], opening[1]);
+    assert.deepEqual(opening[0], opening[2]);
+    const wave = sound.locator('path').nth(2);
+    const before = await wave.evaluate(el => getComputedStyle(el).transform);
+    await page.waitForFunction(([el, start]) => getComputedStyle(el).transform !== start,
+      [await wave.elementHandle(), before], { timeout: 3000 });
+    assert.equal(await page.evaluate(() => window.starts), 0);
+    await sound.tap();
+    assert.equal(await sound.getAttribute('aria-busy'), 'true');
+    if (cancel) await sound.tap();
+    await page.evaluate(async () => {
+      const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+      attachSoundscape(document.querySelector('.sound-toggle'));
+    });
+    if (!cancel) await page.waitForSelector('.sound-toggle.playing');
+    assert.equal(await sound.getAttribute('aria-busy'), null);
+    assert.equal(await sound.getAttribute('aria-pressed'), String(!cancel));
+    assert.equal(await page.evaluate(() => window.starts), 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem('mycelial.sound')), cancel ? 'off' : 'on');
+    if (!cancel) {
+      await sound.tap();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+    }
+    await page.close();
+  }
+});
+
+test('Intro uses the same navigation colours as Inspire at rest and on hover', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1320, height: 780 } });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  await page.goto(base);
+  await page.addStyleTag({ content: '.j-rail * { transition: none !important; }' });
+  await page.evaluate(async () => {
+    const { createRail } = await import('/journey/rail.js');
+    const { restProgress } = await import('/journey/route.js');
+    document.querySelector('.j-rail-preboot')?.remove();
+    const rail = createRail();
+    rail.reveal();
+    window.placeRail = id => rail.update(restProgress(id));
+    document.body.classList.add('scene-intro-live');
+    window.__heroEntryRelease();
+  });
+  const button = id => page.locator(`.j-rail-list > [data-chapter="${id}"] > .j-rail-item`);
+  const colours = id => button(id).evaluate(el => {
+    const icon = getComputedStyle(el.querySelector('.j-sym'));
+    const name = getComputedStyle(el.querySelector('.j-rail-name'));
+    return [icon.color, name.color, name.opacity];
+  });
+  const sample = async (chapter, peer) => {
+    await page.mouse.move(2, 2);
+    await page.evaluate(id => window.placeRail(id), chapter);
+    const active = await colours(chapter);
+    const resting = await colours(peer);
+    await button(peer).hover();
+    const hovered = await colours(peer);
+    await button(chapter).hover();
+    return { selectedIcon: active[0], resting, hovered, selectedHover: await colours(chapter) };
+  };
+  const intro = await sample('mission', 'inspire');
+  assert.notDeepEqual(intro.hovered, intro.resting);
+  assert.deepEqual(intro, await sample('inspire', 'equip'));
+});
+
+test('the slow and failed loading messages keep Reload legible and usable', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  await page.goto(base);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const slow of [true, false]) {
+      await page.evaluate(flag => window.__runtimeLoadFailed(flag), slow);
+      const reload = page.locator('#runtime-load-failure button');
+      assert.deepEqual(await reload.evaluate(el => {
+        const s = getComputedStyle(el);
+        return [s.color, s.backgroundColor, getComputedStyle(el.parentElement).backgroundColor];
+      }), ['rgb(242, 235, 221)', 'rgba(0, 0, 0, 0)', 'rgb(28, 22, 11)']);
+      assert.equal(await reload.evaluate(el => getComputedStyle(el).color ===
+        getComputedStyle(el.parentElement.querySelector('a')).color), true);
+      await page.locator('.sound-toggle').click({ trial: true });
+      await reload.click({ trial: true });
+    }
+    await Promise.all([page.waitForEvent('load'), page.locator('#runtime-load-failure button').click()]);
+  }
 });

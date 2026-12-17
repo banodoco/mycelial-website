@@ -120,7 +120,7 @@ function waitForContextRecovery(renderer, timeoutMs) {
   });
 }
 
-async function warmOnce(sceneApi, renderVariants, timeoutMs) {
+async function warmOnce(sceneApi, renderVariants, timeoutMs, target) {
   const r = sceneApi.renderer;
   const controller = new AbortController();
   let timer;
@@ -128,9 +128,7 @@ async function warmOnce(sceneApi, renderVariants, timeoutMs) {
   try {
     const work = Promise.resolve().then(() => {
       if (typeof r.compileAsync !== 'function' && typeof r.compile !== 'function') return;
-      // Preserve the existing full-scene prewarm, including hidden chapters,
-      // so early chapter navigation retains its compiled material coverage.
-      const pending = compileForFrame(sceneApi, sceneApi.scene, { signal: controller.signal });
+      const pending = compileForFrame(sceneApi, target || sceneApi.scene, { signal: controller.signal });
       try {
         if (renderVariants) renderVariants(sceneApi);
       } catch (error) {
@@ -166,7 +164,7 @@ async function warmOnce(sceneApi, renderVariants, timeoutMs) {
  * page's 2.5s recovery grace and at most one fresh-generation retry, all
  * within the same readiness deadline. Only a still-unusable scene fails. */
 export async function prepareGpuWarmup(sceneApi, {
-  timeoutMs = 8000, recoveryTimeoutMs = 2500, label = 'gpu', renderVariants = null,
+  timeoutMs = 8000, recoveryTimeoutMs = 2500, label = 'gpu', renderVariants = null, target = null,
 } = {}) {
   const r = sceneApi && sceneApi.renderer;
   if (!r) return false;
@@ -183,7 +181,7 @@ export async function prepareGpuWarmup(sceneApi, {
     recovered = true;
   }
   while (true) {
-    const outcome = await warmOnce(sceneApi, renderVariants, deadline - performance.now());
+    const outcome = await warmOnce(sceneApi, renderVariants, deadline - performance.now(), target);
     if (contextLost(r) || outcome.error?.name === 'WebGLContextInvalidatedError') {
       if (retries++ >= 1 || !await recover()) {
         console.warn(`[${label}] WebGL unavailable after bounded shader warm-up recovery`, outcome.error);

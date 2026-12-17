@@ -1152,6 +1152,19 @@ check('I11 [materialised] the prepared-chapter cache lives in the factory\'s CLO
   assert.deepEqual(A([calls.length, calls.join(','), Object.keys(built).join(',')]),
     [7, 'inspire,equip,inspire,equip,connect,owned,final', 'inspire,equip,connect,owned,final'],
     'two registries must not share a prepared cache');
+
+  const visits = [];
+  const incremental = make({ final: function* () {
+    visits.push('start');
+    yield;
+    visits.push('resume');
+    return { id: 'final' };
+  } });
+  assert.equal(A(incremental.prepare({}, 0)), 1, 'a paused chapter stays pending');
+  assert.deepEqual(A(visits.slice()), ['start'], 'the first slice yields before completion');
+  const result = incremental.build({});
+  assert.equal(A(result.final.id), 'final', 'synchronous boot finishes the paused job');
+  assert.deepEqual(A(visits), ['start', 'resume'], 'boot resumes without reconstructing the chapter');
 });
 
 /* ================================================================== *
@@ -2265,7 +2278,7 @@ function skipValue(src, from) {
  *  scans a comment-stripped source for a token; T4 reads raw chapter sources,
  *  where a `}` inside a string literal would truncate the body silently. */
 function functionBody(src, name) {
-  const head = src.indexOf(`function ${name}(`);
+  const head = Math.max(src.indexOf(`function ${name}(`), src.indexOf(`function* ${name}(`));
   if (head < 0) throw new Error(`no function ${name} in source`);
   const open = src.indexOf('{', src.indexOf(')', head));
   let depth = 0;
@@ -2984,7 +2997,7 @@ check('T6 [static] DEF-C05-01 — every capability member body is `this`-free, s
   // extractor actually needs: each file declares the factory this suite is
   // about to read out of it.
   assert.deepEqual(
-    A(Object.keys(CHAPTER_FACTORY).map((id) => readChapter(id).includes(`export function ${CHAPTER_FACTORY[id]}(`))),
+    A(Object.keys(CHAPTER_FACTORY).map((id) => readChapter(id).includes(`export function${id === 'final' ? '*' : ''} ${CHAPTER_FACTORY[id]}(`))),
     [true, true, true, true, true],
     'and all five reads returned a module declaring its own factory, not an empty string');
 
@@ -3552,7 +3565,7 @@ check('LPS1 [instrument] this suite contains no assertion the failability sweep 
   // --prove-failure never enumerates it. Pinned as an EXACT VALUE rather than
   // an assert-zero — one site is legitimately unwrapped and is named here.
   const actuals = assertActuals(src);
-  assert.equal(A(actuals.length), 181, 'every assert site was located — cardinality pinned (D45; 180 before Equip promoted T6\'s length proxy into a factory-declaration check, which is ONE assertion replaced by ONE and one new comparison; 178 before the Inspire exit contract added two explicit physical-slot assertions; 175 before DIET-02 restated C06-B4 as I11 — three sites: the slice anchor\'s uniqueness refusal, its rotted-tail refusal, and the two-registry claim itself; 101 before slice D, 122 before the C05C R1 repairs, 138 before slice E, 166 before QA-05 added five rows, 171 before PIN-01 added T3\'s cardinality and distinctness pins, 173 before the M14 onHot pin was converted from a three-line text site set to a parse-based statement-position census, which is ONE assertion replaced by TWO — the census and its non-empty-corpus control; 174 before U04 separated T2\'s delete-direction control from its claim, adding the fixture\'s own non-vacuity assertion)');
+  assert.equal(A(actuals.length), 185, 'every assert site was located — cardinality pinned (D45; 181 before four interrupted-build checks, 180 before Equip promoted T6\'s length proxy into a factory-declaration check, which is ONE assertion replaced by ONE and one new comparison; 178 before the Inspire exit contract added two explicit physical-slot assertions; 175 before DIET-02 restated C06-B4 as I11 — three sites: the slice anchor\'s uniqueness refusal, its rotted-tail refusal, and the two-registry claim itself; 101 before slice D, 122 before the C05C R1 repairs, 138 before slice E, 166 before QA-05 added five rows, 171 before PIN-01 added T3\'s cardinality and distinctness pins, 173 before the M14 onHot pin was converted from a three-line text site set to a parse-based statement-position census, which is ONE assertion replaced by TWO — the census and its non-empty-corpus control; 174 before U04 separated T2\'s delete-direction control from its claim, adding the fixture\'s own non-vacuity assertion)');
   const unwrapped = actuals.filter((a) => !a.actual.includes('A(') && !a.actual.includes('F('));
   assert.deepEqual(A(unwrapped.map((a) => a.actual)), ['runtimeIds'],
     'the one unwrapped actual is I9\'s, and it was wrapped by A() on the line that built it');

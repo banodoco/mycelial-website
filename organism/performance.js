@@ -204,6 +204,8 @@ export function createPixelRatioPolicy(pinPr) {
  *        the intro has been released. Omitted, every frame counts, which is
  *        the pre-2026-09-01 behaviour and is kept only so this parameter is a
  *        pure addition for any other caller.
+ * @param {boolean} [deps.saveCalibrationOnly] Save the first measurement for
+ *        the next visit. Sustained overload can still step down in this one.
  * @param {function} [deps.canStep] Returns false while a step would land in
  *        visible motion (a camera flight). Any resolution change decided then is
  *        held and applied on the first frame it returns true. Omitted, a step
@@ -211,7 +213,7 @@ export function createPixelRatioPolicy(pinPr) {
  * @returns {function(number, number): void} `frame(t, dt)`
  */
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
-                                           bootSettled = null, canStep = null }) {
+                                           bootSettled = null, canStep = null, saveCalibrationOnly = false }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
   // Keep the actual target. The first calibration can request a larger
   // change than the later quarter-step backstop.
@@ -295,7 +297,7 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
         // A 60 Hz screen can be comfortably in budget at 16.7 ms, yet
         // projection alone asks for a downgrade. Use that headroom on the
         // next visit without interrupting an already smooth landing.
-        if (target < pr && measured <= CAL_BUDGET_MS) return policy.remember(target);
+        if (target < pr && (saveCalibrationOnly || measured <= CAL_BUDGET_MS)) return policy.remember(target);
         if (target < pr) return applyRatio(target);
       }
       policy.remember(pr);
@@ -304,6 +306,12 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
     // A cold visit can reach calibration just as the visitor presses
     // Explore. Resizing here would stall the flight and clear TAA history.
     if (pendingRatio !== null) return applyRatio(pendingRatio);
+    // A returning visitor may already have a saved ratio. Never count the
+    // loading and growth frames as two windows of sustained overload.
+    if (saveCalibrationOnly && canStep && !canStep()) {
+      perfTime = perfFrames = perfClamped = perfStrikes = 0;
+      return;
+    }
     perfTime += dt;
     perfFrames++;
     if (dt >= 0.0499) perfClamped++;

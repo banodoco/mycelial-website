@@ -73,7 +73,7 @@ export function createSceneNote() {
       const s = el.style;
       s.position = 'fixed';
       s.left = '50%';
-      s.bottom = '1.5rem';
+      s.bottom = 'calc(var(--visible-bottom, 0px) + max(8rem, 16vh))';
       s.transform = 'translateX(-50%)';
       s.maxWidth = '44ch';
       s.padding = '0.75rem 1.15rem';
@@ -122,6 +122,13 @@ export function createSceneNote() {
     reload.textContent = 'Reload to try again';
     reload.style.marginTop = '.65rem';
     reload.style.font = 'inherit';
+    reload.style.appearance = 'none';
+    reload.style.background = 'transparent';
+    reload.style.border = '0';
+    reload.style.padding = '.35em';
+    reload.style.color = 'inherit';
+    reload.style.textDecoration = 'underline';
+    reload.style.textUnderlineOffset = '.14em';
     reload.style.cursor = 'pointer';
     reload.onclick = () => window.location.reload();
     details.append(summary, text);

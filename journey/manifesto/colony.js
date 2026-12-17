@@ -117,9 +117,17 @@ function stridedIndex(source, unit, stride) {
 /** The registry slot the branch reads (manifesto/branch.js prewarm). */
 export const AERIAL_COLONY = Symbol.for('mycelial.manifesto.aerialColony');
 
-export function createAerialColony(sceneApi, seats, time = { value: 0 }) {
+export function createAerialColony(sceneApi, seats, time) {
+  const job = buildAerialColony(sceneApi, seats, time);
+  let step;
+  do { step = job.next(); } while (!step.done);
+  return step.value;
+}
+
+export function* buildAerialColony(sceneApi, seats, time = { value: 0 }) {
   const random = makeRng(0x41e21a);
   const bodies = aerialPlacements(seats, random, groundY);
+  yield;
   const group = new THREE.Group();
   group.name = 'manifesto-aerial-colony';
   group.visible = false;
@@ -183,9 +191,6 @@ ${seatRetirementGLSL}
     }
   `;
   const connectedCaps = new WeakMap();
-  function addLayer(source, frame) {
-    for (const tier of tiers) addTierLayer(source, frame, tier);
-  }
   function addTierLayer(source, frame, tier) {
     const src = source.material;
     if (!src || !(src.isMeshBasicMaterial || src.uniforms?.uProg || src.userData?.uWin)) return;
@@ -280,16 +285,20 @@ ${seatRetirementGLSL}
     object.frustumCulled = false;
     group.add(object);
   }
-  function walk(root, parent) {
+  function* walk(root, parent) {
     root.updateMatrix();
     const frame = parent.clone().multiply(root.matrix);
-    if (root.geometry) addLayer(root, frame);
-    else for (const child of root.children) {
-      if (child.geometry || child === sceneApi.groups.mushroom) walk(child, frame);
+    if (root.geometry) {
+      for (const tier of tiers) {
+        addTierLayer(root, frame, tier);
+        yield;
+      }
+    } else for (const child of root.children) {
+      if (child.geometry || child === sceneApi.groups.mushroom) yield* walk(child, frame);
     }
   }
-  walk(sceneApi.groups.stem, new THREE.Matrix4());
-  walk(sceneApi.groups.mushroom.parent, new THREE.Matrix4());
+  yield* walk(sceneApi.groups.stem, new THREE.Matrix4());
+  yield* walk(sceneApi.groups.mushroom.parent, new THREE.Matrix4());
   // Bound every actual shell, strand and spark layer together. A generous
   // margin also covers animated tissue; crossing a screen edge never clips
   // a cap merely because its foot is already outside the frame.
@@ -440,6 +449,7 @@ ${seatRetirementGLSL}
     }
   }
   for (let i = firstNew; i < nodes.length; i++) {
+    if (i % 16 === 0) yield;
     const b = nodes[i];
     let near = null, dNear = Infinity, n0 = null, n1 = null, d0 = Infinity, d1 = Infinity;
     for (let j = 0; j < i; j++) {
@@ -459,6 +469,7 @@ ${seatRetirementGLSL}
     }
     if (b.patch >= 0) seenPatch.add(b.patch);
   }
+  yield;
   const ground = new THREE.BufferGeometry();
   ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -486,6 +497,7 @@ ${seatRetirementGLSL}
     groundBatches.push({ first, count: 40, bounds, start: 0 });
   }
   const groundDraw = indexedBatches(ground, groundBatches);
+  yield;
   const groundMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
   groundMat.onBeforeCompile = shader => {
