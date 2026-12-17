@@ -42,10 +42,10 @@
  *   NETWORK   each landing wakes an island of the PreNetwork — a sparse,
  *             dim skeleton of the REAL ground web (network-skeleton.js),
  *             filaments creeping outward from the impact while the
- *             stream still moves above. Once two islands are awake,
- *             faint pulses run the spine paths between them.
+ *             stream still moves above. Light travels along the branches
+ *             in soft waves until the full scene is ready.
  *   HANDOFF   when the journey is prepared, a brightness pulse runs the
- *             spine paths inward and the intro is released as it reaches
+ *             branches inward and the intro is released as it reaches
  *             the origin — the real ground web radiates out from under the
  *             fading skeleton (organism/intro.js draws it outward over the
  *             same beat) and the mushroom grows from the same spot. One
@@ -368,10 +368,11 @@ const TRAIL_N = 12;             // parked slots per bank (dark; see above)
 const TRAIL_BANKS = 3;          // concurrent descents (compression overlaps)
 // The ground's own tempo: how fast a woken island's filaments creep
 // outward, and the handoff pulse's run to the origin.
-const NET_GROW_V = 1.15;        // world units / second of filament creep
-const NET_MIN_S = 0.15;         // brief ground response before growth starts
-const CONV_S = 0.35;             // short handoff pulse; the web keeps growing
-const POOL_FADE_S = 0.80;       // one landing pulse fades when growth starts
+const NET_GROW_V = 1.85;        // world units / second of filament creep
+const NET_MIN_S = 0.68;         // let the threads open before gathering light back in
+const CONV_S = 0.48;            // return to the base of the stalk
+const BREATH_S = 2.2;           // a longer wait continues the same travelling pulse
+const POOL_FADE_S = 0.95;       // overlap the first part of the stalk's rise
 const NET_EXIT_S = 1.35;        // skeleton fade under the real web's draw-on
 
 /* ---------------------------------------------------------------- *
@@ -1367,6 +1368,10 @@ void main() {
 const LINE_VERT = `
 precision highp float;
 attribute vec3 aFrame;
+attribute vec3 aOther;
+attribute vec2 aSide;
+uniform float uAspect;
+varying float vSide;
 attribute vec3 aColor;
 uniform mat4 uFrameToView;
 uniform mat4 uProjection;
@@ -1377,10 +1382,19 @@ void main() {
   vColor = aColor * fog;
   gl_Position = uProjection * view;
   vColor *= ${VIGNETTE_GLSL};
+  // Give the thread a fine core and a soft fringe even at 1x. Project
+  // both ends before widening so mobile tilt preserves its thickness.
+  vec4 other = uProjection * uFrameToView * vec4(aOther, 1.0);
+  vec2 aspect = vec2(uAspect, 1.0);
+  vec2 dir = (other.xy / other.w - gl_Position.xy / gl_Position.w) * aspect;
+  vec2 normal = vec2(-dir.y, dir.x) / max(length(dir), 0.000001);
+  gl_Position.xy += normal / aspect * aSide.x * 0.01 * gl_Position.w;
+  vSide = aSide.y;
 }`;
 
 const LINE_FRAG = `
 precision highp float;
+varying float vSide;
 varying vec3 vColor;
 uniform vec3 uBgLinear;
 uniform vec3 uBgEncoded;
@@ -1406,7 +1420,9 @@ vec3 encode(vec3 color) {
              step(vec3(0.0031308), color));
 }
 void main() {
-  vec3 delta = max(encode(uBgLinear + vColor) - uBgEncoded, 0.0);
+  float d = vSide * vSide;
+  float light = 0.56 * exp(-d * 49.0) + 0.16 * exp(-d * 4.5);
+  vec3 delta = max(encode(uBgLinear + vColor) - uBgEncoded, 0.0) * light;
   gl_FragColor = vec4(delta, max(delta.r, max(delta.g, delta.b)));
 }`;
 
@@ -1490,17 +1506,13 @@ const LAYER_CSS = 'position:fixed;inset:0;top:var(--visible-top,0px);bottom:var(
  * reports impacts into it from EITHER integrator, the way the old
  * overture took ticks from both drivers.
  * ---------------------------------------------------------------- *
- * The GL half (the skeleton lines) draws on the preload canvas; the DOM
- * half is the soft glows that CSS rasterises better than a shader
- * would (the general warmth across the frame is the page's constant
- * `.spill`, not part of this layer): a ground wash under the landing
- * zone that fades in WITH the
- * network's activation, and one pool per landing site that lights when
- * a spore strikes it. Nothing here marks the mushroom's spot before a
- * landing has earned it: no pre-lit pool, no traveling light, no
- * skeleton ink. The ground is earned by impact.
+ * The preload canvas draws the threads, the wash under the landing zone
+ * and a small pool of light at each active site. All three are dark until
+ * impact and share the same clock in both the worker and fallback.
  */
-const NET_ALPHA = 1.55;
+const NET_ALPHA = 0.80;
+const RISE_S = 0.32;
+const groundBreath = age => Math.cos((age - RISE_S) * (2 * Math.PI / BREATH_S));
 const GROUND_FADE_S = 0.35;
 
 let ground = null;
@@ -1537,7 +1549,15 @@ function createGround(view, reduced) {
       }
     }
   }
+  // Two triangles per segment. Each corner stores its end, the opposite
+  // end and its side signs. Positions only change on a camera reframe.
+  const corners = [0, 1, 2, 2, 1, 3];
+  let ribbon;
+  const colors = new Float32Array(segCount * 6 * 3);
+  let threadGain;
   function projectAll(vw) {
+    // The rail still shades the ground directly behind its marks.
+    threadGain = vw.mode === 'mobile' ? 1.3 : 1;
     const B = basisOf(vw);
     let v = 0;
     for (const pl of SKELETON) {
@@ -1548,6 +1568,18 @@ function createGround(view, reduced) {
             pl.p[kk * 3], pl.p[kk * 3 + 1], pl.p[kk * 3 + 2], pos, v * 3);
           v++;
         }
+      }
+    }
+    ribbon = new Float32Array(segCount * 6 * 8);
+    let j = 0;
+    for (let i = 0; i < nV; i += 2) {
+      for (const c of corners) {
+        const end = c >> 1;
+        const side = c & 1 ? 1 : -1;
+        for (let k = 0; k < 3; k++) ribbon[j++] = pos[(i + end) * 3 + k];
+        for (let k = 0; k < 3; k++) ribbon[j++] = pos[(i + 1 - end) * 3 + k];
+        ribbon[j++] = end ? -side : side;
+        ribbon[j++] = side;
       }
     }
   }
@@ -1584,13 +1616,12 @@ function createGround(view, reduced) {
 
   const state = {
     wakeAt: [-1, -1, -1],
-    poolLit: [0, 0, 0],
+    lastWake: [-1, -1, -1],
     convStartAt: -1,     // choreography-clock time the pulse leaves the islands
     struckAt: -1,        // wall-clock ms of the strike (releaseIntro's frame)
     exitAt: -1,          // choreography-clock time the skeleton fade began
     lightFadeAt: -1,     // choreography-clock time navigation began its fade
     lightFadeRequested: false,
-    poolFadeAt: -1,       // one landing pulse fades when the mushroom starts
     gone: false,
     // The whole layer's exit, which was the wrapper's CSS opacity
     // transition: wall-clock ms it begins and how long it runs.
@@ -1619,19 +1650,11 @@ function createGround(view, reduced) {
     premul(glowC1, 0, 0, 0, 0, 0);
     glowStops.set([0, 0.70], 0);
     for (let s = 0; s < LANDING_SITES.length; s++) {
-      // Compact and hot, not broad and washy: the reference's impact
-      // pools are concentrated orbs of warmth the size of the strike,
-      // and spreading the same light across a third of the frame is what
-      // made the first cut read as fog instead of a glowing pool.
-      // ...and tighter again at the mushroom's own site (2026-10-04): at
-      // 18% x 7.5% of the frame the landing bloomed a soft oval lens over
-      // the ground the stalk then grew through — a flare, not a point of
-      // contact. The entrance reads as precise light now (the techno half
-      // of "organic, but not adhering to its principles"): a small hot
-      // core where the spore touched, and the filaments carry the rest.
-      const w = s === 0 ? 0.085 : 0.11;
-      const h = s === 0 ? 0.034 : 0.048;
-      const a = s === 0 ? 0.62 : 0.5;
+      // Size the origin from the height in both axes. The pool keeps
+      // its shape on a portrait screen and follows the camera into growth.
+      const w = s === 0 ? 0.14 / vw.aspect : 0.11;
+      const h = s === 0 ? 0.045 : 0.048;
+      const a = s === 0 ? 0.86 : 0.5;
       const k = s + 1;
       glowEll.set([px[s][0], px[s][1], w, h], k * 4);
       premul(glowC0, k * 4, 255, 196, 106, a);
@@ -1649,7 +1672,7 @@ function createGround(view, reduced) {
 
   function wake(site, t) {
     if (state.wakeAt[site] < 0) state.wakeAt[site] = t;
-    else state.poolLit[site] = Math.min(1.6, state.poolLit[site] + 0.8); // a re-landing re-pulses
+    state.lastWake[site] = t;
   }
 
   const awakeCount = () => state.wakeAt.filter((w) => w >= 0).length;
@@ -1674,24 +1697,21 @@ function createGround(view, reduced) {
    *  tab freezes the ground exactly as it freezes the stream. Returns true
    *  when any skeleton vertex carries light — the caller skips that draw
    *  call entirely on a dark network. */
-  function relight(t) {
+  function relight(t, growthSeconds) {
     if (state.gone) return false;
     if (state.lightFadeRequested && state.lightFadeAt < 0) state.lightFadeAt = t;
     const lightFade = state.lightFadeAt < 0
       ? 1 : Math.max(0, 1 - (t - state.lightFadeAt) / GROUND_FADE_S);
     let any = false;
-    // convergence front: distance-from-origin sweeping DMAX -> 0
-    let convFront = -1;
-    if (state.convStartAt >= 0 && t >= state.convStartAt) {
-      convFront = 3.4 * (1 - Math.min(1, (t - state.convStartAt) / CONV_S));
-    }
-    // the exit: after the strike the real web is drawing itself in
-    // underneath (organism/intro.js's radiating ground windows), and the
-    // skeleton hands its light down over the same beat
-    let exitK = 1;
-    if (state.exitAt >= 0) {
-      exitK = Math.max(0, 1 - (t - state.exitAt) / NET_EXIT_S);
-    }
+    // A crest follows the growing tips. During a longer wait the same
+    // motion travels out again, without restarting the geometry. Gather
+    // it back into the base on readiness, wherever the breath was.
+    const gather = state.convStartAt < 0 ? 0 : smooth01((t - state.convStartAt) / CONV_S);
+    // After adoption use the same progress as the visible stem, including
+    // any early navigation acceleration or a run of expensive frames.
+    const exitAge = state.exitAt < 0 ? 0 : (growthSeconds ?? (t - state.exitAt));
+    const exitK = 1 - smooth01(exitAge / NET_EXIT_S);
+    const poolFade = 1 - smooth01(exitAge / POOL_FADE_S);
     // spine pulses once two islands are joined: quiet energy running the
     // shared paths toward the origin every few seconds
     const joined = awakeCount() >= 2;
@@ -1700,51 +1720,56 @@ function createGround(view, reduced) {
       const w = state.wakeAt[island[v]];
       if (w < 0) { lit[v * 3] = 0; lit[v * 3 + 1] = 0; lit[v * 3 + 2] = 0; continue; }
       // filaments creep outward from the impact: a soft-edged front
-      const R = (t - w) * NET_GROW_V;
-      let k = Math.max(0, Math.min(1, (R - dSite[v]) / 0.45));
+      const age = t - w - dSite[v] / NET_GROW_V;
+      let k = smooth01(age / RISE_S);
       if (k <= 0) { lit[v * 3] = 0; lit[v * 3 + 1] = 0; lit[v * 3 + 2] = 0; continue; }
-      // the woken network breathes — low amplitude, never a beacon
-      k *= 0.82 + 0.18 * Math.sin(t * 0.9 + island[v] * 2.1 + dSite[v] * 1.7);
+      const breath = groundBreath(age);
+      k *= 0.64 + 0.29 * breath * (1 - gather);
       if (spine[v] && pulseU >= 0) {
         const d = dOrig[v] * 0.28 - pulseU + 0.45;
         k *= 1 + 1.2 * Math.exp(-(d * d) / 0.012);
       }
-      if (convFront >= 0) {
-        const d = dOrig[v] - convFront;
-        k *= 1 + 1.5 * Math.exp(-(d * d) / 0.11);
+      if (gather > 0) {
+        const d = dOrig[v] - 1.5 * (1 - gather);
+        k += k * gather * 1.25 * Math.exp(-(d * d) / 0.32);
       }
-      // Navigation retires the landing glow, while the earned network keeps
-      // its outward geometry and natural light handoff.
-      k *= NET_ALPHA * exitK * smooth01((t - w) / 3);
+      // Feather the tips so a long wait never exposes the cut ends of
+      // the sampled paths. Navigation also retires any lit strands.
+      k *= NET_ALPHA * threadGain * exitK * lightFade * (1 - smooth01((dSite[v] - 0.68) / 1.45));
       lit[v * 3] = base[v * 3] * k;
       lit[v * 3 + 1] = base[v * 3 + 1] * k;
       lit[v * 3 + 2] = base[v * 3 + 2] * k;
-      any = true;
+      if (k > 0) any = true;
     }
-    // the glows follow the same clock
-    const nowMs = performance.now();
+    if (any) {
+      let j = 0;
+      for (let i = 0; i < nV; i += 2) {
+        for (const c of corners) {
+          const v = (i + (c >> 1)) * 3;
+          colors[j++] = lit[v]; colors[j++] = lit[v + 1]; colors[j++] = lit[v + 2];
+        }
+      }
+    }
+    // Keep the pool in phase with the roots. No new flash on strike:
+    // the light already at the centre recedes as the real stalk rises.
     for (let s = 0; s < LANDING_SITES.length; s++) {
       const w = state.wakeAt[s];
       if (w < 0) continue;
-      state.poolLit[s] = Math.max(state.poolLit[s], Math.min(1, (t - w) / 0.3));
-      let o = state.poolLit[s] * (0.85 + 0.08 * Math.sin(nowMs / 1000 * 1.1 + s));
-      if (s === 0 && state.struckAt >= 0) {
-        // THE STRIKE: one larger swell breathing under the growth's start
-        o += 0.9 * Math.exp(-(nowMs - state.struckAt) / 800);
+      const age = t - w;
+      const breath = groundBreath(age);
+      const crest = s === 0 ? gather : 0;
+      let o = smooth01(age / RISE_S) * ((0.60 + 0.26 * breath) * (1 - crest) + crest);
+      if (state.lastWake[s] > w) {
+        const repeat = (t - state.lastWake[s]) / RING_S;
+        o += 0.28 * smooth01(repeat / 0.25) * (1 - smooth01(repeat));
       }
-      const poolFade = state.poolFadeAt < 0 ? 1
-        : Math.max(0, 1 - (t - state.poolFadeAt) / POOL_FADE_S);
-      o *= lightFade * poolFade;
-      glowO[s + 1] = Math.min(1, o);
-      state.poolLit[s] *= Math.pow(0.5, ((t - w) > 0.3 ? 0.016 : 0) / 3.5); // slow settle of re-pulses
+      glowO[s + 1] = Math.min(1, o) * Math.sqrt(threadGain) * lightFade * poolFade;
     }
     const act = Math.max(
       state.wakeAt[0] < 0 ? 0 : Math.min(1, (t - state.wakeAt[0]) / 1.2),
       state.wakeAt[1] < 0 ? 0 : Math.min(0.8, (t - state.wakeAt[1]) / 1.5),
       state.wakeAt[2] < 0 ? 0 : Math.min(0.8, (t - state.wakeAt[2]) / 1.5));
-    const washFade = state.poolFadeAt < 0 ? 1
-      : Math.max(0, 1 - (t - state.poolFadeAt) / POOL_FADE_S);
-    glowO[0] = 0.72 * act * exitK * lightFade * washFade;
+    glowO[0] = 0.72 * act * exitK * lightFade * poolFade;
     return any;
   }
 
@@ -1757,7 +1782,8 @@ function createGround(view, reduced) {
   }
 
   return {
-    pos, lit, nV, projectAll, reframeGlow, relight, wake, state,
+    get ribbon() { return ribbon; },
+    colors, projectAll, reframeGlow, relight, wake, state,
     glowEll, glowC0, glowC1, glowStops, glowO, glowFrame,
     get gone() { return state.gone; },
     /** True while the glows still have light to give — the layer can only
@@ -1788,10 +1814,9 @@ function createGround(view, reduced) {
     strike(t) {
       if (state.gone || state.struckAt >= 0) return;
       state.struckAt = performance.now();
-      state.poolFadeAt = t;
-      if (state.convStartAt < 0 || state.convStartAt > t) {
-        state.convStartAt = t - CONV_S * 0.6; // un-armed strike: pulse mostly arrived
-      }
+      // Fast navigation may bypass convergence entirely. Fade directly
+      // from the current intensity instead of jumping to a later phase.
+      if (state.convStartAt > t) state.convStartAt = -1;
       state.exitAt = t;
       // Its hold and fade are kept just long enough to hand the warmth to
       // the scene (1.0 s + 2.0 s), and then the layer is done.
@@ -1830,6 +1855,8 @@ void main() {
     ? (t < uStops.x ? mix(uC0, uC1, t / uStops.x)
                     : mix(uC1, vec4(0.0), clamp((t - uStops.x) / (uStops.y - uStops.x), 0.0, 1.0)))
     : mix(uC0, vec4(0.0), clamp(t / uStops.y, 0.0, 1.0));
+  // A pin of light keeps the landed spore legible between breaths.
+  if (uStops.x > 0.0) c += vec4(0.66, 0.47, 0.21, 0.66) * exp(-t * t * 280.0);
   gl_FragColor = c * uStops.z;
 }`;
 
@@ -1847,6 +1874,8 @@ function createPreludeCore(gl, F) {
   };
   const lineAttribs = {
     frame: gl.getAttribLocation(progLines, 'aFrame'),
+    other: gl.getAttribLocation(progLines, 'aOther'),
+    side: gl.getAttribLocation(progLines, 'aSide'),
     color: gl.getAttribLocation(progLines, 'aColor'),
   };
   const glowPos = gl.getAttribLocation(progGlow, 'aPos');
@@ -1860,6 +1889,7 @@ function createPreludeCore(gl, F) {
     quiet: gl.getUniformLocation(progPoints, 'uQuiet'),
   };
   const lineUniforms = {
+    aspect: gl.getUniformLocation(progLines, 'uAspect'),
     frame: gl.getUniformLocation(progLines, 'uFrameToView'),
     projection: gl.getUniformLocation(progLines, 'uProjection'),
   };
@@ -1871,6 +1901,7 @@ function createPreludeCore(gl, F) {
     stops: gl.getUniformLocation(progGlow, 'uStops'),
   };
   const buffers = { frame: gl.createBuffer(), color: gl.createBuffer(), meta: gl.createBuffer() };
+  let uploadedRibbon = null;
   const lineBuffers = { frame: gl.createBuffer(), color: gl.createBuffer() };
   const glowBuffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, glowBuffer);
@@ -1975,17 +2006,23 @@ function createPreludeCore(gl, F) {
     // the PreNetwork — only ever lit after a landing has woken an island.
     // The reduced-motion still never calls relight: its ground illumination
     // is createGround's own painted-once wash, and relight would overwrite it.
-    if (!ground.gone && !still && ground.relight(F.t)) {
+    if (!ground.gone && !still && ground.relight(F.t, camera?.growthSeconds)) {
       gl.useProgram(progLines);
-      useArrays([lineAttribs.frame, lineAttribs.color]);
+      useArrays([lineAttribs.frame, lineAttribs.other, lineAttribs.side, lineAttribs.color]);
       gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffers.frame);
-      gl.bufferData(gl.ARRAY_BUFFER, ground.pos, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(lineAttribs.frame, 3, gl.FLOAT, false, 0, 0);
+      if (uploadedRibbon !== ground.ribbon) {
+        uploadedRibbon = ground.ribbon;
+        gl.bufferData(gl.ARRAY_BUFFER, uploadedRibbon, gl.STATIC_DRAW);
+      }
+      gl.vertexAttribPointer(lineAttribs.frame, 3, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(lineAttribs.other, 3, gl.FLOAT, false, 32, 12);
+      gl.vertexAttribPointer(lineAttribs.side, 2, gl.FLOAT, false, 32, 24);
+      gl.uniform1f(lineUniforms.aspect, W / H);
       gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffers.color);
-      gl.bufferData(gl.ARRAY_BUFFER, ground.lit, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, ground.colors, gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(lineAttribs.color, 3, gl.FLOAT, false, 0, 0);
       projectionUniforms(lineUniforms);
-      gl.drawArrays(gl.LINES, 0, ground.nV);
+      gl.drawArrays(gl.TRIANGLES, 0, ground.colors.length / 3);
     }
     // the glows, after the layer's own exit has been applied
     const layer = ground.glowFrame(nowMs);
@@ -2629,15 +2666,17 @@ function createPreload() {
     state.mode = chooseMode();
     if (state.mode !== 'worker') dropEarlyWorker();
 
-    // Immediately after #stage, so .spill / .scrim / .vignette / .grain
-    // sit over this layer exactly as they sit over the scene.
+    // The mobile spore lands within the ground shadow on .spill. Let the
+    // light sit above that shadow, still behind the copy scrim and rail.
     const el = document.createElement('div');
     el.setAttribute('aria-hidden', 'true');
     el.style.cssText = LAYER_CSS;
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'display:block;width:100%;height:100%;';
     el.appendChild(canvas);
-    stage.parentNode.insertBefore(el, stage.nextSibling);
+    const spill = stage.nextElementSibling;
+    const anchor = spill?.classList.contains('spill') ? spill : stage;
+    stage.parentNode.insertBefore(el, anchor.nextSibling);
     state.el = canvas;
     state.wrap = el;
 
@@ -2810,7 +2849,7 @@ function createPreload() {
        remainder of NET_MIN_S plus the pulse's travel. Before impact,
        the estimate includes the remaining opening descent. A
        gesture never waits — beginFastHandoff() releases immediately and
-       the strike fires with the pulse mostly arrived.
+       the current light fades from its existing phase.
        On the worker path the arithmetic reads the worker's posted mirror
        of the landing state, and the arming crosses as a message stamped
        with the mirror's own field time, so the pulse still arrives at the
@@ -2901,10 +2940,11 @@ function createPreload() {
     /** Run after the journey has positioned the camera, immediately before
      * the scene renders. The retained overlay follows the same world, not
      * the previous frame's camera or a separate CSS approximation. */
-    syncCamera(camera, projection) {
+    syncCamera(camera, projection, growthSeconds) {
       if (!state.live || !state.handedOff || !state.view) return;
       camera.updateMatrixWorld();
       const pose = {
+        growthSeconds,
         frame: cameraFrameMatrix(state.view, camera.matrixWorldInverse.elements),
         projection: Array.from(projection.elements),
       };
@@ -3198,7 +3238,7 @@ export function createHeroSporeField(ctx, carried, fadeSeconds = 0) {
     // nothing in the scene moves until this field is adopted and the growth
     // begins, so its composer holds a finished frame instead of redrawing it
     // (organism/animation.js holdRender — the worker shares this GPU)
-    if (typeof ctx.holdRender === 'function') ctx.holdRender(true);
+    if (typeof ctx.holdRender === 'function') ctx.holdRender(true, 1);
     carried.whenAdopted(({ fadeFromEpoch, fadeMs: ms, epoch0 }) => {
       // ONE release, owned here: a second begin (which the preload side
       // already rules out) changes nothing

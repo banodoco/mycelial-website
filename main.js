@@ -387,6 +387,7 @@ try {
     trackers: [TRACKS.connect, TRACKS.inspire, TRACKS.equip],
     intro: skipIntro ? 0 : INTRO_S,
     deferIntro: !skipIntro && introAt === null,
+    wantsFastEntry: entryQueue.wantsFast,
   });
 } catch (err) {
   document.body.classList.remove('scene-preparing');

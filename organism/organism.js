@@ -121,6 +121,7 @@ import { visibleViewport, visibleSize } from '../visible-viewport.js';
  *        `translate(sx, sy)`, so annotations stay glued to the mushroom through orbit/zoom.
  * @param {number} [opts.intro=0]        Seconds for the entry reveal: the organism grows out of the
  *        soil, bottom to top (web -> stalk -> cap -> plume). 0 skips it — the scene starts complete.
+ * @param {() => boolean} [opts.wantsFastEntry] Skip the landing wait on explicit navigation.
  * @param {boolean} [opts.deferIntro=false] Hold the reveal on its real empty frame until intro.start().
  * @returns {Promise<object>} See the public API JSDoc near the bottom of this file.
  */
@@ -153,7 +154,7 @@ export async function createScene({ panX = 0, container = null,
                               tiltX = -0.05, camAzimuth = 0, leanZ = -0.03,
                               quiet = null, bg = 0x000000,
                               fov = 38, trackers = [], intro = 0,
-                              deferIntro = false, soundscape = null } = {}) {
+                              deferIntro = false, wantsFastEntry = null, soundscape = null } = {}) {
 
 let buildSliceStartedAt = performance.now();
 const yieldBuildFrame = async () => {
@@ -2267,7 +2268,7 @@ const highlights = createHighlights(ctx);
 const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
-    heroSpores.syncCamera(camera, _steadyProj);
+    heroSpores.syncCamera(camera, _steadyProj, introApi.growthProgress * intro);
   },
   render: () => { composer.render(); pinSceneTarget(); },
   viewSize: visibleSize,
@@ -2429,6 +2430,19 @@ for (const object of mushroom.children) {
    flash IS that explosion; the ground's own creeping front (intro.js
    creepDraw) now carries the energy outward, at the pace of growth. The
    pulse itself stays where it belongs — under a visitor's tap. */
+
+// The worker and the full scene share the GPU. Build geometry during
+// descent, but leave the first full-screen draw and shader preparation
+// until the spore has settled. A request to enter a chapter bypasses the
+// wait, and a silent worker cannot keep the scene from starting.
+if (deferIntro && heroSpores.mode === 'worker') {
+  const deadline = performance.now() + 5500;
+  while (!document.hidden && !wantsFastEntry?.() && performance.now() < deadline) {
+    const landing = heroSpores.preludeLandingStatus();
+    if (landing.firstImpact ? landing.impactAgeSeconds >= 0.2 : !landing.pending) break;
+    await nextBuildFrame();
+  }
+}
 
 // Deterministic freeze (M5, ?capture=): while frozen, every animator sees
 // t = the latched value and dt = 0 — one shared clock is the ONLY time
