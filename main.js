@@ -1068,3 +1068,5 @@ if (sceneApi) {
 } else {
   heroCues.unavailable();
 }
+
+// stale runtime enforcement test
