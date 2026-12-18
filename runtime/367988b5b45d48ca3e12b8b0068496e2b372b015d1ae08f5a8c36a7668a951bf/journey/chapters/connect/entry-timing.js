@@ -1,0 +1,1 @@
+export const CONNECT_ENTRY_DURATION_S=3.2;export const CONNECT_LIGHT_LEAD_S=.5;const smoother=u=>u*u*u*(u*(u*6-15)+10);export function connectEntryLightProgress(f){if(f<=0)return 0;if(f>=1)return 1;let lo=0,hi=1;for(let i=0;i<24;i++){const m=(lo+hi)/2;if(smoother(m)<f)lo=m;else hi=m}return smoother(Math.min(1,(lo+hi)/2+CONNECT_LIGHT_LEAD_S/CONNECT_ENTRY_DURATION_S))}
