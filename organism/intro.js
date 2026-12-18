@@ -46,8 +46,8 @@ export const GROWTH = Object.freeze({
 });
 
 export function setupIntro(ctx) {
-  const { scene, renderer, mushroom, stemGroup, groundGroup,
-          drawU, drawWin, animators, addAnimator, intro, deferIntro, stemJoinY = 3.65 } = ctx;
+  const { scene, mushroom, stemGroup, groundGroup,
+          drawU, drawWin, animators, addAnimator, intro, deferIntro, stemJoinY = 3.65, stemKey } = ctx;
 
   // ---- entry draw: the specimen inks itself in, stroke by stroke ----
   // One master progress sweeps 0..1 over `intro` seconds; every drawable object
@@ -68,36 +68,24 @@ export function setupIntro(ctx) {
   const stemLids = [];
   const finalY = ctx.stemTopY == null ? stemJoinY : ctx.stemTopY + .25;
   const shoulderY = ctx.stemShoulderY ?? finalY;
-  renderer.localClippingEnabled = true;
-  const _stemClip = [new THREE.Plane(new THREE.Vector3(0, -1, 0), stemJoinY)];
-  function _shellFade(shells, k, clip) {
+  function _shellFade(shells, k) {
     for (const m of shells) {
       m.material.transparent = k < 1;
       m.material.opacity = k;
-      m.material.clippingPlanes = clip;
       m.visible = k > 0;
     }
   }
   function shellsAt(p) {
     // solidity follows the ink: each shell fades in WHILE its region is being
     // stroked, so the body fills in under the accumulating lines. The stem
-    // shell's clip plane also RISES with wave 1's climbing front (capped at
-    // the cap line), so no dark body ever stands above the drawn strands.
-    /* THE CLAMP IS NOT A SANITISER, and this is the one place on the page
-       where that distinction is a crash rather than a wrong pixel.
-       Math.max(0.02, NaN) is NaN and Math.min(3.65, NaN) is NaN, so a NaN
-       progress passes through both bounds and lands in a clip plane's
-       constant. three then uploads it into `uniform vec4 clippingPlanes[N]`,
-       whose array setter runs WebGLUniforms' flatten() — and flatten decides
-       "number or object?" with `firstElem <= 0 || firstElem > 0`, a test NaN
-       fails. It concludes the NaN is an object, calls `.toArray()` on it, and
-       throws `firstElem.toArray is not a function` inside RenderPass on EVERY
-       frame from then on: the whole scene goes to the static door, which is
-       exactly the Round 7 regression. This layer is the only site code that
-       reaches an array uniform at all (nothing else declares a vecN[]/mat[]),
-       so hardening it here closes the entire class at its only door. A
-       non-finite progress parks the shell at the base rather than crashing
-       the page — the shells are an occlusion detail, not the picture. */
+    // body reads the stipe's own growth key (growCapBody), so no dark body
+    // ever stands above the drawn strands.
+    /* THE CLAMP IS NOT A SANITISER. Math.max(0.02, NaN) is NaN and
+       Math.min(3.65, NaN) is NaN, so a NaN progress passes through both
+       bounds and lands in `uClampY`. smoothstep(NaN, NaN, y) is NaN, so the
+       lid term goes NaN and takes every stem stroke's vDraw with it. A
+       non-finite progress parks the shell at the base instead — the shells
+       are an occlusion detail, not the picture. */
     const _clipP = Number.isFinite(p) ? p : 0;
     const [s0, s1] = GROWTH.stem;
     // Only the longer, legacy stipe has a buried extension that must
@@ -106,16 +94,14 @@ export function setupIntro(ctx) {
     const open = THREE.MathUtils.smoothstep(_clipP, GROWTH.gills[0], GROWTH.gills[1]);
     const lid = stemJoinY + (shoulderY - stemJoinY) * open + (finalY - shoulderY) * closed;
     if (finalY > stemJoinY) for (const limit of stemLids) limit.value = lid;
-    _stemClip[0].constant = Math.min(lid,
-      Math.max(0.02, ((_clipP - s0) / (s1 - s0)) * stemJoinY * 0.98));
-    _shellFade(_stemShells, Math.min(1, Math.max(0, (p - s0) / (s1 - s0 + 0.02))), _stemClip);
+    _shellFade(_stemShells, Math.min(1, Math.max(0, (p - s0) / (s1 - s0 + 0.02))));
     // the cap's body is solid by the time the rim closes over it
     const g0 = GROWTH.gills[0];
-    _shellFade(_capShells, Math.min(1, Math.max(0, (p - g0) / 0.12)), null);
+    _shellFade(_capShells, Math.min(1, Math.max(0, (p - g0) / 0.12)));
   }
   function shellsRestore() {
-    _shellFade(_stemShells, 1, null);
-    _shellFade(_capShells, 1, null);
+    _shellFade(_stemShells, 1);
+    _shellFade(_capShells, 1);
   }
   {
     const filt = list => list.filter(o => o.material &&
@@ -172,11 +158,8 @@ export function setupIntro(ctx) {
     function riseDraw(obj) {
       const pos = obj.geometry.attributes.position;
       const a = obj.geometry.attributes.aDraw;
-      let yMin = Infinity;
-      for (let i = 0; i < pos.count; i++) yMin = Math.min(yMin, pos.getY(i));
-      const span = (stemJoinY - yMin) || 1;
       for (let i = 0; i < pos.count; i++) {
-        a.setX(i, Math.min(0.985, (pos.getY(i) - yMin) / span));
+        a.setX(i, stemKey(pos.getX(i), pos.getY(i), pos.getZ(i)));
       }
       a.needsUpdate = true;
     }
@@ -332,15 +315,14 @@ export function setupIntro(ctx) {
      (0.54 s into the growth) and of the cap fade each linked a program on
      the spot: 117 ms + 13 ms of main thread measured on a cold load, a
      visible hitch in the middle of the stalk's climb. `fn` is called once
-     per state the growth passes through (stem fading under its clip; stem
-     solid under its clip with the cap fading; both restored), and the
-     shells are then put back exactly as they were, clip constant included,
-     so no frame ever draws a state the choreography did not ask for. */
+     per state the growth passes through (stem fading; stem solid with the
+     cap fading; both restored), and the shells are then put back exactly as
+     they were, so no frame ever draws a state the choreography did not ask
+     for. */
   function eachShellVariant(fn) {
     const all = [..._stemShells, ..._capShells];
     const saved = all.map(m => [m, m.visible, m.material.transparent,
-      m.material.opacity, m.material.clippingPlanes]);
-    const clipWas = _stemClip[0].constant;
+      m.material.opacity]);
     const lidWas = stemLids[0].value;
     try {
       shellsAt(0.25);
@@ -350,13 +332,11 @@ export function setupIntro(ctx) {
       shellsRestore();
       fn();
     } finally {
-      for (const [m, visible, transparent, opacity, clip] of saved) {
+      for (const [m, visible, transparent, opacity] of saved) {
         m.visible = visible;
         m.material.transparent = transparent;
         m.material.opacity = opacity;
-        m.material.clippingPlanes = clip;
       }
-      _stemClip[0].constant = clipWas;
       for (const limit of stemLids) limit.value = lidWas;
     }
   }

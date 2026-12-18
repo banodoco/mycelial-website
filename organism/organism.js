@@ -1154,7 +1154,7 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
   const keys = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    keys[i] = keyAt(x, z);
+    keys[i] = keyAt(x, pos.getY(i), z);
   }
   mesh.geometry.setAttribute('aBodyGrowth', new THREE.BufferAttribute(keys, 1));
   mesh.material.onBeforeCompile = shader => {
@@ -1559,6 +1559,19 @@ const shoulderHeight = y => {
 };
 ctx.stemTopY = shoot ? shoulderHeight(STEM_TOP) : STEM_TOP;
 if (!shoot) ctx.stemShoulderY = capThroat.y + .14;
+
+// The stipe's ink front. Height carries the climbing wave; azimuthal fingers
+// — the same hyphal wander the ground and the cap already use — keep the
+// crest from ever reading as a guillotine. Strands and opaque body read this
+// one key, so the body can never run ahead of its strokes.
+function stemKey(x, y, z) {
+  const th = Math.atan2(z, x);
+  const finger = 0.50 * Math.sin(3 * th + 0.9)
+               + 0.30 * Math.sin(5 * th + 2.1 + 0.9 * Math.hypot(x, z))
+               + 0.20 * Math.sin(11 * th + 4.0);
+  return Math.max(0, Math.min(0.985, y / capThroat.y + 0.035 * finger));
+}
+ctx.stemKey = stemKey;
 {
   function stemAxis(y, out = new THREE.Vector2()) { // organic curve low down, converging on the cap throat
     const w = Math.pow(Math.min(y / capThroat.y, 1), 2);
@@ -1600,10 +1613,10 @@ if (!shoot) ctx.stemShoulderY = capThroat.y + .14;
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    stemGroup.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    stemGroup.add(growCapBody(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       vertexColors: true, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
-    })));
+    })), ...GROWTH.stem, stemKey));
   }
   const lp = [], lc = [], lt = [], pp = [], pc = [], ps = [];
   const RINGS = 46, SEGS = 34;
