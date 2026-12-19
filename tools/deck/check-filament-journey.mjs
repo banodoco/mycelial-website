@@ -32,7 +32,7 @@ const checkFlow=async(page,kind)=>{
     return {
       centered:Math.abs(question.x+question.width/2-ring.x-ring.width/2)<2,
       clear:note.top>=headline.bottom&&note.bottom<=copy.bottom+1&&
-        (illustration.top>copy.bottom||illustration.left>copy.right)&&
+        (illustration.top>copy.bottom||illustration.left>copy.right||illustration.right<copy.left)&&
         illustration.height>0&&illustration.bottom<=question.top&&box('#example').bottom<=innerHeight-50,
       flanked:box('.wf-prev').right<question.left && box('.wf-next').left>question.right,
       named:snapshot.named.length,dust:snapshot.dust.length,
