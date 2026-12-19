@@ -271,8 +271,8 @@
       const [x0, y0] = f.at(0, 0);
       const [x1, y1] = f.at(1, 0);
       const [x2, y2] = f.at(0, 1);
-      const cellW = Math.max(3, Math.min(15, (Math.hypot(x1 - x0, y1 - y0) / side) * 0.96));
-      const cellH = Math.max(3, Math.min(15, (Math.hypot(x2 - x0, y2 - y0) / side) * 0.96));
+      const cellW = Math.max(3, Math.min(28, (Math.hypot(x1 - x0, y1 - y0) / side) * 0.96));
+      const cellH = Math.max(3, Math.min(28, (Math.hypot(x2 - x0, y2 - y0) / side) * 0.96));
       for (let j = 0; j < side; j++)
         for (let i = 0; i < side; i++) {
           const u = (i + 0.5) / side,
@@ -308,59 +308,37 @@
     });
     let particles;
     if (useLive) {
-      if (entering) {
-        const order = Array.from({ length: targetCount }, (_, k) => k);
-        order.sort((a, b) => liveBundle.tx[a] - liveBundle.tx[b]);
-        particles = order.map((targetIdx, i) => {
-          const film = films[Math.floor((i * films.length) / targetCount)];
-          const bend = Math.sin(i * 7.31) * 42;
-          const zArc = 0.25 + 0.75 * (liveBundle.tDepth[targetIdx] || 0.4);
-          return {
-            targetIdx,
-            fx: film.x - bounds.left,
-            fy: film.y - bounds.top,
-            r: film.r,
-            g: film.g,
-            b: film.b,
-            cellW: film.cellW,
-            cellH: film.cellH,
-            bend,
-            zArc,
-            delay: ((i * 37) % 101) / 720,
-            size: liveBundle.tSize[targetIdx],
-            light: film.light,
-          };
-        });
-      } else {
-        const visOrder = [];
-        for (let k = 0; k < targetCount; k++) {
-          if (liveBundle.tVis[k] > 0.15) visOrder.push(k);
-        }
-        if (!visOrder.length) {
-          for (let k = 0; k < targetCount; k++) visOrder.push(k);
-        }
-        visOrder.sort((a, b) => liveBundle.tx[a] - liveBundle.tx[b]);
-        particles = films.map((film, i) => {
-          const targetIdx = visOrder[Math.floor((i * visOrder.length) / films.length)];
-          const bend = Math.sin(i * 7.31) * 42;
-          const zArc = 0.25 + 0.75 * (liveBundle.tDepth[targetIdx] || 0.4);
-          return {
-            targetIdx,
-            fx: film.x - bounds.left,
-            fy: film.y - bounds.top,
-            r: film.r,
-            g: film.g,
-            b: film.b,
-            cellW: film.cellW,
-            cellH: film.cellH,
-            bend,
-            zArc,
-            delay: ((i * 37) % 101) / 840,
-            size: liveBundle.tSize[targetIdx],
-            light: film.light,
-          };
-        });
+      // Map every card sample 1:1 onto visible front-hemisphere targets so back-hemisphere
+      // dots (collapsed to ox=0, oy=0 in projectTargets) never carve holes out of the cards.
+      const visOrder = [];
+      for (let k = 0; k < targetCount; k++) {
+        if (liveBundle.tVis[k] > 0.15) visOrder.push(k);
       }
+      if (!visOrder.length) {
+        for (let k = 0; k < targetCount; k++) visOrder.push(k);
+      }
+      visOrder.sort((a, b) => liveBundle.tx[a] - liveBundle.tx[b]);
+      const delayDiv = entering ? 720 : 840;
+      particles = films.map((film, i) => {
+        const targetIdx = visOrder[Math.floor((i * visOrder.length) / films.length)];
+        const bend = Math.sin(i * 7.31) * 42;
+        const zArc = 0.25 + 0.75 * (liveBundle.tDepth[targetIdx] || 0.4);
+        return {
+          targetIdx,
+          fx: film.x - bounds.left,
+          fy: film.y - bounds.top,
+          r: film.r,
+          g: film.g,
+          b: film.b,
+          cellW: film.cellW,
+          cellH: film.cellH,
+          bend,
+          zArc,
+          delay: ((i * 37) % 101) / delayDiv,
+          size: liveBundle.tSize[targetIdx],
+          light: film.light,
+        };
+      });
     } else {
       points.sort((a, b) => a.x - b.x);
       const sourceList = entering ? points : films;
@@ -460,7 +438,7 @@
           dy = (entering ? liveY : p.fy) - sy;
           targetSize = liveBundle.tSize[ti];
           const tVis = liveBundle.tVis[ti];
-          visMul = entering ? tVis : Math.max(tVis, ease(u / 0.22));
+          visMul = entering ? Math.max(tVis, ease((1 - u) / 0.35)) : Math.max(tVis, ease(u / 0.22));
           if (visMul <= 0.02) continue;
         } else {
           sx = p.x;

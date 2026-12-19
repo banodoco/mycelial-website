@@ -657,6 +657,8 @@
   .as-edit { grid-column: 2; grid-row: 1; }
   .as-panel { position: relative; min-height: 0; border-radius: 12px; border: 1px solid rgb(240 200 119 / .2); background: var(--as-panel); color: var(--as-ink);
     box-shadow: 0 1px 0 rgb(255 255 255 / .05) inset, 0 24px 60px -28px rgb(0 0 0 / .85); overflow: hidden; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+  .as.as-in-flight { will-change: opacity; }
+  .as.as-in-flight .as-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* The agent: the homepage's conversation surface. */
   .as-chat { display: flex; flex-direction: column; }
   .as-chat-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--as-line); font-size: 12.5px; font-weight: 500; }
@@ -2042,7 +2044,6 @@
       <div>
         <h1>But its capabilities are inaccessible <em>and scattered across thousands of repos and threads.</em></h1>
         <p class="body wf-copy" id="workflow-summary"></p>
-        <button type="button" class="lens-next wf-advance">What’s missing?</button>
       </div>
     </div>
     <div class="workflow-box">

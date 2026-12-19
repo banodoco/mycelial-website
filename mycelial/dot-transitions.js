@@ -253,6 +253,7 @@
   };
   // Grow everything still growing to its end at once and settle it (a resize, or reduced motion).
   const ripen = () => {
+    flushSprawl();
     for (let i = 0; i < hyphae.length; i++) { // branches sprouting here join the end of the list and ripen in turn
       const h = hyphae[i];
       h.onDone = null;
@@ -521,15 +522,26 @@
       const glow = h.glow;
       if (glow <= 0.005 || h.grown <= 0) continue;
       const end = h.grown >= h.total;
-      const tip = end ? { x: h.pts.at(-1)[0], y: h.pts.at(-1)[1], i: h.pts.length - 1 } : pointAt(h, h.grown);
-      g.beginPath();
-      g.moveTo(h.pts[0][0], h.pts[0][1]);
-      for (let i = 1; i < tip.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
-      g.lineTo(tip.x, tip.y);
       g.strokeStyle = `rgba(${THREAD},${(h.alpha * glow).toFixed(3)})`;
       g.lineWidth = h.width;
-      g.stroke();
+      if (end && typeof Path2D === 'function') {
+        if (!h.path) {
+          const path = new Path2D();
+          path.moveTo(h.pts[0][0], h.pts[0][1]);
+          for (let i = 1; i < h.pts.length; i++) path.lineTo(h.pts[i][0], h.pts[i][1]);
+          h.path = path;
+        }
+        g.stroke(h.path);
+      } else {
+        const tip = end ? { x: h.pts.at(-1)[0], y: h.pts.at(-1)[1], i: h.pts.length - 1 } : pointAt(h, h.grown);
+        g.beginPath();
+        g.moveTo(h.pts[0][0], h.pts[0][1]);
+        for (let i = 1; i < tip.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
+        g.lineTo(tip.x, tip.y);
+        g.stroke();
+      }
       if (!h.done) {
+        const tip = end ? { x: h.pts.at(-1)[0], y: h.pts.at(-1)[1], i: h.pts.length - 1 } : pointAt(h, h.grown);
         // The lit stretch just behind a growing tip, and the tip itself.
         const from = pointAt(h, Math.max(0, h.grown - 46));
         g.beginPath();
@@ -631,6 +643,7 @@
   };
   window.addEventListener('deck-overview', syncNetMotion);
   const clearNet = () => {
+    cancelSprawl();
     hyphae = []; nodes = []; blooms = []; mark = null;
     baked = []; junctions = []; cover = new Float32Array(GX * GY); warp = 1;
     rebake();
@@ -650,52 +663,94 @@
     return below - Math.floor((1 - FILL[lvl]) * GX * GY);
   };
   // Somewhere the network is thin: weighted towards the emptiest cells and, early on, the bottom-left.
+  const cellWeights = new Float32Array(GX * GY);
   const pickCell = (lvl) => {
     let sum = 0;
-    const w = Array.from(cover, (c, i) => {
-      if (c >= DEPTH[lvl]) return 0;
+    const depth = DEPTH[lvl];
+    for (let i = 0; i < cover.length; i++) {
+      const c = cover[i];
+      if (c >= depth) { cellWeights[i] = 0; continue; }
       const x = (i % GX + 0.5) / GX, y = (Math.floor(i / GX) + 0.5) / GY;
-      const v = Math.pow(1 - c / DEPTH[lvl], 2) * (lvl < 4 && x < 0.45 && y > 0.5 ? 3.5 : 1);
+      const d = 1 - c / depth;
+      const v = d * d * (lvl < 4 && x < 0.45 && y > 0.5 ? 3.5 : 1);
+      cellWeights[i] = v;
       sum += v;
-      return v;
-    });
+    }
     let r = rnd() * sum;
-    for (let i = 0; i < w.length; i++) if ((r -= w[i]) <= 0 && w[i] > 0) return i;
+    for (let i = 0; i < cellWeights.length; i++) if ((r -= cellWeights[i]) <= 0 && cellWeights[i] > 0) return i;
     return -1;
   };
   // Set off from the nearest part of the network (one of the closest few of a sample).
   const pickStart = (to) => {
     if (!junctions.length) return null;
-    const near = [];
+    let d0 = Infinity, d1 = Infinity, d2 = Infinity, p0 = null, p1 = null, p2 = null;
     for (let k = 0; k < 70; k++) {
       const p = junctions[Math.floor(rnd() * junctions.length)];
-      near.push([Math.hypot(p[0] - to.x, p[1] - to.y), p]);
+      const dx = p[0] - to.x, dy = p[1] - to.y, d2q = dx * dx + dy * dy;
+      if (d2q < d0) { d2 = d1; p2 = p1; d1 = d0; p1 = p0; d0 = d2q; p0 = p; }
+      else if (d2q < d1) { d2 = d1; p2 = p1; d1 = d2q; p1 = p; }
+      else if (d2q < d2) { d2 = d2q; p2 = p; }
     }
-    near.sort((a, b) => a[0] - b[0]);
-    const p = near[Math.floor(rnd() * Math.min(3, near.length))][1];
-    return { x: p[0], y: p[1] };
+    const pick = p2 ? [p0, p1, p2][Math.floor(rnd() * 3)] : p1 ? [p0, p1][Math.floor(rnd() * 2)] : p0;
+    return pick ? { x: pick[0], y: pick[1] } : null;
   };
-  const sprawl = (lvl, from, delay = 0) => {
+  let sprawlRaf = 0, sprawlJob = null;
+  const cancelSprawl = () => {
+    if (sprawlRaf) cancelAnimationFrame(sprawlRaf);
+    sprawlRaf = 0; sprawlJob = null;
+  };
+  const flushSprawl = () => {
+    if (!sprawlJob) return;
+    const job = sprawlJob;
+    cancelSprawl();
+    job(Infinity);
+  };
+  const SPRAWL_CHUNK = 6;
+  const sprawl = (lvl, from, delay = 0, immediate = false) => {
     lvl = clamp(lvl, 0, FILL.length - 1);
     const need = short(lvl);
     if (need <= 0) return;
     const burst = need > 40; // a big step (into slide 5, or a jump ahead): many threads at once, fast, from all over
     const most = burst ? 46 : 12;
+    const maxTries = most * 3;
     const cw = vw / GX, ch = vh / GY;
-    for (let n = 0, tries = 0; n < most && tries < most * 3 && short(lvl) > 0; tries++) {
-      const cell = pickCell(lvl);
-      if (cell < 0) break;
-      const to = { x: (cell % GX + 0.15 + 0.7 * rnd()) * cw, y: (Math.floor(cell / GX) + 0.15 + 0.7 * rnd()) * ch };
-      const start = (burst && from && rnd() < 0.15) ? from : pickStart(to) || from;
-      if (!start) break;
-      const pts = wander(start, to);
-      const total = lengths(pts).at(-1);
-      if (total < 40) { cover[cell] += DEPTH[lvl]; continue; } // already there: count the cell as reached
-      hypha(pts, burst
-        ? { width: 0.75, alpha: 0.44, speed: 560 + rnd() * 320, delay: delay + rnd() * 0.55, branches: plan(total, 0), tip: 0.8 }
-        : { width: 0.75, alpha: 0.42, speed: 190 + rnd() * 110, delay: delay + 0.2 + rnd() * 1.1, branches: plan(total, 0), tip: 0.45 });
-      n++;
+    let n = 0, tries = 0;
+    const runChunk = (budget) => {
+      let spawned = 0;
+      for (; n < most && tries < maxTries && spawned < budget && short(lvl) > 0; tries++) {
+        const cell = pickCell(lvl);
+        if (cell < 0) { n = most; break; }
+        const to = { x: (cell % GX + 0.15 + 0.7 * rnd()) * cw, y: (Math.floor(cell / GX) + 0.15 + 0.7 * rnd()) * ch };
+        const start = (burst && from && rnd() < 0.15) ? from : pickStart(to) || from;
+        if (!start) { n = most; break; }
+        const pts = wander(start, to);
+        const total = lengths(pts).at(-1);
+        if (total < 40) { cover[cell] += DEPTH[lvl]; continue; } // already there: count the cell as reached
+        hypha(pts, burst
+          ? { width: 0.75, alpha: 0.44, speed: 560 + rnd() * 320, delay: delay + rnd() * 0.55, branches: plan(total, 0), tip: 0.8 }
+          : { width: 0.75, alpha: 0.42, speed: 190 + rnd() * 110, delay: delay + 0.2 + rnd() * 1.1, branches: plan(total, 0), tip: 0.45 });
+        n++; spawned++;
+      }
+      return n < most && tries < maxTries && short(lvl) > 0;
+    };
+    if (!burst || immediate || still) {
+      runChunk(most);
+      return;
     }
+    cancelSprawl();
+    if (!runChunk(SPRAWL_CHUNK)) return;
+    sprawlJob = runChunk;
+    const pump = () => {
+      sprawlRaf = 0;
+      if (sprawlJob !== runChunk) return;
+      if (document.getElementById('overview')?.classList.contains('on')) {
+        sprawlRaf = requestAnimationFrame(pump);
+        return;
+      }
+      if (runChunk(SPRAWL_CHUNK)) sprawlRaf = requestAnimationFrame(pump);
+      else sprawlJob = null;
+    };
+    sprawlRaf = requestAnimationFrame(pump);
   };
 
   // ---- Slides, text and the node --------------------------------------------
@@ -1070,8 +1125,8 @@
   };
   // These forward arrivals keep their picture pace and let only the copy breathe.
   const copyExtra = (context) => {
+    if (context?.intro) return 500;
     if (!(context?.dir > 0) || context.direct || context.rest) return 0;
-    // Slide 4's words take a second longer to arrive.
     if (context.from === 2 && context.to === 3) return 1000;
     // Slide 8 too: a second more on screen, on its 1.3× arrival clock.
     if (context.from === 6 && context.to === 7) return 1300;
@@ -1583,7 +1638,7 @@
       if (still) finishNetwork(context);
     }
     if (still || context.superseded || (context.direct && !context.intro)) { // direct loads also need the network at this slide's full reach
-      sprawl(levelOf(targetSlide), anchor);
+      sprawl(levelOf(targetSlide), anchor, 0, true);
       ripen();
       if (targetSlide === lastSlide()) crown(anchor, true);
       draw();
@@ -1781,7 +1836,7 @@
     keepGround();
     const was = anchor;
     anchor = targetSlide ? anchorOf(targetSlide) : null;
-    if (size(was, anchor) && anchor && active()) { sprawl(levelOf(targetSlide), anchor); ripen(); }
+    if (size(was, anchor) && anchor && active()) { sprawl(levelOf(targetSlide), anchor, 0, true); ripen(); }
     // A viewport change retires text work as well as node travel, including a
     // rest reveal that has no `turning` object. Completion belongs to this visit.
     if (busy || textTweens.size || overlays.size) {

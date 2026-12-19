@@ -24,8 +24,7 @@
 .lens-next:is(:hover, :focus-visible) {
   color: #ffda9d;
 }
-html:not(.deck-motion-off) .vc-copy:not(.vc-spreading) .lens-next:is(:hover, :focus-visible)::after,
-html:not(.deck-motion-off) .wf-advance:is(:hover, :focus-visible)::after {
+html:not(.deck-motion-off) .vc-copy:not(.vc-spreading) .lens-next:is(:hover, :focus-visible)::after {
   transform: translateX(3px);
 }
 .lens-trigger {
@@ -247,9 +246,6 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
   max-width: 42ch;
   line-height: 1.45;
 }
-.sf-host.ff-layout .wf-advance {
-  align-self: flex-end;
-}
 .workflow-box {
   position: absolute;
   z-index: 2;
@@ -369,9 +365,6 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
     margin-top: 0.85em;
     margin-left: 0;
     line-height: 1.3;
-  }
-  .sf-host.ff-layout .wf-advance {
-    align-self: flex-start;
   }
   .workflow-box {
     position: relative;

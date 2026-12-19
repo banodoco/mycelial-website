@@ -501,15 +501,6 @@ window.installDeckWorkflow = function (root) {
   }
   $('.wf-prev').onclick = () => change(-1);
   $('.wf-next').onclick = () => change(1);
-  const advance = $('.wf-advance');
-  if (advance) {
-    advance.onclick = (e) => {
-      e.stopPropagation();
-      const btn = document.getElementById('nextBtn');
-      if (btn && !btn.disabled) btn.click();
-      else dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    };
-  }
   const gold = '#e0ab5e';
   function geometry(count, spread) {
     const b = route.getBoundingClientRect();
