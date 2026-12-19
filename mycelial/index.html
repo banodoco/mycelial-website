@@ -3111,8 +3111,10 @@
     if (!booted || target < 0 || target >= slides.length) return;
     if (motionOff) { go(target, mode); return; }
     const now = performance.now(), elapsed = now - lastSelectionAt;
+    const scene = turn && scenes.get(turn.context.from);
+    const morph = Boolean(scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target));
     const rapid = (hurryArmed(now) || Boolean(turn)) && elapsed < BURST_MS;
-    if (!rapid) {
+    if (!rapid && !morph) {
       // An unfinished scene or copy tail is not a request to skip animation.
       clearHurry();
       startTurn(target, mode, dir < 0 ? BACK_PACE : 1, false);
@@ -3122,12 +3124,14 @@
     // i always names the latest destination. Revoke the old visit now and
     // enter the next slide at rest, without replaying intermediate requests.
     // The shared wheel alone can morph from its already painted geometry.
-    const scene = turn && scenes.get(turn.context.from);
-    const morph = scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target);
-    clearTimeout(burstTimer);
-    hurryUntil = now + BURST_MS;
-    burstTimer = setTimeout(clearHurry, BURST_MS);
-    showMotion();
+    if (rapid) {
+      clearTimeout(burstTimer);
+      hurryUntil = now + BURST_MS;
+      burstTimer = setTimeout(clearHurry, BURST_MS);
+      showMotion();
+    } else {
+      clearHurry();
+    }
     startTurn(target, mode, morph ? MORPH_PACE : 0, true);
   };
   let overviewOpener = null;

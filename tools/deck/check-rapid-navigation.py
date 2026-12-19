@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 
 from PIL import Image
@@ -236,8 +237,11 @@ def run(browser, options, phone):
             go(start)
             n = start
             for direction in path:
+                t0 = time.monotonic()
                 n = step(n, direction, buttons=True)
-                page.wait_for_timeout(125)
+                rem = int(125 - (time.monotonic() - t0) * 1000)
+                if rem > 0:
+                    page.wait_for_timeout(rem)
             endpoint(n, fast=n < 9, pixels=True)
 
         go(5)

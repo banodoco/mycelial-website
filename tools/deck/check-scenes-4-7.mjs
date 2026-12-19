@@ -26,7 +26,7 @@ try {
   await page.setViewportSize({width:1000,height:660}); await wait(600);
   assert.equal(await page.locator('.slide.on .st-card.is-open').count(),before);
   await go(7); await wait(200); await page.setViewportSize({width:980,height:640}); await go(6); results.push(['race',6,await settled(6)]); await wait(1600); results.push(['stable',6,await settled(6)]);
-  await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p3-stack.png'});
+  await page.screenshot({path:`${process.env.DECK_CAPTURE_DIR||'/tmp'}/mycelial-p3-stack.png`});
   await page.goto(`${base}#4`); await settled(4);
   // Interrupt the decorative Core handoff: the live canvas and editor retain
   // ownership, and no old overlay may survive into the restored Core slide.
