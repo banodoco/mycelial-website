@@ -215,40 +215,45 @@ html:not(.deck-motion-off) .wf-advance:is(:hover, :focus-visible)::after {
 .world-forecast:hover small {
   color: var(--gold);
 }
-/* Slide two sits bottom-left in normal reading order (02 The problem -> h1 -> summary -> CTA). */
+/* Slide two pairs the workflow ring on the left with top-right, right-aligned copy. */
 html[data-ver='f'] .sf-host.ff-layout {
-  justify-content: flex-end;
-  text-align: left;
-  padding: 5vh 7vw max(88px, 11vh) 9vw;
+  justify-content: flex-start;
+  text-align: right;
+  padding: max(60px, 11vh) 9vw 5vh 7vw;
 }
 html[data-ver='f'] .sf-host.ff-layout > .split {
   width: 48%;
-  text-align: left;
+  margin-left: auto;
+  text-align: right;
 }
 html[data-ver='f'] .sf-host.ff-layout > .split > :first-child {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-end;
+  text-align: right;
 }
 html[data-ver='f'] .sf-host.ff-layout h1 {
   font-size: clamp(28px, min(3.55vw, 6.6vh), 68px);
   text-wrap: balance;
   line-height: 1.08;
+  margin-left: auto;
   margin-bottom: 0;
+  text-align: right;
 }
 .sf-host.ff-layout .body {
   margin-top: var(--sub-gap);
+  margin-left: auto;
   margin-bottom: 0;
   max-width: 42ch;
   line-height: 1.45;
 }
 .sf-host.ff-layout .wf-advance {
-  align-self: flex-start;
+  align-self: flex-end;
 }
 .workflow-box {
   position: absolute;
   z-index: 2;
-  left: 70vw;
+  left: 30vw;
   top: 48%;
   transform: translate(-50%, -50%);
   width: min(49vw, 87vh);
@@ -342,18 +347,31 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
 @media (max-aspect-ratio: 9/10), (max-width: 760px) and (orientation: portrait) {
   html[data-ver='f'] .sf-host.ff-layout {
     justify-content: flex-start;
+    text-align: left;
     padding: clamp(36px, 7svh, 79px) 6vw 0;
   }
   html[data-ver='f'] .sf-host.ff-layout > .split {
     width: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+  html[data-ver='f'] .sf-host.ff-layout > .split > :first-child {
+    align-items: flex-start;
+    text-align: left;
   }
   html[data-ver='f'] .sf-host.ff-layout h1 {
     font-size: clamp(24px, min(7.5vw, 4.35svh), 48px);
+    margin-left: 0;
+    text-align: left;
   }
   .sf-host.ff-layout .body {
     font-size: clamp(14px, 2.1svh, 21px);
     margin-top: 0.85em;
+    margin-left: 0;
     line-height: 1.3;
+  }
+  .sf-host.ff-layout .wf-advance {
+    align-self: flex-start;
   }
   .workflow-box {
     position: relative;
@@ -417,7 +435,7 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
 }
 @media (max-height: 490px) and (orientation: landscape) {
   html[data-ver='f'] .sf-host.ff-layout {
-    padding: 16px 5vw 72px;
+    padding: 26px 5vw 64px;
   }
   html[data-ver='f'] .sf-host.ff-layout h1 {
     font-size: clamp(19px, 6.45vh, 29px);
@@ -427,7 +445,7 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
     margin-top: 0.7em;
   }
   .workflow-box {
-    left: 72vw;
+    left: 28vw;
     top: 43%;
     width: min(43vw, 67vh);
   }

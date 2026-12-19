@@ -468,9 +468,9 @@
     mask-image: linear-gradient(to bottom, rgb(0 0 0 / .16), rgb(0 0 0 / .22) 36%, #000 60%, #000 88%, rgb(0 0 0 / .4)), linear-gradient(to right, rgb(0 0 0 / .45), #000 14%, #000 86%, rgb(0 0 0 / .45)); }
   html[data-ver="f"] .sf-legend { left: 0; right: 0; margin: 0 auto; width: min(86vw, 760px); }
 
-  /* Version F, slide 3: the tools on hard↔easy and limited↔powerful (gap.js). Chart left, text right. */
-  .gap-host .split { grid-template-columns: minmax(300px, 44vw) minmax(0, 1fr); }
-  .gap-host .split > :first-child { order: 2; text-align: right; }
+  /* Version F, slide 3: the tools on hard↔easy and limited↔powerful (gap.js). Text left, chart right. */
+  .gap-host .split { grid-template-columns: minmax(0, 1fr) minmax(300px, 44vw); }
+  .gap-host .split > :first-child { order: 0; text-align: left; }
   /* Keep slide 3's semantic text on one stable paint path. Its ink fades,
      without promoting/demoting a transparent or drifting copy surface. */
   .gap-copy { position: relative; z-index: 1; }
@@ -503,7 +503,7 @@
      glyphs (the --gild value at the middle of the x-height), so the step is a small vertical shading, not a darkening. */
   .gap-copy-content.gap-spreading h1 em { --gap-ink: 224 175 102; }
   .gap-copy-content.gap-spreading .body { --gap-ink: 184 169 143; }
-  .gap-host .split > :first-child h1, .gap-host .split > :first-child .body { margin-left: auto; }
+  .gap-host .split > :first-child h1, .gap-host .split > :first-child .body { margin-left: 0; margin-right: auto; }
   .gp { position: relative; width: min(100%, 64vh); aspect-ratio: 1; margin: 0 auto; }
   .gp-axes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .gp-axes path { fill: none; stroke: #e0ab5e55; stroke-width: 0.2;
@@ -1885,7 +1885,7 @@
     .as-host .as-pill { display: none; }
     .vc-host { padding-top: 26px; padding-bottom: 60px; }
     .vc-host .split .body { max-width: min(18em, 48vw); font-size: .82rem; line-height: 1.3; }
-    .gap-host .split { grid-template-columns: minmax(0, 44vw) minmax(0, 1fr); gap: 4vw; }
+    .gap-host .split { grid-template-columns: minmax(0, 1fr) minmax(0, 44vw); gap: 4vw; }
     .gap-host .gp { --d: 18px; }
   }
   @media (orientation: landscape) and (max-height: 340px) {
@@ -1902,11 +1902,11 @@
 
   /* Slide 2 — a dense field of creative possibilities progressively frays.
      Retains Mycelial's palette, typography, text progression and slide engine. */
-  html[data-ver="f"] .sf-host.ff-layout { justify-content:flex-start; padding-top:clamp(42px,6vh,70px);text-align:left; }
-  html[data-ver="f"] .sf-host.ff-layout > .num { margin-bottom:clamp(12px,1.7vh,22px);text-align:left; }
+  html[data-ver="f"] .sf-host.ff-layout { justify-content:flex-start; padding-top:clamp(42px,6vh,70px);text-align:right; }
+  html[data-ver="f"] .sf-host.ff-layout > .num { margin-bottom:clamp(12px,1.7vh,22px);text-align:right; }
   html[data-ver="f"] .sf-host.ff-layout > .split { display:block;width:100%;margin:0; }
-  html[data-ver="f"] .sf-host.ff-layout > .split > :first-child { width:100%;max-width:min(1070px,100%);text-align:left; }
-  html[data-ver="f"] .sf-host.ff-layout h1 { margin:0;max-width:100%;font-size:clamp(36px,min(3.65vw,6vh),56px);line-height:1.045;text-align:left; }
+  html[data-ver="f"] .sf-host.ff-layout > .split > :first-child { width:100%;max-width:min(1070px,100%);text-align:right; }
+  html[data-ver="f"] .sf-host.ff-layout h1 { margin:0;max-width:100%;font-size:clamp(36px,min(3.65vw,6vh),56px);line-height:1.045;text-align:right; }
   .sf.ff-active { z-index:2; }
   /* The old starfield's canvas still supplies reverse artwork particles, but
      its retired labels/legend never participate in the journey handoff. */
@@ -3217,7 +3217,7 @@
     if (e.type === 'touchstart') {
       suppressClickUntil = 0;
       const t = e.touches.length === 1 && e.touches[0];
-      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag') } : null;
+      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag, .workflow-box') } : null;
     } else if (e.type === 'touchcancel') {
       touch = null;
     } else if (e.type === 'touchend') {
