@@ -230,13 +230,15 @@
     const along = (k) => (k < 0.5
       ? { x: box.left + box.width * (0.04 + 0.92 * (k * 2)), y: box.top - dy + box.height / 2 }
       : { x: box.left + box.width / 2, y: box.top - dy + box.height * (0.04 + 0.92 * ((k - 0.5) * 2)) });
-    spare.slice(0, 150).forEach((d, i, all) => {
-      const p = along((i + rnd() * 0.6) / all.length);
+    const dustCount = Math.min(150, spare.length);
+    for (let i = 0; i < dustCount; i++) {
+      const d = spare[Math.floor((i * spare.length) / dustCount)];
+      const p = along((i + rnd() * 0.6) / dustCount);
       flights.push({
         x0: d.x, y0: d.y, x1: p.x, y1: p.y, ...curve(d.x, d.y, p.x, p.y),
         r0: 1.1, r1: 1.1, c0: rgb(d.color), c1: [224, 171, 94], delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false,
       });
-    });
+    }
     stretchFlight(ctx);
     later(950 * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-drawn'); });
     later(1500 * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-labelled'); });
@@ -302,12 +304,12 @@
   // ---- Leaving for slide 4, and coming back ---------------------------------
   const vis = root.parentElement;
   // On to slide 4 the tools scatter like startled mice, rippling out from the empty ring: each freezes for a beat,
-  // then dashes off towards the bottom left, away from the ring, gathering speed and veering once or twice as it
+  // then dashes off towards the bottom right, away from the ring, gathering speed and veering once or twice as it
   // goes, and towards the end of its run shrinks and is gone. The chart's axes and labels fade with the slide, and
   // the ring is left to lift off alone and become the core's bright eye (core.js); the tools are still running as it
   // lands, and the last are gone as the core's lens begins to draw. They never cross slide 4's words once those may
-  // be showing: a tool whose way lies across them veers further left, or fades out before it reaches them. Back from
-  // slide 4 it is the same runs played backwards, unhurried: the tools creep in from the bottom left while slide 4's
+  // be showing: a tool whose way lies across them veers further right, or fades out before it reaches them. Back from
+  // slide 4 it is the same runs played backwards, unhurried: the tools creep in from the bottom right while slide 4's
   // picture comes apart, weaving gently, slowing as they come, and settle in their places as the ring lands home.
   // While they run they are copies on a layer of their own over both slides (the chart's own discs wait hidden), so
   // the run outlasts slide 3's fade and slide 4's arrival; the layer goes when the last run ends or the visit does.
@@ -346,7 +348,7 @@
     }
     return boxes;
   };
-  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom left (leaning away
+  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom right (leaning away
   // from the ring), speeding up to a steady dash, weaving gently once or twice about its heading; it stays whole for
   // most of the run and shrinks and fades over its last stretch. Laid out in the leaving's own time (RUN); coming
   // back plays the same frames backwards over `span` seconds.
@@ -387,10 +389,10 @@
         const w = side * sway * dist * Math.sin(Math.PI * bends * q) * smooth(clamp(q * 2.5));
         return { t, x: hx_ * dist * a - hy_ * w, y: hy_ * dist * a + hx_ * w, o: 1 - smooth(clamp((t - 0.62) / 0.38)) };
       });
-      // The first heading that keeps clear of the words, turning from bottom left towards plain left.
-      let bx = -0.55 + 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
+      // The first heading that keeps clear of the words, turning from bottom right towards plain right.
+      let bx = 0.55 - 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
       for (const k of [0, 0.25, 0.5, 0.75, 1]) {
-        let ux = bx * (1 - k) - k, uy = by * (1 - k) - 0.1 * k;
+        let ux = bx * (1 - k) + k, uy = by * (1 - k) - 0.1 * k;
         const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
         for (const dist of [dist0, dist0 * 0.75]) {
           const pts = path(ux, uy, dist);
@@ -474,13 +476,17 @@
   // A step back to slide 2: the arrival from the field, played backwards. Each logo melts back into its orb, which
   // flies back along a curve to one of the field's dots, shrinking and taking on its colour as it goes; the dust
   // lifts off the axes as they fade and flies back out into the field, which waits, still, for its dots.
-  let backs = [], backT = 0, backLast = 0, backRaf = 0, departRaf = 0;
+  let backs = [], backT = 0, backLast = 0, backRaf = 0, departRaf = 0, backShown = false;
   const unfly = (now) => {
     backRaf = 0;
     const clock = window.deckNow?.() ?? now;
     const dt = Math.max(0, (clock - (backLast || clock)) / 1000);
     backLast = clock;
     backT += dt;
+    if (!backShown && backT >= 1.05) {
+      backShown = true;
+      if (fieldSlide) visitCtx?.present?.(fieldSlide, '', 'dt-await');
+    }
     g?.clearRect(0, 0, innerWidth, innerHeight);
     backs = backs.filter((f) => {
       const t = f.end - backT; // the arrival's own clock, running backwards
@@ -506,7 +512,8 @@
     if (departRaf) cancelAnimationFrame(departRaf);
     departRaf = 0;
     if (backRaf) cancelAnimationFrame(backRaf);
-    backRaf = 0; backs = [];
+    backRaf = 0; backs = []; backShown = false;
+    if (fieldSlide) visitCtx?.present?.(fieldSlide, '', 'dt-return dt-await');
     g?.clearRect(0, 0, innerWidth, innerHeight);
     if (!flying) show(false);
     if (!slide.classList.contains('on')) reset();
@@ -514,12 +521,17 @@
   };
   const depart = (ctx) => {
     visitCtx = ctx;
+    backShown = false;
     const signal = ctx?.signal;
     field.hold?.(2.2);
+    if (fieldSlide) ctx?.present?.(fieldSlide, 'dt-return dt-await');
     // Once the field has drawn a frame, its dots are where they will be met.
     departRaf = requestAnimationFrame(() => {
       departRaf = 0;
-      if (signal?.aborted || !ctx?.isTransitionCurrent?.() || slide.classList.contains('on') || !fieldSlide.classList.contains('on')) return;
+      if (signal?.aborted || !ctx?.isTransitionCurrent?.() || slide.classList.contains('on') || !fieldSlide.classList.contains('on')) {
+        if (fieldSlide) ctx?.present?.(fieldSlide, '', 'dt-return dt-await');
+        return;
+      }
       const snap = field.snapshot();
       const targets = snap.named.slice().sort((a, b) => b.p - a.p), spare = snap.dust.slice();
       const curve = (x0, y0, x1, y1) => {
@@ -539,11 +551,13 @@
       const along_ = (k) => (k < 0.5
         ? { x: box.left + box.width * (0.04 + 0.92 * (k * 2)), y: box.top + box.height / 2 }
         : { x: box.left + box.width / 2, y: box.top + box.height * (0.04 + 0.92 * ((k - 0.5) * 2)) });
-      spare.slice(0, 150).forEach((d, i, all) => {
-        const p = along_((i + rnd() * 0.6) / all.length);
+      const dustCount = Math.min(150, spare.length);
+      for (let i = 0; i < dustCount; i++) {
+        const d = spare[Math.floor((i * spare.length) / dustCount)];
+        const p = along_((i + rnd() * 0.6) / dustCount);
         backs.push({ x0: d.x, y0: d.y, x1: p.x, y1: p.y, ...curve(d.x, d.y, p.x, p.y), r0: 1.1, r1: 1.1, c0: rgb(d.color), c1: [224, 171, 94],
           delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false, end: 1.65 });
-      });
+      }
       backT = 0; backLast = window.deckNow?.() ?? performance.now();
       show(true);
       backRaf = requestAnimationFrame(unfly);

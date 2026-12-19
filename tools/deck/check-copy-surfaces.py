@@ -6,11 +6,11 @@ import io,json,hashlib
 import numpy as np
 from PIL import Image
 from playwright.sync_api import sync_playwright
-import argparse,subprocess,shutil
+import argparse,os,subprocess,shutil
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline-file',type=Path)
 parser.add_argument('--baseline-ref',default='d1f24f5063d72397c5f60eae42b89ea7f57b10e5')
-parser.add_argument('--chromium',default=shutil.which('chromium'))
+parser.add_argument('--chromium',default=os.environ.get('CHROMIUM_PATH') or os.environ.get('CHROME_PATH') or shutil.which('chromium'))
 parser.add_argument('--out',type=Path,default=Path('/tmp/mycelial-copy-surfaces'))
 args=parser.parse_args()
 ROOT=Path(__file__).resolve().parents[2]
@@ -24,7 +24,7 @@ def boot(src):
 const SOFT=150,masks=new WeakMap(),overlays=new Map(),put={x:NaN,y:NaN};let visit=null;
 const clamp=(v,lo=0,hi=1)=>Math.min(hi,Math.max(lo,v));
 const columnOf=s=>s.querySelector(':scope > .split > :first-child');
-const textOf=s=>[s.matches('.fw-raise')?s.querySelector(':scope > .split'):columnOf(s),s.querySelector(':scope > .fw-stat')].filter(Boolean);
+const textOf=s=>[s.matches('.fw-raise')?s.querySelector(':scope > .split'):columnOf(s)].filter(Boolean);
 const anchorOf=s=>{let r=columnOf(s).querySelector('.num').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top-13}};
 const stopText=()=>{};const overlayFor=()=>{throw Error('unexpected clone')};
 window.deckLater=(fn,ms,ctx)=>setTimeout(()=>{if(ctx.isCurrent())fn()},ms);window.deckCancelLater=clearTimeout;
@@ -70,10 +70,10 @@ h1 em{font-style:italic;font-weight:500;background:linear-gradient(176deg,#fbe7b
 .act{color:#b8a98f;font-style:normal;margin-left:.8em;opacity:.7}
 .fw-sub{color:#b8a98f;font:15.2px/1.4 Georgia,serif;margin:.7rem auto 0;max-width:17em}
 .fw-top{justify-content:flex-start;padding:52px 24px 0}.fw-raise{justify-content:center;padding:60px 24px 80px}
-.fw-stat{position:absolute;top:24px;left:0;right:0;color:#b8a98f;font:16px/1.3 Georgia,serif}
+.fw-stat{margin:.85rem auto 0;max-width:34em;text-align:center;color:#b8a98f;font:400 1.02rem/1.4 "EB Garamond",Georgia,serif}
 .fw-stat b{color:#ecc57e}.fw-stat a{color:#f0c67e}
 .fw-asks{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fw-asks button{background:#120e0ac2;border:1px solid #f0c87740;border-radius:99px;color:#c8b591;padding:12px;font:11px sans-serif}.fw-asks button:last-child{grid-column:1 / 3;justify-self:center}
-.slide.on[data-settled] > .split > :first-child,.slide.fw-raise.on[data-settled] > .split,.slide.on[data-settled] > .fw-stat{mask-image:none!important;-webkit-mask-image:none!important;visibility:visible!important}
+.slide.on[data-settled] > .split > :first-child,.slide.fw-raise.on[data-settled] > .split{mask-image:none!important;-webkit-mask-image:none!important;visibility:visible!important}
 @media(min-width:761px){h1{font-size:38px;max-width:27em}.fw-raise h1{max-width:20em}.fw-asks{display:flex}.fw-stat{font-size:20px}}
 '''
 texts=[('The community','Astrid launches into a community we’ve spent years cultivating — and is designed to accelerate ','its collective creative flywheel.'),('How we accelerate it','Our initiatives give the ecosystem the tools, energy and incentives to ','create more and think bigger.'),('The raise','Join us: we’re raising $1M from angels and small funds ','who want the open ecosystem to win.')]
@@ -83,7 +83,7 @@ def html(src):
   cl=['','fw-top','fw-raise'][i];sub='<p class="fw-sub">We believe a thriving open-source ecosystem can profoundly improve humanity’s relationship with AI.</p>' if i==2 else ''
   stat='<p class="fw-stat"><b>23,932</b> people · Banodoco Discord · <a>Join →</a></p>' if i==0 else ''
   asks='<div class="fw-asks"><button>Behind it +</button><button>The goal +</button><button>The round +</button></div>' if i==2 else ''
-  sections.append(f'<section class="slide fw-host {cl}">{stat}<div class="split"><div><div class="num">{i+9:02}<span class="act">{label}</span></div><h1>{plain}<em>{em}</em></h1>{sub}</div>{asks}</div></section>')
+  sections.append(f'<section class="slide fw-host {cl}"><div class="split"><div><div class="num">{i+9:02}<span class="act">{label}</span></div><h1>{plain}<em>{em}</em></h1>{stat}{sub}</div>{asks}</div></section>')
  return '<html><style>'+css+'</style>'+''.join(sections)+'<script>'+boot(src)+'</script></html>'
 results={'scope':'Production copy functions in reduced layouts, not full deck or native iOS','parity':[],'cleanup':[],'revisits':[]}
 with sync_playwright() as p:

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const base=process.argv[2]||'http://127.0.0.1:8240/mycelial/index.html';
-const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
 const page=await browser.newPage({viewport:{width:1280,height:800}}), errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/flywheel.js',async route=>{const res=await route.fetch();let body=await res.text();body=body.replace('const resize = (ctx) => {','window.__p4wheel = () => ({m, activeStage});\n  const resize = (ctx) => {');await route.fulfill({response:res,body});});
@@ -20,7 +20,7 @@ try {
  await go(10);await wait(180);await go(11);await wait(180);await go(10);await settled(10);await wait(1000);await settled(10);
  await go(11);await settled(11);const q=page.locator('.slide.on .fw-ask-q').first();
  const questionCount=await q.count(); assert(questionCount);await q.click();assert.equal(await q.getAttribute('aria-expanded'),'true'); await page.setViewportSize({width:1000,height:660});await wait(700);await settled(11);assert.equal(await q.getAttribute('aria-expanded'),'true');
- await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p4-wheel.png'});
+ await page.screenshot({path:`${process.env.DECK_CAPTURE_DIR||'/tmp'}/mycelial-p4-wheel.png`});
  await page.goto(`${base}#8`);await settled(8);
  const claims=await page.evaluate(()=>{let valid=true;const a={isTransitionCurrent:()=>valid,isCurrent:()=>valid},b={isTransitionCurrent:()=>true,isCurrent:()=>true},f=window.AstridFlowers,p=window.AstridPays,canvas=document.querySelector('[data-astrid-flowers] canvas');f.holdCore(true,a);f.holdCore(true,b);f.holdCore(false,a);const flowerHeld=window.__p4flowers().coreHeld;p.holdCore(true,a);p.holdCore(true,b);p.holdCore(false,a);const paysHeld=window.__p4pays().coreHeld;valid=false;f.hide(a);const staleHide=canvas.style.opacity;return {flowerHeld,paysHeld,staleHide};});assert(claims.flowerHeld&&claims.paysHeld);assert.notEqual(claims.staleHide,'0');
  // Restore the target after the deliberate artificial overlapping claims.

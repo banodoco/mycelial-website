@@ -6,12 +6,33 @@ Use --cycles 1 for a quicker check. Portrait uses touch emulation, not iOS.
 import argparse
 import io
 import json
+import os
 import shutil
+import time
 from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
+
+def find_chromium():
+    # CHROMIUM_PATH / CHROME_PATH win; then this machine's PATH; then the macOS
+    # bundle, so the script still runs on a Mac that sets no environment.
+    for name in ('CHROMIUM_PATH', 'CHROME_PATH'):
+        path = os.environ.get(name)
+        if path and Path(path).exists():
+            return path
+    for name in ('chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'):
+        found = shutil.which(name)
+        if found:
+            return found
+    mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    return mac if Path(mac).exists() else None
+
+
+# The deck's rapid-input window (mycelial/index.html BURST_MS). A step inside it
+# snapshots; a step after it plays a paced animated replacement.
+BURST_MS = 450
 
 # Capture the destination on each input, even when a later key would hide a
 # missed reversal. Measure from delivery to avoid counting test runner delays.
@@ -58,12 +79,15 @@ PAINT = """() => {
     }
     return true;
   };
-  const scene = ['.vc-tile', '.ff-canvas', '.gp-dot', '.ac canvas', '.as-panel',
+  // Slide 2 (index 1) parks the legacy field canvas at 1x1 once settled; what
+  // it actually shows then is the live workflow ring, which is .wf-ready.
+  const scene = ['.vc-tile', '.workflow-box.wf-ready', '.gp-dot', '.ac canvas', '.as-panel',
     '.st-plane', '.pa-canvas', '.fl canvas', '.fw-canvas', '.fw-canvas', '.fw-canvas'][deckNav.to];
   const layers = [...document.querySelectorAll(scene)];
   const count = layers.filter(visible).length;
   return { scene, count, heading: visible(active.querySelector('h1')),
     settled: active.matches('[data-settled]:not([inert])'), overview: !!document.querySelector('#overview.on'),
+    canvas: (() => { const c = active.querySelector('.ff-canvas'); return c ? [c.width, c.height] : null; })(),
     stale: document.querySelectorAll('[data-deck-present], [data-deck-failed], .dt-copy-overlay, ' +
       '.slide.on :is(.dt-copy-hidden,.vc-spreading,.gap-spreading,.as-spreading,.fw-spreading)').length };
 }"""
@@ -88,10 +112,14 @@ def run(browser, options, phone):
     count, timings = 0, []
     device = 'portrait' if phone else 'desktop'
 
-    def check(n):
+    def check(n, hash=None):
+        # Slide 1 is the clean opening URL: an ordinary return drops the #1
+        # fragment, while an explicit #1 deep link keeps it (see go()).
+        want = hash if hash is not None else ('' if n == 1 else f'#{n}')
         state = page.evaluate(STATE)
         assert not errors and not state['errors'], (errors, state)
-        assert (state['slide'], state['count'], state['saved'], state['hash']) == (n, 1, n, f'#{n}'), (n, state)
+        assert (state['slide'], state['count'], state['saved']) == (n, 1, n), (n, state)
+        assert state['hash'] == want, (n, state, want)
         if state['snapped']:
             assert not state['masked'] and not state['artifacts'], (n, state)
             assert n != 5 or state['editor'], ('interrupted visit has an empty editor', state)
@@ -99,7 +127,7 @@ def run(browser, options, phone):
     def go(n):
         page.evaluate("n => location.hash = '#' + n", n)
         page.wait_for_function('n => deckNav.to + 1 === n && deckNav.terminal', arg=n)
-        check(n)
+        check(n, f'#{n}')
 
     def step(n, direction, buttons=False):
         nonlocal count
@@ -128,9 +156,59 @@ def run(browser, options, phone):
         state = page.evaluate(PAINT)
         assert state['settled'] and state['heading'] and not state['stale'] and not state['overview'], (n, state)
         assert state['count'] >= {5: 2, 6: 5}.get(n, 1), (n, state)
+        if n == 2:
+            # Settled slide 2 shows the workflow ring; the legacy field canvas is
+            # parked at 1x1, and the scene count above already reads the ring.
+            assert state['canvas'] == [1, 1], (n, 'field canvas must be parked', state)
         if pixels:
             ink = heading_pixels(page)
             assert ink > 100, (n, 'insufficient heading pixels', ink)
+
+    def cadence():
+        # A step taken after the 450 ms burst window, with the previous turn
+        # still running, must play a paced animated replacement — never a snap.
+        # The 7→8 leg holds the longest turn, so the pause always lands mid-flight.
+        held = {}
+        for delay in (600, 1000, 1500):
+            go(7)
+            step(7, 1)
+            assert page.evaluate('!deckNav.terminal'), (delay, 'the 7→8 turn already finished')
+            page.wait_for_timeout(delay)
+            held[delay] = page.evaluate('!deckNav.terminal')
+            assert held[delay], (delay, 'the turn did not stay active for the pause')
+            step(8, 1)
+            assert page.evaluate('deckNav.superseded') is False, (delay, 'paced step snapped')
+            assert not page.evaluate("document.documentElement.hasAttribute('data-deck-snap')"), \
+                (delay, 'paced step set data-deck-snap')
+            page.wait_for_timeout(250)
+            assert page.evaluate('!deckNav.terminal'), (delay, 'paced replacement finished instantly')
+            endpoint(9)
+        # A burst stepped 125 ms apart must snap through rather than re-animate,
+        # and settle with no recovery. Pacing it in-page measures the deck's own
+        # clock, not the harness's round-trip latency: the first fresh turn is
+        # paced, and every step the deck sees inside the window must snap.
+        go(1)
+        snaps = page.evaluate("""async () => {
+          const next = document.getElementById('nextBtn'), out = [];
+          let last = performance.now();
+          for (let k = 0; k < 6; k++) {
+            if (k) await new Promise((resolve) => setTimeout(resolve, 125));
+            const at = performance.now();
+            next.click();
+            out.push({ to: deckNav.to + 1, superseded: deckNav.superseded, gap: at - last });
+            last = at;
+          }
+          return out;
+        }""")
+        assert [s['to'] for s in snaps] == [2, 3, 4, 5, 6, 7], snaps
+        assert snaps[0]['superseded'] is False, ('a fresh turn is paced', snaps)
+        assert all(s['superseded'] for s in snaps[1:] if s['gap'] < BURST_MS), \
+            ('a step inside the 450 ms window must snap', snaps)
+        assert snaps[-1]['gap'] < BURST_MS and snaps[-1]['superseded'] is True, \
+            ('the burst must still be snapping at its end', snaps)
+        endpoint(7, fast=True)
+        return held
+
 
     try:
         # A normal reverse should show the incoming title while the illustration moves.
@@ -159,8 +237,11 @@ def run(browser, options, phone):
             go(start)
             n = start
             for direction in path:
+                t0 = time.monotonic()
                 n = step(n, direction, buttons=True)
-                page.wait_for_timeout(125)
+                rem = int(125 - (time.monotonic() - t0) * 1000)
+                if rem > 0:
+                    page.wait_for_timeout(rem)
             endpoint(n, fast=n < 9, pixels=True)
 
         go(5)
@@ -171,6 +252,8 @@ def run(browser, options, phone):
         page.set_viewport_size(dict(width=viewport['width'] + 10, height=viewport['height']))
         endpoint(5, pixels=True)
 
+        held = cadence()
+
         go(1)
         n = 1
         for cycle in range(options.cycles):
@@ -179,7 +262,7 @@ def run(browser, options, phone):
                     n = step(n, direction)
                 endpoint(n, pixels=cycle == 0)
         print(json.dumps(dict(device=device, inputs=count, interruptedFinishMs=timings,
-                              reverseHeadingPixels=ink)), flush=True)
+                              reverseHeadingPixels=ink, pacedTurnHeld=held)), flush=True)
     except Exception:
         print(device, page.evaluate(STATE), errors, flush=True)
         page.screenshot(path=str(options.out / f'rapid-failure-{device}.png'))
@@ -191,7 +274,7 @@ def run(browser, options, phone):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('url', nargs='?', default='http://127.0.0.1:8137/mycelial/index.html')
-    parser.add_argument('--chromium', default=shutil.which('chromium'))
+    parser.add_argument('--chromium', default=find_chromium())
     parser.add_argument('--cycles', type=int, default=5)
     parser.add_argument('--out', type=Path, default=Path('/tmp/mycelial-rapid'))
     args = parser.parse_args()

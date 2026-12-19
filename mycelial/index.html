@@ -228,6 +228,8 @@
     --soft: #b8a98f;
     --gild: linear-gradient(176deg, #fbe7bd 0%, #f0c67e 38%, #d99a4a 70%, #b9772f 100%);
     --gold: #e0ab5e;
+    --sub-gap: clamp(1rem, 2.4vh, 1.5rem);
+    --cta-gap: clamp(0.85rem, 1.8vh, 1.15rem);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
@@ -279,7 +281,7 @@
     -webkit-background-clip: text; background-clip: text; color: transparent;
     padding: 0 0.06em 0.08em 0;
   }
-  .body { margin-top: 2.4rem; max-width: 58ch; font-size: clamp(1.05rem, 1.35vw, 1.3rem); line-height: 1.55; color: var(--soft); }
+  .body { margin-top: var(--sub-gap); max-width: 58ch; font-size: clamp(1.05rem, 1.35vw, 1.3rem); line-height: 1.55; color: var(--soft); }
   .body ul { margin: 0.6rem 0 0; padding-left: 1.1em; }
   .body li { margin: 0.25rem 0; }
   .body > p { margin: 0 0 0.6rem; }
@@ -298,7 +300,8 @@
   .vc-host .vc-spreading .num, .vc-host .vc-spreading .num .act,
   .vc-host .vc-spreading h1, .vc-host .vc-spreading h1 .lens-trigger, .vc-host .vc-spreading h1 .nb, .vc-host .vc-spreading h1 em,
   .vc-host .vc-spreading .body, .vc-host .vc-spreading .body .nb, .vc-host .vc-spreading .body b,
-  .vc-host .vc-spreading .lens-next {
+  .vc-host .vc-spreading .lens-next,
+  .vc-host .vc-spreading .lens-next::after {
     color: transparent; -webkit-text-fill-color: transparent;
     -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
     background-image: radial-gradient(circle at var(--vc-x, 0px) var(--vc-y, 0px),
@@ -308,7 +311,8 @@
   .vc-host .vc-spreading .num .act, .vc-host .vc-spreading .body { --vc-ink: 184 169 143; }
   .vc-host .vc-spreading h1, .vc-host .vc-spreading .body b { --vc-ink: 239 230 214; }
   .vc-host .vc-spreading h1 em { --vc-ink: 224 175 102; }
-  .vc-host .vc-spreading .lens-next { --vc-ink: 240 198 126; text-shadow: none; transition: none; }
+  .vc-host .vc-spreading .lens-next { --vc-ink: 215 171 114; text-shadow: none; transition: none; }
+  .vc-host .vc-spreading .lens-next::after { transform: none; transition: none; }
   /* The subtitle: quieter and smaller than the headline, set in even lines. */
   .vc-host .split .body { max-width: 18em; text-wrap: balance; }
   /* If a critical font cannot load, keep the chosen fallback for this document.
@@ -323,7 +327,7 @@
   @media (min-width: 761px) and (min-height: 501px) {
     .vc-host .split h1 { font-size: clamp(1.9rem, min(3.6vw, 7vh), 6rem); } /* growing on with a large screen, as the ring does */
     /* The deck's body size, which collage.js may let grow a little to span the ring. */
-    .vc-host .split .body { margin-top: clamp(1rem, 2.6vh, 1.6rem);
+    .vc-host .split .body { margin-top: var(--sub-gap);
       font-size: calc(clamp(1.05rem, min(1.35vw, 2.75vh), 1.5rem) * var(--sub-size, 1)); line-height: var(--sub-lh, 1.55); }
   }
   .vc-host .vis { position: absolute; inset: 0; z-index: 1; display: block; overflow: clip; pointer-events: none;
@@ -384,7 +388,7 @@
   .vc-box.is-on { opacity: 1; pointer-events: auto; }
   .vc-frame { position: absolute; margin: 0; overflow: hidden; border-radius: 6px; background: #000 no-repeat; box-shadow: 0 30px 90px #000;
     transform-origin: 0 0; transition: transform .55s cubic-bezier(.3, 0, .2, 1), clip-path .55s cubic-bezier(.3, 0, .2, 1); cursor: auto; }
-  .vc-frame img, .vc-frame iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; object-fit: cover;
+  .vc-frame img, .vc-frame iframe, .vc-frame video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; object-fit: cover;
     opacity: 0; transition: opacity .3s ease; }
   .vc-frame .is-ready { opacity: 1; }
   .vc-meta { position: absolute; left: 0; right: 0; bottom: 4vh; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; text-align: center; }
@@ -437,13 +441,13 @@
   .dt-copy-overlay { visibility: visible !important; opacity: 1 !important; pointer-events: none !important; transition: none !important; }
   .dt-copy-overlay * { pointer-events: none !important; }
   .slide.dt-leaving:not(.dt-release) { opacity: 1; transition: none; }
-  .slide.dt-leaving > :not(.num):not(.split):not(.fw-stat), .slide.dt-leaving > .split > :not(:first-child) { opacity: 0; transition: opacity .45s ease; }
+  .slide.dt-leaving > :not(.num):not(.split), .slide.dt-leaving > .split > :not(:first-child) { opacity: 0; transition: opacity .45s ease; }
   /* A step back: the slide being left holds its picture on screen while it plays its hand-off in reverse (dt-rewind,
      granted by the navigation context, then swapped for dt-rewound to let the slide fade); its text, drawn in as usual, stays
      out of sight until the slide next comes on. The earlier slide's picture can wait, hidden, for that motion to come
      back into it (dt-await), then fade in (dt-return). */
   .slide.dt-rewind:not(.on) { opacity: 1; transition: none; }
-  .slide.dt-rewind > :not(.num):not(.split):not(.fw-stat), .slide.dt-rewind > .split > :not(:first-child) { opacity: 1; transition: none; }
+  .slide.dt-rewind > :not(.num):not(.split), .slide.dt-rewind > .split > :not(:first-child) { opacity: 1; transition: none; }
   .slide.dt-rewind:not(.dt-leaving) > .split > :first-child, .slide.dt-rewound:not(.on) > .split > :first-child { opacity: 0; }
   .slide.ac-host.dt-return { transform: none; transition: opacity .6s ease; }
   .slide.dt-return { z-index: 1; } /* its text over the picture coming back into it */
@@ -464,9 +468,9 @@
     mask-image: linear-gradient(to bottom, rgb(0 0 0 / .16), rgb(0 0 0 / .22) 36%, #000 60%, #000 88%, rgb(0 0 0 / .4)), linear-gradient(to right, rgb(0 0 0 / .45), #000 14%, #000 86%, rgb(0 0 0 / .45)); }
   html[data-ver="f"] .sf-legend { left: 0; right: 0; margin: 0 auto; width: min(86vw, 760px); }
 
-  /* Version F, slide 3: the tools on hard↔easy and limited↔powerful (gap.js). Chart left, text right. */
-  .gap-host .split { grid-template-columns: minmax(300px, 44vw) minmax(0, 1fr); }
-  .gap-host .split > :first-child { order: 2; text-align: right; }
+  /* Version F, slide 3: the tools on hard↔easy and limited↔powerful (gap.js). Text left, chart right. */
+  .gap-host .split { grid-template-columns: minmax(0, 1fr) minmax(300px, 44vw); }
+  .gap-host .split > :first-child { order: 0; text-align: left; }
   /* Keep slide 3's semantic text on one stable paint path. Its ink fades,
      without promoting/demoting a transparent or drifting copy surface. */
   .gap-copy { position: relative; z-index: 1; }
@@ -499,7 +503,7 @@
      glyphs (the --gild value at the middle of the x-height), so the step is a small vertical shading, not a darkening. */
   .gap-copy-content.gap-spreading h1 em { --gap-ink: 224 175 102; }
   .gap-copy-content.gap-spreading .body { --gap-ink: 184 169 143; }
-  .gap-host .split > :first-child h1, .gap-host .split > :first-child .body { margin-left: auto; }
+  .gap-host .split > :first-child h1, .gap-host .split > :first-child .body { margin-left: 0; margin-right: auto; }
   .gp { position: relative; width: min(100%, 64vh); aspect-ratio: 1; margin: 0 auto; }
   .gp-axes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .gp-axes path { fill: none; stroke: #e0ab5e55; stroke-width: 0.2;
@@ -653,6 +657,8 @@
   .as-edit { grid-column: 2; grid-row: 1; }
   .as-panel { position: relative; min-height: 0; border-radius: 12px; border: 1px solid rgb(240 200 119 / .2); background: var(--as-panel); color: var(--as-ink);
     box-shadow: 0 1px 0 rgb(255 255 255 / .05) inset, 0 24px 60px -28px rgb(0 0 0 / .85); overflow: hidden; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+  .as.as-in-flight { will-change: opacity; }
+  .as.as-in-flight .as-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* The agent: the homepage's conversation surface. */
   .as-chat { display: flex; flex-direction: column; }
   .as-chat-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--as-line); font-size: 12.5px; font-weight: 500; }
@@ -864,7 +870,7 @@
   @media (min-width: 761px) and (min-height: 501px) {
     html[data-ver="f"] .slide .body.desktop-subtitle {
       display: block; max-width: 23em; text-wrap: balance;
-      margin-top: clamp(.9rem, 2.6vh, 1.5rem);
+      margin-top: var(--sub-gap);
       font-size: clamp(1.05rem, min(1.35vw, 2.75vh), 1.5rem); line-height: 1.55;
     }
     html[data-ver="f"] .st-host .body.desktop-subtitle { width: 40vw; max-width: none; }
@@ -1122,18 +1128,18 @@
      stay opaque, unmasked and in place, and only their glyph colour spreads from the node. No mask is ever added to
      or removed from them, so nothing depends on the browser repainting a layer when a mask goes. */
   .fw-host .fw-spreading .num, .fw-host .fw-spreading .num .act, .fw-host .fw-spreading h1, .fw-host .fw-spreading h1 em,
-  .fw-host .fw-spreading .fw-sub, .fw-host .fw-stat.fw-spreading, .fw-host .fw-stat.fw-spreading b, .fw-host .fw-stat.fw-spreading a {
+  .fw-host .fw-spreading .fw-sub, .fw-host .fw-spreading .fw-stat, .fw-host .fw-spreading .fw-stat b, .fw-host .fw-spreading .fw-stat a {
     color: transparent; -webkit-text-fill-color: transparent;
     -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
     background-image: radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
       rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px));
   }
   .fw-host .fw-spreading .num { --fw-ink: 224 171 94; }
-  .fw-host .fw-spreading .num .act, .fw-host .fw-spreading .fw-sub, .fw-host .fw-stat.fw-spreading { --fw-ink: 184 169 143; }
+  .fw-host .fw-spreading .num .act, .fw-host .fw-spreading .fw-sub, .fw-host .fw-spreading .fw-stat { --fw-ink: 184 169 143; }
   .fw-host .fw-spreading h1 { --fw-ink: 239 230 214; }
   .fw-host .fw-spreading h1 em { --fw-ink: 224 175 102; } /* the --gild average, as for slide 3's emphasis */
-  .fw-host .fw-stat.fw-spreading a { --fw-ink: 240 198 126; }
-  .fw-host .fw-stat.fw-spreading b { --fw-ink: 236 197 126; }
+  .fw-host .fw-spreading .fw-stat a { --fw-ink: 240 198 126; }
+  .fw-host .fw-spreading .fw-stat b { --fw-ink: 236 197 126; }
   /* The wheel's words keep a compositing layer of their own for as long as their slide is shown. Everywhere else the
      copy is already transformed (the idle drift) or positioned above its picture; here it was plain in-flow content
      between the wheel's fixed layers below the deck and the cards' fixed layer above it, and iOS WebKit could leave
@@ -1142,10 +1148,9 @@
      layers or the other slides did not. The layer lasts the whole visit, so nothing is promoted or demoted mid-turn. */
   html[data-ver="f"] .fw-host:is(.on, [data-deck-present]):not(.fw-raise) > .split > :first-child,
   html[data-ver="f"] .fw-raise:is(.on, [data-deck-present]) > .split { position: relative; z-index: 1; will-change: opacity; }
-  html[data-ver="f"] .fw-host:is(.on, [data-deck-present]) > .fw-stat { z-index: 1; will-change: opacity; }
   html[data-ver="f"] .fw-raise { justify-content: center; padding-bottom: 4vh; }
   html[data-ver="f"] .fw-raise h1 { max-width: 13em; font-size: clamp(2.1rem, 3.7vw, 3.9rem); }
-  .fw-sub { max-width: 30em; margin: 1.1rem auto 0; font-size: clamp(1.02rem, 1.3vw, 1.25rem); line-height: 1.5; color: var(--soft); text-wrap: balance; }
+  .fw-sub { max-width: 30em; margin: var(--sub-gap) auto 0; font-size: clamp(1.02rem, 1.3vw, 1.25rem); line-height: 1.5; color: var(--soft); text-wrap: balance; }
   /* Slide 10: the text at the very top, the wheel and its initiatives below it (9 bottom, 10 top, 11 middle). */
   html[data-ver="f"] .fw-top { justify-content: flex-start; padding-top: max(40px, 5.6vh); padding-bottom: 0; }
   /* While the wheel is up, the network the earlier slides left behind steps back a little, as on slides 4 and 8. */
@@ -1305,9 +1310,9 @@
   /* Astrid: the editor still, the mink in her seat. */
   .fw-astrid-full { height: auto; aspect-ratio: 16 / 9.6; }
   .fw-astrid-full .fw-seat { opacity: 1; will-change: transform; } /* a picture on its own layer, scaled as the small card's canvas is */
-  /* Slide 9: the community stat introduces the picture. */
-  .fw-stat { position: absolute; top: max(26px, 3.5vh); left: 0; right: 0; margin: 0; text-align: center; font: italic 400 clamp(1rem, 1.25vw, 1.25rem)/1.3 "Cormorant Garamond", serif; color: var(--soft); letter-spacing: .02em; }
-  .fw-stat b { font-weight: 500; color: #ecc57e; }
+  /* Slide 9: the community stat sits directly beneath the headline in the bottom copy lockup. */
+  .fw-stat { margin: var(--sub-gap) auto 0; max-width: 34em; text-align: center; font: 400 clamp(1.02rem, 1.25vw, 1.22rem)/1.4 "EB Garamond", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; color: var(--soft); letter-spacing: .01em; text-wrap: balance; }
+  .fw-stat b { font-weight: 500; color: #ecc57e; font-variant-numeric: lining-nums tabular-nums; }
   .fw-stat a { margin-left: .25em; color: #f0c67e; text-decoration: none; }
   .fw-stat a:hover, .fw-stat a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   /* Slide 11: three questions under the words (who, the money, the goal). Each opens a small card of its detail above
@@ -1396,7 +1401,7 @@
     html[data-ver="f"] .fw-raise > .split { row-gap: clamp(.85rem, 2.4vh, 1.5rem); }
     html[data-ver="f"] .fw-raise h1 { max-width: 20em; font-size: clamp(2rem, min(3.2vw, 6.4vh), 3.4rem); line-height: 1.08; }
     html[data-ver="f"] .fw-raise h1 em { display: block; }
-    .fw-raise .fw-sub { margin-top: clamp(.85rem, 2.3vh, 1.4rem); max-width: 31em; line-height: 1.4; }
+    .fw-raise .fw-sub { margin-top: var(--sub-gap); max-width: 31em; line-height: 1.4; }
     .fw-raise .fw-asks { position: relative; left: auto; top: auto; translate: none; margin-top: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .fw-asks, .fw-ask-card, .fw-ask-q, .fw-ask-q::before { transition: none !important; } }
@@ -1416,7 +1421,7 @@
     .fw-card .fw-dc-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: .54em; }
     .fw-card .fw-dc-p { font-size: .74em; }
     .fw-card .fw-ac { font-size: .56em; gap: .35em; padding: .35em .45em; } .fw-card .fw-ac-l { display: none; } .fw-card .fw-ac-stats { padding: .1em 0 .4em; }
-    .fw-stat { top: 24px; font-size: 1rem; }
+    .fw-stat { margin-top: .6rem; font-size: .95rem; line-height: 1.35; }
     .fw-sub { margin-top: .7rem; font-size: .95rem; line-height: 1.4; max-width: 17em; }
     html[data-ver="f"] .fw-raise > .split { row-gap: .65rem; }
     html[data-ver="f"] .fw-raise > .split > :first-child > .num { margin-bottom: 1rem; }
@@ -1853,7 +1858,7 @@
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); }
     html[data-ver="f"] .fw-host { padding-bottom: 80px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); max-width: 30em; }
-    .fw-stat { margin-top: .5rem; font-size: .95rem; }
+    .fw-stat { margin-top: .45rem; font-size: .9rem; line-height: 1.3; }
     html[data-ver="f"] .fw-top { padding-top: 26px; padding-bottom: 0; } /* room for the node over the label */
     html[data-ver="f"] .fw-raise { padding-top: 12px; padding-bottom: 66px; }
     html[data-ver="f"] .fw-raise > .split { row-gap: .6rem; }
@@ -1876,13 +1881,13 @@
     .st-card em { margin-top: 5px; padding-top: 4px; font-size: 12.5px; }
   }
   @media (orientation: landscape) and (max-height: 350px) {
-    html[data-ver="f"] .fw-host:not(.fw-raise, .fw-top) { padding-bottom: 65px; }
-    .fw-stat { top: 8px; margin-top: 0; }
+    html[data-ver="f"] .fw-host:not(.fw-raise, .fw-top) { padding-bottom: 58px; }
+    .fw-stat { margin-top: .32rem; font-size: .84rem; line-height: 1.25; }
     .st-flag { font-size: 15px; padding: 4px 9px; }
     .as-host .as-pill { display: none; }
     .vc-host { padding-top: 26px; padding-bottom: 60px; }
     .vc-host .split .body { max-width: min(18em, 48vw); font-size: .82rem; line-height: 1.3; }
-    .gap-host .split { grid-template-columns: minmax(0, 44vw) minmax(0, 1fr); gap: 4vw; }
+    .gap-host .split { grid-template-columns: minmax(0, 1fr) minmax(0, 44vw); gap: 4vw; }
     .gap-host .gp { --d: 18px; }
   }
   @media (orientation: landscape) and (max-height: 340px) {
@@ -1899,11 +1904,11 @@
 
   /* Slide 2 — a dense field of creative possibilities progressively frays.
      Retains Mycelial's palette, typography, text progression and slide engine. */
-  html[data-ver="f"] .sf-host.ff-layout { justify-content:flex-start; padding-top:clamp(42px,6vh,70px);text-align:left; }
-  html[data-ver="f"] .sf-host.ff-layout > .num { margin-bottom:clamp(12px,1.7vh,22px);text-align:left; }
+  html[data-ver="f"] .sf-host.ff-layout { justify-content:flex-start; padding-top:clamp(42px,6vh,70px);text-align:right; }
+  html[data-ver="f"] .sf-host.ff-layout > .num { margin-bottom:clamp(12px,1.7vh,22px);text-align:right; }
   html[data-ver="f"] .sf-host.ff-layout > .split { display:block;width:100%;margin:0; }
-  html[data-ver="f"] .sf-host.ff-layout > .split > :first-child { width:100%;max-width:min(1070px,100%);text-align:left; }
-  html[data-ver="f"] .sf-host.ff-layout h1 { margin:0;max-width:100%;font-size:clamp(36px,min(3.65vw,6vh),56px);line-height:1.045;text-align:left; }
+  html[data-ver="f"] .sf-host.ff-layout > .split > :first-child { width:100%;max-width:min(1070px,100%);text-align:right; }
+  html[data-ver="f"] .sf-host.ff-layout h1 { margin:0;max-width:100%;font-size:clamp(36px,min(3.65vw,6vh),56px);line-height:1.045;text-align:right; }
   .sf.ff-active { z-index:2; }
   /* The old starfield's canvas still supplies reverse artwork particles, but
      its retired labels/legend never participate in the journey handoff. */
@@ -1998,19 +2003,23 @@
             <canvas class="earth" role="img"></canvas><div class="world-pins"></div>
             <div class="world-tip" hidden><div class="world-clip"></div><div class="world-title"></div><div class="world-by"></div></div>
           </div>
-          <a class="world-forecast" href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">
+          <a class="world-forecast" data-mode="1" href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">
             <svg viewBox="0 0 58 24" aria-hidden="true"><rect y="3" width="28" height="6" rx="1" fill="#dca762"/><rect x=".5" y="15" width="53" height="6" rx="1" fill="none" stroke="#dca762" stroke-dasharray="3 2"/></svg>
             <span>The creator economy could reach <em>$480B by 2027.</em><small>Up from $250B in 2023 · Goldman Sachs Research ↗</small></span>
           </a>
+          <p class="world-cultural-stat" data-mode="2" hidden>
+            <svg viewBox="0 0 58 24" aria-hidden="true"><rect x="4" y="14" width="6" height="8" rx="1" fill="#dca762" opacity=".45"/><rect x="14" y="10" width="6" height="12" rx="1" fill="#dca762" opacity=".68"/><rect x="24" y="4" width="6" height="18" rx="1" fill="#f0c67e"/><rect x="34" y="8" width="6" height="14" rx="1" fill="#dca762" opacity=".82"/><rect x="44" y="12" width="6" height="10" rx="1" fill="#dca762" opacity=".55"/></svg>
+            <span>Work by artists in our community has been viewed <em>hundreds of billions of times.</em><small>Estimated aggregate reach across platforms · illustrative locations</small></span>
+          </p>
         </div>
         <div class="vc" data-collage>
-          <button class="vc-tile" type="button" data-film="731a60e7e584d380918dd3c3503276d5" data-at="6" data-page="https://arcagidan.com/submissions/entry/590bc5e0-62b5-4649-9da0-676e0057df4f" data-preview="../assets/cards/arca/everyone-all-at-once-preview.mp4" data-square="50% 50%" data-title="Everyone All at Once" data-artist="VisualFrisson" aria-label="Play Everyone All at Once by VisualFrisson"><picture><source type="image/avif" srcset="../assets/cards/arca/everyone-all-at-once.avif"><img src="../assets/cards/arca/everyone-all-at-once.jpg" width="848" height="476" alt="" decoding="async"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="062116e31ef01a199790f1fc3c94d96d" data-at="63.25" data-focus="42% 50%" data-page="https://arcagidan.com/submissions/entry/ec26de7e-c088-41b1-b943-826e15db6900" data-preview="../assets/cards/arca/sliver-of-light-preview.mp4" data-square="50% 38%" data-title="Sliver of Light" data-artist="Calvin Herbst" aria-label="Play Sliver of Light by Calvin Herbst"><picture><source type="image/avif" srcset="../assets/cards/arca/sliver-of-light.avif"><img src="../assets/cards/arca/sliver-of-light.jpg" width="404" height="718" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="8be9148eb0006c9738c46a6c1c49bfc9" data-at="112.5" data-focus="55% 50%" data-page="https://arcagidan.com/submissions/entry/3b32b51f-cb9a-4f20-ad87-5993f8e0a511" data-preview="../assets/cards/arca/the-cellist-preview.mp4" data-square="50% 42%" data-title="The Cellist" data-artist="Material_Rabbit" aria-label="Play The Cellist by Material_Rabbit"><picture><source type="image/avif" srcset="../assets/cards/arca/the-cellist.avif"><img src="../assets/cards/arca/the-cellist.jpg" width="400" height="600" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="bbde24517b072c44633ea9aa1fcae093" data-at="80.5" data-focus="68% 50%" data-page="https://arcagidan.com/submissions/entry/98873f06-e1a5-45bc-9698-cba8be8cf5e9" data-preview="../assets/cards/arca/temporal-drift-preview.mp4" data-square="50% 50%" data-title="Temporal Drift" data-artist="EmmaCatnip" aria-label="Play Temporal Drift by EmmaCatnip"><picture><source type="image/avif" srcset="../assets/cards/arca/temporal-drift.avif"><img src="../assets/cards/arca/temporal-drift.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="2eead7ea1c7f7c5a6e4caeb43ff810dd" data-at="69" data-focus="42% 50%" data-page="https://arcagidan.com/submissions/entry/13c435a1-057a-441b-b729-545d61cb111b" data-preview="../assets/cards/arca/cherrybomb-preview.mp4" data-square="50% 15%" data-title="Cherrybomb (Original Music)" data-artist="sagansagansagans" aria-label="Play Cherrybomb (Original Music) by sagansagansagans"><picture><source type="image/avif" srcset="../assets/cards/arca/cherrybomb.avif"><img src="../assets/cards/arca/cherrybomb.jpg" width="404" height="672" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="7f425a012f58cde8a38b60dc2b34e96a" data-at="52" data-focus="50% 50%" data-page="https://arcagidan.com/submissions/entry/c1cff3c7-9803-41a1-8195-7cb23e777f98" data-preview="../assets/cards/arca/iterum-preview.mp4" data-square="50% 30%" data-title="Iterum" data-artist="schmede" aria-label="Play Iterum by schmede"><picture><source type="image/avif" srcset="../assets/cards/arca/iterum.avif"><img src="../assets/cards/arca/iterum.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
-          <button class="vc-tile" type="button" data-film="bc5af2f9fce4801d46e8c0f9a57cc4e0" data-at="9.25" data-page="https://arcagidan.com/submissions/entry/c7041961-a637-489d-91c0-84e10e40cb53" data-preview="../assets/cards/arca/to-be-continued-preview.mp4" data-square="50% 50%" data-title="To be continued" data-artist="davidmaruscsak00" aria-label="Play To be continued by davidmaruscsak00"><picture><source type="image/avif" srcset="../assets/cards/arca/to-be-continued.avif"><img src="../assets/cards/arca/to-be-continued.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="731a60e7e584d380918dd3c3503276d5" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/272911326010015745/03e18cb0-9ff8-40eb-a405-a59db24af8ca.mp4" data-at="6" data-page="https://arcagidan.com/submissions/entry/590bc5e0-62b5-4649-9da0-676e0057df4f" data-preview="../assets/cards/arca/everyone-all-at-once-preview.mp4" data-square="50% 50%" data-title="Everyone All at Once" data-artist="VisualFrisson" aria-label="Play Everyone All at Once by VisualFrisson"><picture><source type="image/avif" srcset="../assets/cards/arca/everyone-all-at-once.avif"><img src="../assets/cards/arca/everyone-all-at-once.jpg" width="848" height="476" alt="" decoding="async"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="062116e31ef01a199790f1fc3c94d96d" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/755177709071630441/2c1a11f8-7f01-4d3f-b248-d0ac3f4baeb8.mp4" data-at="63.25" data-focus="42% 50%" data-page="https://arcagidan.com/submissions/entry/ec26de7e-c088-41b1-b943-826e15db6900" data-preview="../assets/cards/arca/sliver-of-light-preview.mp4" data-square="50% 38%" data-title="Sliver of Light" data-artist="Calvin Herbst" aria-label="Play Sliver of Light by Calvin Herbst"><picture><source type="image/avif" srcset="../assets/cards/arca/sliver-of-light.avif"><img src="../assets/cards/arca/sliver-of-light.jpg" width="404" height="718" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="8be9148eb0006c9738c46a6c1c49bfc9" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/816673722093928449/9759c9e2-f82f-4e1e-a382-cf7a81932f4b.mp4" data-at="112.5" data-focus="55% 50%" data-page="https://arcagidan.com/submissions/entry/3b32b51f-cb9a-4f20-ad87-5993f8e0a511" data-preview="../assets/cards/arca/the-cellist-preview.mp4" data-square="50% 42%" data-title="The Cellist" data-artist="Material_Rabbit" aria-label="Play The Cellist by Material_Rabbit"><picture><source type="image/avif" srcset="../assets/cards/arca/the-cellist.avif"><img src="../assets/cards/arca/the-cellist.jpg" width="400" height="600" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="bbde24517b072c44633ea9aa1fcae093" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/906982447151984720/3ef838ac-2e15-4057-8c24-9205cbd7450b.mp4" data-at="80.5" data-focus="68% 50%" data-page="https://arcagidan.com/submissions/entry/98873f06-e1a5-45bc-9698-cba8be8cf5e9" data-preview="../assets/cards/arca/temporal-drift-preview.mp4" data-square="50% 50%" data-title="Temporal Drift" data-artist="EmmaCatnip" aria-label="Play Temporal Drift by EmmaCatnip"><picture><source type="image/avif" srcset="../assets/cards/arca/temporal-drift.avif"><img src="../assets/cards/arca/temporal-drift.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="2eead7ea1c7f7c5a6e4caeb43ff810dd" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/947112250198618162/f5fcb5c4-f581-4b12-ac2d-a334e54cd08f.mp4" data-at="69" data-focus="42% 50%" data-page="https://arcagidan.com/submissions/entry/13c435a1-057a-441b-b729-545d61cb111b" data-preview="../assets/cards/arca/cherrybomb-preview.mp4" data-square="50% 15%" data-title="Cherrybomb (Original Music)" data-artist="sagansagansagans" aria-label="Play Cherrybomb (Original Music) by sagansagansagans"><picture><source type="image/avif" srcset="../assets/cards/arca/cherrybomb.avif"><img src="../assets/cards/arca/cherrybomb.jpg" width="404" height="672" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="7f425a012f58cde8a38b60dc2b34e96a" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/1217956384000184401/4193f629-6dff-4242-afe2-f5c0e67aae14.mp4" data-at="52" data-focus="50% 50%" data-page="https://arcagidan.com/submissions/entry/c1cff3c7-9803-41a1-8195-7cb23e777f98" data-preview="../assets/cards/arca/iterum-preview.mp4" data-square="50% 30%" data-title="Iterum" data-artist="schmede" aria-label="Play Iterum by schmede"><picture><source type="image/avif" srcset="../assets/cards/arca/iterum.avif"><img src="../assets/cards/arca/iterum.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
+          <button class="vc-tile" type="button" data-film="bc5af2f9fce4801d46e8c0f9a57cc4e0" data-film-src="https://ujlwuvkrxlvoswwkerdf.supabase.co/storage/v1/object/public/videos/submissions/455614598721044484/34914cab-37ed-4394-bbec-ab151a8ba151.mp4" data-at="9.25" data-page="https://arcagidan.com/submissions/entry/c7041961-a637-489d-91c0-84e10e40cb53" data-preview="../assets/cards/arca/to-be-continued-preview.mp4" data-square="50% 50%" data-title="To be continued" data-artist="davidmaruscsak00" aria-label="Play To be continued by davidmaruscsak00"><picture><source type="image/avif" srcset="../assets/cards/arca/to-be-continued.avif"><img src="../assets/cards/arca/to-be-continued.jpg" width="400" height="500" alt="" decoding="async" fetchpriority="low"></picture><video muted playsinline preload="none"></video></button>
         </div>
         <p class="vc-label">Recipients of the last <a href="https://arcagidan.com/" target="_blank" rel="noopener">Arca Gidan Prize</a>, our open-source AI art competition</p>
       </div>
@@ -2018,7 +2027,7 @@
     <div id="lens-menu" role="menu" aria-label="Explore potential" hidden>
       <button role="menuitem" tabindex="-1">creative</button>
       <button role="menuitem" tabindex="-1" data-summary="In the creator economy, artists can hire each other across borders.">economic</button>
-      <button role="menuitem" tabindex="-1" data-summary="One film can spark a movement that anyone, anywhere can join.">cultural</button>
+      <button role="menuitem" tabindex="-1" data-summary="A film made in one place can find an audience anywhere.">cultural</button>
     </div>
   </section>
 
@@ -2041,34 +2050,36 @@
       <div id="route" class="workflow" role="group" aria-label="Follow the artist’s project" aria-describedby="workflow-summary">
        <svg viewBox="0 0 600 600" aria-hidden="true">
         <defs>
-         <path id="track" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1"/>
-         <radialGradient id="warm"><stop stop-color="#f8c179" stop-opacity=".33"/><stop offset="1" stop-color="#ef994d" stop-opacity="0"/></radialGradient>
-        </defs>
-        <g fill="none">
-         <path id="remaining" d="M416 416A164 164 0 0 1 184 184" stroke-dasharray="2 6" stroke="#88735a" stroke-width="1.2" opacity=".62"/>
-         <use href="#track" stroke="#e9b46b" stroke-opacity=".09" stroke-width="6" style="filter:blur(3px)"/>
-         <use href="#track" stroke="#94714a" stroke-width="1.3"/>
-         <path id="progress" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1" stroke="#eabe80" stroke-linecap="round" stroke-width="2.1" stroke-dasharray="1"/>
-         <path d="M175 175l-21-21m271 21l21-21m-21 271l21 21m-271-21l-21 21" stroke="#967451" stroke-width="1.1"/>
+        <path id="track" d="M415.96551 415.96551 A164 164 0 0 1 184.03449 184.03449" pathLength="1"/>
+        <radialGradient id="warm"><stop stop-color="#f8c179" stop-opacity=".33"/><stop offset="1" stop-color="#ef994d" stop-opacity="0"/></radialGradient>
+        <mask id="wf-sweep-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="600">
+         <circle id="wf-sweep-arc" cx="300" cy="300" r="164" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="butt" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(45 300 300)"/>
+        </mask>
+       </defs>
+       <g id="ring-shell" fill="none">
+        <path id="remaining" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" stroke-dasharray="2 6" stroke="#88735a" stroke-width="1.2" opacity=".62"/>
+        <use href="#track" stroke="#e9b46b" stroke-opacity=".09" stroke-width="6" style="filter:blur(3px)"/>
+        <use href="#track" stroke="#94714a" stroke-width="1.3"/>
+        <path id="progress" d="M415.96551 415.96551 A164 164 0 0 1 184.03449 184.03449" pathLength="1" stroke="#eabe80" stroke-linecap="round" stroke-width="2.1" stroke-dasharray="1"/>
+       </g>
+       <g id="traveler"><circle r="13" fill="url(#warm)"/><circle r="3" fill="#ffdb9d"/></g>
+       <g id="nodes">
+        <g transform="translate(415.9655 415.9655)"><path class="tick" pathLength="1" d="M9 9l21 21"/><circle class="aura" r="25"/><circle class="pulse" r="6"/><circle class="point" r="5.4"/></g>
+        <g transform="translate(184.0345 415.9655)"><path class="tick" pathLength="1" d="M-9 9l-21 21"/><circle class="aura" r="25"/><circle class="pulse" r="6"/><circle class="point" r="5.4"/></g>
+        <g transform="translate(184.0345 184.0345)">
+         <path class="tick" pathLength="1" d="M-9 -9l-21 -21"/><circle class="aura" r="27"/><circle class="pulse" r="6"/><circle class="point" r="5.4"/>
+          <g class="result-mark"><circle r="10"/><path d="M-3.5 -3.5L3.5 3.5M-3.5 3.5L3.5 -3.5"/></g>
         </g>
-        <g id="traveler"><circle r="13" fill="url(#warm)"/><circle r="3" fill="#ffdb9d"/></g>
-        <g id="nodes">
-         <g transform="translate(184 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
-         <g transform="translate(416 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
-         <g transform="translate(416 416)">
-           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
-           <g class="result-mark"><circle r="10"/><path d="M-3.5 -3.5L3.5 3.5M-3.5 3.5L3.5 -3.5"/></g>
-         </g>
-         <g transform="translate(184 416)">
-           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
-           <g class="result-mark"><circle r="10"/><path d="M-5 0L-1 4L5 -4"/></g>
-         </g>
+        <g transform="translate(415.9655 184.0345)">
+         <path class="tick" pathLength="1" d="M9 -9l21 -21"/><circle class="aura" r="27"/><circle class="pulse" r="6"/><circle class="point" r="5.4"/>
+          <g class="result-mark"><circle r="10"/><path d="M-5 0L-1 4L5 -4"/></g>
         </g>
-       </svg>
-       <div class="step nw"><button type="button" aria-label="Starting point"><span></span></button></div>
-       <div class="step ne"><button type="button" aria-label="Tool"><span></span></button></div>
-       <div class="step se"><button type="button" aria-label="Obstacle"><span></span></button></div>
-       <div class="step sw"><button type="button" aria-label="Unfinished result"><span></span></button><a id="example" target="_blank" rel="noopener"></a></div>
+       </g>
+      </svg>
+      <div class="step se"><button type="button" aria-label="Starting point"><span></span></button></div>
+      <div class="step sw"><button type="button" aria-label="Tool"><span></span></button></div>
+      <div class="step nw"><button type="button" aria-label="Obstacle"><span></span></button></div>
+      <div class="step ne"><button type="button" aria-label="Unfinished result"><span></span></button><a id="example" target="_blank" rel="noopener"></a></div>
        <div class="inside">
         <svg class="study" viewBox="0 0 150 88" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <g class="pose-study">
@@ -2205,7 +2216,7 @@
     <div class="split">
       <div class="gap-copy">
         <div class="gap-copy-content">
-          <h1><span class="gap-plain">What's missing isn't another model, technical tool or hub. It's </span><em>an accessible place to create with all of it.</em></h1>
+          <h1><span class="gap-plain">What's missing: </span><em>an accessible place to create with all of it.</em></h1>
           <div class="body">Hubs host the models; node graphs wire them together — both built for engineers. Closed tools are easy but limited. Nothing gives artists the power of open source without the nerd hole.</div>
         </div>
       </div>
@@ -2339,11 +2350,11 @@
 
     <section class="slide fw-host" data-v="f">
     <div class="fw-alt" role="img" aria-label="Five community role-orbs sit directly on one ring around Astrid, each activated as a travelling light passes. A second complete oval represents the open-source ecosystem; a much wider complete outer oval represents the wider creative world."></div>
-    <p class="fw-stat"><b aria-label="23,932"><span aria-hidden="true">23,932</span></b> people · Banodoco Discord · <a href="https://discord.gg/NnFxGvx94b" target="_blank" rel="noopener">Join →</a></p>
     <div class="num">09<span class="act">The community</span></div>
     <div class="split">
       <div>
         <h1>Astrid launches from a community we’ve spent years cultivating&nbsp;— and is designed to carry <em>its creative momentum far beyond it.</em></h1>
+        <p class="fw-stat"><b aria-label="23,932"><span aria-hidden="true">23,932</span></b> people · Banodoco Discord · <a href="https://discord.gg/NnFxGvx94b" target="_blank" rel="noopener">Join →</a></p>
         <div class="body">Artists, model trainers, workflow builders and toolmakers already collaborate inside Banodoco. Astrid builds from that network, making their creations and shared tools accessible to the wider open-source AI ecosystem — and ultimately to the broader AI and creative worlds.</div>
       </div>
       <svg class="wheel" viewBox="0 0 400 420" role="img" aria-label="Flywheel: artists inspire, model trainers create, infrastructure and workflow builders build, toolmakers make tools, back to artists, with Astrid at the centre">
@@ -2920,11 +2931,25 @@
         deckMs: turn ? window.deckNow() - turn.started : null,
         watchdogMs: turn?.watchdogDeadline ? Math.max(0, turn.watchdogDeadline - Date.now()) : null } : null };
   } });
+  // Input cadence is independent of the paced, pausable animation clock.
+  let lastSelectionAt = -Infinity, hurryUntil = 0;
+  const clearHurry = () => {
+    if (!burstTimer) return;
+    clearTimeout(burstTimer);
+    burstTimer = hurryUntil = 0;
+    showMotion();
+  };
+  const hurryArmed = (now) => {
+    // A delayed timer must not extend a burst, even across a direct jump.
+    if (burstTimer && now >= hurryUntil) clearHurry();
+    return Boolean(burstTimer);
+  };
   const startTurn = (n, _historyMode = 'push', stepPace = 0, superseded = false) => {
     if (!booted) return;
     const stepped = stepPace > 0;
     const to = Math.max(0, Math.min(slides.length - 1, n));
     if (initialized && to === i) return;
+    lastSelectionAt = performance.now();
     // A slide never comes on behind the overview: its scene would start paused and miss its entry.
     if (ov.classList.contains('on')) toggleOv(false);
     const from = initialized ? i : null;
@@ -3086,21 +3111,33 @@
     turn.watchdog = watchTurn(context, from === null ? 18000 : 12000);
     dispatchScenes(context);
   };
-  const go = (n, historyMode = 'push') => startTurn(n, historyMode, 0, !!turn || !!burstTimer);
+  const go = (n, historyMode = 'push') => startTurn(n, historyMode, 0, hurryArmed(performance.now()) || !!turn);
   const step = (dir, mode = 'push') => {
     const target = i + dir;
     if (!booted || target < 0 || target >= slides.length) return;
     if (motionOff) { go(target, mode); return; }
-    if (!turn && !burstTimer) { startTurn(target, mode, dir < 0 ? BACK_PACE : 1); return; }
+    const now = performance.now(), elapsed = now - lastSelectionAt;
+    const scene = turn && scenes.get(turn.context.from);
+    const morph = Boolean(scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target));
+    const rapid = (hurryArmed(now) || Boolean(turn)) && elapsed < BURST_MS;
+    if (!rapid && !morph) {
+      // An unfinished scene or copy tail is not a request to skip animation.
+      clearHurry();
+      startTurn(target, mode, dir < 0 ? BACK_PACE : 1, false);
+      return;
+    }
 
     // i always names the latest destination. Revoke the old visit now and
     // enter the next slide at rest, without replaying intermediate requests.
     // The shared wheel alone can morph from its already painted geometry.
-    const scene = turn && scenes.get(turn.context.from);
-    const morph = scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target);
-    clearTimeout(burstTimer);
-    burstTimer = setTimeout(() => { burstTimer = 0; showMotion(); }, BURST_MS);
-    showMotion();
+    if (rapid) {
+      clearTimeout(burstTimer);
+      hurryUntil = now + BURST_MS;
+      burstTimer = setTimeout(clearHurry, BURST_MS);
+      showMotion();
+    } else {
+      clearHurry();
+    }
     startTurn(target, mode, morph ? MORPH_PACE : 0, true);
   };
   let overviewOpener = null;
@@ -3181,7 +3218,7 @@
     if (e.type === 'touchstart') {
       suppressClickUntil = 0;
       const t = e.touches.length === 1 && e.touches[0];
-      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag') } : null;
+      touch = t ? { id: t.identifier, x: t.clientX, y: t.clientY, interactive: !!e.target.closest?.('button, a, [role="button"], .fw-card, .fw-full, .fw-ask, .vc, .vc-box, .st-card, .st-flag, .workflow-box') } : null;
     } else if (e.type === 'touchcancel') {
       touch = null;
     } else if (e.type === 'touchend') {
@@ -3216,6 +3253,51 @@
   deck.addEventListener('click', routeGesture);
   prevBtn.onclick = (e) => { e.stopPropagation(); step(-1); };
   nextBtn.onclick = (e) => { e.stopPropagation(); step(1); };
+  const chromeBar = count.closest('.chrome');
+  let navNudgeDelay = null, navNudgeClear = null;
+  const cancelNavNudge = () => {
+    if (navNudgeDelay) { window.deckCancelLater(navNudgeDelay); navNudgeDelay = null; }
+    if (navNudgeClear) { window.deckCancelLater(navNudgeClear); navNudgeClear = null; }
+    chromeBar?.classList.remove('nav-nudge');
+  };
+  const scheduleNavNudge = (context) => {
+    cancelNavNudge();
+    if (!chromeBar || motionOff || reduced || i !== 2 || !context?.isCurrent() || paused()) return;
+    if (!slides[2]?.hasAttribute('data-settled')) return;
+    navNudgeDelay = window.deckLater(() => {
+      navNudgeDelay = null;
+      if (motionOff || reduced || i !== 2 || !context.isCurrent() || paused() || !slides[2]?.hasAttribute('data-settled')) return;
+      chromeBar.classList.remove('nav-nudge');
+      void chromeBar.offsetWidth;
+      chromeBar.classList.add('nav-nudge');
+      navNudgeClear = window.deckLater(() => {
+        navNudgeClear = null;
+        chromeBar.classList.remove('nav-nudge');
+      }, 4700, context);
+    }, 120, context);
+  };
+  addEventListener('deck-transaction', (event) => {
+    const detail = event.detail;
+    if (!detail || detail.reason === 'abort' || !detail.success || i !== 2) {
+      cancelNavNudge();
+      return;
+    }
+    if (detail.reason === 'resize') return;
+    scheduleNavNudge(window.deckNav);
+  });
+  addEventListener('deck-overview', cancelNavNudge);
+  addEventListener('deck-motion', cancelNavNudge);
+  chromeBar?.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('button')) cancelNavNudge();
+  }, true);
+  chromeBar?.addEventListener('click', (e) => {
+    if (e.target.closest?.('button')) cancelNavNudge();
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'o', 'O', 'Escape'].includes(e.key)) {
+      cancelNavNudge();
+    }
+  }, true);
 
   // Integer fragments belong to the deck; other anchors retain their own meaning.
   // Clamp numeric input, including #0 and negative values, instead of partially
@@ -3502,7 +3584,7 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
   button('repaint', () => {
     // Test paint invalidation without changing font or ink. Recovery is not a root-cause proof.
     record('repaint');
-    const slide = document.querySelector('.slide.on'), els = [copyColumn(slide), slide?.querySelector('.fw-stat')].filter(Boolean);
+    const slide = document.querySelector('.slide.on'), els = [copyColumn(slide)].filter(Boolean);
     els.forEach((el) => { el.dataset.dbgDisplay = el.style.display; el.style.display = 'none'; });
     void document.body.offsetHeight;
     requestAnimationFrame(() => els.forEach((el) => { el.style.display = el.dataset.dbgDisplay; delete el.dataset.dbgDisplay; }));
@@ -3642,7 +3724,7 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
       controller: c, slide: slide ? { classes: [...slide.classList].filter(x => x === 'on' || x.startsWith('dt-') || x.endsWith('-host')),
         settled: slide.hasAttribute('data-settled'), present: slide.hasAttribute('data-deck-present') } : null,
       copy: { liveCloneCount: window.deckCopy?.liveCloneCount ?? 0, column: copyState(copyColumn(slide)),
-        stat: copyState(slide?.querySelector(':scope > .fw-stat')), h1: copyState(slide?.querySelector('h1')),
+        stat: copyState(slide?.querySelector('.fw-stat')), h1: copyState(slide?.querySelector('h1')),
         clone: copyState(slide?.querySelector('.dt-copy-overlay')),
         ancestors: copyAncestors(slide?.querySelector('h1')) },
       art: artState(slide), chart: chartState(slide),
