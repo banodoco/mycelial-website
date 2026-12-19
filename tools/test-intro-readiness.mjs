@@ -40,6 +40,16 @@ assert.equal(normal.timers.size, 0, 'successful compile clears its deadline');
 const late = rig(async target => { compiled.push(target); }, true);
 await late.promise;
 assert.deepEqual(compiled, ['full', 'next'], 'late boot leaves distant chapters to the idle queue');
+// Late boot with scene-parented extraRoots (Inspire lipHolder) and lazy
+// onBeforeCompile warmPrograms (Final/Manifesto) compiles them all at boot.
+{
+  const extraCompiled = [];
+  const r = { getContext: () => ({}), compileAsync: async (t) => { extraCompiled.push(t); }, render: () => {} };
+  await prepare({ renderer: r, scene: 'full', rendererName: 'hardware renderer' },
+    { inspire: { group: 'next', extraRoots: ['lip'] }, final: { group: 'final', warmPrograms: ['p1', 'p2'] } },
+    { mark() {} }, prepareGpuWarmup, { lateBoot: true }, false, ['inspire', 'final']);
+  assert.deepEqual(extraCompiled, ['next', 'lip', 'p1', 'p2'], 'late boot compiles Inspire extraRoots and lazy onBeforeCompile warmPrograms');
+}
 let rejectLate;
 const stalled = rig(() => new Promise((_, reject) => { rejectLate = reject; }));
 await Promise.resolve();

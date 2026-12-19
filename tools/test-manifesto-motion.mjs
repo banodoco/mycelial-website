@@ -903,5 +903,13 @@ console.log('Purpose quality: existing far seats only, visible submission, no du
   warmColony.prepare(other, 1.6);
   coldColony.prepare(other, 1.6);
   assert.deepEqual(snapshot(warmColony), snapshot(coldColony), 'an abandoned warm-up is finished by the press');
+  // budgeted live prepare() avoids unbounded runJob(job, Infinity) on cold
+  // direct entry and converges to the exact same flight snapshot over set()
+  const budgetedColony = createAerialColony({ groups: { stem, mushroom: cap } }, []);
+  const finishedImmediately = budgetedColony.prepare(other, 1.6, { budgetMs: 0 });
+  assert.equal(finishedImmediately, false, 'budgeted prepare yields instead of blocking on runJob(job, Infinity)');
+  for (let k = 0; k < 200; k++) budgetedColony.set(0, 14, 61, 0);
+  budgetedColony.set(0.02, 14, 61, 0);
+  assert.deepEqual(snapshot(budgetedColony), snapshot(coldColony), 'budgeted prepare finishes identically to cold prepare');
   console.log(`Manifesto prepare cache: ${slices + 1} warm slices, identical to a cold press, no re-upload on re-entry pass.`);
 }

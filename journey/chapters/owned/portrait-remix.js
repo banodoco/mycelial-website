@@ -37,6 +37,7 @@
 import { makePortraitAtlas } from './portrait-atlas.js';
 import { loadPortraitSprite } from './portrait-photo-loader.js';
 import { HOVER_GRADE, drawPhotoCell, drawBust } from './portrait-paint.js';
+import { NOWARM } from '../../../flags.js';
 
 /** The bust-seed law, as a pure function of (nodes, arrangement).
  *
@@ -165,8 +166,8 @@ export function createPortraitRemix({
   }
   function syncActive(hover, selected) {
     if (disposed || !photosAvailable || (hover < 0 && selected < 0)) return;
-    paintActive(uniforms.uMapH, swap ? variant - 1 : variant, hover, selected);
-    if (swap) paintActive(uniforms.uMapH2, variant, hover, selected);
+    paintActive(uniforms.uMapH, swap ? swap.fromV : variant, hover, selected);
+    if (swap) paintActive(uniforms.uMapH2, swap.toV, hover, selected);
   }
 
   let disposed = false;
@@ -174,17 +175,35 @@ export function createPortraitRemix({
     if (!photos) return false;
     if (disposed) return false;
     photoSet = photos;
-    // The nearest-node/large-source ranking retired with the mixed-resolution
-    // stock pool: every tile in the published sheet is the same 96px, so there
-    // is no sharper variant to reserve for the faces closest to camera.
-    //
-    // Seat arrangement 0's people at the same moment its atlas becomes the
-    // resting one. Until this line the rows still carry their opening
-    // occupants from content.js, which is the correct thing to show while the
-    // sheet is in flight.
-    seatPeople(dealFor(0));
-    uniforms.uMapP.value = bakePhotos(0);
+    // Prepare off-to-the-side before publishing so names and maps cannot tear
+    // if baking fails or a procedural remix already advanced `variant`.
+    const restV = swap ? swap.fromV : variant;
+    const restPeople = dealFor(restV);
+    const restPhoto = bakePhotos(restV);
+    const nextPhoto = swap ? bakePhotos(swap.toV) : null;
+    if (disposed) {
+      retire(restPhoto);
+      retire(nextPhoto);
+      return false;
+    }
+    const oldRestPhoto = uniforms.uMapP.value;
+    const oldNextPhoto = swap ? uniforms.uMapP2.value : null;
+    // Seat the resting arrangement's people atomically with its photo atlas.
+    // While a swap is in flight, keep the resting cast seated until promoteSwap().
+    seatPeople(restPeople);
+    uniforms.uMapP.value = restPhoto;
+    if (swap) {
+      uniforms.uMapP2.value = nextPhoto;
+      swap.photo = nextPhoto;
+    }
     photosAvailable = true;
+    if (oldRestPhoto !== uniforms.uMapP.value) retire(oldRestPhoto);
+    if (swap && oldNextPhoto !== uniforms.uMapP2.value) retire(oldNextPhoto);
+    if (pending && !pending.photo) {
+      const stale = pending;
+      pending = null;
+      retire(stale.bust);
+    }
     return true;
   }).catch((e) => {
     console.warn('[owned] test photos unavailable — staying procedural:', e.message);
@@ -204,9 +223,9 @@ export function createPortraitRemix({
     ? matchMedia('(prefers-reduced-motion: reduce)')
     : { matches: false };
   let variant = 0;
-  let pending = null;              // { v, bust, photo } — warmed ahead of the press
+  let pending = null;              // { v, people, bust, photo } — warmed ahead of the press
   let prepareTimer = null;
-  let swap = null;                 // { t, dur }
+  let swap = null;                 // { t, dur, fromV, toV, people, bust, photo }
 
   /** Bake the arrangement after the current one. Called on an idle beat after
    *  the photos land and again after every completed swap, so a press is never
@@ -216,11 +235,15 @@ export function createPortraitRemix({
     if (disposed) return;
     const v = variant + 1;
     if (pending && pending.v === v && (!photoSet || pending.photo)) return;
-    if (pending) { retire(pending.bust); retire(pending.photo); }
-    pending = { v, bust: bakeBusts(v), photo: bakePhotos(v) };
+    // Prepare off-to-the-side and atomically replace `pending` so the previous
+    // bundle is never retired before the new variant, cast and maps are ready.
+    const next = { v, people: dealFor(v), bust: bakeBusts(v), photo: bakePhotos(v) };
+    const prev = pending;
+    pending = next;
+    if (prev) { retire(prev.bust); retire(prev.photo); }
   }
   function schedulePrepare() {
-    if (disposed || prepareTimer) return;
+    if (disposed || NOWARM || prepareTimer) return;
     const run = () => { prepareTimer = null; prepareNext(); };
     prepareTimer = typeof requestIdleCallback === 'function'
       ? requestIdleCallback(run, { timeout: 1500 })
@@ -238,17 +261,21 @@ export function createPortraitRemix({
   /** The incoming arrangement becomes the resting one. */
   function promoteSwap() {
     const u = uniforms;
+    const settled = swap;
     // NAMES CHANGE HERE, not when the incoming atlas was baked. prepareNext()
     // bakes the next arrangement minutes ahead, while the visitor is still
     // looking at the current one — reseating on bake would rename sixteen
     // people under faces that have not turned over yet, and a popover opened
     // in that window would caption the wrong person. The swap wave is the
     // moment the field genuinely becomes the new cast, so it is the moment the
-    // rows do too.
-    seatPeople(dealFor(variant));
+    // rows do too — published atomically from the prepared bundle.
+    const people = (settled && settled.people) || dealFor(variant);
+    const nextBust = (settled && settled.bust) || u.uMapA2.value;
+    const nextPhoto = (settled && settled.photo) || u.uMapP2.value;
     const oldBust = u.uMapA.value, oldPhoto = u.uMapP.value;
-    u.uMapA.value = u.uMapA2.value;
-    u.uMapP.value = u.uMapP2.value;
+    seatPeople(people);
+    u.uMapA.value = nextBust;
+    u.uMapP.value = nextPhoto;
     // Retain both small canvases. The incoming pair is now the current one.
     [u.uMapH.value, u.uMapH2.value] = [u.uMapH2.value, u.uMapH.value];
     u.uSwap.value = 0;
@@ -295,19 +322,30 @@ export function createPortraitRemix({
       }
       prepareNext();
     }
+    const next = pending;
+    const prevVariant = variant;
+    const incomingPhoto = next.photo || next.bust;
     const u = uniforms;
-    u.uMapA2.value = pending.bust;
+    u.uMapA2.value = next.bust;
     // With no photo set the material's two channels are the same sheet, the
     // way they are at boot before the photos land — so a procedural-only
     // build still genuinely remixes (different busts) instead of no-oping.
-    u.uMapP2.value = pending.photo || pending.bust;
+    u.uMapP2.value = incomingPhoto;
     u.uSwapSpan.value = reduced ? 1 : SWAP_SPAN;
     u.uSwapFlare.value = reduced ? 0 : 1;
     u.uSwap.value = 0;
-    variant = pending.v;
+    variant = next.v;
     pending = null;
     const dur = (reduced ? SWAP_MS_REDUCED : SWAP_MS) / 1000;
-    swap = { t: 0, dur };
+    swap = {
+      t: 0,
+      dur,
+      fromV: prevVariant,
+      toV: next.v,
+      people: next.people,
+      bust: next.bust,
+      photo: incomingPhoto,
+    };
     return {
       arrangement: variant,
       ms: Math.round(dur * 1000),

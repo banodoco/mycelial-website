@@ -855,6 +855,25 @@ ${seatRetirementGLSL}
     }
   }
 
+  let pendingPrepare = null;
+  function applyPrepared(aspect) {
+    // the flight's own frames upload whatever changed from here on
+    warmed = true;
+    plan.set(prepared.plan);
+    applyBatches(groundDraw, prepared.ground);
+    applyBatches(sporeDraw, prepared.spores);
+    tiers.forEach((tier, t) => {
+      const mine = prepared.tiers[t];
+      tier.starts = Float32Array.from(mine, src => plan[src*2]);
+      tier.bodyIds = mine;
+      tier.activeIds.fill(-1);
+      mine.forEach((src, dst) => writeBody(tier, src, dst));
+      uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
+      tier.drawn = -1;
+    });
+    portrait.value = aspect < 0.9 ? 1 : 0;
+  }
+
   const api = {
     group,
     // the placements, for layers that dress the same field (sky.js plumes)
@@ -875,30 +894,29 @@ ${seatRetirementGLSL}
       if (runJob(job, now() + budgetMs)) { job = null; warmed = false; }
       return false;
     },
-    prepare(from, aspect) {
+    /** Prepare for a live flight. When `budgetMs` is finite and the flight is
+     *  not yet prewarmed, advance in bounded slices across the opening frames
+     *  rather than blocking the click frame with `runJob(job, Infinity)`. */
+    prepare(from, aspect, { budgetMs = Infinity } = {}) {
       purposeMode = false;
+      pendingPrepare = null;
       cullView = !!sceneApi.camera;
       const key = keyOf(from, aspect);
       if (prepared?.key !== key) {
         if (!job || job.key !== key) job = newJob(from, aspect, key);
-        runJob(job, Infinity);
+        const deadline = Number.isFinite(budgetMs) ? now() + Math.max(0, budgetMs) : Infinity;
+        if (!runJob(job, deadline)) {
+          pendingPrepare = { key, aspect, budgetMs: Math.max(4, budgetMs), skipOnce: true };
+          portrait.value = aspect < 0.9 ? 1 : 0;
+          return false;
+        }
         job = null;
       }
-      // the flight's own frames upload whatever changed from here on
-      warmed = true;
-      plan.set(prepared.plan);
-      applyBatches(groundDraw, prepared.ground);
-      applyBatches(sporeDraw, prepared.spores);
-      tiers.forEach((tier, t) => {
-        const mine = prepared.tiers[t];
-        tier.starts = Float32Array.from(mine, src => plan[src*2]);
-        tier.bodyIds = mine;
-        tier.activeIds.fill(-1);
-        mine.forEach((src, dst) => writeBody(tier, src, dst));
-        uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
-        tier.drawn = -1;
-      });
-      portrait.value = aspect < 0.9 ? 1 : 0;
+      applyPrepared(aspect);
+      return true;
+    },
+    cancelPrepare() {
+      pendingPrepare = null;
     },
     /** Purpose reuses only its existing background seats, never the extra
      * Manifesto field. Same hero buffers, same materials, visible instances
@@ -906,6 +924,7 @@ ${seatRetirementGLSL}
     setPurpose(amount, pull, near, far) {
       retiring.value = 0; seatRetiring.value = 0;
       if (amount <= .001 && !purposeMode) return;
+      pendingPrepare = null;
       if (!purposeMode) {
         purposeMode = true;
         const ids = [];
@@ -946,15 +965,42 @@ ${seatRetirementGLSL}
       seatGain.value = 1 + originalLight;
     },
     set(progress, near, far, seconds, retreat = false) {
+      if (pendingPrepare) {
+        if (pendingPrepare.skipOnce && progress <= 0.005 && seatLight.value <= 0.05) {
+          pendingPrepare.skipOnce = false;
+          group.visible = false;
+          fogNear.value = near; fogFar.value = far;
+          return;
+        }
+        pendingPrepare.skipOnce = false;
+        if (prepared?.key === pendingPrepare.key) {
+          const { aspect } = pendingPrepare;
+          pendingPrepare = null;
+          applyPrepared(aspect);
+        } else if (job && job.key === pendingPrepare.key) {
+          const deadline = (progress > 0.005 || seatLight.value > 0.05) ? Infinity : now() + pendingPrepare.budgetMs;
+          if (!runJob(job, deadline)) {
+            group.visible = false;
+            fogNear.value = near; fogFar.value = far;
+            return;
+          }
+          job = null;
+          const { aspect } = pendingPrepare;
+          pendingPrepare = null;
+          applyPrepared(aspect);
+        } else {
+          pendingPrepare = null;
+        }
+      }
       if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);
       retiring.value = retreat ? 1 : 0;
       /* The ring's own seats stand in for Final's ring from the branch's
-         first frame (Final hides its ring lines the moment it opens), so
-         the colony is drawn whenever they are lit — not only once the
-         arrivals' gate opens a second later. Waiting for the gate left the
-         ring dimmed for that second and then switched the copies on at full
-         light: the jolt on pressing Manifesto (2026-10-04). Unarrived
-         bodies cost nothing here — they are past the drawn prefix. */
+        first frame (Final hides its ring lines the moment it opens), so
+        the colony is drawn whenever they are lit — not only once the
+        arrivals' gate opens a second later. Waiting for the gate left the
+        ring dimmed for that second and then switched the copies on at full
+        light: the jolt on pressing Manifesto (2026-10-04). Unarrived
+        bodies cost nothing here — they are past the drawn prefix. */
       group.visible = progress > 0 || seatLight.value > 0.001;
       gate.value = progress;
       clock.value = seconds;

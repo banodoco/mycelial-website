@@ -849,7 +849,7 @@ export function createInspire(sceneApi) {
   const lipHolder = new THREE.Group();
   lipHolder.visible = false;
   /* THE SECOND ROOT. `lipHolder` is parented to the SCENE, not to `group`,
-     and it is not reachable from the descriptor. */
+     and is exposed through `extraRoots` for boot and rest-time GPU warmup. */
   sceneApi.scene.add(lipHolder);
   const lipGlows = exits.map((ex, i) => {
     const mat = new THREE.SpriteMaterial({
@@ -1687,6 +1687,7 @@ export function createInspire(sceneApi) {
   return {
     id: 'inspire',
     group,
+    extraRoots: [lipHolder],
     counts,
     exits: EXITS,
     /** QA handle: the spore-system driver seat (per-dot conv/brightness

@@ -647,6 +647,7 @@ export function boot(opts = {}) {
   // share the hero's geometry and materials, so activation allocates no field.
   manifestoBranch = createManifestoBranch(sceneApi, {
     scroll, field: Object.values(chapters).find(chapter => typeof chapter.setManifesto === 'function'),
+    anchorPose: () => restPoseOf('final'),
     // Return (button or Escape) is a navigation to Manifesto's parent
     onReturn: () => navigateFromControl('final'),
     onNavigate: navigateFromControl,
@@ -2042,9 +2043,16 @@ export function boot(opts = {}) {
   };
 
   async function prepareGpu() {
-    // Once growth has finished, prepare the next stop first. The rest
-    // queue compiles the remaining chapters individually between frames.
-    const target = opts.lateBoot && !NOWARM ? chapters[RUNTIME_CHAPTER_IDS[0]].group : null;
+    // Once growth has finished, prepare the next stop first (including any
+    // scene-parented extra roots and Final/Manifesto lazy onBeforeCompile
+    // programs). The rest queue compiles remaining chapters between frames.
+    const first = chapters[RUNTIME_CHAPTER_IDS[0]];
+    const extra = opts.lateBoot && !NOWARM
+      ? [...(first.extraRoots || []), ...Object.values(chapters).flatMap((ch) => ch.warmPrograms || [])]
+      : [];
+    const target = opts.lateBoot && !NOWARM
+      ? (extra.length ? [first.group, ...extra] : first.group)
+      : null;
     const ready = await prepareGpuWarmup(sceneApi, { label: 'journey-v6', target });
     if (ready) performance.mark('journey-gpu-ready');
     return ready;
@@ -2108,10 +2116,11 @@ export function boot(opts = {}) {
          Intro, only at its own chapter or a neighbour, one per slice, and
          never within WARM_LARGE_GAP_MS of another (and not at all on a
          software rasteriser, where it can block indefinitely).
-       · DEVICE: navigator.deviceMemory <= 8 (note: Chrome reports at most
-         8), four or fewer cores, or any unit slower than WARM_SLOW_UNIT_MS
-         selects the conservative profile; a slow unit also backs the queue
-         off exponentially. journey.warmReport().profile says which, and why.
+      · DEVICE: navigator.deviceMemory <= 4 (Chrome caps deviceMemory at 8
+        for 8-128+ GB hosts), four or fewer cores, or any unit slower than
+        WARM_SLOW_UNIT_MS selects the conservative profile; a slow unit also
+        backs the queue off exponentially. journey.warmReport().profile says
+        which, and why.
        · RESCAN: after a drain, a new rest after a flight looks again at
          once; otherwise the rescan waits WARM_RESCAN_MS, doubling up to
          WARM_RESCAN_MAX_MS while nothing is found, and its walk stops
@@ -2151,12 +2160,18 @@ export function boot(opts = {}) {
     if (typeof fn === 'function') restWarmTasks.push({ fn, chapter, repeat, done: false });
     return state;
   }
-  /* The Manifesto press, prepared while Purpose rests: flight plan, colony
-     GPU buffers, desktop text fit. branch.prewarm answers true when DONE;
-     the queue reads true as "call me again" — hence the negation. */
+  /* The Manifesto press, prepared while Purpose rests (and also ahead of
+     direct entry from Purpose's neighbour Connect/Owned using Purpose's rest
+     anchor): flight plan, colony GPU buffers, desktop text fit. branch.prewarm
+     answers true when DONE; the queue reads true as "call me again" — hence
+     the negation. */
   registerRestWarmTask(
     () => !!manifestoBranch && !manifestoBranch.prewarm({ budgetMs: 8 }),
     { chapter: 'final', repeat: true },
+  );
+  registerRestWarmTask(
+    () => !!manifestoBranch && !manifestoBranch.prewarm({ budgetMs: 8, useAnchor: true }),
+    { chapter: 'connect', repeat: true },
   );
   /** THE ONE "AT REST" PREDICATE: no camera blend or rail/camera
    *  disagreement, the hero growth finished, no Manifesto ascent or descent
@@ -2202,7 +2217,8 @@ export function boot(opts = {}) {
     const work = new Map();           // chapter id -> its warm state
     for (const id of Object.keys(chapters)) {
       const group = chapters[id] && chapters[id].group;
-      if (group) work.set(id, { group, compiled: false, dirty: true, units: 0, draws: 0, drawBytes: 0, textures: 0, textureBytes: 0 });
+      const extraRoots = (chapters[id] && chapters[id].extraRoots) || [];
+      if (group) work.set(id, { group, roots: [group, ...extraRoots], compiled: false, dirty: true, units: 0, draws: 0, drawBytes: 0, textures: 0, textureBytes: 0 });
     }
     let restSince = null;
     let lastSliceAt = performance.now();
@@ -2224,7 +2240,7 @@ export function boot(opts = {}) {
     };
     if (WARM_PROFILE === 'conservative') conservative('?warmprofile=conservative');
     else if (WARM_PROFILE === 'normal') profile.why = '?warmprofile=normal';
-    else if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 8) conservative(`deviceMemory ${nav.deviceMemory}`);
+    else if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) conservative(`deviceMemory ${nav.deviceMemory}`);
     else if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4) conservative(`${nav.hardwareConcurrency} cores`);
     /* THE COST MODEL: ms per byte per unit kind, learned from this machine's
        own units (an EWMA). Only units of WARM_LEARN_BYTES or more teach it:
@@ -2245,7 +2261,9 @@ export function boot(opts = {}) {
     let inputAt = -Infinity;
     if (typeof window.addEventListener === 'function') {
       const onInput = () => { inputAt = performance.now(); };
-      for (const type of ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown']) {
+      // Omit `pointermove`: passive mouse movement while reading or reaching
+      // for the rail must not starve the rest-time warm queue indefinitely.
+      for (const type of ['pointerdown', 'wheel', 'touchstart', 'keydown']) {
         window.addEventListener(type, onInput, { capture: true, passive: true });
       }
     }
@@ -2262,14 +2280,14 @@ export function boot(opts = {}) {
     startCardWarming({ enqueue: (job) => registerRestWarmTask(() => { job(); return false; }) });
 
     const busy = () => !isAtRest();
+    const hidden = () => typeof document !== 'undefined' && !!document.hidden;
     const lost = () => {
       const gl = typeof r.getContext === 'function' && r.getContext();
       return !!(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
     };
-
     /** Depth-first walk that stops once `fn` returns true. */
     const walk = (root, fn) => {
-      const stack = [root];
+      const stack = Array.isArray(root) ? root.slice().reverse() : [root];
       while (stack.length) {
         const o = stack.pop();
         if (fn(o)) return;
@@ -2387,12 +2405,12 @@ export function boot(opts = {}) {
     function nextUnit(ch, { drawCap = P.drawBytes, largeOk = true } = {}) {
       if (!ch.compiled) return { kind: 'compile' };
       if (!ch.dirty) return null;
-      const t = staleTexture(ch.group, largeOk);
+      const t = staleTexture(ch.roots, largeOk);
       if (t) return { kind: 'texture', t, bytes: textureBytes(t) };
-      const b = drawBatch(ch.group, drawCap);
+      const b = drawBatch(ch.roots, drawCap);
       if (b) return { kind: 'draw', ...b };
       // a large texture held back for later is still missing: stay dirty
-      if (!largeOk && staleTexture(ch.group, true)) return null;
+      if (!largeOk && staleTexture(ch.roots, true)) return null;
       ch.dirty = false;
       return null;
     }
@@ -2403,8 +2421,10 @@ export function boot(opts = {}) {
         ch.compiled = true;
         // Every hidden material variant, as at boot: reveal, compile, restore.
         const hidden = [];
-        ch.group.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-        try { return compileForFrame(sceneApi, ch.group); }
+        for (const root of ch.roots) {
+          root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+        }
+        try { return compileForFrame(sceneApi, ch.roots.length === 1 ? ch.roots[0] : ch.roots); }
         finally { for (const o of hidden) o.visible = false; }
       }
       if (unit.kind === 'texture') {
@@ -2435,13 +2455,15 @@ export function boot(opts = {}) {
       for (const [id, ch] of work) {
         let geometries = 0, geometryBytes = 0, textures = 0, texBytes = 0;
         const seen = new Set();
-        ch.group.traverse((o) => {
-          const g = o.geometry;
-          if (g && !seen.has(g)) { seen.add(g); if (!onGpu(g)) { geometries++; geometryBytes += bytesOf(g); } }
-          for (const m of [].concat(o.material || [])) {
-            if (m) for (const t of texturesOf(m, [])) if (!seen.has(t)) { seen.add(t); if (stale(t)) { textures++; texBytes += textureBytes(t); } }
-          }
-        });
+        for (const root of ch.roots) {
+          root.traverse((o) => {
+            const g = o.geometry;
+            if (g && !seen.has(g)) { seen.add(g); if (!onGpu(g)) { geometries++; geometryBytes += bytesOf(g); } }
+            for (const m of [].concat(o.material || [])) {
+              if (m) for (const t of texturesOf(m, [])) if (!seen.has(t)) { seen.add(t); if (stale(t)) { textures++; texBytes += textureBytes(t); } }
+            }
+          });
+        }
         chaptersOut[id] = { compiled: ch.compiled, scanned: !ch.dirty, unitsRun: ch.units,
           warmed: { draws: ch.draws, bytes: ch.drawBytes, textures: ch.textures, textureBytes: ch.textureBytes },
           missing: { geometries, bytes: geometryBytes, textures, textureBytes: texBytes } };
@@ -2510,20 +2532,20 @@ export function boot(opts = {}) {
     function slice(deadline) {
       if (startupFailed) return;
       const now = performance.now();
-      if (busy() || lost()) { skip(lost() ? 'context lost' : restBlocker()); restSince = null; later(WARM_POLL_MS); return; }
+      if (busy() || lost() || hidden()) { skip(lost() ? 'context lost' : hidden() ? 'hidden' : restBlocker()); restSince = null; later(WARM_POLL_MS); return; }
       // the visitor is doing something: wait (the rest itself goes on)
       if (inputAgo() < WARM_INPUT_QUIET_MS) { skip('input'); later(WARM_INPUT_QUIET_MS - inputAgo()); return; }
+      const hereId = chapterAt(journey.progress).id;
       if (restSince === null) {
         restSince = now;
         rescanMs = WARM_RESCAN_MS;
         // A new rest: anything created or swapped in since is looked for again.
         markAllDirty();
-        for (const t of restWarmTasks) if (t.repeat) t.done = false;
+        for (const t of restWarmTasks) if (t.repeat && (t.chapter === null || t.chapter === hereId)) t.done = false;
       }
       const settleMs = firstRest ? WARM_START_MS : WARM_REST_MS;
       if (now - restSince < settleMs) { skip(firstRest ? 'starting' : 'settling'); later(settleMs - (now - restSince)); return; }
       if (profile.backoffMs > 0 && now - backoffFrom < profile.backoffMs) { skip('backing off'); later(profile.backoffMs - (now - backoffFrom)); return; }
-      const hereId = chapterAt(journey.progress).id;
       if (firstRest) { firstRest = false; homeId = hereId; }
       if (hereId !== homeId) moved = true;
       const starved = deadline.didTimeout || now - lastSliceAt >= P.starveMs;
@@ -2546,7 +2568,7 @@ export function boot(opts = {}) {
           let est = estimate(next.unit);
           if (ran === 0 && next.unit.kind === 'draw' && est > left() && msPerByte.draw > 0) {
             const cap = Math.max(WARM_LEARN_BYTES / 2, Math.floor(Math.max(0, left()) / msPerByte.draw));
-            const b = drawBatch(next.ch.group, Math.min(P.drawBytes, cap));
+            const b = drawBatch(next.ch.roots, Math.min(P.drawBytes, cap));
             if (b) { next.unit = { kind: 'draw', ...b }; est = estimate(next.unit); }
           }
           const isLarge = next.unit.kind === 'texture' && next.unit.bytes > WARM_LARGE_BYTES;
@@ -2620,7 +2642,7 @@ export function boot(opts = {}) {
     function waitAtRest(since, wait = WARM_RESCAN_MS) {
       setTimeout(() => {
         if (startupFailed) return;
-        if (busy()) { restSince = null; skip(restBlocker()); later(WARM_POLL_MS); }
+        if (busy() || hidden()) { restSince = null; skip(hidden() ? 'hidden' : restBlocker()); later(WARM_POLL_MS); }
         else if (performance.now() - since >= wait) idle(slice);
         else waitAtRest(since, wait);
       }, 250);

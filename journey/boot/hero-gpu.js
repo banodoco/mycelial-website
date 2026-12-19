@@ -26,12 +26,13 @@ export function compileForFrame(sceneApi, object, options = {}) {
   const method = typeof sceneApi.renderer.compileAsync === 'function' ? 'compileAsync' : 'compile';
   const r = sceneApi.renderer;
   const target = sceneApi.sceneTarget;
-  if (!target || typeof r.setRenderTarget !== 'function') {
-    return r[method](object, sceneApi.camera, sceneApi.scene, options);
-  }
+  const run = () => (Array.isArray(object)
+    ? Promise.all(object.map((item) => r[method](item, sceneApi.camera, sceneApi.scene, options)))
+    : r[method](object, sceneApi.camera, sceneApi.scene, options));
+  if (!target || typeof r.setRenderTarget !== 'function') return run();
   const previous = r.getRenderTarget();
   r.setRenderTarget(target);
-  try { return r[method](object, sceneApi.camera, sceneApi.scene, options); }
+  try { return run(); }
   finally { r.setRenderTarget(previous); }
 }
 

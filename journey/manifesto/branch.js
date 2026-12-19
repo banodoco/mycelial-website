@@ -37,7 +37,7 @@ const fieldPresenceAt = e => 1 - smoother((e - 0.05) / 0.45);
  * value is stepped by journey.js inside the journey animator; this module owns
  * no timer, renderer, or animation loop.
  */
-export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onReturn = null, onNavigate = null, scroll = null, field = null } = {}) {
+export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onReturn = null, onNavigate = null, scroll = null, field = null, anchorPose = null } = {}) {
   const root = document.createElement('section');
   root.className = 'j-manifesto';
   root.style.setProperty('--stagger', `${WORD_STAGGER_SECONDS}s`);
@@ -1029,9 +1029,13 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
    *  true once nothing is left. Safe to call repeatedly and to abandon:
    *  begin() finishes whatever is missing, exactly as without it. */
   let fitWarmKey = '';
-  function prewarm({ budgetMs = 8 } = {}) {
+  function prewarm({ budgetMs = 8, anchor = null, useAnchor = false } = {}) {
     if (active || reduceMotion.matches) return true;
-    const from = capture();
+    const resolvedAnchor = anchor || (useAnchor && typeof anchorPose === 'function' ? anchorPose() : null);
+    const from = resolvedAnchor
+      ? { ...capture(), position: resolvedAnchor.position.clone(), target: resolvedAnchor.target.clone(),
+          fov: resolvedAnchor.fov, roll: resolvedAnchor.roll || 0, fogNear: resolvedAnchor.fogNear, fogFar: resolvedAnchor.fogFar }
+      : capture();
     from.fieldCenter = mobileFieldCenter(field?.seats, from.target);
     // colony.js publishes itself under this registered symbol (AERIAL_COLONY)
     const colony = globalThis[Symbol.for('mycelial.manifesto.aerialColony')];
