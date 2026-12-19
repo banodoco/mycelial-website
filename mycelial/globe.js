@@ -110,6 +110,16 @@ THIS SOFTWARE.
     return [rx, ry, z1];
   }
 
+  const BASE_SPIN = 0.0033;
+  const EMERGE_SPIN_BOOST = 1.5; // 2.5x peak angular velocity at frame 0
+  const MORPH_SPIN_BOOST = 0.35; // gentle buoyancy on 1 <-> 2 transitions
+  const SPIN_DECAY_MS = 1400;
+  const MODE_DUR = 1220;
+  const PIN_TRAVEL_DUR = 920;
+  const PIN_STAGGER_MS = 52; // 6 * 52 + 920 = 1232ms total span
+  const STACK_RISE_DUR = 1420;
+  const STACK_RETRACT_DUR = 1280;
+
   let lens = 0,
     film = 0,
     longitude = -12,
@@ -129,8 +139,14 @@ THIS SOFTWARE.
     stackDur = 0,
     stackFrom = 0,
     stackTarget = 0;
+  let spinBoostStart = -1e9,
+    spinBoostAmp = 0;
+  let emergeValue = null,
+    emergeDirection = 0,
+    emergeTargetLens = 0,
+    leavingLens = 0,
+    lastStatAlpha = '';
   let nowFX = 0;
-
   const video = document.createElement('video');
   video.muted = video.playsInline = video.loop = true;
   video.setAttribute('aria-hidden', 'true');
@@ -448,6 +464,7 @@ THIS SOFTWARE.
 
   // Unified projection state (single source of truth shared across render, caches, stacks, pins, globeParticles).
   const proj = {
+    baseR: R_ECON,
     R: R_ECON,
     tilt: TILT_ECON * rad,
     lon: longitude * rad,
@@ -463,6 +480,8 @@ THIS SOFTWARE.
     st: Math.sin(TILT_ECON * rad),
     modeMix: 0,
     stackRise: 0,
+    worldScale: 1,
+    effectiveOrbit: 256,
   };
   let lastPose = null;
 
@@ -504,7 +523,7 @@ THIS SOFTWARE.
       s.globalCompositeOperation = 'source-over';
       sphereKey = '';
     }
-    const rKey = Math.round(proj.R * 2);
+    const rKey = Math.round(proj.baseR * 2);
     const mKey = Math.round(proj.modeMix * 40);
     const nextKey = W + 'x' + H + ':' + rKey + ':' + mKey;
     if (sphereKey !== nextKey) {
@@ -514,7 +533,7 @@ THIS SOFTWARE.
       const b = sphereLayer.getContext('2d');
       b.setTransform(W / LOG_W, 0, 0, H / LOG_H, 0, 0);
       b.clearRect(0, 0, LOG_W, LOG_H);
-      const R = proj.R,
+      const R = proj.baseR,
         m = proj.modeMix;
       // Blend sphere core from warm Economic bronze-obsidian to deeper Cultural obsidian + crisp golden Fresnel rim.
       const blendHex = (a, bHex, t) => {
@@ -772,6 +791,7 @@ THIS SOFTWARE.
       sn = proj.sn,
       ct = proj.ct,
       st = proj.st;
+    const retracting = stackTarget < stackFrom;
     for (let i = 0; i < STACK_COUNT; i++) {
       const o = i * HUB_STRIDE;
       const nx = STACK_DATA[o],
@@ -781,8 +801,11 @@ THIS SOFTWARE.
         tier = STACK_DATA[o + 4],
         phase = STACK_DATA[o + 5],
         waveBoost = STACK_DATA[o + 7];
-      // Per-hub staggered rise envelope.
-      const localRise = easeOutCubic((riseProgress - phase * 0.65) / (1 - phase * 0.65));
+      // West-to-east continental sweep blended with organic per-hub jitter.
+      const lonNorm = (Math.atan2(nx, nz) + Math.PI) / tau;
+      const sweepDelay = Math.min(0.54, lonNorm * 0.42 + phase * 0.36);
+      const rawLocal = (riseProgress - sweepDelay) / (1 - sweepDelay);
+      const localRise = retracting ? easeInOutCubic(rawLocal) : easeOutCubic(rawLocal);
       if (localRise <= 0.005) continue;
       let wv = 0;
       if (pulse) {
@@ -919,13 +942,15 @@ THIS SOFTWARE.
   }
 
   // Draw vertical surface stems (Economic) or subtle nadir light tethers (Cultural orbital halo).
-  function drawStemsAndTethers(c, stemAlpha, tetherAlpha, placedPins, orbitPositions) {
+  function drawStemsAndTethers(c, econAlpha, tetherAlpha, placedPins, orbitPositions, perPinMix) {
     const R = proj.R;
-    if (stemAlpha > 0.01) {
+    if (econAlpha > 0.01) {
       for (let i = 0; i < placedPins.length; i++) {
         const p = placedPins[i];
         if (!p || p.alpha <= 0.02 || p.stemStrength <= 0.02) continue;
-        const a = p.alpha * stemAlpha * p.stemStrength;
+        const pinStemShare = i < films.length && perPinMix ? 1 - perPinMix[i] : econAlpha;
+        const a = p.alpha * pinStemShare * p.stemStrength;
+        if (a <= 0.01) continue;
         const bx = CX + R * p.rx,
           by = CY - R * p.ry;
         const tx = p.tx ?? p.ex,
@@ -952,12 +977,14 @@ THIS SOFTWARE.
       for (let i = 0; i < films.length; i++) {
         const op = orbitPositions[i];
         if (!op) continue;
+        const pinTetherShare = perPinMix ? perPinMix[i] : tetherAlpha;
+        if (pinTetherShare <= 0.01) continue;
         rotVec(filmOrigins[i].v[0], filmOrigins[i].v[1], filmOrigins[i].v[2], oV);
         const ox = CX + R * oV[0],
           oy = CY - R * oV[1];
         const isRear = op.oz < 0;
         const oFront = oV[2] > 0;
-        const a = tetherAlpha * (hot === i ? 0.92 : isRear ? 0.22 : 0.48);
+        const a = pinTetherShare * (hot === i ? 0.92 : isRear ? 0.22 : 0.48);
         c.strokeStyle = hot === i ? '#ffeab8' : '#ecc17a';
         c.lineWidth = hot === i ? 1.35 : 0.92;
         c.setLineDash(hot === i ? [] : [2.5, 2.5]);
@@ -1160,6 +1187,22 @@ THIS SOFTWARE.
     peek.style.top = Math.max(top, Math.min(y, bottom - h)) - stage.top + 'px';
   }
 
+  const pinMix = new Float32Array(films.length);
+  const pinFrom = new Float32Array(films.length);
+  const pinTarget = new Float32Array(films.length);
+  let pinAnimStart = 0,
+    pinAnimActive = false,
+    pinGoingCult = true;
+
+  function setStatAlpha(a) {
+    const val = a >= 0.998 ? '' : a.toFixed(3);
+    if (val !== lastStatAlpha) {
+      lastStatAlpha = val;
+      if (val) world.style.setProperty('--world-stat-alpha', val);
+      else world.style.removeProperty('--world-stat-alpha');
+    }
+  }
+
   function updateTransitions(now) {
     if (modeDur > 0) {
       const u = clamp01((now - modeStart) / modeDur);
@@ -1175,6 +1218,20 @@ THIS SOFTWARE.
         }
       }
     }
+    if (pinAnimActive) {
+      const elapsed = now - pinAnimStart;
+      let anyMoving = false;
+      for (let i = 0; i < films.length; i++) {
+        const order = pinGoingCult ? i : films.length - 1 - i;
+        const u = clamp01((elapsed - order * PIN_STAGGER_MS) / PIN_TRAVEL_DUR);
+        pinMix[i] = lerp(pinFrom[i], pinTarget[i], easeInOutCubic(u));
+        if (u < 1) anyMoving = true;
+      }
+      if (!anyMoving) {
+        pinAnimActive = false;
+        for (let i = 0; i < films.length; i++) pinMix[i] = pinTarget[i];
+      }
+    }
     if (stackDur > 0) {
       const u = clamp01((now - stackStart) / stackDur);
       stackRise = lerp(stackFrom, stackTarget, u);
@@ -1183,6 +1240,7 @@ THIS SOFTWARE.
         stackDur = 0;
       }
     }
+    world.classList.toggle('is-morphing', modeDur > 0 || pinAnimActive);
   }
 
   function pickFrontFilmPin() {
@@ -1202,7 +1260,7 @@ THIS SOFTWARE.
     const rect = surface.getBoundingClientRect();
     if (!rect.width && lastPose) return;
     lastPose = {
-      R: proj.R,
+      R: proj.baseR || proj.R,
       tilt: proj.tilt,
       lon: proj.lon,
       cs: proj.cs,
@@ -1216,7 +1274,7 @@ THIS SOFTWARE.
       rectTop: rect.width > 1 ? rect.top : lastPose?.rectTop || 0,
       rectWidth: rect.width > 1 ? rect.width : lastPose?.rectWidth || 0,
       rectHeight: rect.height > 1 ? rect.height : lastPose?.rectHeight || 0,
-      lens,
+      lens: lens || leavingLens,
       modeMix: proj.modeMix,
       stackRise: proj.stackRise,
       orbitSpin: (longitude + 12) * rad * 0.85,
@@ -1239,9 +1297,27 @@ THIS SOFTWARE.
       surface.width = W;
       surface.height = H;
     }
-    if (modeDur > 0 || stackDur > 0) updateTransitions(nowFX);
+    if (modeDur > 0 || stackDur > 0 || pinAnimActive) updateTransitions(nowFX);
 
-    proj.R = lerp(R_ECON, R_CULT, modeMix);
+    const emergeActive = emergeValue !== null;
+    const e = emergeActive ? clamp01(emergeValue) : 1;
+    const starsAlpha = emergeActive ? hop((e - 0.08) / 0.62) : 1;
+    const haloAlpha = emergeActive ? hop((e - 0.2) / 0.64) : 1;
+    const coreAlpha = emergeActive ? hop((e - 0.14) / 0.56) : 1;
+    const rimAlpha = emergeActive ? hop((e - 0.22) / 0.58) : 1;
+    const gridAlpha = emergeActive ? hop((e - 0.28) / 0.56) : 1;
+    const dotsProgress = emergeActive ? hop((e - 0.18) / 0.72) : 1;
+    const arcEmerge = emergeActive ? hop((e - 0.42) / 0.5) : 1;
+    const orbitEmerge = emergeActive ? hop((e - 0.34) / 0.54) : 1;
+    const pinEmerge = emergeActive ? hop((e - 0.46) / 0.48) : 1;
+    const statAlpha = emergeActive ? hop((e - 0.56) / 0.38) : 1;
+    const worldScale = emergeActive ? lerp(0.94, 1.0, easeOutCubic(clamp01((e - 0.14) / 0.86))) : 1;
+    setStatAlpha(statAlpha);
+
+    const activeLens = lens || leavingLens;
+    const baseR = lerp(R_ECON, R_CULT, modeMix);
+    proj.baseR = baseR;
+    proj.R = baseR * worldScale;
     proj.tilt = lerp(TILT_ECON, TILT_CULT, modeMix) * rad;
     proj.lon = longitude * rad;
     proj.cs = Math.cos(proj.lon);
@@ -1254,6 +1330,7 @@ THIS SOFTWARE.
     proj.H = H;
     proj.modeMix = modeMix;
     proj.stackRise = stackRise;
+    proj.worldScale = worldScale;
 
     const R = proj.R;
     const c = ctx;
@@ -1262,31 +1339,39 @@ THIS SOFTWARE.
 
     ensureCaches(W, H);
     computeHaloFit();
+    const effectiveOrbit = haloFit.rOrbit * worldScale;
+    proj.effectiveOrbit = effectiveOrbit;
 
     // Wave source: use highlighted pin or active ambient pin (canonical origin in Cultural mode).
     const source = hot >= 0 ? hot : ambientIndex;
-    const waveSite = lens === 2 ? filmOrigins[Math.min(films.length - 1, Math.max(0, source))] : null;
-    const pulse = lens === 2 && modeMix > 0.25 ? pulseAt(waveSite) : null;
+    const waveSite = activeLens === 2 ? filmOrigins[Math.min(films.length - 1, Math.max(0, source))] : null;
+    const pulse = !emergeActive && activeLens === 2 && modeMix > 0.25 ? pulseAt(waveSite) : null;
     illuminate(pulse ? source : -1);
 
     // Prepare 3D population stacks (both far-side limb tips and near-side columns).
-    const stacksVisible = stackRise > 0.005 || modeMix > 0.005;
-    if (stacksVisible) buildStackLists(pulse, stackRise);
+    const effStackRise = emergeActive ? stackRise * easeOutCubic(clamp01((e - 0.28) / 0.66)) : stackRise;
+    const stacksVisible = effStackRise > 0.005 || (modeMix > 0.005 && !emergeActive);
+    if (stacksVisible) buildStackLists(pulse, effStackRise);
     else {
       stackFar.length = 0;
       stackNear.length = 0;
     }
 
     // LAYER 0: Static stars + soft outer halo behind sphere & limb tips.
-    c.drawImage(starLayer, 0, 0, LOG_W, LOG_H);
-    const haloR = R * lerp(1.34, 1.48, modeMix);
-    c.globalAlpha = lerp(0.92, 0.72, modeMix);
-    c.drawImage(haloSprite, CX - haloR, CY - haloR, haloR * 2, haloR * 2);
+    if (starsAlpha > 0.008) {
+      c.globalAlpha = starsAlpha;
+      c.drawImage(starLayer, 0, 0, LOG_W, LOG_H);
+    }
+    if (haloAlpha > 0.008) {
+      const haloR = R * lerp(1.34, 1.48, modeMix);
+      c.globalAlpha = lerp(0.92, 0.72, modeMix) * haloAlpha;
+      c.drawImage(haloSprite, CX - haloR, CY - haloR, haloR * 2, haloR * 2);
+    }
     c.globalAlpha = 1;
 
     // LAYER 1: Rear orbital guide ring + far-side population stack limb tips (t in [tClip, 1]).
-    if (modeMix > 0.02) drawOrbitRing(c, haloFit.rOrbit, false, modeMix);
-    const stackAlpha = clamp01(stackRise * 1.4);
+    if (modeMix > 0.02 && orbitEmerge > 0.01) drawOrbitRing(c, effectiveOrbit, false, modeMix * orbitEmerge);
+    const stackAlpha = clamp01(effStackRise * 1.4);
     if (stackFar.length && stackAlpha > 0.01) {
       for (let i = 0; i < stackFar.length; i++) {
         drawStack(c, stackFar[i], R, true, stackAlpha);
@@ -1295,73 +1380,113 @@ THIS SOFTWARE.
     }
 
     // LAYER 2: Obsidian sphere body + Fresnel rim, graticule, quantized land dots, wave wash.
-    c.drawImage(sphereLayer, 0, 0, LOG_W, LOG_H);
-
-    c.strokeStyle = modeMix > 0.5 ? '#d7ad7322' : '#d7ad732b';
-    c.lineWidth = 0.62;
-    for (const line of grid) {
-      c.beginPath();
-      let part = false;
-      for (const p of line) {
-        const [x, y, z] = point(p);
-        if (z < 0 && (x - CX) ** 2 + (y - CY) ** 2 < R * R) {
-          part = false;
-          continue;
-        }
-        if (part) c.lineTo(x, y);
-        else c.moveTo(x, y);
-        part = true;
+    if (coreAlpha > 0.008) {
+      c.globalAlpha = coreAlpha;
+      if (worldScale < 0.9995) {
+        c.drawImage(
+          sphereLayer,
+          CX * (1 - worldScale),
+          CY * (1 - worldScale),
+          LOG_W * worldScale,
+          LOG_H * worldScale,
+        );
+      } else {
+        c.drawImage(sphereLayer, 0, 0, LOG_W, LOG_H);
       }
-      c.stroke();
+      c.globalAlpha = 1;
+    }
+    // Subtle incandescent Fresnel rim arc as the globe condenses inside converging particles.
+    if (emergeActive && rimAlpha > 0.01 && rimAlpha < 0.995) {
+      const rimPulse = Math.sin(Math.PI * rimAlpha) * 0.42;
+      if (rimPulse > 0.01) {
+        c.strokeStyle = 'rgba(248, 206, 134, ' + rimPulse.toFixed(3) + ')';
+        c.lineWidth = 1.25;
+        c.beginPath();
+        c.arc(CX, CY, R, 0, tau);
+        c.stroke();
+      }
+    }
+
+    if (gridAlpha > 0.01) {
+      c.globalAlpha = gridAlpha;
+      c.strokeStyle = modeMix > 0.5 ? '#d7ad7322' : '#d7ad732b';
+      c.lineWidth = 0.62;
+      for (const line of grid) {
+        c.beginPath();
+        let part = false;
+        for (const p of line) {
+          const [x, y, z] = point(p);
+          if (z < 0 && (x - CX) ** 2 + (y - CY) ** 2 < R * R) {
+            part = false;
+            continue;
+          }
+          if (part) c.lineTo(x, y);
+          else c.moveTo(x, y);
+          part = true;
+        }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     }
 
     // Quantized land-dot alpha rendering (8 bins per color bucket, zero per-frame allocations).
-    const cs = proj.cs,
-      sn = proj.sn,
-      ct = proj.ct,
-      st = proj.st;
-    for (let g = 0; g < landColors.length; g++) {
-      const { col, arr, bins, counts } = landColors[g];
-      counts.fill(0);
-      for (let i = 0; i < arr.length; i += 5) {
-        const u = arr[i],
-          v = arr[i + 1],
-          d = arr[i + 2];
-        const z0 = u * sn + d * cs;
-        const depth = v * st + z0 * ct;
-        if (depth <= 0) continue;
-        let size = arr[i + 3] * Math.sqrt(Math.sqrt(depth));
-        let alpha = arr[i + 4] * (0.48 + 0.52 * depth);
-        if (pulse) {
-          const orig = pulse.origin;
-          const intensity = lightAt(pulse, u * orig[0] + v * orig[1] + d * orig[2]);
-          size *= 1 + 0.58 * intensity;
-          alpha += intensity * (1 - alpha);
+    if (dotsProgress > 0.008) {
+      const cs = proj.cs,
+        sn = proj.sn,
+        ct = proj.ct,
+        st = proj.st;
+      for (let g = 0; g < landColors.length; g++) {
+        const { col, arr, bins, counts } = landColors[g];
+        counts.fill(0);
+        for (let i = 0; i < arr.length; i += 5) {
+          const u = arr[i],
+            v = arr[i + 1],
+            d = arr[i + 2];
+          const z0 = u * sn + d * cs;
+          const depth = v * st + z0 * ct;
+          if (depth <= 0) continue;
+          let size = arr[i + 3] * Math.sqrt(Math.sqrt(depth));
+          let alpha = arr[i + 4] * (0.48 + 0.52 * depth);
+          if (emergeActive && dotsProgress < 0.998) {
+            // Core-to-limb organic crystallization threshold tied to facing depth.
+            const hash = (((i * 2654435761) >>> 24) & 255) / 255;
+            const threshold = (1 - depth) * 0.42 + hash * 0.34;
+            const reveal = hop((dotsProgress - threshold) / 0.24);
+            if (reveal <= 0.01) continue;
+            alpha *= reveal;
+            size *= 0.72 + 0.28 * reveal;
+          }
+          if (pulse) {
+            const orig = pulse.origin;
+            const intensity = lightAt(pulse, u * orig[0] + v * orig[1] + d * orig[2]);
+            size *= 1 + 0.58 * intensity;
+            alpha += intensity * (1 - alpha);
+          }
+          const bin = Math.max(0, Math.min(ALPHA_BINS - 1, (alpha * ALPHA_BINS) | 0));
+          const off = counts[bin];
+          const buf = bins[bin];
+          if (off + 3 <= buf.length) {
+            buf[off] = CX + R * (u * cs - d * sn) - size * 0.5;
+            buf[off + 1] = CY - R * (v * ct - z0 * st) - size * 0.5;
+            buf[off + 2] = size;
+            counts[bin] = off + 3;
+          }
         }
-        const bin = Math.max(0, Math.min(ALPHA_BINS - 1, (alpha * ALPHA_BINS) | 0));
-        const off = counts[bin];
-        const buf = bins[bin];
-        if (off + 3 <= buf.length) {
-          buf[off] = CX + R * (u * cs - d * sn) - size * 0.5;
-          buf[off + 1] = CY - R * (v * ct - z0 * st) - size * 0.5;
-          buf[off + 2] = size;
-          counts[bin] = off + 3;
+        c.fillStyle = col;
+        for (let b = 0; b < ALPHA_BINS; b++) {
+          const cnt = counts[b];
+          if (!cnt) continue;
+          const buf = bins[b];
+          c.globalAlpha = BIN_ALPHAS[b];
+          c.beginPath();
+          for (let k = 0; k < cnt; k += 3) {
+            c.rect(buf[k], buf[k + 1], buf[k + 2], buf[k + 2]);
+          }
+          c.fill();
         }
       }
-      c.fillStyle = col;
-      for (let b = 0; b < ALPHA_BINS; b++) {
-        const cnt = counts[b];
-        if (!cnt) continue;
-        const buf = bins[b];
-        c.globalAlpha = BIN_ALPHAS[b];
-        c.beginPath();
-        for (let k = 0; k < cnt; k += 3) {
-          c.rect(buf[k], buf[k + 1], buf[k + 2], buf[k + 2]);
-        }
-        c.fill();
-      }
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
 
     if (pulse) spread(c, pulse);
 
@@ -1369,7 +1494,7 @@ THIS SOFTWARE.
     placedEcon.length = 0;
     placedAlpha.fill(0);
     const orbitSpin = (longitude + 12) * rad * 0.85;
-    const rOrbit = haloFit.rOrbit;
+    const rOrbit = effectiveOrbit;
 
     for (let i = 0; i < films.length; i++) {
       const theta = (i / films.length) * tau + orbitSpin;
@@ -1419,7 +1544,7 @@ THIS SOFTWARE.
     }
 
     // Light collision avoidance among Economic surface pins only when near Economic mode.
-    if (econAlpha > 0.02) {
+    if (econAlpha > 0.02 || pinAnimActive) {
       for (let i = 0; i < placedEcon.length; i++) {
         const a = placedEcon[i];
         if (a.alpha <= 0) continue;
@@ -1444,9 +1569,9 @@ THIS SOFTWARE.
       }
     }
 
-    // Trade arcs (Economic mode, fading smoothly during 1 <-> 2).
-    if (econAlpha > 0.01) {
-      drawTradeArcs(c, econAlpha, placedAlpha);
+    // Trade arcs (Economic mode, fading smoothly during 1 <-> 2 and emerging after continents).
+    if (econAlpha > 0.01 && arcEmerge > 0.01) {
+      drawTradeArcs(c, econAlpha * arcEmerge, placedAlpha);
     }
 
     // LAYER 3: Near-side population stacks sorted back-to-front by z_mid.
@@ -1458,69 +1583,102 @@ THIS SOFTWARE.
     }
 
     // Front orbital guide ring + surface stems (Economic) & nadir light tethers (Cultural halo).
-    if (modeMix > 0.02) drawOrbitRing(c, rOrbit, true, modeMix);
-    drawStemsAndTethers(c, econAlpha, modeMix, placedEcon, orbitCache);
+    if (modeMix > 0.02 && orbitEmerge > 0.01) drawOrbitRing(c, rOrbit, true, modeMix * orbitEmerge);
+    if (pinEmerge > 0.01) {
+      drawStemsAndTethers(
+        c,
+        econAlpha * pinEmerge,
+        Math.max(modeMix, pinAnimActive ? 1 : 0) * pinEmerge,
+        placedEcon,
+        orbitCache,
+        pinMix,
+      );
+    }
     // Position single .world-pins container children (NO DOM reparenting!).
     // Rear orbital pins (z_orbit < 0) take zIndex 1 (< .earth zIndex 2), front take 10..20 (> .earth).
+    const pinScaleSettle = emergeActive ? lerp(0.84, 1.0, pinEmerge) : 1;
     for (let i = 0; i < pins.length; i++) {
       const ePin = placedEcon[i];
       if (i >= films.length) {
         // Extra collaborator pins retract into surface seed dots as modeMix -> 1.
-        const vis = ePin.alpha * econAlpha;
-        const sz = ePin.size * lerp(1, 0.25, modeMix);
+        const vis = ePin.alpha * econAlpha * pinEmerge;
+        const sz = ePin.size * lerp(1, 0.25, modeMix) * pinScaleSettle;
         const tx = ePin.tx ?? ePin.ex,
           ty = ePin.ty ?? ePin.ey;
         nodeInfo[i] = { x: tx, y: ty, city: ePin.site.city, site: ePin.site };
         position(i, tx, ty, sz, vis, 10 + Math.round(ePin.rz * 10), false, 0);
         continue;
       }
-      // Filmmaker pins smoothly detach from Economic stem (r: 1.07) -> Cultural inclined orbital halo.
+      // Filmmaker pins smoothly detach from Economic stem (r: 1.13) -> Cultural inclined orbital halo.
+      const pMix = pinMix[i];
       const op = orbitCache[i];
       const orbScale = 0.78 + 0.28 * ((op.oz + 1) * 0.5);
-      const orbSize = haloFit.cardSize * orbScale;
-      const isOrbRear = modeMix > 0.48 && op.oz < -0.02;
+      const orbSize = haloFit.cardSize * orbScale * worldScale;
+      const isOrbRear = pMix > 0.48 && op.oz < -0.02;
       const orbAlpha = isOrbRear ? lerp(0.32, 0.48, (op.oz + 1) * 0.5) : lerp(0.88, 1.0, Math.max(0, op.oz));
-      // Smooth radial arc lift while morphing between 1 <-> 2.
+      // Smooth radial arc lift outward from globe center while morphing between 1 <-> 2.
       const ex = ePin.tx ?? ePin.ex,
         ey = ePin.ty ?? ePin.ey;
-      const tx = lerp(ex, op.ox, modeMix);
-      const ty = lerp(ey, op.oy, modeMix);
-      const sz = lerp(ePin.size, orbSize, modeMix);
-      const vis = lerp(ePin.alpha, orbAlpha, modeMix);
-      const zIdx = isOrbRear ? 1 : 10 + Math.round(lerp(ePin.rz, op.oz, modeMix) * 10);
-      const city = modeMix >= 0.5 ? filmOrigins[i].city : ePin.site.city;
-      const siteObj = modeMix >= 0.5 ? filmOrigins[i] : ePin.site;
+      let tx = lerp(ex, op.ox, pMix);
+      let ty = lerp(ey, op.oy, pMix);
+      if (pMix > 0.005 && pMix < 0.995) {
+        const lift = Math.sin(Math.PI * pMix) * 26;
+        const dx = tx - CX,
+          dy = ty - CY;
+        const dist = Math.hypot(dx, dy) || 1;
+        tx += (dx / dist) * lift;
+        ty += (dy / dist) * lift;
+      }
+      const sz = lerp(ePin.size, orbSize, pMix) * pinScaleSettle;
+      const vis = lerp(ePin.alpha, orbAlpha, pMix) * pinEmerge;
+      const zIdx = isOrbRear ? 1 : 10 + Math.round(lerp(ePin.rz, op.oz, pMix) * 10);
+      const city = pMix >= 0.5 ? filmOrigins[i].city : ePin.site.city;
+      const siteObj = pMix >= 0.5 ? filmOrigins[i] : ePin.site;
       nodeInfo[i] = { x: tx, y: ty, city, site: siteObj };
-      position(i, tx, ty, sz, vis, zIdx, isOrbRear, modeMix);
+      position(i, tx, ty, sz, vis, zIdx, isOrbRear, pMix);
     }
 
-    freezePose();
+    if (emergeDirection !== -1) freezePose();
   }
 
   const active = () =>
-    lens &&
+    (lens || leavingLens) &&
     root.closest('.slide').matches('.on:not(.vc-dissolve)') &&
     !document.hidden &&
     !document.querySelector('#overview.on');
 
+  function currentSpinFactor() {
+    if (spinBoostAmp <= 0.001) return 1;
+    const age = Math.max(0, nowFX - spinBoostStart);
+    const boost = spinBoostAmp * Math.exp(-age / SPIN_DECAY_MS);
+    if (boost <= 0.004) {
+      spinBoostAmp = 0;
+      return 1;
+    }
+    return 1 + boost;
+  }
+
   function tick(t) {
     if (!running) return;
     raf = requestAnimationFrame(tick);
-    if (last && t - last < 31) return;
-    const dt = last ? Math.min(t - last, 70) : 0;
+    const highRate =
+      emergeValue !== null || modeDur > 0 || stackDur > 0 || pinAnimActive || spinBoostAmp > 0.01;
+    if (last && t - last < (highRate ? 14 : 28)) return;
+    const dt = last ? Math.min(t - last, 70) : 16.67;
     last = t;
-    if (hot >= 0) {
-      const transitioning = modeDur > 0 || stackDur > 0;
+    if (hot >= 0 && emergeValue === null) {
+      const transitioning = modeDur > 0 || stackDur > 0 || pinAnimActive;
       if (transitioning || (lens === 2 && (!wave || nowFX - wave.at < 4100))) {
         nowFX += dt;
         render();
       }
       return;
     }
-    longitude += dt * 0.0033;
+    const spinFactor = currentSpinFactor();
+    longitude += dt * BASE_SPIN * spinFactor;
     nowFX += dt;
     render();
-    if (lens === 2 && modeMix > 0.7) {
+    if (emergeValue === null && lens === 2 && modeMix > 0.7) {
       ambientTime += dt;
       if (ambientTime >= 4300 || pins[ambientIndex]?.disabled || pins[ambientIndex]?.classList.contains('is-rear')) {
         for (let j = 0; j < films.length; j++) {
@@ -1534,11 +1692,13 @@ THIS SOFTWARE.
   }
 
   function sync() {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    last = 0;
-    running = !!active() && !world.inert && motionOK();
+    const wasRunning = running;
+    const shouldRun = !!active() && motionOK();
     if (!active()) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+      running = false;
       if (lens && root.closest('.slide').matches('.on.vc-dissolve')) render();
       else freezePose();
       inspect(-1);
@@ -1550,36 +1710,86 @@ THIS SOFTWARE.
       return;
     }
     if (!motionOK()) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+      running = false;
       modeMix = lens === 2 ? 1 : 0;
       modeDur = 0;
       stackRise = lens === 2 ? 1 : 0;
       stackDur = 0;
+      pinAnimActive = false;
+      for (let i = 0; i < films.length; i++) pinMix[i] = modeMix;
+      spinBoostAmp = 0;
+      emergeValue = null;
+      emergeDirection = 0;
+      emergeTargetLens = 0;
+      leavingLens = 0;
+      world.classList.remove('is-morphing');
+      setStatAlpha(1);
       if (lens === 2) {
         for (let i = films.length; i < pins.length; i++) {
           pins[i].hidden = true;
           pins[i].disabled = true;
         }
       }
+    } else {
+      running = shouldRun;
     }
     render();
-    if (!running || lens !== 2) pause();
+    if (!running || lens !== 2 || emergeValue !== null) pause();
     else if (hot < 0) play(ambientIndex, pins[ambientIndex].firstChild);
-    if (running) raf = requestAnimationFrame(tick);
+    if (running && (!wasRunning || !raf)) raf = requestAnimationFrame(tick);
   }
 
-  function show(n, index) {
+  function setEmerge(value) {
+    if (value === null || value === undefined) {
+      emergeValue = null;
+      return;
+    }
+    emergeValue = clamp01(value);
+    if (!running && active()) render();
+  }
+
+  function endEmerge() {
+    if (emergeValue === null && !leavingLens && !emergeDirection) return;
+    emergeValue = null;
+    emergeDirection = 0;
+    emergeTargetLens = 0;
+    leavingLens = 0;
+    setStatAlpha(1);
+    sync();
+  }
+
+  function show(n, index, opts) {
     inspect(-1);
     pause();
     wave = null;
-    const prevLens = lens;
+    const prevLens = lens || leavingLens;
     const fromGallery = !prevLens;
+    const emerging = !!opts?.emerging && !!n && motionOK();
+    const leaving = !!opts?.leaving && !n && !!prevLens && motionOK();
     lens = n;
-    // Keep last pose & frame for outgoing dissolve until world is hidden.
+    // Keep last pose & live dissolve while flying back to Creative.
     if (!lens) {
       freezePose();
+      if (leaving) {
+        leavingLens = prevLens;
+        emergeTargetLens = prevLens;
+        emergeDirection = -1;
+        emergeValue = 1;
+      } else {
+        leavingLens = 0;
+        emergeTargetLens = 0;
+        emergeDirection = 0;
+        emergeValue = null;
+        world.classList.remove('is-morphing');
+        setStatAlpha(1);
+      }
       sync();
       return;
     }
+    leavingLens = 0;
     film = ambientIndex = Number.isInteger(index) ? index % films.length : 0;
     ambientTime = 0;
     world.dataset.mode = n;
@@ -1594,23 +1804,53 @@ THIS SOFTWARE.
         : 'Films in an orbital halo around a globe of viewing hubs. Locations are examples.',
     );
     const targetMix = n === 2 ? 1 : 0;
-    const canAnim = !fromGallery && motionOK();
+    const canAnim = !fromGallery && !emerging && motionOK();
+    if (emerging) {
+      emergeValue = 0;
+      emergeDirection = 1;
+      emergeTargetLens = n;
+      spinBoostStart = nowFX;
+      spinBoostAmp = EMERGE_SPIN_BOOST;
+    } else {
+      emergeValue = null;
+      emergeDirection = 0;
+      emergeTargetLens = 0;
+      setStatAlpha(1);
+    }
     if (canAnim) {
       modeFrom = modeMix;
       modeTarget = targetMix;
       modeStart = nowFX;
-      modeDur = 720;
+      modeDur = MODE_DUR;
+      pinAnimActive = true;
+      pinAnimStart = nowFX;
+      pinGoingCult = n === 2;
+      for (let i = 0; i < films.length; i++) {
+        pinFrom[i] = pinMix[i];
+        pinTarget[i] = targetMix;
+      }
       stackFrom = stackRise;
       stackTarget = n === 2 ? 1 : 0;
       stackStart = nowFX;
-      stackDur = n === 2 ? 880 : 520;
+      stackDur = n === 2 ? STACK_RISE_DUR : STACK_RETRACT_DUR;
+      // Preserve higher remaining emergence momentum if user switches mid-glide.
+      const curBoost =
+        spinBoostAmp > 0 ? spinBoostAmp * Math.exp(-Math.max(0, nowFX - spinBoostStart) / SPIN_DECAY_MS) : 0;
+      if (MORPH_SPIN_BOOST > curBoost) {
+        spinBoostStart = nowFX;
+        spinBoostAmp = MORPH_SPIN_BOOST;
+      }
       // Keep extra pins visible during both 1->2 retraction and 2->1 emergence.
       for (let i = films.length; i < pins.length; i++) pins[i].hidden = false;
+      world.classList.add('is-morphing');
     } else {
       modeMix = targetMix;
       modeDur = 0;
+      pinAnimActive = false;
+      for (let i = 0; i < films.length; i++) pinMix[i] = targetMix;
       stackRise = n === 2 ? 1 : 0;
       stackDur = 0;
+      world.classList.remove('is-morphing');
       pins.forEach((b, i) => {
         b.hidden = n === 2 && i >= films.length;
         if (b.hidden) b.disabled = true;
@@ -1761,6 +2001,144 @@ THIS SOFTWARE.
     });
   }
 
+  // Build model-space target bundle mirroring root.globeParticles() so entering flights
+  // track live rotating coordinates with zero handoff jump or per-frame allocations.
+  function emergenceTargets(targetLens) {
+    const items = [];
+    const landStride = Math.max(4, Math.floor(dots.length / 860));
+    for (let i = 0; i < dots.length; i += landStride) {
+      const [x, y, z, lum] = dots[i];
+      items.push({ kind: 0, x, y, z, size: 1.2 + lum * 1.5 });
+    }
+    for (let i = 0; i < 140; i++) {
+      const a = (tau * i) / 140;
+      items.push({ kind: 1, x: Math.cos(a), y: Math.sin(a), z: 0, size: 1.45 });
+    }
+    if (targetLens === 2) {
+      for (let i = 0; i < STACK_COUNT; i++) {
+        const o = i * HUB_STRIDE;
+        const h = Math.min(MAX_STACK_H, STACK_DATA[o + 3]);
+        if (h <= 0.02) continue;
+        items.push({
+          kind: 2,
+          x: STACK_DATA[o],
+          y: STACK_DATA[o + 1],
+          z: STACK_DATA[o + 2],
+          h,
+          size: 2.0 + STACK_DATA[o + 4] * 1.4,
+        });
+      }
+      for (let i = 0; i < films.length; i++) {
+        for (let gy = -1; gy <= 1; gy++) {
+          for (let gx = -1; gx <= 1; gx++) {
+            items.push({ kind: 3, i, gx, gy, size: 2.2 });
+          }
+        }
+      }
+    }
+    const n = items.length;
+    return {
+      targetLens,
+      items,
+      tx: new Float32Array(n),
+      ty: new Float32Array(n),
+      tDepth: new Float32Array(n),
+      tSize: new Float32Array(n),
+      tVis: new Float32Array(n),
+      pinX: new Float32Array(films.length),
+      pinY: new Float32Array(films.length),
+      pinVis: new Uint8Array(films.length),
+    };
+  }
+
+  function projectTargets(bundle) {
+    if (!bundle) return false;
+    const rect = surface.getBoundingClientRect();
+    if (!rect.width) return false;
+    const scale = rect.width / LOG_W;
+    const R = proj.R;
+    const cs = proj.cs,
+      sn = proj.sn,
+      ct = proj.ct,
+      st = proj.st;
+    const worldScale = proj.worldScale;
+    const rOrbit = proj.effectiveOrbit || haloFit.rOrbit * worldScale;
+    const cardHalf = haloFit.cardSize * 0.34 * worldScale;
+    const spin = (longitude + 12) * rad * 0.85;
+    const effRise =
+      emergeValue !== null ? stackRise * easeOutCubic(clamp01((clamp01(emergeValue) - 0.28) / 0.66)) : stackRise;
+    const { items, tx, ty, tDepth, tSize, tVis, pinX, pinY, pinVis, targetLens } = bundle;
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k];
+      let ox = 0,
+        oy = 0,
+        depth = 0,
+        vis = 0;
+      if (it.kind === 0) {
+        const z0 = it.x * sn + it.z * cs;
+        const d = it.y * st + z0 * ct;
+        if (d > 0) {
+          ox = R * (it.x * cs - it.z * sn);
+          oy = R * (z0 * st - it.y * ct);
+          depth = d;
+          vis = hop(d * 5);
+        }
+      } else if (it.kind === 1) {
+        ox = R * it.x;
+        oy = R * it.y;
+        depth = 0;
+        vis = 1;
+      } else if (it.kind === 2) {
+        const h = it.h * effRise;
+        const z0 = it.x * sn + it.z * cs;
+        const rx = it.x * cs - it.z * sn;
+        const ry = it.y * ct - z0 * st;
+        const rz = it.y * st + z0 * ct;
+        const tipRho2 = (1 + h) * (1 + h) * (rx * rx + ry * ry);
+        if (rz > 0 || tipRho2 > 1) {
+          ox = R * (1 + h) * rx;
+          oy = -R * (1 + h) * ry;
+          depth = (rz + 1) * 0.5;
+          vis = 1;
+        }
+      } else if (it.kind === 3) {
+        const [px, py, pz] = orbitPoint((it.i / films.length) * tau + spin, rOrbit);
+        const zn = pz / (rOrbit || 1);
+        if (zn >= -0.05) {
+          ox = px + it.gx * cardHalf;
+          oy = -py + it.gy * cardHalf;
+          depth = 0.55 + 0.45 * clamp01(zn);
+          vis = hop((zn + 0.05) / 0.2);
+        }
+      }
+      tx[k] = rect.left + (CX + ox) * scale;
+      ty[k] = rect.top + (CY + oy) * scale;
+      tDepth[k] = clamp01(depth);
+      tSize[k] = Math.max(1, it.size * scale);
+      tVis[k] = vis;
+    }
+    for (let i = 0; i < films.length; i++) {
+      if (targetLens === 2) {
+        const [px, py, pz] = orbitPoint((i / films.length) * tau + spin, rOrbit);
+        pinX[i] = rect.left + (CX + px) * scale;
+        pinY[i] = rect.top + (CY - py) * scale;
+        pinVis[i] = pz >= 0 ? 1 : 0;
+      } else {
+        const [a, b] = sites[i];
+        const z1 = a.v[0] * sn + a.v[2] * cs;
+        const z2 = b.v[0] * sn + b.v[2] * cs;
+        const d1 = a.v[1] * st + z1 * ct;
+        const d2 = b.v[1] * st + z2 * ct;
+        const v = d1 >= d2 ? a.v : b.v;
+        const z0 = v[0] * sn + v[2] * cs;
+        pinX[i] = rect.left + (CX + R * STEM_R * (v[0] * cs - v[2] * sn)) * scale;
+        pinY[i] = rect.top + (CY - R * STEM_R * (v[1] * ct - z0 * st)) * scale;
+        pinVis[i] = Math.max(d1, d2) > 0 ? 1 : 0;
+      }
+    }
+    return true;
+  }
+
   new ResizeObserver(() => {
     if (active()) {
       render();
@@ -1772,6 +2150,16 @@ THIS SOFTWARE.
     contains: (target) => world.contains(target),
     close: () => inspect(-1),
   });
-  return { show, sync, selected: () => film, pinAnchors, freezePose };
+  return {
+    show,
+    sync,
+    selected: () => film,
+    pinAnchors,
+    freezePose,
+    setEmerge,
+    endEmerge,
+    emergenceTargets,
+    projectTargets,
+  };
 
 };

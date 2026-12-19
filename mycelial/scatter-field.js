@@ -559,7 +559,7 @@
     collageSlide.classList.add('vc-dissolve'); // both slides hold still while they cross
     slide.classList.add('sf-arrive');
     const clear = () => { collageSlide.classList.remove('vc-dissolve'); slide.classList.remove('sf-arrive'); };
-    const cancel = ctx.transitionLater(clear, 900);
+    const cancel = ctx.transitionLater(clear, 1100);
     ctx.transitionDefer(() => { cancel(); clear(); });
     resize(); aim();
     const base = stage.getBoundingClientRect();

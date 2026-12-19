@@ -169,12 +169,14 @@
   }
   // Sample projected film planes, hero filmmaker anchors, and stratified globe points.
   // Read geometry once, then draw the curved 3D flight on a temporary canvas.
-  function fly(points, entering, targetLens) {
+  function fly(points, entering, targetLens, liveBundle) {
     const faces = root.faces().sort((a, b) => a.far - b.far);
     const bounds = vis.getBoundingClientRect();
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    if (!points?.length || !faces.length || !ctx || !bounds.width) return false;
+    const useLive = entering && !!liveBundle && liveBundle.items.length > 0 && globe?.projectTargets?.(liveBundle);
+    const targetCount = useLive ? liveBundle.items.length : points?.length || 0;
+    if (!targetCount || !faces.length || !ctx || !bounds.width) return false;
     canvas.className = 'vc-flight';
     canvas.setAttribute('aria-hidden', 'true');
     const dpr = Math.min(devicePixelRatio, 1.5);
@@ -185,13 +187,15 @@
     // More samples for the large foreground prints, fewer for the back row.
     const weight = faces.reduce((sum, f) => sum + 1 - 0.76 * f.far, 0);
     faces.forEach((f) => {
-      const side = Math.max(2, Math.round(Math.sqrt((points.length * (1 - 0.76 * f.far)) / weight)));
+      const side = Math.max(2, Math.round(Math.sqrt((targetCount * (1 - 0.76 * f.far)) / weight)));
       for (let j = 0; j < side; j++)
         for (let i = 0; i < side; i++) {
           const [x, y] = f.at((i + 0.5) / side, (j + 0.5) / side);
           films.push({ x, y, light: (1 - 0.68 * f.far) * f.through(x, y) });
         }
     });
+    // Match nearby longitudes to keep a little of each print together.
+    films.sort((a, b) => a.x - b.x);
     // Hero identity-preserving anchor flights linking each collage film card to its globe/halo pin.
     const pinPts = globe?.pinAnchors?.(targetLens) || [];
     const heroes = [];
@@ -200,50 +204,79 @@
       const pin = pinPts[idx];
       if (idx < 0 || !pin) return;
       const [fx, fy] = f.at(0.5, 0.5);
-      const ax = (entering ? fx : pin.x) - bounds.left;
-      const ay = (entering ? fy : pin.y) - bounds.top;
-      const bx = (entering ? pin.x : fx) - bounds.left;
-      const by = (entering ? pin.y : fy) - bounds.top;
       heroes.push({
-        ax,
-        ay,
-        dx: bx - ax,
-        dy: by - ay,
+        idx,
+        ax: (entering ? fx : pin.x) - bounds.left,
+        ay: (entering ? fy : pin.y) - bounds.top,
+        bx: (entering ? pin.x : fx) - bounds.left,
+        by: (entering ? pin.y : fy) - bounds.top,
         bend: Math.sin(idx * 2.1 + 0.4) * 58,
         visible: pin.visible !== false,
       });
     });
-    // Match nearby longitudes to keep a little of each print together.
-    films.sort((a, b) => a.x - b.x);
-    points.sort((a, b) => a.x - b.x);
-    const particles = points.map((land, i) => {
-      const film = films[Math.floor((i * films.length) / points.length)];
-      const a = entering ? film : land,
-        b = entering ? land : film;
-      const bend = Math.sin(i * 7.31) * 42;
-      const zArc = 0.25 + 0.75 * (land.depth || 0.4);
-      return {
-        x: a.x - bounds.left,
-        y: a.y - bounds.top,
-        dx: b.x - a.x,
-        dy: b.y - a.y,
-        bend,
-        zArc,
-        delay: ((i * 37) % 101) / 670,
-        size: land.size,
-        light: film.light,
-      };
-    });
+    let particles;
+    if (useLive) {
+      const order = Array.from({ length: targetCount }, (_, k) => k);
+      order.sort((a, b) => liveBundle.tx[a] - liveBundle.tx[b]);
+      particles = order.map((targetIdx, i) => {
+        const film = films[Math.floor((i * films.length) / targetCount)];
+        const bend = Math.sin(i * 7.31) * 42;
+        const zArc = 0.25 + 0.75 * (liveBundle.tDepth[targetIdx] || 0.4);
+        return {
+          targetIdx,
+          x: film.x - bounds.left,
+          y: film.y - bounds.top,
+          bend,
+          zArc,
+          delay: ((i * 37) % 101) / 720,
+          size: liveBundle.tSize[targetIdx],
+          light: film.light,
+        };
+      });
+    } else {
+      points.sort((a, b) => a.x - b.x);
+      particles = points.map((land, i) => {
+        const film = films[Math.floor((i * films.length) / points.length)];
+        const a = entering ? film : land,
+          b = entering ? land : film;
+        const bend = Math.sin(i * 7.31) * 42;
+        const zArc = 0.25 + 0.75 * (land.depth || 0.4);
+        return {
+          targetIdx: -1,
+          x: a.x - bounds.left,
+          y: a.y - bounds.top,
+          dx: b.x - a.x,
+          dy: b.y - a.y,
+          bend,
+          zArc,
+          delay: ((i * 37) % 101) / 720,
+          size: land.size,
+          light: film.light,
+        };
+      });
+    }
     vis.append(canvas);
-    const duration = 1220;
-    const fade = (el, appear) =>
-      el.animate(
-        appear
-          ? [{ opacity: 0 }, { opacity: 0, offset: 0.56 }, { opacity: 1 }]
-          : [{ opacity: 1 }, { opacity: 0, offset: 0.34 }, { opacity: 0 }],
-        { duration, fill: 'both', easing: 'ease-in-out' },
-      );
-    const fades = [fade(world, entering), fade(root, !entering), fade(caption, !entering)];
+    const duration = entering ? 1780 : 1650;
+    // Overlap artwork dissolve and globe coalescence so there is never a dark void.
+    const worldFade = world.animate(
+      entering
+        ? [{ opacity: 0 }, { opacity: 1, offset: 0.22 }, { opacity: 1 }]
+        : [{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0, offset: 0.98 }, { opacity: 0 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const rootFade = root.animate(
+      entering
+        ? [{ opacity: 1 }, { opacity: 0.65, offset: 0.2 }, { opacity: 0, offset: 0.48 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 0, offset: 0.34 }, { opacity: 1, offset: 0.88 }, { opacity: 1 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const capFade = caption.animate(
+      entering
+        ? [{ opacity: 1 }, { opacity: 0, offset: 0.34 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 0, offset: 0.48 }, { opacity: 1, offset: 0.92 }, { opacity: 1 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const fades = [worldFade, rootFade, capFade];
     let frame;
     finishFlight = () => {
       finishFlight = null;
@@ -264,35 +297,59 @@
         cancelFlights();
         return;
       }
+      // Drive progressive globe coalescence/dissolution in lockstep with particle flight.
+      globe?.setEmerge?.(entering ? t : 1 - t);
+      if (useLive) globe.projectTargets(liveBundle);
       ctx.clearRect(0, 0, bounds.width, bounds.height);
-      const alpha = ease(t / 0.16) * ease((1 - t) / 0.28);
+      const alpha = entering
+        ? ease(t / 0.14) * ease((1 - t) / 0.22)
+        : ease(t / 0.12) * ease((1 - t) / 0.26);
       ctx.fillStyle = tint;
-      for (const p of particles) {
-        const u = ease((t - 0.04 - p.delay) / 0.62);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const u = ease((t - 0.04 - p.delay) / 0.68);
         const globeShare = entering ? u : 1 - u;
         const arc = 4 * u * (1 - u);
+        let dx, dy, targetSize, visMul = 1;
+        if (useLive) {
+          const ti = p.targetIdx;
+          dx = liveBundle.tx[ti] - bounds.left - p.x;
+          dy = liveBundle.ty[ti] - bounds.top - p.y;
+          targetSize = liveBundle.tSize[ti];
+          visMul = liveBundle.tVis[ti];
+          if (visMul <= 0.02) continue;
+        } else {
+          dx = p.dx;
+          dy = p.dy;
+          targetSize = p.size;
+        }
         // Curved 3D perspective lift: particles swell slightly at midpoint arc.
         const depthScale = 1 + 0.38 * p.zArc * arc;
-        const x = p.x + p.dx * u + p.bend * arc;
-        const y = p.y + p.dy * u - (28 + p.bend * 0.8) * arc;
-        const size = (3 + (p.size - 3) * globeShare) * depthScale;
-        ctx.globalAlpha = alpha * (p.light * (1 - globeShare) + 0.86 * globeShare);
+        const x = p.x + dx * u + p.bend * arc;
+        const y = p.y + dy * u - (28 + p.bend * 0.8) * arc;
+        const size = (3 + (targetSize - 3) * globeShare) * depthScale;
+        ctx.globalAlpha = alpha * visMul * (p.light * (1 - globeShare) + 0.86 * globeShare);
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
       }
-      // Luminous identity threads guiding the 7 filmmakers between ring and globe/halo.
+      // Luminous identity threads guiding the 7 filmmakers between ring and live rotating globe/halo.
       for (let i = 0; i < heroes.length; i++) {
         const h = heroes[i];
-        if (!h.visible) continue;
-        const u = ease((t - 0.06 - i * 0.024) / 0.64);
+        const hVis = useLive ? liveBundle.pinVis[h.idx] : h.visible;
+        if (!hVis) continue;
+        const u = ease((t - 0.06 - i * 0.026) / 0.68);
         if (u <= 0 || u >= 1) continue;
+        const bx = useLive ? liveBundle.pinX[h.idx] - bounds.left : h.bx;
+        const by = useLive ? liveBundle.pinY[h.idx] - bounds.top : h.by;
+        const dx = bx - h.ax;
+        const dy = by - h.ay;
         const arc = 4 * u * (1 - u);
-        const hx = h.ax + h.dx * u + h.bend * arc;
-        const hy = h.ay + h.dy * u - 38 * arc;
+        const hx = h.ax + dx * u + h.bend * arc;
+        const hy = h.ay + dy * u - 38 * arc;
         const ha = alpha * arc * 0.92;
         const trailU = Math.max(0, u - 0.12);
         const tArc = 4 * trailU * (1 - trailU);
-        const tx = h.ax + h.dx * trailU + h.bend * tArc;
-        const ty = h.ay + h.dy * trailU - 38 * tArc;
+        const tx = h.ax + dx * trailU + h.bend * tArc;
+        const ty = h.ay + dy * trailU - 38 * tArc;
         ctx.strokeStyle = '#ffe5b0';
         ctx.lineWidth = 1.6;
         ctx.globalAlpha = ha * 0.55;
@@ -312,6 +369,7 @@
     return true;
   }
   function endSwitch() {
+    globe.endEmerge?.();
     world.hidden = world.inert = !lens;
     vis.classList.remove('is-crossing');
     globe.sync();
@@ -346,8 +404,9 @@
     world.hidden = !n && !animate;
     world.inert = animate || !n;
     if (crossesGallery) root.setGlobe(!!n, selected);
-    globe.show(n, selected);
-    if (animate && !fly(departing || root.globeParticles(), !!n, n || old)) endSwitch();
+    globe.show(n, selected, animate ? (n ? { emerging: true } : { leaving: true }) : undefined);
+    const liveBundle = animate && n ? globe.emergenceTargets?.(n) : null;
+    if (animate && !fly(departing || root.globeParticles(), !!n, n || old, liveBundle)) endSwitch();
   }
   next.onclick = () => {
     close();
