@@ -1246,21 +1246,10 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
 }
 
-/* Only unavailable controls stay hidden. Animate the muted strokes during
-   the opening fade until the score's meter takes over. */
+/* Only unavailable controls stay hidden. */
 .sound-toggle:disabled { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
-  .sound-toggle:not([data-action]) svg path {
-    transform-origin: 50% 50%;
-    animation: opening-wave .64s ease-in-out infinite alternate;
-  }
-  .sound-toggle svg path:nth-child(even) { animation-delay: -.42s; }
-  .sound-toggle svg path:nth-child(3n) { animation-delay: -.8s; }
-  @keyframes opening-wave {
-    from { transform: scaleY(.38); }
-    to { transform: scaleY(.91); }
-  }
 }
 /* The ground shadow shares the hero light's continuous arrival and
    departure, including a reversed flight between Purpose and Intro. */
@@ -1395,6 +1384,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   pointer-events: none;
   filter: drop-shadow(0 1px 3px #090501) drop-shadow(0 0 6px #090501);
 }
+.sound-toggle:not(.playing) svg path { opacity: .42; }
+.sound-toggle:not(.playing) .mute-slash { opacity: .78; }
 .sound-toggle::before {
   content: 'Listen';
   position: absolute;
@@ -1414,6 +1405,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 @media (hover: hover) and (pointer: fine) {
   .sound-toggle svg { transition: scale .25s; }
   .sound-toggle:hover svg { scale: 1.08; }
+  .sound-toggle:not(.playing):hover svg path { opacity: .74; }
+  .sound-toggle:not(.playing):hover .mute-slash { opacity: .92; }
   .sound-toggle:hover::before { opacity: 1; pointer-events: auto; }
 }
 @media (prefers-reduced-motion: no-preference) {

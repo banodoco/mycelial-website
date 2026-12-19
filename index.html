@@ -131,18 +131,41 @@
       const query = new URLSearchParams(location.search);
       if (!Audio || query.has('capture') || query.has('introat')) return;
       let request;
+      function releaseSession() {
+        try {
+          if (request?.usingPlayback && navigator.audioSession?.type === 'playback') {
+            navigator.audioSession.type = 'auto';
+          }
+        } catch {}
+      }
       function toggle() {
         if (request?.enabled) {
-          request.context.close().catch(() => {});
+          releaseSession();
+          request.context?.close().catch(() => {});
           request = { enabled: false };
           button.removeAttribute('aria-busy');
         } else {
+          let usingPlayback = false;
+          try {
+            const session = navigator.audioSession;
+            if (session?.type === 'auto') {
+              session.type = 'playback';
+              usingPlayback = true;
+            }
+          } catch {}
           try {
             const context = new Audio();
-            request = { enabled: true, context };
+            request = { enabled: true, context, usingPlayback };
             context.resume().catch(() => {});
             button.setAttribute('aria-busy', 'true');
-          } catch { button.disabled = true; }
+          } catch {
+            if (usingPlayback) {
+              try {
+                if (navigator.audioSession?.type === 'playback') navigator.audioSession.type = 'auto';
+              } catch {}
+            }
+            button.disabled = true;
+          }
         }
       }
       button.addEventListener('click', toggle);
