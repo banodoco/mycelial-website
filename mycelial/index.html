@@ -437,13 +437,13 @@
   .dt-copy-overlay { visibility: visible !important; opacity: 1 !important; pointer-events: none !important; transition: none !important; }
   .dt-copy-overlay * { pointer-events: none !important; }
   .slide.dt-leaving:not(.dt-release) { opacity: 1; transition: none; }
-  .slide.dt-leaving > :not(.num):not(.split):not(.fw-stat), .slide.dt-leaving > .split > :not(:first-child) { opacity: 0; transition: opacity .45s ease; }
+  .slide.dt-leaving > :not(.num):not(.split), .slide.dt-leaving > .split > :not(:first-child) { opacity: 0; transition: opacity .45s ease; }
   /* A step back: the slide being left holds its picture on screen while it plays its hand-off in reverse (dt-rewind,
      granted by the navigation context, then swapped for dt-rewound to let the slide fade); its text, drawn in as usual, stays
      out of sight until the slide next comes on. The earlier slide's picture can wait, hidden, for that motion to come
      back into it (dt-await), then fade in (dt-return). */
   .slide.dt-rewind:not(.on) { opacity: 1; transition: none; }
-  .slide.dt-rewind > :not(.num):not(.split):not(.fw-stat), .slide.dt-rewind > .split > :not(:first-child) { opacity: 1; transition: none; }
+  .slide.dt-rewind > :not(.num):not(.split), .slide.dt-rewind > .split > :not(:first-child) { opacity: 1; transition: none; }
   .slide.dt-rewind:not(.dt-leaving) > .split > :first-child, .slide.dt-rewound:not(.on) > .split > :first-child { opacity: 0; }
   .slide.ac-host.dt-return { transform: none; transition: opacity .6s ease; }
   .slide.dt-return { z-index: 1; } /* its text over the picture coming back into it */
@@ -1122,18 +1122,18 @@
      stay opaque, unmasked and in place, and only their glyph colour spreads from the node. No mask is ever added to
      or removed from them, so nothing depends on the browser repainting a layer when a mask goes. */
   .fw-host .fw-spreading .num, .fw-host .fw-spreading .num .act, .fw-host .fw-spreading h1, .fw-host .fw-spreading h1 em,
-  .fw-host .fw-spreading .fw-sub, .fw-host .fw-stat.fw-spreading, .fw-host .fw-stat.fw-spreading b, .fw-host .fw-stat.fw-spreading a {
+  .fw-host .fw-spreading .fw-sub, .fw-host .fw-spreading .fw-stat, .fw-host .fw-spreading .fw-stat b, .fw-host .fw-spreading .fw-stat a {
     color: transparent; -webkit-text-fill-color: transparent;
     -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
     background-image: radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
       rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px));
   }
   .fw-host .fw-spreading .num { --fw-ink: 224 171 94; }
-  .fw-host .fw-spreading .num .act, .fw-host .fw-spreading .fw-sub, .fw-host .fw-stat.fw-spreading { --fw-ink: 184 169 143; }
+  .fw-host .fw-spreading .num .act, .fw-host .fw-spreading .fw-sub, .fw-host .fw-spreading .fw-stat { --fw-ink: 184 169 143; }
   .fw-host .fw-spreading h1 { --fw-ink: 239 230 214; }
   .fw-host .fw-spreading h1 em { --fw-ink: 224 175 102; } /* the --gild average, as for slide 3's emphasis */
-  .fw-host .fw-stat.fw-spreading a { --fw-ink: 240 198 126; }
-  .fw-host .fw-stat.fw-spreading b { --fw-ink: 236 197 126; }
+  .fw-host .fw-spreading .fw-stat a { --fw-ink: 240 198 126; }
+  .fw-host .fw-spreading .fw-stat b { --fw-ink: 236 197 126; }
   /* The wheel's words keep a compositing layer of their own for as long as their slide is shown. Everywhere else the
      copy is already transformed (the idle drift) or positioned above its picture; here it was plain in-flow content
      between the wheel's fixed layers below the deck and the cards' fixed layer above it, and iOS WebKit could leave
@@ -1142,7 +1142,6 @@
      layers or the other slides did not. The layer lasts the whole visit, so nothing is promoted or demoted mid-turn. */
   html[data-ver="f"] .fw-host:is(.on, [data-deck-present]):not(.fw-raise) > .split > :first-child,
   html[data-ver="f"] .fw-raise:is(.on, [data-deck-present]) > .split { position: relative; z-index: 1; will-change: opacity; }
-  html[data-ver="f"] .fw-host:is(.on, [data-deck-present]) > .fw-stat { z-index: 1; will-change: opacity; }
   html[data-ver="f"] .fw-raise { justify-content: center; padding-bottom: 4vh; }
   html[data-ver="f"] .fw-raise h1 { max-width: 13em; font-size: clamp(2.1rem, 3.7vw, 3.9rem); }
   .fw-sub { max-width: 30em; margin: 1.1rem auto 0; font-size: clamp(1.02rem, 1.3vw, 1.25rem); line-height: 1.5; color: var(--soft); text-wrap: balance; }
@@ -1305,9 +1304,9 @@
   /* Astrid: the editor still, the mink in her seat. */
   .fw-astrid-full { height: auto; aspect-ratio: 16 / 9.6; }
   .fw-astrid-full .fw-seat { opacity: 1; will-change: transform; } /* a picture on its own layer, scaled as the small card's canvas is */
-  /* Slide 9: the community stat introduces the picture. */
-  .fw-stat { position: absolute; top: max(26px, 3.5vh); left: 0; right: 0; margin: 0; text-align: center; font: italic 400 clamp(1rem, 1.25vw, 1.25rem)/1.3 "Cormorant Garamond", serif; color: var(--soft); letter-spacing: .02em; }
-  .fw-stat b { font-weight: 500; color: #ecc57e; }
+  /* Slide 9: the community stat sits directly beneath the headline in the bottom copy lockup. */
+  .fw-stat { margin: .85rem auto 0; max-width: 34em; text-align: center; font: 400 clamp(1.02rem, 1.25vw, 1.22rem)/1.4 "EB Garamond", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; color: var(--soft); letter-spacing: .01em; text-wrap: balance; }
+  .fw-stat b { font-weight: 500; color: #ecc57e; font-variant-numeric: lining-nums tabular-nums; }
   .fw-stat a { margin-left: .25em; color: #f0c67e; text-decoration: none; }
   .fw-stat a:hover, .fw-stat a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   /* Slide 11: three questions under the words (who, the money, the goal). Each opens a small card of its detail above
@@ -1416,7 +1415,7 @@
     .fw-card .fw-dc-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: .54em; }
     .fw-card .fw-dc-p { font-size: .74em; }
     .fw-card .fw-ac { font-size: .56em; gap: .35em; padding: .35em .45em; } .fw-card .fw-ac-l { display: none; } .fw-card .fw-ac-stats { padding: .1em 0 .4em; }
-    .fw-stat { top: 24px; font-size: 1rem; }
+    .fw-stat { margin-top: .6rem; font-size: .95rem; line-height: 1.35; }
     .fw-sub { margin-top: .7rem; font-size: .95rem; line-height: 1.4; max-width: 17em; }
     html[data-ver="f"] .fw-raise > .split { row-gap: .65rem; }
     html[data-ver="f"] .fw-raise > .split > :first-child > .num { margin-bottom: 1rem; }
@@ -1853,7 +1852,7 @@
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); }
     html[data-ver="f"] .fw-host { padding-bottom: 80px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); max-width: 30em; }
-    .fw-stat { margin-top: .5rem; font-size: .95rem; }
+    .fw-stat { margin-top: .45rem; font-size: .9rem; line-height: 1.3; }
     html[data-ver="f"] .fw-top { padding-top: 26px; padding-bottom: 0; } /* room for the node over the label */
     html[data-ver="f"] .fw-raise { padding-top: 12px; padding-bottom: 66px; }
     html[data-ver="f"] .fw-raise > .split { row-gap: .6rem; }
@@ -1876,8 +1875,8 @@
     .st-card em { margin-top: 5px; padding-top: 4px; font-size: 12.5px; }
   }
   @media (orientation: landscape) and (max-height: 350px) {
-    html[data-ver="f"] .fw-host:not(.fw-raise, .fw-top) { padding-bottom: 65px; }
-    .fw-stat { top: 8px; margin-top: 0; }
+    html[data-ver="f"] .fw-host:not(.fw-raise, .fw-top) { padding-bottom: 58px; }
+    .fw-stat { margin-top: .32rem; font-size: .84rem; line-height: 1.25; }
     .st-flag { font-size: 15px; padding: 4px 9px; }
     .as-host .as-pill { display: none; }
     .vc-host { padding-top: 26px; padding-bottom: 60px; }
@@ -1998,10 +1997,14 @@
             <canvas class="earth" role="img"></canvas><div class="world-pins"></div>
             <div class="world-tip" hidden><div class="world-clip"></div><div class="world-title"></div><div class="world-by"></div></div>
           </div>
-          <a class="world-forecast" href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">
+          <a class="world-forecast" data-mode="1" href="https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027" target="_blank" rel="noopener">
             <svg viewBox="0 0 58 24" aria-hidden="true"><rect y="3" width="28" height="6" rx="1" fill="#dca762"/><rect x=".5" y="15" width="53" height="6" rx="1" fill="none" stroke="#dca762" stroke-dasharray="3 2"/></svg>
             <span>The creator economy could reach <em>$480B by 2027.</em><small>Up from $250B in 2023 · Goldman Sachs Research ↗</small></span>
           </a>
+          <p class="world-cultural-stat" data-mode="2" hidden>
+            <svg viewBox="0 0 58 24" aria-hidden="true"><rect x="4" y="14" width="6" height="8" rx="1" fill="#dca762" opacity=".45"/><rect x="14" y="10" width="6" height="12" rx="1" fill="#dca762" opacity=".68"/><rect x="24" y="4" width="6" height="18" rx="1" fill="#f0c67e"/><rect x="34" y="8" width="6" height="14" rx="1" fill="#dca762" opacity=".82"/><rect x="44" y="12" width="6" height="10" rx="1" fill="#dca762" opacity=".55"/></svg>
+            <span>Work by artists in our community has been viewed <em>hundreds of billions of times.</em><small>Estimated aggregate reach across platforms · illustrative locations</small></span>
+          </p>
         </div>
         <div class="vc" data-collage>
           <button class="vc-tile" type="button" data-film="731a60e7e584d380918dd3c3503276d5" data-at="6" data-page="https://arcagidan.com/submissions/entry/590bc5e0-62b5-4649-9da0-676e0057df4f" data-preview="../assets/cards/arca/everyone-all-at-once-preview.mp4" data-square="50% 50%" data-title="Everyone All at Once" data-artist="VisualFrisson" aria-label="Play Everyone All at Once by VisualFrisson"><picture><source type="image/avif" srcset="../assets/cards/arca/everyone-all-at-once.avif"><img src="../assets/cards/arca/everyone-all-at-once.jpg" width="848" height="476" alt="" decoding="async"></picture><video muted playsinline preload="none"></video></button>
@@ -2018,7 +2021,7 @@
     <div id="lens-menu" role="menu" aria-label="Explore potential" hidden>
       <button role="menuitem" tabindex="-1">creative</button>
       <button role="menuitem" tabindex="-1" data-summary="In the creator economy, artists can hire each other across borders.">economic</button>
-      <button role="menuitem" tabindex="-1" data-summary="One film can spark a movement that anyone, anywhere can join.">cultural</button>
+      <button role="menuitem" tabindex="-1" data-summary="A film made in one place can find an audience anywhere.">cultural</button>
     </div>
   </section>
 
@@ -2043,24 +2046,26 @@
         <defs>
          <path id="track" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1"/>
          <radialGradient id="warm"><stop stop-color="#f8c179" stop-opacity=".33"/><stop offset="1" stop-color="#ef994d" stop-opacity="0"/></radialGradient>
+         <mask id="wf-sweep-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="600">
+          <circle id="wf-sweep-arc" cx="300" cy="300" r="164" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="butt" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-135 300 300)"/>
+         </mask>
         </defs>
-        <g fill="none">
+        <g id="ring-shell" fill="none">
          <path id="remaining" d="M416 416A164 164 0 0 1 184 184" stroke-dasharray="2 6" stroke="#88735a" stroke-width="1.2" opacity=".62"/>
          <use href="#track" stroke="#e9b46b" stroke-opacity=".09" stroke-width="6" style="filter:blur(3px)"/>
          <use href="#track" stroke="#94714a" stroke-width="1.3"/>
          <path id="progress" d="M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551" pathLength="1" stroke="#eabe80" stroke-linecap="round" stroke-width="2.1" stroke-dasharray="1"/>
-         <path d="M175 175l-21-21m271 21l21-21m-21 271l21 21m-271-21l-21 21" stroke="#967451" stroke-width="1.1"/>
         </g>
         <g id="traveler"><circle r="13" fill="url(#warm)"/><circle r="3" fill="#ffdb9d"/></g>
         <g id="nodes">
-         <g transform="translate(184 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
-         <g transform="translate(416 184)"><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
+         <g transform="translate(184 184)"><path class="tick" pathLength="1" d="M-9 -9l-21 -21"/><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
+         <g transform="translate(416 184)"><path class="tick" pathLength="1" d="M9 -9l21 -21"/><circle class="aura" r="25"/><circle class="point" r="5.4"/></g>
          <g transform="translate(416 416)">
-           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
+           <path class="tick" pathLength="1" d="M9 9l21 21"/><circle class="aura" r="27"/><circle class="point" r="5.4"/>
            <g class="result-mark"><circle r="10"/><path d="M-3.5 -3.5L3.5 3.5M-3.5 3.5L3.5 -3.5"/></g>
          </g>
          <g transform="translate(184 416)">
-           <circle class="aura" r="27"/><circle class="point" r="5.4"/>
+           <path class="tick" pathLength="1" d="M-9 9l-21 21"/><circle class="aura" r="27"/><circle class="point" r="5.4"/>
            <g class="result-mark"><circle r="10"/><path d="M-5 0L-1 4L5 -4"/></g>
          </g>
         </g>
@@ -2339,11 +2344,11 @@
 
     <section class="slide fw-host" data-v="f">
     <div class="fw-alt" role="img" aria-label="Five community role-orbs sit directly on one ring around Astrid, each activated as a travelling light passes. A second complete oval represents the open-source ecosystem; a much wider complete outer oval represents the wider creative world."></div>
-    <p class="fw-stat"><b aria-label="23,932"><span aria-hidden="true">23,932</span></b> people · Banodoco Discord · <a href="https://discord.gg/NnFxGvx94b" target="_blank" rel="noopener">Join →</a></p>
     <div class="num">09<span class="act">The community</span></div>
     <div class="split">
       <div>
         <h1>Astrid launches from a community we’ve spent years cultivating&nbsp;— and is designed to carry <em>its creative momentum far beyond it.</em></h1>
+        <p class="fw-stat"><b aria-label="23,932"><span aria-hidden="true">23,932</span></b> people · Banodoco Discord · <a href="https://discord.gg/NnFxGvx94b" target="_blank" rel="noopener">Join →</a></p>
         <div class="body">Artists, model trainers, workflow builders and toolmakers already collaborate inside Banodoco. Astrid builds from that network, making their creations and shared tools accessible to the wider open-source AI ecosystem — and ultimately to the broader AI and creative worlds.</div>
       </div>
       <svg class="wheel" viewBox="0 0 400 420" role="img" aria-label="Flywheel: artists inspire, model trainers create, infrastructure and workflow builders build, toolmakers make tools, back to artists, with Astrid at the centre">
@@ -2920,11 +2925,25 @@
         deckMs: turn ? window.deckNow() - turn.started : null,
         watchdogMs: turn?.watchdogDeadline ? Math.max(0, turn.watchdogDeadline - Date.now()) : null } : null };
   } });
+  // Input cadence is independent of the paced, pausable animation clock.
+  let lastSelectionAt = -Infinity, hurryUntil = 0;
+  const clearHurry = () => {
+    if (!burstTimer) return;
+    clearTimeout(burstTimer);
+    burstTimer = hurryUntil = 0;
+    showMotion();
+  };
+  const hurryArmed = (now) => {
+    // A delayed timer must not extend a burst, even across a direct jump.
+    if (burstTimer && now >= hurryUntil) clearHurry();
+    return Boolean(burstTimer);
+  };
   const startTurn = (n, _historyMode = 'push', stepPace = 0, superseded = false) => {
     if (!booted) return;
     const stepped = stepPace > 0;
     const to = Math.max(0, Math.min(slides.length - 1, n));
     if (initialized && to === i) return;
+    lastSelectionAt = performance.now();
     // A slide never comes on behind the overview: its scene would start paused and miss its entry.
     if (ov.classList.contains('on')) toggleOv(false);
     const from = initialized ? i : null;
@@ -3086,12 +3105,19 @@
     turn.watchdog = watchTurn(context, from === null ? 18000 : 12000);
     dispatchScenes(context);
   };
-  const go = (n, historyMode = 'push') => startTurn(n, historyMode, 0, !!turn || !!burstTimer);
+  const go = (n, historyMode = 'push') => startTurn(n, historyMode, 0, hurryArmed(performance.now()) || !!turn);
   const step = (dir, mode = 'push') => {
     const target = i + dir;
     if (!booted || target < 0 || target >= slides.length) return;
     if (motionOff) { go(target, mode); return; }
-    if (!turn && !burstTimer) { startTurn(target, mode, dir < 0 ? BACK_PACE : 1); return; }
+    const now = performance.now(), elapsed = now - lastSelectionAt;
+    const rapid = (hurryArmed(now) || Boolean(turn)) && elapsed < BURST_MS;
+    if (!rapid) {
+      // An unfinished scene or copy tail is not a request to skip animation.
+      clearHurry();
+      startTurn(target, mode, dir < 0 ? BACK_PACE : 1, false);
+      return;
+    }
 
     // i always names the latest destination. Revoke the old visit now and
     // enter the next slide at rest, without replaying intermediate requests.
@@ -3099,7 +3125,8 @@
     const scene = turn && scenes.get(turn.context.from);
     const morph = scene?.supersede && scene === scenes.get(i) && scene === scenes.get(target);
     clearTimeout(burstTimer);
-    burstTimer = setTimeout(() => { burstTimer = 0; showMotion(); }, BURST_MS);
+    hurryUntil = now + BURST_MS;
+    burstTimer = setTimeout(clearHurry, BURST_MS);
     showMotion();
     startTurn(target, mode, morph ? MORPH_PACE : 0, true);
   };
@@ -3502,7 +3529,7 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
   button('repaint', () => {
     // Test paint invalidation without changing font or ink. Recovery is not a root-cause proof.
     record('repaint');
-    const slide = document.querySelector('.slide.on'), els = [copyColumn(slide), slide?.querySelector('.fw-stat')].filter(Boolean);
+    const slide = document.querySelector('.slide.on'), els = [copyColumn(slide)].filter(Boolean);
     els.forEach((el) => { el.dataset.dbgDisplay = el.style.display; el.style.display = 'none'; });
     void document.body.offsetHeight;
     requestAnimationFrame(() => els.forEach((el) => { el.style.display = el.dataset.dbgDisplay; delete el.dataset.dbgDisplay; }));
@@ -3642,7 +3669,7 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
       controller: c, slide: slide ? { classes: [...slide.classList].filter(x => x === 'on' || x.startsWith('dt-') || x.endsWith('-host')),
         settled: slide.hasAttribute('data-settled'), present: slide.hasAttribute('data-deck-present') } : null,
       copy: { liveCloneCount: window.deckCopy?.liveCloneCount ?? 0, column: copyState(copyColumn(slide)),
-        stat: copyState(slide?.querySelector(':scope > .fw-stat')), h1: copyState(slide?.querySelector('h1')),
+        stat: copyState(slide?.querySelector('.fw-stat')), h1: copyState(slide?.querySelector('h1')),
         clone: copyState(slide?.querySelector('.dt-copy-overlay')),
         ancestors: copyAncestors(slide?.querySelector('h1')) },
       art: artState(slide), chart: chartState(slide),

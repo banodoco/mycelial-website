@@ -32,7 +32,7 @@ function fixture(debug=false){
     const s=new Element(n===1?'slide vc-host':'slide fw-host'+(n===11?' fw-raise':''));
     const root=new Element(n===1?'vc-copy':n===11?'split':'',s),heading=new Element('heading',root);
     s.roots=[root];s.heading=heading;s.controls=n===11?new Element('fw-asks',root):null;
-    if(n===9)s.roots.push(new Element('fw-stat',s));return s;
+    if(n===9)s.stat=new Element('fw-stat',root);return s;
   });
   let id=0,generation=0;const timers=new Map(),overlays=new Map(),masks=new WeakMap(),recoveries=[];
   const context={console,slides,overlays,masks,SOFT:150,put:{x:NaN},textOf:s=>s.roots,
@@ -91,6 +91,16 @@ for(const [i,n] of [9,10,11,1].entries()){
     assert.ok(s.roots.every(inkless));assert.equal(f.overlays.size,0);
   });
 }
+test('slide 9 owns one copy root and keeps its stat covered inside it',()=>{
+  const f=fixture(),s=f.slides[0],root=s.roots[0],stat=s.stat;
+  assert.equal(s.roots.length,1);assert.equal(root.querySelector('.fw-stat'),stat);
+  assert.ok(root.children.includes(stat));assert.ok(!s.roots.includes(stat));
+  const ctx=f.navigate(0),state=f.copy.hide(s,ctx,origin);
+  assert.equal(f.copy.paint(root,origin,180,null,state),true);
+  assert.ok(root.classList.contains('fw-spreading'));assert.equal(ink(root),'180.0px');
+  assert.equal(stat.classList.contains('dt-copy-hidden'),false);
+  assert.equal(f.copy.show(s,ctx,state),true);assert.ok(clean(root));
+});
 test('opening copy preserves live heading and control nodes through layout and recovery',()=>{
   const f=fixture(),ctx=f.navigate(3),s=f.slides[3],root=s.roots[0],heading=s.heading;
   const button=new Element('lens-next',root);
@@ -214,7 +224,7 @@ test('copy starts with the handoff and keeps its authored reveal lengths',()=>{
     assert.equal(revealStart(back,320,false),index>=8?0:320);
     assert.equal(unwindFor(back),length*1.6);
   }
-  for(const [from,extra] of [1500,0,1000,500,500,0,1300,0,0,0].entries()){
+  for(const [from,extra] of [0,0,1000,500,500,0,1300,0,0,0].entries()){
     const forward={dir:1,from,to:from+1};
     assert.ok(revealStart(forward,320,from===9)<=GATHER);
     assert.equal(copyExtra(forward),extra);
@@ -226,7 +236,7 @@ test('copy starts with the handoff and keeps its authored reveal lengths',()=>{
 });
 test('renderer, coordinates and final grouping remain the restored version',()=>{
   const hash=s=>createHash('sha256').update(s).digest('hex');
-  assert.equal(hash(section('  const textOf =','  const place = (p)')),'09188a673d65a59b6fb7c657a56f9ce2a61619b5be9a18746a749649811dcba0');
+  assert.equal(hash(section('  const textOf =','  const place = (p)')),'a0e8a5f01c686c15fb0eeceea0c176c8f910d774768a4c5750f94b81b1e83222');
   assert.match(source,/const GATHER = 400;/);assert.match(source,/const SOFT = 150;/);
   assert.match(source,/const x = at\.x - b\.left, y = at\.y - b\.top;/);
 });

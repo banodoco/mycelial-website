@@ -36,14 +36,80 @@ THIS SOFTWARE.
     video: t.dataset.preview,
   }));
   const motionOK = () => !window.deckStill();
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
   const hop = (t) => {
-    const x = Math.max(0, Math.min(1, t));
+    const x = clamp01(t);
     return x * x * (3 - 2 * x);
   };
+  const easeInOutCubic = (t) => {
+    const x = clamp01(t);
+    return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+  };
+  const easeOutCubic = (t) => 1 - (1 - clamp01(t)) ** 3;
+  const lerp = (a, b, t) => a + (b - a) * t;
+
   const surface = $('.earth'),
     peek = $('.world-tip'),
+    pinsLayer = $('.world-pins'),
     ctx = surface.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
+
+  const LOG_W = 660,
+    LOG_H = 520,
+    CX = 330,
+    CY = 260;
+  const R_ECON = 202,
+    R_CULT = 178,
+    TILT_ECON = 12,
+    TILT_CULT = 18;
+  const STEM_R = 1.13;
+  const MAX_STACK_H = 0.36;
+
+  const rad = Math.PI / 180,
+    tau = 2 * Math.PI;
+  // Normalized directional key light in rotated camera space (x right, y up, z toward viewer).
+  const L_LEN = Math.hypot(-0.45, 0.55, 0.7);
+  const LIGHT_X = -0.45 / L_LEN,
+    LIGHT_Y = 0.55 / L_LEN,
+    LIGHT_Z = 0.7 / L_LEN;
+
+  // Precomputed 12-step amber-obsidian to incandescent gold LUT (zero per-frame gradient allocs).
+  const STACK_LUT = [
+    '#3b2312',
+    '#513018',
+    '#6a3f1f',
+    '#855126',
+    '#a1642f',
+    '#bd7a3b',
+    '#d69148',
+    '#e8aa59',
+    '#f4c272',
+    '#fad693',
+    '#fde7b6',
+    '#fff6dc',
+  ];
+  const STACK_LUT_MAX = STACK_LUT.length - 1;
+
+  // Orbital plane basis: tilted gently in X (~22 deg) and rolled in Z (~-12 deg)
+  // so rear cards pass behind the obsidian core and front cards glide across the foreground.
+  const ORBIT_TILT_X = 27 * rad,
+    ORBIT_ROLL_Z = -13 * rad;
+  const OCX = Math.cos(ORBIT_TILT_X),
+    OSX = Math.sin(ORBIT_TILT_X);
+  const OCZ = Math.cos(ORBIT_ROLL_Z),
+    OSZ = Math.sin(ORBIT_ROLL_Z);
+  function orbitPoint(theta, radius) {
+    const x0 = Math.cos(theta) * radius;
+    const z0 = Math.sin(theta) * radius;
+    // Tilt around X (brings +sin side down slightly and back side up)
+    const y1 = -z0 * OSX;
+    const z1 = z0 * OCX;
+    // Roll around Z
+    const rx = x0 * OCZ - y1 * OSZ;
+    const ry = x0 * OSZ + y1 * OCZ;
+    return [rx, ry, z1];
+  }
+
   let lens = 0,
     film = 0,
     longitude = -12,
@@ -53,11 +119,22 @@ THIS SOFTWARE.
   let ambientTime = 0,
     ambientIndex = 0;
   let running = false;
+  let modeMix = 0,
+    modeFrom = 0,
+    modeTarget = 0,
+    modeStart = 0,
+    modeDur = 0;
+  let stackRise = 0,
+    stackStart = 0,
+    stackDur = 0,
+    stackFrom = 0,
+    stackTarget = 0;
+  let nowFX = 0;
+
   const video = document.createElement('video');
   video.muted = video.playsInline = video.loop = true;
   video.setAttribute('aria-hidden', 'true');
-  const rad = Math.PI / 180,
-    tau = 2 * Math.PI;
+
   let seed = 1124;
   function rand() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -68,21 +145,124 @@ THIS SOFTWARE.
     Math.sin(lat * rad),
     Math.cos(lat * rad) * Math.cos(lon * rad),
   ];
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
   // Land derived from Natural Earth via world-atlas, used under the included licence.
   const land = atob(mask),
     stars = [],
     dots = [],
     hubs = [];
-  for (let i = 0; i < 460; i++) stars.push([rand() * 660, rand() * 520, rand()]);
+  const isLand = (lon, lat) => {
+    const lw = ((lon + 180) % 360 + 360) % 360 - 180;
+    if (lat <= -64 || lat >= 84) return false;
+    const id = Math.floor(2 * (lat + 90)) * 720 + Math.floor((lw + 180) * 2);
+    const idx = id >> 3;
+    return idx >= 0 && idx < land.length && !!(land.charCodeAt(idx) & (1 << (id & 7)));
+  };
+  for (let i = 0; i < 460; i++) stars.push([rand() * LOG_W, rand() * LOG_H, rand()]);
   for (let i = 0; i < 38900; i++) {
-    const lat = Math.asin((2 * (i + 0.5)) / 38900) / rad,
+    const lat = Math.asin((2 * (i + 0.5)) / 38900 - 1) / rad,
       lon = ((i * 137.507764) % 360) - 180;
     const id = Math.floor(2 * (lat + 90)) * 720 + Math.floor((lon + 180) * 2);
     if (land.charCodeAt(id >> 3) & (1 << id % 8) && lat > -64)
       dots.push([...xyz(lon + 0.65 * (rand() - 0.5), lat + 0.65 * (rand() - 0.5)), rand(), rand()]);
   }
+
+  // Quantized land-dot alpha buckets (8 bins per color bucket) with preallocated scratch arrays.
+  const ALPHA_BINS = 8;
+  const BIN_ALPHAS = Array.from({ length: ALPHA_BINS }, (_, b) => (b + 0.5) / ALPHA_BINS);
+  const groups = [[], [], []];
+  for (const [x, y, z, lum, tint] of dots)
+    groups[tint < 0.14 ? 0 : tint < 0.47 ? 1 : 2].push(x, y, z, 1.03 + 1.55 * lum, 0.28 + 0.58 * lum);
+  const landColors = ['#f9ddaf', '#c79358', '#e2af6c'].map((col, i) => {
+    const arr = Float32Array.from(groups[i]);
+    const cap = Math.ceil(arr.length / 5) * 3;
+    const bins = Array.from({ length: ALPHA_BINS }, () => new Float32Array(Math.max(12, Math.ceil(cap / 2))));
+    const counts = new Int32Array(ALPHA_BINS);
+    return { col, arr, bins, counts };
+  });
+  groups.length = 0;
+
+  // Pack ~198 illustrative global viewing hubs into a flat Float32Array.
+  // Stride 8: [nx, ny, nz, baseH, tier, phase, region, waveBoost]
+  const HUB_STRIDE = 8;
+  const STACK_DATA = (() => {
+    let hs = 42071;
+    const hrand = () => {
+      hs = (hs * 1664525 + 1013904223) >>> 0;
+      return hs / 4294967296;
+    };
+    const regions = [
+      [78, 22, 12, 10, 26, 1.0, 0.255], // South Asia
+      [116, 33, 18, 12, 28, 0.96, 0.245], // East Asia
+      [108, 6, 16, 12, 20, 0.84, 0.21], // SE Asia
+      [13, 49, 17, 9, 26, 0.86, 0.215], // Europe
+      [-96, 38, 22, 12, 28, 0.9, 0.23], // North America
+      [-62, -16, 18, 22, 24, 0.78, 0.195], // Latin America
+      [36, 28, 18, 10, 16, 0.72, 0.175], // MENA
+      [20, -2, 18, 22, 20, 0.68, 0.17], // Sub-Saharan Africa
+      [144, -29, 14, 11, 10, 0.64, 0.16], // Oceania
+    ];
+    const tmp = [];
+    const placed = [];
+    regions.forEach(([clon, clat, slon, slat, count, pw, maxH], ri) => {
+      let n = 0,
+        tries = 0;
+      while (n < count && tries < count * 30) {
+        tries++;
+        const dx = (hrand() + hrand() + hrand() - 1.5) * slon * 1.1;
+        const dy = (hrand() + hrand() + hrand() - 1.5) * slat * 1.1;
+        const lon = clon + dx,
+          lat = clat + dy;
+        if (!isLand(lon, lat)) continue;
+        const v = xyz(lon, lat);
+        let close = false;
+        for (let k = 0; k < placed.length; k++) {
+          if (dot3(v, placed[k]) > 0.9988) {
+            close = true;
+            break;
+          }
+        }
+        if (close) continue;
+        placed.push(v);
+        const u = hrand();
+        const tier = (1 - u ** 1.9) * pw;
+        const baseH = 0.032 + (maxH - 0.032) * tier ** 1.45;
+        const phase = hrand() * 0.34;
+        const waveBoost = 0.36 + 0.24 * tier;
+        tmp.push(v[0], v[1], v[2], baseH, tier, phase, ri, waveBoost);
+        n++;
+      }
+    });
+    return Float32Array.from(tmp);
+  })();
+  const STACK_COUNT = STACK_DATA.length / HUB_STRIDE;
+  // Reusable draw records to keep stack sorting GC-free.
+  const stackFar = [];
+  const stackNear = [];
+  const stackPool = Array.from({ length: STACK_COUNT }, () => ({
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    h: 0,
+    tier: 0,
+    wave: 0,
+    tClip: 0,
+    zMid: 0,
+  }));
+
   const names = films.map((f) => f.artist).concat(others.map((o) => o[0]));
   const roles = films.map(() => 'Filmmaker').concat(others.map((o) => o[1]));
+  // The curated initials array covers the seven film tiles only; the collaborator
+  // pins derive their monogram from the name so none can render undefined.
+  const monogramOf = (name) => {
+    const words = String(name || '')
+      .trim()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    if (!words.length) return '?';
+    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+  };
   const pins = names.map((name, i) => {
     const b = document.createElement('button');
     b.className = 'pin' + (i >= 7 ? ' extra' : '');
@@ -97,9 +277,9 @@ THIS SOFTWARE.
     }
     const badge = document.createElement('span');
     badge.className = 'portrait';
-    portrait(badge, i < 7 ? badges[i] : others[i - 7].slice(2), initials[i]);
+    portrait(badge, i < 7 ? badges[i] : others[i - 7].slice(2), initials?.[i] || monogramOf(name));
     b.append(badge);
-    $('.world-pins').append(b);
+    pinsLayer.append(b);
     b.onpointerenter = (e) => {
       if (e.pointerType === 'mouse') inspect(i);
     };
@@ -176,6 +356,9 @@ THIS SOFTWARE.
       ['Los Angeles', -118, 34],
     ],
   ].map((pair) => pair.map(([city, x, y]) => ({ city, v: xyz(x, y) })));
+  // Canonical filmmaker origins (no antipodal flip in Cultural orbital halo).
+  const filmOrigins = sites.slice(0, films.length).map((pair) => pair[0]);
+
   const ports = [
     [2, 48],
     [29, -26],
@@ -209,52 +392,193 @@ THIS SOFTWARE.
     [90, 24],
   ];
   for (const p of ports) hubs.push(xyz(...p));
-  // Give each site a few persistent partners on the sphere. The graph never
-  // re-sorts by screen distance as the world turns.
+
+  // Persistent 3D spherical great-circle partner graph for Economic mode.
   const partners = new Set();
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const places = sites.flat();
+  const arcEdges = [];
   places.forEach((a, i) => {
     a.id = i;
     const nearby = places
-      .map((b, j) => ({ j, near: dot(a.v, b.v) }))
+      .map((b, j) => ({ j, near: dot3(a.v, b.v) }))
       .filter(({ j }) => i >> 1 !== j >> 1)
-      .sort((a, b) => b.near - a.near);
-    for (const { j } of nearby.slice(0, 3)) partners.add(Math.min(i, j) * places.length + Math.max(i, j));
-  });
-  function connect(c, placed) {
-    c.lineWidth = 1.15;
-    c.strokeStyle = '#f6c887';
-    for (let i = 0; i < placed.length; i++) {
-      const a = placed[i];
-      for (let j = i + 1; j < placed.length; j++) {
-        const b = placed[j];
-        if (!partners.has(a.site.id * places.length + b.site.id)) continue;
-        const related = hot === a.i || hot === b.i;
-        c.globalAlpha = a.alpha * b.alpha * (hot < 0 ? 0.57 : related ? 0.95 : 0.16);
-        const dx = b.x - a.x,
-          dy = b.y - a.y;
-        c.beginPath();
-        c.moveTo(a.x, a.y);
-        c.quadraticCurveTo(a.x + dx * 0.5 - dy * 0.12, a.y + dy * 0.5 + dx * 0.12, b.x, b.y);
-        c.stroke();
+      .sort((p, q) => q.near - p.near);
+    for (const { j } of nearby.slice(0, 3)) {
+      const lo = Math.min(i, j),
+        hi = Math.max(i, j);
+      const key = lo * places.length + hi;
+      if (!partners.has(key)) {
+        partners.add(key);
+        const va = places[lo].v,
+          vb = places[hi].v;
+        const cosO = Math.max(-0.9999, Math.min(0.9999, dot3(va, vb)));
+        const omega = Math.acos(cosO);
+        const sinO = Math.sin(omega) || 1e-5;
+        // Pre-sample 25 unit-sphere slerp vertices with lofted radius factor (1 + 0.14 * sin(pi * t)).
+        const segs = 24;
+        const pts = new Float32Array((segs + 1) * 4);
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          const wa = Math.sin((1 - t) * omega) / sinO;
+          const wb = Math.sin(t * omega) / sinO;
+          const loft = 1 + 0.14 * Math.sin(Math.PI * t);
+          const o = s * 4;
+          pts[o] = va[0] * wa + vb[0] * wb;
+          pts[o + 1] = va[1] * wa + vb[1] * wb;
+          pts[o + 2] = va[2] * wa + vb[2] * wb;
+          pts[o + 3] = loft;
+        }
+        arcEdges.push({
+          aId: lo,
+          bId: hi,
+          pinA: lo >> 1,
+          pinB: hi >> 1,
+          pts,
+          segs,
+          phase: ((lo * 7 + hi * 13) % 29) / 29,
+          speed: 0.18 + ((lo + hi) % 5) * 0.032,
+        });
       }
     }
-    c.globalAlpha = 1;
-  }
-  const backdrop = document.createElement('canvas');
-  const groups = [[], [], []];
-  for (const [x, y, z, lum, tint] of dots)
-    groups[tint < 0.14 ? 0 : tint < 0.47 ? 1 : 2].push(x, y, z, 1.03 + 1.6 * lum, 0.26 + 0.6 * lum);
-  const landColors = ['#f9ddaf', '#c79358', '#e2af6c'].map((col, i) => [col, Float32Array.from(groups[i])]);
-  groups.length = 0;
+  });
+
   const grid = [];
   for (let n = -75; n <= 75; n += 15) grid.push(Array.from({ length: 121 }, (_, i) => xyz(i * 3, n)));
   for (let n = 0; n < 360; n += 15) grid.push(Array.from({ length: 61 }, (_, i) => xyz(n, i * 3 - 90)));
-  // A soft wave moves out from the highlighted work. Distances are measured
-  // on the sphere, so the light follows the land as the globe rotates.
+
+  // Unified projection state (single source of truth shared across render, caches, stacks, pins, globeParticles).
+  const proj = {
+    R: R_ECON,
+    tilt: TILT_ECON * rad,
+    lon: longitude * rad,
+    X: CX,
+    Y: CY,
+    scale: 1,
+    w: 0,
+    W: 0,
+    H: 0,
+    cs: 1,
+    sn: 0,
+    ct: Math.cos(TILT_ECON * rad),
+    st: Math.sin(TILT_ECON * rad),
+    modeMix: 0,
+    stackRise: 0,
+  };
+  let lastPose = null;
+
+  const rotVec = (a, b, d, out) => {
+    const z = a * proj.sn + d * proj.cs;
+    out[0] = a * proj.cs - d * proj.sn;
+    out[1] = b * proj.ct - z * proj.st;
+    out[2] = b * proj.st + z * proj.ct;
+    return out;
+  };
+  const scratchV = [0, 0, 0];
+  const point = (v) => {
+    const [rx, ry, rz] = rotVec(v[0], v[1], v[2], scratchV);
+    return [proj.X + proj.R * rx, proj.Y - proj.R * ry, rz];
+  };
+
+  // Separate static star layer and sphere backdrop layer (zero per-frame gradient allocations).
+  const starLayer = document.createElement('canvas');
+  const sphereLayer = document.createElement('canvas');
+  let sphereKey = '';
+
+  function ensureCaches(W, H) {
+    if (starLayer.width !== W || starLayer.height !== H) {
+      starLayer.width = W;
+      starLayer.height = H;
+      const s = starLayer.getContext('2d');
+      s.setTransform(W / LOG_W, 0, 0, H / LOG_H, 0, 0);
+      for (const [x, y, t] of stars) {
+        s.fillStyle = 'rgba(243,204,147,' + t * 0.6 + ')';
+        s.fillRect(x, y, 0.4 + t, 0.4 + t);
+      }
+      // Feather top edge once before short viewports clip it.
+      const fade = s.createLinearGradient(0, 0, 0, 58);
+      fade.addColorStop(0.65, 'transparent');
+      fade.addColorStop(1, '#000');
+      s.globalCompositeOperation = 'destination-in';
+      s.fillStyle = fade;
+      s.fillRect(0, 0, LOG_W, LOG_H);
+      s.globalCompositeOperation = 'source-over';
+      sphereKey = '';
+    }
+    const rKey = Math.round(proj.R * 2);
+    const mKey = Math.round(proj.modeMix * 40);
+    const nextKey = W + 'x' + H + ':' + rKey + ':' + mKey;
+    if (sphereKey !== nextKey) {
+      sphereKey = nextKey;
+      sphereLayer.width = W;
+      sphereLayer.height = H;
+      const b = sphereLayer.getContext('2d');
+      b.setTransform(W / LOG_W, 0, 0, H / LOG_H, 0, 0);
+      b.clearRect(0, 0, LOG_W, LOG_H);
+      const R = proj.R,
+        m = proj.modeMix;
+      // Blend sphere core from warm Economic bronze-obsidian to deeper Cultural obsidian + crisp golden Fresnel rim.
+      const blendHex = (a, bHex, t) => {
+        const ah = parseInt(a.slice(1), 16),
+          bh = parseInt(bHex.slice(1), 16);
+        const ar = (ah >> 16) & 255,
+          ag = (ah >> 8) & 255,
+          ab = ah & 255;
+        const br = (bh >> 16) & 255,
+          bg = (bh >> 8) & 255,
+          bb = bh & 255;
+        return (
+          'rgb(' +
+          Math.round(lerp(ar, br, t)) +
+          ',' +
+          Math.round(lerp(ag, bg, t)) +
+          ',' +
+          Math.round(lerp(ab, bb, t)) +
+          ')'
+        );
+      };
+      const rim = b.createRadialGradient(CX - R * 0.2, CY - R * 0.27, 0, CX, CY, R);
+      rim.addColorStop(0, blendHex('#2a2119', '#17110d', m));
+      rim.addColorStop(0.58, blendHex('#151012', '#0b080a', m));
+      rim.addColorStop(0.86, blendHex('#100e10', '#070608', m));
+      rim.addColorStop(0.96, blendHex('#221812', '#1c140d', m));
+      rim.addColorStop(1, blendHex('#544127', '#c9984e', m));
+      b.fillStyle = rim;
+      b.beginPath();
+      b.arc(CX, CY, R, 0, tau);
+      b.fill();
+      if (m > 0.01) {
+        b.strokeStyle = 'rgba(242,196,122,' + (0.48 * m).toFixed(3) + ')';
+        b.lineWidth = 1.15;
+        b.beginPath();
+        b.arc(CX, CY, R - 0.5, 0, tau);
+        b.stroke();
+      }
+    }
+  }
+
+  // Pre-rendered radial glow sprites (zero per-frame createRadialGradient allocations).
+  const wash = document.createElement('canvas');
+  wash.width = wash.height = 128;
+  const wctx = wash.getContext('2d');
+  const wgrad = wctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  wgrad.addColorStop(0, '#ffb254');
+  wgrad.addColorStop(0.45, '#ff9c3b88');
+  wgrad.addColorStop(1, '#ffb25400');
+  wctx.fillStyle = wgrad;
+  wctx.fillRect(0, 0, 128, 128);
+
+  const haloSprite = document.createElement('canvas');
+  haloSprite.width = haloSprite.height = 256;
+  const hctx = haloSprite.getContext('2d');
+  const hgrad = hctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  hgrad.addColorStop(0, '#cd782866');
+  hgrad.addColorStop(0.7, '#9e581b28');
+  hgrad.addColorStop(1, '#f9983700');
+  hctx.fillStyle = hgrad;
+  hctx.fillRect(0, 0, 256, 256);
+
+  // Soft wave moving out from the highlighted filmmaker/hub.
   let wave = null,
-    nowFX = 0,
     highlighted = null;
   function illuminate(index) {
     const pin = pins[index];
@@ -278,78 +602,487 @@ THIS SOFTWARE.
       strength,
     };
   }
-  function light(pulse, similarity) {
+  function lightAt(pulse, similarity) {
     const d = (similarity - pulse.front) / pulse.width;
     return pulse.strength * (0.22 * hop(d + 1) + 0.78 * hop(1 - Math.abs(d) * 0.7));
   }
-  // A reusable feathered brush keeps the wave visible across open water.
-  const wash = document.createElement('canvas');
-  wash.width = wash.height = 128;
-  const brush = wash.getContext('2d');
-  const feather = brush.createRadialGradient(64, 64, 0, 64, 64, 64);
-  feather.addColorStop(0, '#ffb254');
-  feather.addColorStop(1, '#ffb25400');
-  brush.fillStyle = feather;
-  brush.fillRect(0, 0, 128, 128);
-  function spread(c, pulse, point, circle, glow) {
+
+  const glow = (c, x, y, r, alpha) => {
+    if (alpha <= 0.004 || r <= 0) return;
+    c.globalAlpha = alpha;
+    c.drawImage(wash, x - r, y - r, r * 2, r * 2);
+  };
+  const circle = (c, x, y, r, fill) => {
+    c.fillStyle = fill;
+    c.beginPath();
+    c.arc(x, y, r, 0, tau);
+    c.fill();
+  };
+
+  function spread(c, pulse) {
     if (!pulse) return;
+    const R = proj.R;
     const [x, y, z] = point(pulse.origin);
     c.save();
     c.beginPath();
-    c.arc(330, 260, 202, 0, tau);
+    c.arc(CX, CY, R, 0, tau);
     c.clip();
-    c.globalAlpha = pulse.strength * (0.55 + 0.45 * pulse.front);
-    glow(x, y, 118, '#ffb34c75');
-    c.globalAlpha = pulse.strength * (0.14 + 0.26 * (1 - pulse.front));
-    glow(330, 260, 300, '#e4973d92');
-    // Project the circle at constant angular distance from the work. Only
-    // the front-facing portion contributes light, even near the horizon.
-    const bearing = Math.atan2(y - 260, x - 330),
+    glow(c, x, y, 92, pulse.strength * (0.2 + 0.18 * pulse.front));
+    glow(c, CX, CY, R * 1.32, pulse.strength * (0.045 + 0.075 * (1 - pulse.front)));
+    const bearing = Math.atan2(y - CY, x - CX),
       cos = Math.cos(bearing),
       sin = Math.sin(bearing);
-    const radial = Math.hypot(x - 330, y - 260) / 202;
-    const r = 202 * pulse.radius;
+    const radial = Math.hypot(x - CX, y - CY) / R;
+    const r = R * pulse.radius;
     const count = Math.ceil(44 * pulse.radius);
     for (let i = 0; i < count; i++) {
       const along = Math.cos((tau * i) / count),
         across = Math.sin((tau * i) / count);
       const depth = z * pulse.front - radial * pulse.radius * along;
       if (depth <= 0) continue;
-      const u = 330 + (x - 330) * pulse.front + r * (cos * z * along - sin * across);
-      const v = 260 + (y - 260) * pulse.front + r * (sin * z * along + cos * across);
-      c.globalAlpha = pulse.strength * hop(depth * 4) * 0.105;
-      c.drawImage(wash, u - 55, v - 55, 110, 110);
+      const u = CX + (x - CX) * pulse.front + r * (cos * z * along - sin * across);
+      const v = CY + (y - CY) * pulse.front + r * (sin * z * along + cos * across);
+      c.globalAlpha = pulse.strength * hop(depth * 4) * 0.042;
+      c.drawImage(wash, u - 42, v - 42, 84, 84);
     }
     for (const v of hubs) {
       const [u, w, depth] = point(v);
       if (depth <= 0) continue;
-      const intensity = light(pulse, dot(v, pulse.origin));
-      c.globalAlpha = hop(depth * 4) * intensity;
-      glow(u, w, 15 + 37 * intensity, '#ffae46d8');
-      circle(u, w, 1.25 + 1.25 * intensity, '#fff3cc');
+      const intensity = lightAt(pulse, dot3(v, pulse.origin));
+      if (intensity < 0.06) continue;
+      glow(c, u, w, 10 + 20 * intensity, hop(depth * 4) * intensity * 0.34);
+      c.globalAlpha = hop(depth * 4) * intensity * 0.9;
+      circle(c, u, w, 1.05 + 0.95 * intensity, '#fff3cc');
     }
     c.restore();
+    c.globalAlpha = 1;
   }
+
+  // Draw one segmented, 2-facet directional-lit population stack over t in [t0, 1].
+  function drawStack(c, s, R, isFar, alphaScale) {
+    const { rx, ry, rz, h, tier, wave: wv, tClip } = s;
+    const tStart = isFar ? tClip : 0;
+    if (h <= 0.004 || tStart >= 0.995) return;
+    const rho = Math.hypot(rx, ry);
+    const tx = rho > 1e-4 ? -ry / rho : 1;
+    const ty = rho > 1e-4 ? rx / rho : 0;
+    // Two side-angled facet normals for directional key lighting.
+    const nLx = rx - tx * 0.55,
+      nLy = ry - ty * 0.55,
+      nLz = rz;
+    const nLlen = Math.hypot(nLx, nLy, nLz) || 1;
+    const nRx = rx + tx * 0.55,
+      nRy = ry + ty * 0.55,
+      nRz = rz;
+    const nRlen = Math.hypot(nRx, nRy, nRz) || 1;
+    const kL = clamp01((nLx * LIGHT_X + nLy * LIGHT_Y + nLz * LIGHT_Z) / nLlen);
+    const kR = clamp01((nRx * LIGHT_X + nRy * LIGHT_Y + nRz * LIGHT_Z) / nRlen);
+
+    const x0 = CX + R * rx,
+      y0 = CY - R * ry;
+    const dx = R * h * rx,
+      dy = -R * h * ry;
+    // Perpendicular screen vector for half-width facets.
+    const pLen = Math.hypot(dx, dy) || 1;
+    const px = -dy / pLen,
+      py = dx / pLen;
+    const halfW = (0.92 + 0.92 * tier) * (isFar ? 0.92 : 1);
+    // Ground collar ring for near-side hubs anchored on the sphere surface.
+    if (!isFar && rz > 0.08) {
+      c.strokeStyle = 'rgba(244,194,114,' + ((0.18 + 0.28 * tier + 0.3 * wv) * alphaScale).toFixed(3) + ')';
+      c.lineWidth = 0.7;
+      c.beginPath();
+      c.ellipse(
+        x0,
+        y0,
+        halfW * 1.45,
+        halfW * 1.45 * Math.max(0.28, rz),
+        Math.atan2(ry, -rx),
+        0,
+        tau,
+      );
+      c.stroke();
+    }
+
+    const segCount = Math.max(2, Math.min(11, Math.round(h / 0.025)));
+    const segStep = 1 / segCount;
+    const gap = 0.28;
+    c.globalAlpha = (isFar ? 0.9 : 0.96) * alphaScale;
+    for (let k = 0; k < segCount; k++) {
+      const ta = k * segStep;
+      const tb = (k + 1 - gap) * segStep;
+      if (tb <= tStart) continue;
+      const a = Math.max(ta, tStart);
+      const frac = tb;
+      const baseLit = 0.16 + 0.56 * frac + 0.26 * tier + 0.42 * wv;
+      const idxL = Math.max(0, Math.min(STACK_LUT_MAX, Math.round((baseLit * (0.62 + 0.55 * kL)) * STACK_LUT_MAX)));
+      const idxR = Math.max(0, Math.min(STACK_LUT_MAX, Math.round((baseLit * (0.62 + 0.55 * kR)) * STACK_LUT_MAX)));
+      const ax = x0 + dx * a,
+        ay = y0 + dy * a;
+      const bx = x0 + dx * tb,
+        by = y0 + dy * tb;
+      const ox = px * halfW,
+        oy = py * halfW;
+
+      // Left facet
+      c.fillStyle = STACK_LUT[idxL];
+      c.beginPath();
+      c.moveTo(ax - ox, ay - oy);
+      c.lineTo(ax, ay);
+      c.lineTo(bx, by);
+      c.lineTo(bx - ox, by - oy);
+      c.closePath();
+      c.fill();
+      // Right facet
+      c.fillStyle = STACK_LUT[idxR];
+      c.beginPath();
+      c.moveTo(ax, ay);
+      c.lineTo(ax + ox, ay + oy);
+      c.lineTo(bx + ox, by + oy);
+      c.lineTo(bx, by);
+      c.closePath();
+      c.fill();
+    }
+
+    // Luminous tip cap.
+    const tipX = x0 + dx,
+      tipY = y0 + dy;
+    const tipLit = Math.min(1, 0.55 + 0.35 * tier + 0.45 * wv);
+    c.fillStyle = STACK_LUT[Math.min(STACK_LUT_MAX, Math.round(tipLit * STACK_LUT_MAX))];
+    c.beginPath();
+    c.arc(tipX, tipY, halfW * 0.92, 0, tau);
+    c.fill();
+
+    // Crisp, restrained additive wash bloom only on highest peaks or strong wave excitation.
+    if (tier >= 0.8 || wv > 0.32) {
+      const glowR = (5 + 7 * tier + 9 * wv) * (isFar ? 0.85 : 1);
+      const glowA = ((0.04 + 0.05 * tier) * (tier >= 0.8 ? 1 : 0.25) + 0.11 * wv) * alphaScale;
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      glow(c, tipX, tipY, glowR, glowA);
+      c.restore();
+    }
+  }
+
+  function buildStackLists(pulse, riseProgress) {
+    stackFar.length = 0;
+    stackNear.length = 0;
+    if (riseProgress <= 0.002) return;
+    const cs = proj.cs,
+      sn = proj.sn,
+      ct = proj.ct,
+      st = proj.st;
+    for (let i = 0; i < STACK_COUNT; i++) {
+      const o = i * HUB_STRIDE;
+      const nx = STACK_DATA[o],
+        ny = STACK_DATA[o + 1],
+        nz = STACK_DATA[o + 2];
+      const baseH = STACK_DATA[o + 3],
+        tier = STACK_DATA[o + 4],
+        phase = STACK_DATA[o + 5],
+        waveBoost = STACK_DATA[o + 7];
+      // Per-hub staggered rise envelope.
+      const localRise = easeOutCubic((riseProgress - phase * 0.65) / (1 - phase * 0.65));
+      if (localRise <= 0.005) continue;
+      let wv = 0;
+      if (pulse) {
+        const orig = pulse.origin;
+        wv = lightAt(pulse, nx * orig[0] + ny * orig[1] + nz * orig[2]);
+      }
+      const h = Math.min(MAX_STACK_H, baseH * localRise * (1 + wv * waveBoost));
+      if (h <= 0.004) continue;
+      const z0 = nx * sn + nz * cs;
+      const rx = nx * cs - nz * sn;
+      const ry = ny * ct - z0 * st;
+      const rz = ny * st + z0 * ct;
+      const rec = stackPool[i];
+      rec.rx = rx;
+      rec.ry = ry;
+      rec.rz = rz;
+      rec.h = h;
+      rec.tier = tier;
+      rec.wave = wv;
+      rec.zMid = (1 + 0.5 * h) * rz;
+      if (rz <= 0) {
+        // Exact quadratic circle intersection for radial extrusion p(t) = (1 + t*h) * p0:
+        // a = |d_xy|^2, b = 2 * p0_xy . d_xy, c = |p0_xy|^2 - 1  =>  (1 + t*h) * rho = 1.
+        const rho2 = rx * rx + ry * ry;
+        const tipRho2 = (1 + h) * (1 + h) * rho2;
+        if (tipRho2 <= 1) continue;
+        const rho = Math.sqrt(rho2);
+        const tClip = Math.max(0, (1 / rho - 1) / h);
+        if (tClip >= 0.995) continue;
+        rec.tClip = tClip;
+        stackFar.push(rec);
+      } else {
+        rec.tClip = 0;
+        stackNear.push(rec);
+      }
+    }
+    // Back-to-front depth sort.
+    if (stackFar.length > 1) stackFar.sort((a, b) => a.zMid - b.zMid);
+    if (stackNear.length > 1) stackNear.sort((a, b) => a.zMid - b.zMid);
+  }
+
+  // Draw 3D spherical slerp great-circle trade arcs + traveling golden value pulses (Economic mode).
+  function drawTradeArcs(c, alphaScale, placedAlpha) {
+    if (alphaScale <= 0.01) return;
+    const R = proj.R;
+    const timeSec = nowFX * 0.001;
+    const hasMotion = motionOK();
+    const pA = [0, 0, 0];
+    c.lineCap = 'round';
+    for (let e = 0; e < arcEdges.length; e++) {
+      const edge = arcEdges[e];
+      const aVis = placedAlpha[edge.pinA] || 0;
+      const bVis = placedAlpha[edge.pinB] || 0;
+      if (aVis <= 0.05 || bVis <= 0.05) continue;
+      const related = hot === edge.pinA || hot === edge.pinB;
+      const edgeAlpha =
+        aVis * bVis * alphaScale * (hot < 0 ? 0.56 : related ? 0.96 : 0.14);
+      if (edgeAlpha <= 0.015) continue;
+      const { pts, segs } = edge;
+      c.strokeStyle = '#f6c887';
+      c.lineWidth = related ? 1.55 : 1.08;
+      c.globalAlpha = edgeAlpha;
+      c.beginPath();
+      let drawing = false;
+      for (let s = 0; s <= segs; s++) {
+        const o = s * 4;
+        const loft = pts[o + 3];
+        rotVec(pts[o], pts[o + 1], pts[o + 2], pA);
+        const sx = CX + R * loft * pA[0];
+        const sy = CY - R * loft * pA[1];
+        const occluded = pA[2] < 0 && loft * loft * (pA[0] * pA[0] + pA[1] * pA[1]) < 1;
+        if (occluded) {
+          drawing = false;
+          continue;
+        }
+        if (drawing) c.lineTo(sx, sy);
+        else c.moveTo(sx, sy);
+        drawing = true;
+      }
+      c.stroke();
+
+      // Traveling golden value pulse along visible arc segment.
+      if (hasMotion && (hot < 0 || related)) {
+        const u = (edge.phase + timeSec * edge.speed) % 1;
+        const fIdx = u * segs;
+        const s0 = Math.min(segs - 1, Math.floor(fIdx));
+        const frac = fIdx - s0;
+        const o0 = s0 * 4,
+          o1 = (s0 + 1) * 4;
+        const loft = lerp(pts[o0 + 3], pts[o1 + 3], frac);
+        rotVec(
+          lerp(pts[o0], pts[o1], frac),
+          lerp(pts[o0 + 1], pts[o1 + 1], frac),
+          lerp(pts[o0 + 2], pts[o1 + 2], frac),
+          pA,
+        );
+        const occluded = pA[2] < 0 && loft * loft * (pA[0] * pA[0] + pA[1] * pA[1]) < 1;
+        if (!occluded) {
+          const px = CX + R * loft * pA[0];
+          const py = CY - R * loft * pA[1];
+          const pGlow = Math.sin(Math.PI * u) * edgeAlpha;
+          glow(c, px, py, 9 + 5 * (related ? 1 : 0), pGlow * 0.85);
+          c.globalAlpha = Math.min(1, pGlow * 1.45);
+          circle(c, px, py, related ? 2.1 : 1.55, '#fff2c9');
+        }
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  // Subtle inclined 3D orbital halo guide ring (drawn split around the obsidian sphere).
+  function drawOrbitRing(c, rOrbit, frontHalf, alpha) {
+    if (alpha <= 0.01) return;
+    const steps = 96;
+    c.strokeStyle = frontHalf ? 'rgba(244,206,138,' + (0.34 * alpha).toFixed(3) + ')' : 'rgba(220,174,104,' + (0.22 * alpha).toFixed(3) + ')';
+    c.lineWidth = frontHalf ? 1.15 : 0.85;
+    c.beginPath();
+    let drawing = false;
+    for (let s = 0; s <= steps; s++) {
+      const [ox, oy, oz] = orbitPoint((s / steps) * tau, rOrbit);
+      const match = frontHalf ? oz >= 0 : oz < 0;
+      if (!match) {
+        drawing = false;
+        continue;
+      }
+      const sx = CX + ox,
+        sy = CY - oy;
+      if (drawing) c.lineTo(sx, sy);
+      else c.moveTo(sx, sy);
+      drawing = true;
+    }
+    c.stroke();
+    c.restore();
+  }
+
+  // Draw vertical surface stems (Economic) or subtle nadir light tethers (Cultural orbital halo).
+  function drawStemsAndTethers(c, stemAlpha, tetherAlpha, placedPins, orbitPositions) {
+    const R = proj.R;
+    if (stemAlpha > 0.01) {
+      for (let i = 0; i < placedPins.length; i++) {
+        const p = placedPins[i];
+        if (!p || p.alpha <= 0.02 || p.stemStrength <= 0.02) continue;
+        const a = p.alpha * stemAlpha * p.stemStrength;
+        const bx = CX + R * p.rx,
+          by = CY - R * p.ry;
+        const tx = p.tx ?? p.ex,
+          ty = p.ty ?? p.ey;
+        c.strokeStyle = hot === i ? '#ffe6b3' : '#f2c177';
+        c.lineWidth = hot === i ? 1.55 : 1.15;
+        c.globalAlpha = a * 0.92;
+        c.beginPath();
+        c.moveTo(bx, by);
+        c.lineTo(tx, ty);
+        c.stroke();
+        // Surface anchor dot + subtle collar ring.
+        c.fillStyle = '#fff0c4';
+        c.globalAlpha = a;
+        c.beginPath();
+        c.arc(bx, by, i < 7 ? 2.5 : 1.85, 0, tau);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+    if (tetherAlpha > 0.01 && orbitPositions) {
+      const oV = [0, 0, 0];
+      c.save();
+      for (let i = 0; i < films.length; i++) {
+        const op = orbitPositions[i];
+        if (!op) continue;
+        rotVec(filmOrigins[i].v[0], filmOrigins[i].v[1], filmOrigins[i].v[2], oV);
+        const ox = CX + R * oV[0],
+          oy = CY - R * oV[1];
+        const isRear = op.oz < 0;
+        const oFront = oV[2] > 0;
+        const a = tetherAlpha * (hot === i ? 0.92 : isRear ? 0.22 : 0.48);
+        c.strokeStyle = hot === i ? '#ffeab8' : '#ecc17a';
+        c.lineWidth = hot === i ? 1.35 : 0.92;
+        c.setLineDash(hot === i ? [] : [2.5, 2.5]);
+        c.globalAlpha = a;
+        c.beginPath();
+        if (oFront) {
+          c.moveTo(ox, oy);
+          c.lineTo(op.ox, op.oy);
+        } else {
+          const dx = op.ox - CX,
+            dy = op.oy - CY,
+            dist = Math.hypot(dx, dy) || 1;
+          if (dist > R) {
+            c.moveTo(CX + (dx / dist) * R, CY + (dy / dist) * R);
+            c.lineTo(op.ox, op.oy);
+          }
+        }
+        c.stroke();
+        if (oFront) {
+          c.setLineDash([]);
+          c.globalAlpha = Math.min(1, a * 1.25);
+          circle(c, ox, oy, hot === i ? 2.8 : 2.0, '#ffeec4');
+        }
+      }
+      c.restore();
+      c.globalAlpha = 1;
+    }
+  }
+
+  // Responsive orbital halo fit against actual viewport, copy column, footer, and caption bounds.
+  let haloFit = {
+    rOrbit: 256,
+    cardSize: 54,
+    narrow: false,
+    scale: 1,
+    stageLeft: 0,
+    stageTop: 0,
+  };
+  function computeHaloFit() {
+    const stageRect = surface.getBoundingClientRect();
+    if (!stageRect.width) return haloFit;
+    const scale = stageRect.width / LOG_W;
+    const visEl = world.closest('.vis');
+    const copyEl = root.closest('.slide')?.querySelector('.vc-copy');
+    const chromeEl = document.querySelector('.chrome');
+    if (!visEl || !copyEl) return haloFit;
+    const area = visEl.getBoundingClientRect();
+    const copy = copyEl.getBoundingClientRect();
+    const worldRect = world.getBoundingClientRect();
+    const chromeTop = chromeEl ? chromeEl.getBoundingClientRect().top : innerHeight;
+    const stacked = root.classList.contains('is-under');
+    const minX = (stacked ? area.left : copy.right) + 8;
+    const maxX = area.right - 8;
+    const minY = Math.max(area.top, stacked ? copy.bottom : 0) + 8;
+    const maxY = Math.min(area.bottom, chromeTop - 6);
+    const centerX = stageRect.left + CX * scale;
+    const centerY = stageRect.top + CY * scale;
+    const halfW = Math.max(60, Math.min(centerX - minX, maxX - centerX)) / scale;
+    // Reserve room above caption beneath .world.
+    const captionReserve = (innerHeight <= 490 || innerWidth <= 375 ? 50 : 62) / scale;
+    const bottomRoom = (maxY - centerY) / scale - captionReserve * 0.4;
+    const topRoom = (centerY - minY) / scale;
+    const halfH = Math.max(60, Math.min(topRoom, Math.max(worldRect.height * 0.5 / scale, bottomRoom)));
+    const narrow = innerWidth <= 520 || halfW < R_CULT * 1.48;
+    const cardSize = narrow
+      ? Math.max(36, Math.min(48, halfW * 0.21))
+      : Math.max(46, Math.min(58, (660 / stageRect.width) * 52));
+    const pad = cardSize * 0.56 + 6;
+    const maxRx = Math.max(R_CULT * 1.08, halfW - pad);
+    const maxRy = Math.max(R_CULT * 1.04, halfH - pad);
+    // Keep ring clear of max wave-boosted stack height (R_CULT * 1.36 = 242) when viewport permits.
+    const targetOrbit = narrow ? Math.min(maxRx, R_CULT * 1.24) : Math.min(maxRx, R_CULT * 1.54);
+    const verticalSafe = maxRy / Math.max(0.42, Math.sin(ORBIT_TILT_X) + Math.abs(Math.sin(ORBIT_ROLL_Z)));
+    const rOrbit = Math.max(R_CULT * 1.12, Math.min(targetOrbit, verticalSafe));
+    haloFit = {
+      rOrbit,
+      cardSize,
+      narrow,
+      scale,
+      stageLeft: stageRect.left,
+      stageTop: stageRect.top,
+    };
+    return haloFit;
+  }
+
   const nodeInfo = [];
-  function position(i, x, y, size, opacity, z) {
+  const orbitCache = new Array(films.length);
+
+  function position(i, x, y, size, opacity, z, isRear = false, morph = 0) {
     const b = pins[i],
       s = b.style;
     const base = i < films.length ? 54 : 32;
     s.transform =
-      'translate3d(' + x / 6.6 + 'cqw,' + y / 6.6 + 'cqw,0) translate(-50%,-50%) scale(' + size / base + ')';
+      'translate3d(' +
+      (x / 6.6).toFixed(3) +
+      'cqw,' +
+      (y / 6.6).toFixed(3) +
+      'cqw,0) translate(-50%,-50%) scale(' +
+      (size / base).toFixed(4) +
+      ')';
     if (!s.width) s.width = base / 6.6 + '%';
-    s.opacity = opacity;
-    s.zIndex = z;
-
-    const disabled = opacity < 0.24;
+    s.opacity = opacity.toFixed(3);
+    s.zIndex = String(z);
+    if (i < films.length) {
+      s.setProperty('--pin-morph', morph.toFixed(3));
+    }
+    const disabled = isRear || opacity < 0.24;
     if (b.disabled !== disabled) b.disabled = disabled;
+    b.tabIndex = disabled ? -1 : 0;
+    b.classList.toggle('is-rear', isRear);
+    if (isRear) b.setAttribute('aria-hidden', 'true');
+    else b.removeAttribute('aria-hidden');
   }
+
   function pause() {
     video.pause();
     video.remove();
   }
   function play(i, parent) {
-    if (!running || document.hidden) {
+    if (!running || document.hidden || i < 0 || i >= films.length) {
+      pause();
+      return;
+    }
+    // Never stream ambient video onto a rear/occluded or disabled pin.
+    if (pins[i]?.disabled || pins[i]?.classList.contains('is-rear')) {
       pause();
       return;
     }
@@ -362,6 +1095,7 @@ THIS SOFTWARE.
       if (video.paused) video.remove();
     });
   }
+
   function inspect(i) {
     if (hot === i) return;
     if (hot >= 0) pins[hot].classList.remove('active');
@@ -374,7 +1108,7 @@ THIS SOFTWARE.
       if (lens === 2) ambientTime = 3800;
       return;
     }
-    if (i < 7) {
+    if (i < films.length) {
       film = i;
     }
     const s = nodeInfo[i];
@@ -397,8 +1131,8 @@ THIS SOFTWARE.
     $('.world-by').textContent = lens === 2 ? s.city : roles[i];
     placeTip();
   }
+
   // Anchor the preview to the actual pin, keeping it inside the artwork area.
-  // On short screens a film often fits beside the pin more easily than above it.
   function placeTip() {
     if (hot < 0 || !active()) return;
     const pin = pins[hot].getBoundingClientRect();
@@ -425,85 +1159,152 @@ THIS SOFTWARE.
     peek.style.left = Math.max(left, Math.min(x, right - w)) - stage.left + 'px';
     peek.style.top = Math.max(top, Math.min(y, bottom - h)) - stage.top + 'px';
   }
+
+  function updateTransitions(now) {
+    if (modeDur > 0) {
+      const u = clamp01((now - modeStart) / modeDur);
+      modeMix = lerp(modeFrom, modeTarget, easeInOutCubic(u));
+      if (u >= 1) {
+        modeMix = modeTarget;
+        modeDur = 0;
+        if (lens === 2) {
+          for (let i = films.length; i < pins.length; i++) {
+            pins[i].hidden = true;
+            pins[i].disabled = true;
+          }
+        }
+      }
+    }
+    if (stackDur > 0) {
+      const u = clamp01((now - stackStart) / stackDur);
+      stackRise = lerp(stackFrom, stackTarget, u);
+      if (u >= 1) {
+        stackRise = stackTarget;
+        stackDur = 0;
+      }
+    }
+  }
+
+  function pickFrontFilmPin() {
+    let best = film,
+      bestZ = -Infinity;
+    for (let i = 0; i < films.length; i++) {
+      const op = orbitCache[i];
+      if (op && op.oz > bestZ) {
+        bestZ = op.oz;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  function freezePose() {
+    const rect = surface.getBoundingClientRect();
+    if (!rect.width && lastPose) return;
+    lastPose = {
+      R: proj.R,
+      tilt: proj.tilt,
+      lon: proj.lon,
+      cs: proj.cs,
+      sn: proj.sn,
+      ct: proj.ct,
+      st: proj.st,
+      X: proj.X,
+      Y: proj.Y,
+      scale: rect.width > 1 ? rect.width / LOG_W : lastPose?.scale || proj.scale,
+      rectLeft: rect.width > 1 ? rect.left : lastPose?.rectLeft || 0,
+      rectTop: rect.width > 1 ? rect.top : lastPose?.rectTop || 0,
+      rectWidth: rect.width > 1 ? rect.width : lastPose?.rectWidth || 0,
+      rectHeight: rect.height > 1 ? rect.height : lastPose?.rectHeight || 0,
+      lens,
+      modeMix: proj.modeMix,
+      stackRise: proj.stackRise,
+      orbitSpin: (longitude + 12) * rad * 0.85,
+      rOrbit: haloFit.rOrbit,
+      cardSize: haloFit.cardSize,
+    };
+  }
+
+  const placedEcon = [];
+  const placedAlpha = new Float32Array(pins.length);
+
   function render() {
     const w = surface.clientWidth,
-      // Bound the backing buffers on large, high-density screens.
-      scale = Math.min(1800, Math.min(2, devicePixelRatio) * w) / 660;
+      // Bound backing buffers on large, high-density screens.
+      scale = Math.min(1800, Math.min(2, devicePixelRatio) * w) / LOG_W;
     if (!w) return;
-    const W = Math.round(660 * scale),
-      H = Math.round(520 * scale);
+    const W = Math.round(LOG_W * scale),
+      H = Math.round(LOG_H * scale);
     if (surface.width !== W || surface.height !== H) {
       surface.width = W;
       surface.height = H;
     }
-    const c = ctx,
-      R = 202,
-      X = 330,
-      Y = 260;
-    c.setTransform(W / 660, 0, 0, H / 520, 0, 0);
-    c.clearRect(0, 0, 660, 520);
-    const lon = longitude * rad,
-      tilt = rad * 12,
-      cs = Math.cos(lon),
-      sn = Math.sin(lon),
-      ct = Math.cos(tilt),
-      st = Math.sin(tilt);
-    const point = ([a, b, d]) => {
-      const z = a * sn + d * cs;
-      return [X + R * (a * cs - d * sn), Y - R * (b * ct - z * st), b * st + z * ct];
-    };
-    const circle = (x, y, r, fill) => {
-      c.fillStyle = fill;
-      c.beginPath();
-      c.arc(x, y, r, 0, tau);
-      c.fill();
-    };
-    const glow = (x, y, r, col) => {
-      const a = c.createRadialGradient(x, y, 0, x, y, r);
-      a.addColorStop(0, col);
-      a.addColorStop(1, 'rgba(249,152,55,0)');
-      circle(x, y, r, a);
-    };
-    if (backdrop.width !== W || backdrop.height !== H) {
-      backdrop.width = W;
-      backdrop.height = H;
-      const b = backdrop.getContext('2d');
-      b.setTransform(W / 660, 0, 0, H / 520, 0, 0);
-      for (const [x, y, t] of stars) {
-        b.fillStyle = 'rgba(243,204,147,' + t * 0.6 + ')';
-        b.fillRect(x, y, 0.4 + t, 0.4 + t);
-      }
-      const halo = b.createRadialGradient(X, Y, 0, X, Y, 271);
-      halo.addColorStop(0, '#cd782855');
-      halo.addColorStop(1, '#f9983700');
-      b.fillStyle = halo;
-      b.fillRect(0, 0, 660, 520);
-      // Feather the backdrop once, before the edge of a short viewport clips it.
-      const fade = b.createLinearGradient(0, 0, 0, 58);
-      fade.addColorStop(0.65, 'transparent');
-      fade.addColorStop(1, '#000');
-      b.globalCompositeOperation = 'destination-in';
-      b.fillStyle = fade;
-      b.fillRect(0, 0, 660, 520);
-      b.globalCompositeOperation = 'source-over';
-      const rim = b.createRadialGradient(X - 40, Y - 55, 0, X, Y, R);
-      ['#2a2119', '#151012', '#100e10', '#221812', '#544127'].forEach((v, i) =>
-        rim.addColorStop([0, 0.6, 0.87, 0.97, 1][i], v),
-      );
-      b.fillStyle = rim;
-      b.beginPath();
-      b.arc(X, Y, R, 0, tau);
-      b.fill();
+    if (modeDur > 0 || stackDur > 0) updateTransitions(nowFX);
+
+    proj.R = lerp(R_ECON, R_CULT, modeMix);
+    proj.tilt = lerp(TILT_ECON, TILT_CULT, modeMix) * rad;
+    proj.lon = longitude * rad;
+    proj.cs = Math.cos(proj.lon);
+    proj.sn = Math.sin(proj.lon);
+    proj.ct = Math.cos(proj.tilt);
+    proj.st = Math.sin(proj.tilt);
+    proj.scale = scale;
+    proj.w = w;
+    proj.W = W;
+    proj.H = H;
+    proj.modeMix = modeMix;
+    proj.stackRise = stackRise;
+
+    const R = proj.R;
+    const c = ctx;
+    c.setTransform(W / LOG_W, 0, 0, H / LOG_H, 0, 0);
+    c.clearRect(0, 0, LOG_W, LOG_H);
+
+    ensureCaches(W, H);
+    computeHaloFit();
+
+    // Wave source: use highlighted pin or active ambient pin (canonical origin in Cultural mode).
+    const source = hot >= 0 ? hot : ambientIndex;
+    const waveSite = lens === 2 ? filmOrigins[Math.min(films.length - 1, Math.max(0, source))] : null;
+    const pulse = lens === 2 && modeMix > 0.25 ? pulseAt(waveSite) : null;
+    illuminate(pulse ? source : -1);
+
+    // Prepare 3D population stacks (both far-side limb tips and near-side columns).
+    const stacksVisible = stackRise > 0.005 || modeMix > 0.005;
+    if (stacksVisible) buildStackLists(pulse, stackRise);
+    else {
+      stackFar.length = 0;
+      stackNear.length = 0;
     }
-    c.drawImage(backdrop, 0, 0, 660, 520);
-    function path(pts, col, width = 1, clip = true) {
-      c.strokeStyle = col;
-      c.lineWidth = width;
+
+    // LAYER 0: Static stars + soft outer halo behind sphere & limb tips.
+    c.drawImage(starLayer, 0, 0, LOG_W, LOG_H);
+    const haloR = R * lerp(1.34, 1.48, modeMix);
+    c.globalAlpha = lerp(0.92, 0.72, modeMix);
+    c.drawImage(haloSprite, CX - haloR, CY - haloR, haloR * 2, haloR * 2);
+    c.globalAlpha = 1;
+
+    // LAYER 1: Rear orbital guide ring + far-side population stack limb tips (t in [tClip, 1]).
+    if (modeMix > 0.02) drawOrbitRing(c, haloFit.rOrbit, false, modeMix);
+    const stackAlpha = clamp01(stackRise * 1.4);
+    if (stackFar.length && stackAlpha > 0.01) {
+      for (let i = 0; i < stackFar.length; i++) {
+        drawStack(c, stackFar[i], R, true, stackAlpha);
+      }
+      c.globalAlpha = 1;
+    }
+
+    // LAYER 2: Obsidian sphere body + Fresnel rim, graticule, quantized land dots, wave wash.
+    c.drawImage(sphereLayer, 0, 0, LOG_W, LOG_H);
+
+    c.strokeStyle = modeMix > 0.5 ? '#d7ad7322' : '#d7ad732b';
+    c.lineWidth = 0.62;
+    for (const line of grid) {
       c.beginPath();
       let part = false;
-      for (const p of pts) {
+      for (const p of line) {
         const [x, y, z] = point(p);
-        if (clip && z < 0 && (x - X) ** 2 + (y - Y) ** 2 < R * R) {
+        if (z < 0 && (x - CX) ** 2 + (y - CY) ** 2 < R * R) {
           part = false;
           continue;
         }
@@ -513,94 +1314,195 @@ THIS SOFTWARE.
       }
       c.stroke();
     }
-    for (const line of grid) path(line, '#d7ad732b', 0.62);
-    const projected = [];
-    for (let i = 0; i < (lens === 2 ? films.length : sites.length); i++) {
-      const [a, b] = sites[i];
-      const first = point(a.v),
-        second = point(b.v);
-      const front = first[2] >= second[2];
-      const [x, y, z] = front ? first : second;
-      const site = front ? a : b;
-      // Hide a pin completely before reassigning it, even where both cities
-      // project in front of the horizon at the same time.
-      const visibility = hop((Math.min(z, Math.abs(first[2] - second[2]) * 0.5) - 0.015) / 0.29);
-      projected.push({
-        i,
-        site,
-        x,
-        y,
-        z,
-        alpha: visibility,
-        size:
-          (lens === 1 ? (i < 7 ? 43 : 32) : 54) *
-          (0.46 + 0.54 * visibility) *
-          (0.8 + 0.2 * Math.max(0, z)) *
-          Math.max(0.76, Math.min(1.18, 660 / w)),
-      });
-    }
-    const source = hot >= 0 ? hot : ambientIndex;
-    const pulse = lens === 2 ? pulseAt(projected[source]?.site) : null;
-    illuminate(pulse ? source : -1);
-    for (const [color, group] of landColors) {
-      c.fillStyle = color;
-      for (let i = 0; i < group.length; i += 5) {
-        const u = group[i],
-          v = group[i + 1],
-          d = group[i + 2],
-          z0 = u * sn + d * cs,
-          depth = v * st + z0 * ct;
+
+    // Quantized land-dot alpha rendering (8 bins per color bucket, zero per-frame allocations).
+    const cs = proj.cs,
+      sn = proj.sn,
+      ct = proj.ct,
+      st = proj.st;
+    for (let g = 0; g < landColors.length; g++) {
+      const { col, arr, bins, counts } = landColors[g];
+      counts.fill(0);
+      for (let i = 0; i < arr.length; i += 5) {
+        const u = arr[i],
+          v = arr[i + 1],
+          d = arr[i + 2];
+        const z0 = u * sn + d * cs;
+        const depth = v * st + z0 * ct;
         if (depth <= 0) continue;
-        let size = group[i + 3] * Math.sqrt(Math.sqrt(depth));
-        let alpha = group[i + 4] * (0.48 + 0.52 * depth);
+        let size = arr[i + 3] * Math.sqrt(Math.sqrt(depth));
+        let alpha = arr[i + 4] * (0.48 + 0.52 * depth);
         if (pulse) {
-          const origin = pulse.origin;
-          const intensity = light(pulse, u * origin[0] + v * origin[1] + d * origin[2]);
-          size *= 1 + 0.63 * intensity;
+          const orig = pulse.origin;
+          const intensity = lightAt(pulse, u * orig[0] + v * orig[1] + d * orig[2]);
+          size *= 1 + 0.58 * intensity;
           alpha += intensity * (1 - alpha);
         }
-        c.globalAlpha = alpha;
-        c.fillRect(X + R * (u * cs - d * sn) - size * 0.5, Y - R * (v * ct - z0 * st) - size * 0.5, size, size);
+        const bin = Math.max(0, Math.min(ALPHA_BINS - 1, (alpha * ALPHA_BINS) | 0));
+        const off = counts[bin];
+        const buf = bins[bin];
+        if (off + 3 <= buf.length) {
+          buf[off] = CX + R * (u * cs - d * sn) - size * 0.5;
+          buf[off + 1] = CY - R * (v * ct - z0 * st) - size * 0.5;
+          buf[off + 2] = size;
+          counts[bin] = off + 3;
+        }
+      }
+      c.fillStyle = col;
+      for (let b = 0; b < ALPHA_BINS; b++) {
+        const cnt = counts[b];
+        if (!cnt) continue;
+        const buf = bins[b];
+        c.globalAlpha = BIN_ALPHAS[b];
+        c.beginPath();
+        for (let k = 0; k < cnt; k += 3) {
+          c.rect(buf[k], buf[k + 1], buf[k + 2], buf[k + 2]);
+        }
+        c.fill();
       }
     }
     c.globalAlpha = 1;
-    const placed = [];
-    for (const a of projected) {
-      const { i, x, y, z, size, alpha } = a;
-      // Displace a marker gently if its neighbours would overlap it.
-      let tx = x + (x - X) * 0.05,
-        ty = y - 13;
-      for (let n = 0; n < 3; n++)
-        for (const b of placed) {
-          const dx = tx - b.x,
-            dy = ty - b.y,
-            dist = Math.hypot(dx, dy) || 1;
-          const gap = (b.size + size) * 0.5 + 11;
-          if (dist < gap) {
-            tx += (dx / dist) * (gap - dist) * b.alpha;
-            ty += (dy / dist) * (gap - dist) * b.alpha;
+
+    if (pulse) spread(c, pulse);
+
+    // Compute Economic pin stem projections AND Cultural orbital halo positions.
+    placedEcon.length = 0;
+    placedAlpha.fill(0);
+    const orbitSpin = (longitude + 12) * rad * 0.85;
+    const rOrbit = haloFit.rOrbit;
+
+    for (let i = 0; i < films.length; i++) {
+      const theta = (i / films.length) * tau + orbitSpin;
+      const [ox, oy, oz] = orbitPoint(theta, rOrbit);
+      orbitCache[i] = {
+        ox: CX + ox,
+        oy: CY - oy,
+        oz: oz / rOrbit,
+        theta,
+      };
+    }
+
+    // Project Economic surface stems for all 14 pins (keeps identity smooth on 1 <-> 2).
+    const tmpV = [0, 0, 0];
+    const econAlpha = 1 - modeMix;
+    for (let i = 0; i < sites.length; i++) {
+      const [a, b] = sites[i];
+      const first = rotVec(a.v[0], a.v[1], a.v[2], [0, 0, 0]);
+      const second = rotVec(b.v[0], b.v[1], b.v[2], tmpV);
+      const front = first[2] >= second[2];
+      const vRot = front ? first : second;
+      const site = front ? a : b;
+      const visibility = hop((Math.min(vRot[2], Math.abs(first[2] - second[2]) * 0.5) - 0.015) / 0.29);
+      // Extra pins retract down into seed dots (r: 1.07 -> 1.0) during 1 -> 2.
+      const stemR = i < films.length ? STEM_R : lerp(STEM_R, 1.0, modeMix);
+      const ex = CX + R * stemR * vRot[0];
+      const ey = CY - R * stemR * vRot[1];
+      const baseSize =
+        (i < films.length ? 43 : 32) *
+        (0.46 + 0.54 * visibility) *
+        (0.8 + 0.2 * Math.max(0, vRot[2])) *
+        Math.max(0.76, Math.min(1.18, 660 / w));
+      placedEcon.push({
+        i,
+        site,
+        rx: vRot[0],
+        ry: vRot[1],
+        rz: vRot[2],
+        ex,
+        ey,
+        stemR,
+        stemStrength: i < films.length ? 1 : econAlpha,
+        alpha: visibility,
+        size: baseSize,
+      });
+      placedAlpha[i] = visibility;
+    }
+
+    // Light collision avoidance among Economic surface pins only when near Economic mode.
+    if (econAlpha > 0.02) {
+      for (let i = 0; i < placedEcon.length; i++) {
+        const a = placedEcon[i];
+        if (a.alpha <= 0) continue;
+        let tx = a.ex,
+          ty = a.ey;
+        for (let n = 0; n < 3; n++) {
+          for (let j = 0; j < i; j++) {
+            const b = placedEcon[j];
+            if (b.alpha <= 0) continue;
+            const dx = tx - b.tx,
+              dy = ty - b.ty;
+            const dist = Math.hypot(dx, dy) || 1;
+            const gap = (b.size + a.size) * 0.5 + 11;
+            if (dist < gap) {
+              tx += (dx / dist) * (gap - dist) * 0.5 * b.alpha;
+              ty += (dy / dist) * (gap - dist) * 0.5 * b.alpha;
+            }
           }
         }
-      tx = Math.max(42, Math.min(618, tx));
-      ty = Math.max(40, Math.min(475, ty));
-      const prev = nodeInfo[i];
-      if (prev?.site === a.site && alpha > 0) {
-        tx = prev.x + (tx - prev.x) * 0.32;
-        ty = prev.y + (ty - prev.y) * 0.32;
+        a.tx = Math.max(38, Math.min(LOG_W - 38, tx));
+        a.ty = Math.max(36, Math.min(LOG_H - 36, ty));
       }
-      nodeInfo[i] = { x: tx, y: ty, city: a.site.city, site: a.site };
-      position(i, tx, ty, size, alpha, 10 + Math.round(z * 10));
-      if (!alpha) continue;
-      placed.push({ x: tx, y: ty, size, alpha, site: a.site, i });
     }
-    if (lens === 1) connect(c, placed);
-    else spread(c, pulse, point, circle, glow);
+
+    // Trade arcs (Economic mode, fading smoothly during 1 <-> 2).
+    if (econAlpha > 0.01) {
+      drawTradeArcs(c, econAlpha, placedAlpha);
+    }
+
+    // LAYER 3: Near-side population stacks sorted back-to-front by z_mid.
+    if (stackNear.length && stackAlpha > 0.01) {
+      for (let i = 0; i < stackNear.length; i++) {
+        drawStack(c, stackNear[i], R, false, stackAlpha);
+      }
+      c.globalAlpha = 1;
+    }
+
+    // Front orbital guide ring + surface stems (Economic) & nadir light tethers (Cultural halo).
+    if (modeMix > 0.02) drawOrbitRing(c, rOrbit, true, modeMix);
+    drawStemsAndTethers(c, econAlpha, modeMix, placedEcon, orbitCache);
+    // Position single .world-pins container children (NO DOM reparenting!).
+    // Rear orbital pins (z_orbit < 0) take zIndex 1 (< .earth zIndex 2), front take 10..20 (> .earth).
+    for (let i = 0; i < pins.length; i++) {
+      const ePin = placedEcon[i];
+      if (i >= films.length) {
+        // Extra collaborator pins retract into surface seed dots as modeMix -> 1.
+        const vis = ePin.alpha * econAlpha;
+        const sz = ePin.size * lerp(1, 0.25, modeMix);
+        const tx = ePin.tx ?? ePin.ex,
+          ty = ePin.ty ?? ePin.ey;
+        nodeInfo[i] = { x: tx, y: ty, city: ePin.site.city, site: ePin.site };
+        position(i, tx, ty, sz, vis, 10 + Math.round(ePin.rz * 10), false, 0);
+        continue;
+      }
+      // Filmmaker pins smoothly detach from Economic stem (r: 1.07) -> Cultural inclined orbital halo.
+      const op = orbitCache[i];
+      const orbScale = 0.78 + 0.28 * ((op.oz + 1) * 0.5);
+      const orbSize = haloFit.cardSize * orbScale;
+      const isOrbRear = modeMix > 0.48 && op.oz < -0.02;
+      const orbAlpha = isOrbRear ? lerp(0.32, 0.48, (op.oz + 1) * 0.5) : lerp(0.88, 1.0, Math.max(0, op.oz));
+      // Smooth radial arc lift while morphing between 1 <-> 2.
+      const ex = ePin.tx ?? ePin.ex,
+        ey = ePin.ty ?? ePin.ey;
+      const tx = lerp(ex, op.ox, modeMix);
+      const ty = lerp(ey, op.oy, modeMix);
+      const sz = lerp(ePin.size, orbSize, modeMix);
+      const vis = lerp(ePin.alpha, orbAlpha, modeMix);
+      const zIdx = isOrbRear ? 1 : 10 + Math.round(lerp(ePin.rz, op.oz, modeMix) * 10);
+      const city = modeMix >= 0.5 ? filmOrigins[i].city : ePin.site.city;
+      const siteObj = modeMix >= 0.5 ? filmOrigins[i] : ePin.site;
+      nodeInfo[i] = { x: tx, y: ty, city, site: siteObj };
+      position(i, tx, ty, sz, vis, zIdx, isOrbRear, modeMix);
+    }
+
+    freezePose();
   }
+
   const active = () =>
     lens &&
     root.closest('.slide').matches('.on:not(.vc-dissolve)') &&
     !document.hidden &&
     !document.querySelector('#overview.on');
+
   function tick(t) {
     if (!running) return;
     raf = requestAnimationFrame(tick);
@@ -608,7 +1510,8 @@ THIS SOFTWARE.
     const dt = last ? Math.min(t - last, 70) : 0;
     last = t;
     if (hot >= 0) {
-      if (lens === 2 && (!wave || nowFX - wave.at < 4100)) {
+      const transitioning = modeDur > 0 || stackDur > 0;
+      if (transitioning || (lens === 2 && (!wave || nowFX - wave.at < 4100))) {
         nowFX += dt;
         render();
       }
@@ -617,107 +1520,247 @@ THIS SOFTWARE.
     longitude += dt * 0.0033;
     nowFX += dt;
     render();
-    if (lens === 2) {
+    if (lens === 2 && modeMix > 0.7) {
       ambientTime += dt;
-      if (ambientTime >= 4300 || pins[ambientIndex].disabled) {
-        for (let j = 0; j < 7; j++) {
-          ambientIndex = (ambientIndex + 1) % 7;
-          if (!pins[ambientIndex].disabled) break;
+      if (ambientTime >= 4300 || pins[ambientIndex]?.disabled || pins[ambientIndex]?.classList.contains('is-rear')) {
+        for (let j = 0; j < films.length; j++) {
+          ambientIndex = (ambientIndex + 1) % films.length;
+          if (!pins[ambientIndex].disabled && !pins[ambientIndex].classList.contains('is-rear')) break;
         }
         ambientTime = 0;
         play(ambientIndex, pins[ambientIndex].firstChild);
       }
     }
   }
+
   function sync() {
     cancelAnimationFrame(raf);
     raf = 0;
     last = 0;
     running = !!active() && !world.inert && motionOK();
     if (!active()) {
-      // Paint the real globe while the deck still has it masked on return.
-      // Rotation and video stay asleep until the handoff is finished.
       if (lens && root.closest('.slide').matches('.on.vc-dissolve')) render();
+      else freezePose();
       inspect(-1);
       pause();
       if ((lens || world.hidden) && !root.closest('.slide').classList.contains('vc-dissolve')) {
-        surface.width = surface.height = backdrop.width = backdrop.height = 1;
+        surface.width = surface.height = starLayer.width = starLayer.height = sphereLayer.width = sphereLayer.height = 1;
+        sphereKey = '';
       }
       return;
+    }
+    if (!motionOK()) {
+      modeMix = lens === 2 ? 1 : 0;
+      modeDur = 0;
+      stackRise = lens === 2 ? 1 : 0;
+      stackDur = 0;
+      if (lens === 2) {
+        for (let i = films.length; i < pins.length; i++) {
+          pins[i].hidden = true;
+          pins[i].disabled = true;
+        }
+      }
     }
     render();
     if (!running || lens !== 2) pause();
     else if (hot < 0) play(ambientIndex, pins[ambientIndex].firstChild);
     if (running) raf = requestAnimationFrame(tick);
   }
+
   function show(n, index) {
     inspect(-1);
     pause();
     wave = null;
-    const fromGallery = !lens;
+    const prevLens = lens;
+    const fromGallery = !prevLens;
     lens = n;
-    // Keep the last frame for the outgoing dissolve until the world is hidden.
+    // Keep last pose & frame for outgoing dissolve until world is hidden.
     if (!lens) {
+      freezePose();
       sync();
       return;
     }
-    film = ambientIndex = index;
+    film = ambientIndex = Number.isInteger(index) ? index % films.length : 0;
     ambientTime = 0;
     world.dataset.mode = n;
-    $('.world-forecast').hidden = n !== 1;
+    const forecastEl = $('.world-forecast');
+    if (forecastEl) forecastEl.hidden = n !== 1;
+    const cultEl = $('.world-cultural-stat');
+    if (cultEl) cultEl.hidden = n !== 2;
     surface.setAttribute(
       'aria-label',
       n === 1
         ? 'Artists and collaborators around a rotating globe. Locations are examples.'
-        : 'Films around a rotating globe. Locations are examples.',
+        : 'Films in an orbital halo around a globe of viewing hubs. Locations are examples.',
     );
+    const targetMix = n === 2 ? 1 : 0;
+    const canAnim = !fromGallery && motionOK();
+    if (canAnim) {
+      modeFrom = modeMix;
+      modeTarget = targetMix;
+      modeStart = nowFX;
+      modeDur = 720;
+      stackFrom = stackRise;
+      stackTarget = n === 2 ? 1 : 0;
+      stackStart = nowFX;
+      stackDur = n === 2 ? 880 : 520;
+      // Keep extra pins visible during both 1->2 retraction and 2->1 emergence.
+      for (let i = films.length; i < pins.length; i++) pins[i].hidden = false;
+    } else {
+      modeMix = targetMix;
+      modeDur = 0;
+      stackRise = n === 2 ? 1 : 0;
+      stackDur = 0;
+      pins.forEach((b, i) => {
+        b.hidden = n === 2 && i >= films.length;
+        if (b.hidden) b.disabled = true;
+      });
+    }
     pins.forEach((b, i) => {
-      b.hidden = n === 2 && i >= films.length;
-      if (b.hidden) b.disabled = true;
       b.setAttribute(
         'aria-label',
-        n === 1 ? names[i] + ' · ' + roles[i] : i < 7 ? films[i].title + ' by ' + names[i] : names[i],
+        n === 1 ? names[i] + ' · ' + roles[i] : i < films.length ? films[i].title + ' by ' + names[i] : names[i],
       );
     });
-    sync();
-    if (!fromGallery && motionOK())
-      world.animate([{ opacity: 0.8 }, { opacity: 1 }], {
-        duration: 560,
-        easing: 'ease-out',
-      });
-  }
-  // Use real projected coastlines for both directions of the handoff. No
-  // canvas readback, frame capture or hidden film pixels are required.
-  root.globeParticles = () => {
-    if (!lens) return null;
-    const rect = surface.getBoundingClientRect();
-    if (!rect.width) return null;
-    const scale = rect.width / 660;
-    const coords = [];
-    const add = (x, y, size, depth) =>
-      coords.push({
-        x: rect.left + (330 + x) * scale,
-        y: rect.top + (260 + y) * scale,
-        size: Math.max(1, size * scale),
-        depth,
-        angle: Math.atan2(y, x),
-      });
-    const cs = Math.cos(longitude * rad),
-      sn = Math.sin(longitude * rad);
-    const ct = Math.cos(12 * rad),
-      st = Math.sin(12 * rad);
-    for (let i = 0; i < dots.length; i += 5) {
-      const [a, b, d, lum] = dots[i],
-        z = a * sn + d * cs,
-        depth = b * st + z * ct;
-      if (depth > 0) add(202 * (a * cs - d * sn), 202 * (z * st - b * ct), 1.2 + lum * 1.6, depth);
+    if (n === 2) {
+      const spin = (longitude + 12) * rad * 0.85;
+      const curOz = orbitPoint((ambientIndex / films.length) * tau + spin, 1)[2];
+      if (curOz < 0) {
+        let best = ambientIndex,
+          bestZ = curOz;
+        for (let i = 0; i < films.length; i++) {
+          const oz = orbitPoint((i / films.length) * tau + spin, 1)[2];
+          if (oz > bestZ) {
+            bestZ = oz;
+            best = i;
+          }
+        }
+        ambientIndex = film = best;
+      }
     }
-    for (let i = 0; i < 150; i++) {
-      const angle = (tau * i) / 150;
-      add(202 * Math.cos(angle), 202 * Math.sin(angle), 1.45, 0);
+    sync();
+  }
+
+  // Export stratified visible points (land + rim + bounded visible stack tips + visible front orbital cards)
+  // in client px with finite depth in [0, 1]. Uses frozen lastPose when canvas is already parked/hidden.
+  root.globeParticles = () => {
+    const pose = (() => {
+      const rect = surface.getBoundingClientRect();
+      if (rect.width > 1 && lens) {
+        freezePose();
+      }
+      return lastPose;
+    })();
+    if (!pose || !pose.rectWidth) return null;
+    const {
+      R,
+      cs,
+      sn,
+      ct,
+      st,
+      X,
+      Y,
+      scale,
+      rectLeft,
+      rectTop,
+      modeMix: mMix,
+      stackRise: sRise,
+      orbitSpin,
+      rOrbit,
+      cardSize,
+    } = pose;
+    const coords = [];
+    const add = (ox, oy, size, depth) => {
+      const x = rectLeft + (X + ox) * scale;
+      const y = rectTop + (Y + oy) * scale;
+      const d = Number.isFinite(depth) ? clamp01(depth) : 0;
+      const sz = Math.max(1, size * scale);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(sz)) return;
+      coords.push({ x, y, size: sz, depth: d, angle: Math.atan2(oy, ox) });
+    };
+    // 1. Stratified visible land dots (evenly spans restored Southern Hemisphere too).
+    const landStride = Math.max(4, Math.floor(dots.length / 860));
+    for (let i = 0; i < dots.length; i += landStride) {
+      const [a, b, d, lum] = dots[i];
+      const z0 = a * sn + d * cs;
+      const depth = b * st + z0 * ct;
+      if (depth > 0) add(R * (a * cs - d * sn), R * (z0 * st - b * ct), 1.2 + lum * 1.5, depth);
+    }
+    // 2. Sphere Fresnel horizon rim.
+    for (let i = 0; i < 140; i++) {
+      const a = (tau * i) / 140;
+      add(R * Math.cos(a), R * Math.sin(a), 1.45, 0);
+    }
+    // 3. Bounded visible Cultural stack tips (excluding occluded samples).
+    if (mMix > 0.25 && sRise > 0.1) {
+      for (let i = 0; i < STACK_COUNT; i++) {
+        const o = i * HUB_STRIDE;
+        const nx = STACK_DATA[o],
+          ny = STACK_DATA[o + 1],
+          nz = STACK_DATA[o + 2];
+        const h = Math.min(MAX_STACK_H, STACK_DATA[o + 3] * sRise);
+        if (h <= 0.02) continue;
+        const z0 = nx * sn + nz * cs;
+        const rx = nx * cs - nz * sn;
+        const ry = ny * ct - z0 * st;
+        const rz = ny * st + z0 * ct;
+        const tipRho2 = (1 + h) * (1 + h) * (rx * rx + ry * ry);
+        if (rz <= 0 && tipRho2 <= 1) continue;
+        add(R * (1 + h) * rx, -R * (1 + h) * ry, 2.0 + STACK_DATA[o + 4] * 1.4, (rz + 1) * 0.5);
+      }
+      // 4. Visible front orbital card points (z_orbit >= 0 only).
+      for (let i = 0; i < films.length; i++) {
+        const [ox, oy, oz] = orbitPoint((i / films.length) * tau + orbitSpin, rOrbit);
+        const zn = oz / rOrbit;
+        if (zn < 0) continue;
+        const half = cardSize * 0.34;
+        for (let gy = -1; gy <= 1; gy++) {
+          for (let gx = -1; gx <= 1; gx++) {
+            add(ox + gx * half, -oy + gy * half, 2.2, 0.55 + 0.45 * zn);
+          }
+        }
+      }
     }
     return coords;
   };
+
+  // Export current pin screen centers for identity-preserving 0 <-> 1/2 lens flights.
+  function pinAnchors(targetLens) {
+    const rect = surface.getBoundingClientRect();
+    if (!rect.width) return null;
+    const scale = rect.width / LOG_W;
+    computeHaloFit();
+    const r = targetLens === 2 ? R_CULT : R_ECON;
+    const t = (targetLens === 2 ? TILT_CULT : TILT_ECON) * rad;
+    const cs = Math.cos(longitude * rad),
+      sn = Math.sin(longitude * rad),
+      ct = Math.cos(t),
+      st = Math.sin(t);
+    const spin = (longitude + 12) * rad * 0.85;
+    return films.map((_, i) => {
+      if (targetLens === 2) {
+        const [ox, oy, oz] = orbitPoint((i / films.length) * tau + spin, haloFit.rOrbit);
+        return {
+          x: rect.left + (CX + ox) * scale,
+          y: rect.top + (CY - oy) * scale,
+          visible: oz >= 0,
+        };
+      }
+      const [a, b] = sites[i];
+      const z1 = a.v[0] * sn + a.v[2] * cs;
+      const z2 = b.v[0] * sn + b.v[2] * cs;
+      const d1 = a.v[1] * st + z1 * ct;
+      const d2 = b.v[1] * st + z2 * ct;
+      const v = d1 >= d2 ? a.v : b.v;
+      const z0 = v[0] * sn + v[2] * cs;
+      return {
+        x: rect.left + (CX + r * STEM_R * (v[0] * cs - v[2] * sn)) * scale,
+        y: rect.top + (CY - r * STEM_R * (v[1] * ct - z0 * st)) * scale,
+        visible: Math.max(d1, d2) > 0,
+      };
+    });
+  }
+
   new ResizeObserver(() => {
     if (active()) {
       render();
@@ -729,5 +1772,6 @@ THIS SOFTWARE.
     contains: (target) => world.contains(target),
     close: () => inspect(-1),
   });
-  return { show, sync, selected: () => film };
+  return { show, sync, selected: () => film, pinAnchors, freezePose };
+
 };

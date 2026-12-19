@@ -13,21 +13,54 @@
   const summaries = items.map((item) => item.dataset.summary || summary.textContent);
   const nextLens = () => (lens + 1) % items.length;
   const tiles = [...root.querySelectorAll('.vc-tile')];
-  const cells = [[7, 9], null, [14, 5], [11, 2], [18, 7], null, null];
-  const initials = ['VF', 'CH', 'MR', 'EC', 'SS', 'S', 'DM'];
+  const cells = [
+    [7, 9],
+    { url: '../assets/contributor-portraits/filmmakers/calvin-herbst.jpg' },
+    [14, 5],
+    [11, 2],
+    [18, 7],
+    { url: '../assets/contributor-portraits/filmmakers/schmede.jpg' },
+    { url: '../assets/contributor-portraits/filmmakers/davidmaruscsak00.jpg' },
+  ];
+  const initials = ['VF', 'CH', 'MR', 'EC', 'SS', 'SC', 'DM'];
+  // The monogram is the visible state of a cell with no image at all, or one that fails to decode.
+  function monogram(el, fallback) {
+    el.style.backgroundImage = '';
+    el.style.backgroundSize = '';
+    el.style.backgroundPosition = '';
+    el.classList.add('is-monogram');
+    el.textContent = typeof fallback === 'string' && fallback.trim() ? fallback.trim() : '?';
+  }
   function portrait(el, cell, fallback) {
-    if (cell) {
+    el.classList.remove('is-monogram');
+    el.style.backgroundRepeat = 'no-repeat';
+    el.style.backgroundSize = 'cover';
+    el.style.backgroundPosition = 'center';
+    if (Array.isArray(cell) && cell.length === 2) {
+      // A [column, row] cell indexes the shared portrait sprite.
+      el.textContent = '';
       el.style.backgroundImage = 'url("../assets/contributor-portraits/profile-sprite.jpg")';
       el.style.backgroundSize = '2000% 1000%';
       el.style.backgroundPosition = (cell[0] / 19) * 100 + '% ' + (cell[1] / 9) * 100 + '%';
-    } else el.textContent = fallback;
+      return;
+    }
+    if (cell && typeof cell.url === 'string' && cell.url) {
+      // A { url } cell is a real portrait; a decode failure drops to the monogram.
+      el.textContent = '';
+      el.style.backgroundImage = 'url("' + cell.url + '")';
+      const probe = new Image();
+      probe.onerror = () => monogram(el, fallback);
+      probe.src = cell.url;
+      return;
+    }
+    monogram(el, fallback);
   }
   tiles.forEach((tile, i) => {
     const badge = document.createElement('span');
     badge.className = 'vc-portrait';
     badge.setAttribute('aria-hidden', 'true');
     // Keep the portrait atlas out of the opening film's critical request path.
-    if (cells[i] && document.readyState !== 'complete') {
+    if (Array.isArray(cells[i]) && document.readyState !== 'complete') {
       addEventListener('load', () => portrait(badge, cells[i], initials[i]), { once: true });
     } else portrait(badge, cells[i], initials[i]);
     tile.querySelector('.vc-name')?.prepend(badge);
@@ -134,9 +167,9 @@
   function cancelFlights() {
     finishFlight?.();
   }
-  // Sample the projected film planes and the same land points used by slide 2.
-  // Read geometry once, then draw only the short flight on a temporary canvas.
-  function fly(points, entering) {
+  // Sample projected film planes, hero filmmaker anchors, and stratified globe points.
+  // Read geometry once, then draw the curved 3D flight on a temporary canvas.
+  function fly(points, entering, targetLens) {
     const faces = root.faces().sort((a, b) => a.far - b.far);
     const bounds = vis.getBoundingClientRect();
     const canvas = document.createElement('canvas');
@@ -159,6 +192,27 @@
           films.push({ x, y, light: (1 - 0.68 * f.far) * f.through(x, y) });
         }
     });
+    // Hero identity-preserving anchor flights linking each collage film card to its globe/halo pin.
+    const pinPts = globe?.pinAnchors?.(targetLens) || [];
+    const heroes = [];
+    faces.forEach((f) => {
+      const idx = tiles.indexOf(f.tile);
+      const pin = pinPts[idx];
+      if (idx < 0 || !pin) return;
+      const [fx, fy] = f.at(0.5, 0.5);
+      const ax = (entering ? fx : pin.x) - bounds.left;
+      const ay = (entering ? fy : pin.y) - bounds.top;
+      const bx = (entering ? pin.x : fx) - bounds.left;
+      const by = (entering ? pin.y : fy) - bounds.top;
+      heroes.push({
+        ax,
+        ay,
+        dx: bx - ax,
+        dy: by - ay,
+        bend: Math.sin(idx * 2.1 + 0.4) * 58,
+        visible: pin.visible !== false,
+      });
+    });
     // Match nearby longitudes to keep a little of each print together.
     films.sort((a, b) => a.x - b.x);
     points.sort((a, b) => a.x - b.x);
@@ -166,24 +220,26 @@
       const film = films[Math.floor((i * films.length) / points.length)];
       const a = entering ? film : land,
         b = entering ? land : film;
-      const bend = Math.sin(i * 7.31) * 36;
+      const bend = Math.sin(i * 7.31) * 42;
+      const zArc = 0.25 + 0.75 * (land.depth || 0.4);
       return {
         x: a.x - bounds.left,
         y: a.y - bounds.top,
         dx: b.x - a.x,
         dy: b.y - a.y,
         bend,
+        zArc,
         delay: ((i * 37) % 101) / 670,
         size: land.size,
         light: film.light,
       };
     });
     vis.append(canvas);
-    const duration = 1280;
+    const duration = 1220;
     const fade = (el, appear) =>
       el.animate(
         appear
-          ? [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }]
+          ? [{ opacity: 0 }, { opacity: 0, offset: 0.56 }, { opacity: 1 }]
           : [{ opacity: 1 }, { opacity: 0, offset: 0.34 }, { opacity: 0 }],
         { duration, fill: 'both', easing: 'ease-in-out' },
       );
@@ -200,6 +256,7 @@
       const t = Math.max(0, Math.min(1, v));
       return t * t * (3 - 2 * t);
     };
+    const tint = targetLens === 2 ? '#ffd996' : '#ffcf80';
     const start = performance.now();
     function draw(now) {
       const t = (now - start) / duration;
@@ -208,17 +265,46 @@
         return;
       }
       ctx.clearRect(0, 0, bounds.width, bounds.height);
-      const alpha = ease(t / 0.18) * ease((1 - t) / 0.29);
-      ctx.fillStyle = '#ffcf80';
+      const alpha = ease(t / 0.16) * ease((1 - t) / 0.28);
+      ctx.fillStyle = tint;
       for (const p of particles) {
-        const u = ease((t - 0.05 - p.delay) / 0.61);
+        const u = ease((t - 0.04 - p.delay) / 0.62);
         const globeShare = entering ? u : 1 - u;
         const arc = 4 * u * (1 - u);
+        // Curved 3D perspective lift: particles swell slightly at midpoint arc.
+        const depthScale = 1 + 0.38 * p.zArc * arc;
         const x = p.x + p.dx * u + p.bend * arc;
-        const y = p.y + p.dy * u - (25 + p.bend * 0.85) * arc;
-        const size = 3 + (p.size - 3) * globeShare;
-        ctx.globalAlpha = alpha * (p.light * (1 - globeShare) + 0.85 * globeShare);
+        const y = p.y + p.dy * u - (28 + p.bend * 0.8) * arc;
+        const size = (3 + (p.size - 3) * globeShare) * depthScale;
+        ctx.globalAlpha = alpha * (p.light * (1 - globeShare) + 0.86 * globeShare);
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      }
+      // Luminous identity threads guiding the 7 filmmakers between ring and globe/halo.
+      for (let i = 0; i < heroes.length; i++) {
+        const h = heroes[i];
+        if (!h.visible) continue;
+        const u = ease((t - 0.06 - i * 0.024) / 0.64);
+        if (u <= 0 || u >= 1) continue;
+        const arc = 4 * u * (1 - u);
+        const hx = h.ax + h.dx * u + h.bend * arc;
+        const hy = h.ay + h.dy * u - 38 * arc;
+        const ha = alpha * arc * 0.92;
+        const trailU = Math.max(0, u - 0.12);
+        const tArc = 4 * trailU * (1 - trailU);
+        const tx = h.ax + h.dx * trailU + h.bend * tArc;
+        const ty = h.ay + h.dy * trailU - 38 * tArc;
+        ctx.strokeStyle = '#ffe5b0';
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = ha * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.fillStyle = '#fff3cf';
+        ctx.globalAlpha = ha;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 2.4 + 2.2 * arc, 0, 2 * Math.PI);
+        ctx.fill();
       }
       frame = requestAnimationFrame(draw);
     }
@@ -237,6 +323,7 @@
     const old = lens;
     const crossesGallery = !old || !n;
     const animate = crossesGallery && !window.deckStill();
+    if (old) globe.freezePose?.();
     const departing = animate && old ? root.globeParticles() : null;
     const selected = old ? globe.selected() : root.frontFilm();
     lens = n;
@@ -260,7 +347,7 @@
     world.inert = animate || !n;
     if (crossesGallery) root.setGlobe(!!n, selected);
     globe.show(n, selected);
-    if (animate && !fly(departing || root.globeParticles(), !!n)) endSwitch();
+    if (animate && !fly(departing || root.globeParticles(), !!n, n || old)) endSwitch();
   }
   next.onclick = () => {
     close();

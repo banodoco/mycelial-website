@@ -17,12 +17,14 @@ window.installDeckWorkflow = function (root) {
     last = 0,
     mode = 'inactive',
     cycle = false,
+    copyDone = false,
     caseTime = 0,
     example = 0;
   let started = 0,
     artwork = [],
-    targets = [];
-  // Each leg spans a quarter turn. Blocked attempts stop at the obstacle.
+    nwOrigin = null,
+    onForwardDone = null,
+    switchSweep = null;
   // Successful attempts travel one step further, to the finished work.
   const stops = [0, 3000, 6200, 9000];
   const hold = 3300;
@@ -226,14 +228,18 @@ window.installDeckWorkflow = function (root) {
     steps = all('.step button'),
     nodes = all('#nodes>g'),
     track = $('#progress'),
-    spark = $('#traveler');
+    spark = $('#traveler'),
+    ringShell = $('#ring-shell'),
+    sweepArc = $('#wf-sweep-arc'),
+    routeSvg = route.querySelector('svg');
   let stageIndex = -1,
     previousFill = -1,
     pointed = -1,
     focused = -1,
     pinned = -1,
     end = 2;
-
+  const SWEEP_CW = 'rotate(-135 300 300)';
+  const SWEEP_CCW = 'matrix(0 1 1 0 0 0) rotate(-135 300 300)';
   function hop(t) {
     const u = Math.max(0, Math.min(1, t));
     return u * u * (3 - 2 * u);
@@ -332,7 +338,70 @@ window.installDeckWorkflow = function (root) {
     $('#example').textContent = story.source + ' ↗';
     updateStory();
   }
+  function clearSweepMask() {
+    if (ringShell) ringShell.removeAttribute('mask');
+    if (sweepArc) {
+      sweepArc.setAttribute('transform', SWEEP_CW);
+      sweepArc.setAttribute('stroke-dashoffset', '0');
+    }
+    delete box.dataset.wfPhase;
+    box.classList.add('wf-inside-lit');
+    nodes.forEach((g) => g.classList.add('wf-lit'));
+    stations.forEach((g) => g.classList.add('wf-lit'));
+  }
+  function startSwitchSweep(dir) {
+    if (!ringShell || !sweepArc || still()) {
+      switchSweep = null;
+      clearSweepMask();
+      return;
+    }
+    switchSweep = { start: now(), dur: 250, dir: dir < 0 ? -1 : 1 };
+    box.dataset.wfPhase = 'switch';
+    box.classList.remove('wf-inside-lit');
+    nodes.forEach((g, i) => g.classList.toggle('wf-lit', i === 0));
+    stations.forEach((g, i) => g.classList.toggle('wf-lit', i === 0));
+    sweepArc.setAttribute('transform', switchSweep.dir > 0 ? SWEEP_CW : SWEEP_CCW);
+    sweepArc.setAttribute('stroke-dashoffset', '1');
+    ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
+    spark.setAttribute('transform', 'translate(184.0345 184.0345)');
+    spark.setAttribute('opacity', '1');
+  }
+  function drawSwitchSweep(tNow) {
+    if (!switchSweep) return;
+    const raw = (tNow - switchSweep.start) / switchSweep.dur;
+    const t = Math.max(0, Math.min(1, raw));
+    const s = 1 - Math.pow(1 - t, 3.2);
+    sweepArc.setAttribute('stroke-dashoffset', (1 - s).toFixed(4));
+    const angle = -0.75 * Math.PI + switchSweep.dir * s * Math.PI * 2;
+    spark.setAttribute(
+      'transform',
+      'translate(' + (300 + 164 * Math.cos(angle)).toFixed(2) + ' ' + (300 + 164 * Math.sin(angle)).toFixed(2) + ')',
+    );
+    spark.setAttribute('opacity', (t < 0.88 ? 1 : (1 - t) / 0.12).toFixed(3));
+    if (s >= 0.2) box.classList.add('wf-inside-lit');
+    const order = switchSweep.dir > 0 ? [1, 2, 3] : [3, 2, 1];
+    if (s >= 0.25) {
+      nodes[order[0]].classList.add('wf-lit');
+      stations[order[0]].classList.add('wf-lit');
+    }
+    if (s >= 0.5) {
+      nodes[order[1]].classList.add('wf-lit');
+      stations[order[1]].classList.add('wf-lit');
+    }
+    if (s >= 0.75) {
+      nodes[order[2]].classList.add('wf-lit');
+      stations[order[2]].classList.add('wf-lit');
+    }
+    if (t >= 1) {
+      switchSweep = null;
+      clearSweepMask();
+      previousFill = -1;
+      updateStory();
+    }
+  }
   function change(by) {
+    if (mode !== 'rest' || box.inert) return;
+    switchSweep = null;
     cycle = !still();
     showCase(example + by);
     if (!still()) {
@@ -341,11 +410,14 @@ window.installDeckWorkflow = function (root) {
           { opacity: 0, transform: 'translateY(4px)' },
           { opacity: 1, transform: 'none' },
         ],
-        { duration: 420, easing: 'ease-out' },
+        { duration: 320, easing: 'ease-out' },
       );
       box.classList.remove('wf-switch');
       void box.offsetWidth;
       box.classList.add('wf-switch');
+      startSwitchSweep(by);
+    } else {
+      clearSweepMask();
     }
     wake();
   }
@@ -370,6 +442,22 @@ window.installDeckWorkflow = function (root) {
     return { named: geometry(60), dust: geometry(260) };
   }
   root.snapshot = snapshot;
+  function computeNwOrigin() {
+    const rb = root.getBoundingClientRect();
+    if (routeSvg && routeSvg.getScreenCTM) {
+      const ctm = routeSvg.getScreenCTM();
+      if (ctm && Number.isFinite(ctm.a) && ctm.a > 0) {
+        const x = 184.0345 * ctm.a + 184.0345 * ctm.c + ctm.e - rb.left;
+        const y = 184.0345 * ctm.b + 184.0345 * ctm.d + ctm.f - rb.top;
+        if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+      }
+    }
+    const b = route.getBoundingClientRect();
+    return {
+      x: b.left + (b.width * 184.0345) / 600 - rb.left,
+      y: b.top + (b.height * 184.0345) / 600 - rb.top,
+    };
+  }
   function stop() {
     cancelAnimationFrame(frame);
     frame = 0;
@@ -377,32 +465,120 @@ window.installDeckWorkflow = function (root) {
   function park() {
     if (canvas.width !== 1) canvas.width = canvas.height = 1;
     artwork = [];
-    targets = [];
+    nwOrigin = null;
+  }
+  function fireForwardDone() {
+    const fn = onForwardDone;
+    onForwardDone = null;
+    if (fn) fn();
+  }
+  function unlockIfReady() {
+    if (mode !== 'rest' || !copyDone || !visit?.isCurrent?.()) return;
+    box.inert = false;
+    cycle = !still();
+    wake();
   }
   function settle() {
     mode = 'rest';
+    switchSweep = null;
+    clearSweepMask();
     box.classList.add('wf-ready');
-    box.inert = false;
+    box.style.setProperty('--wf-ink', '1');
+    previousFill = -1;
+    updateStory();
     park();
+    fireForwardDone();
+    unlockIfReady();
   }
-  function drawFlight(t) {
-    const k = hop((t - 390) / 1250);
+  function drawLanding(elapsed) {
+    const target = nwOrigin || computeNwOrigin();
+    // Phase 0 (0-680ms): motes curl clockwise tangentially into Node 0 (NW).
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (const [i, m] of artwork.entries()) {
-      const index = m.angle == null ? i * 37 : Math.round((1 + m.angle / (2 * Math.PI)) * targets.length);
-      const p = targets[index % targets.length];
-      const u = hop((t - 120 - (m.delay || 0) * 500) / 1280);
-      if (u === 1) continue;
-      const arc = Math.sin(u * Math.PI) * (m.angle == null ? 1 : 0.18);
-      const x = m.x + (p.x - m.x) * u + Math.sin(i * 3) * arc * 28;
-      const y = m.y + (p.y - m.y) * u - arc * (16 + (i % 49));
-      const size = m.size * (1 - u * 0.68);
-      ctx.globalAlpha = Math.min(1, t / 210) * (1 - u * u) * 0.94;
-      ctx.fillStyle = m.color;
-      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    if (elapsed < 720 && artwork.length) {
+      const fadeAll = elapsed > 560 ? Math.max(0, 1 - (elapsed - 560) / 160) : 1;
+      for (const [i, m] of artwork.entries()) {
+        const d = (m.delay || 0) * 180;
+        const raw = (elapsed - d) / 560;
+        if (raw <= 0 || raw >= 1) continue;
+        const u = 1 - Math.pow(1 - raw, 3);
+        const dx = target.x - m.x;
+        const dy = target.y - m.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        // Clockwise perpendicular tangent in screen coords (y-down): (-dy, dx)
+        const curlScale = Math.min(86, dist * 0.24) * (0.65 + (i % 5) * 0.14);
+        const perp = Math.sin(u * Math.PI) * (1 - u * 0.45) * curlScale;
+        const x = m.x + dx * u + (-dy / dist) * perp;
+        const y = m.y + dy * u + (dx / dist) * perp;
+        const size = m.size * (1 - u * 0.62);
+        const alpha = Math.min(1, raw / 0.18) * (1 - u * u * 0.85) * fadeAll * 0.92;
+        if (alpha <= 0.01) continue;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = m.color;
+        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      }
+      // Condensing warm glow right at Node 0 during ignition handoff (420-690ms)
+      if (elapsed >= 420 && elapsed <= 690) {
+        const gT = (elapsed - 420) / 270;
+        const glowAlpha = Math.sin(gT * Math.PI) * 0.55;
+        const rad = 18 + gT * 20;
+        const grad = ctx.createRadialGradient(target.x, target.y, 1, target.x, target.y, rad);
+        grad.addColorStop(0, 'rgba(255, 226, 168, ' + glowAlpha.toFixed(3) + ')');
+        grad.addColorStop(0.5, 'rgba(240, 184, 102, ' + (glowAlpha * 0.42).toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(240, 184, 102, 0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
-    box.style.setProperty('--wf-ink', k);
+    // Phase 1 (540-680ms): Node 0 ignites & .step.nw fades up first; ring stays masked at offset 1.
+    if (elapsed >= 540) {
+      box.style.setProperty('--wf-ink', '1');
+      nodes[0].classList.add('wf-lit');
+      stations[0].classList.add('wf-lit');
+      if (elapsed < 680) {
+        box.dataset.wfPhase = 'ignite';
+        if (ringShell && !ringShell.hasAttribute('mask')) {
+          sweepArc.setAttribute('transform', SWEEP_CW);
+          sweepArc.setAttribute('stroke-dashoffset', '1');
+          ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
+        }
+        spark.setAttribute('transform', 'translate(184.0345 184.0345)');
+        spark.setAttribute('opacity', Math.min(1, (elapsed - 540) / 100).toFixed(3));
+      }
+    }
+    // Phase 2 (680-1000ms): 320ms clockwise SVG mask sweep around ring-shell.
+    if (elapsed >= 680) {
+      box.dataset.wfPhase = 'sweep';
+      if (ringShell && !ringShell.hasAttribute('mask')) {
+        sweepArc.setAttribute('transform', SWEEP_CW);
+        ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
+      }
+      const t = Math.max(0, Math.min(1, (elapsed - 680) / 320));
+      const s = 1 - Math.pow(1 - t, 3.4);
+      sweepArc.setAttribute('stroke-dashoffset', (1 - s).toFixed(4));
+      const angle = -0.75 * Math.PI + s * Math.PI * 2;
+      spark.setAttribute(
+        'transform',
+        'translate(' + (300 + 164 * Math.cos(angle)).toFixed(2) + ' ' + (300 + 164 * Math.sin(angle)).toFixed(2) + ')',
+      );
+      spark.setAttribute('opacity', (t < 0.88 ? 1 : (1 - t) / 0.12).toFixed(3));
+      if (s >= 0.22) box.classList.add('wf-inside-lit');
+      if (s >= 0.25) {
+        nodes[1].classList.add('wf-lit');
+        stations[1].classList.add('wf-lit');
+      }
+      if (s >= 0.5) {
+        nodes[2].classList.add('wf-lit');
+        stations[2].classList.add('wf-lit');
+      }
+      if (s >= 0.75) {
+        nodes[3].classList.add('wf-lit');
+        stations[3].classList.add('wf-lit');
+      }
+    }
   }
   function visible() {
     return visit?.isCurrent?.() && !document.hidden && !document.querySelector('#overview.on') && !still();
@@ -414,53 +590,85 @@ window.installDeckWorkflow = function (root) {
       dt = Math.max(0, t - last);
     last = t;
     if (mode === 'enter') {
-      if (t - started < 1840) drawFlight(t - started);
+      const elapsed = t - started;
+      if (elapsed < 1000) drawLanding(elapsed);
       else settle();
+    } else if (switchSweep) {
+      drawSwitchSweep(t);
     } else if (cycle && pointed === -1 && focused === -1) {
       caseTime += dt;
       if (caseTime >= stops[end] + hold) change(1);
       else updateStory();
     }
-    if (!frame && (mode === 'enter' || cycle)) frame = requestAnimationFrame(tick);
+    if (!frame && (mode === 'enter' || switchSweep || cycle)) frame = requestAnimationFrame(tick);
   }
   function wake() {
-    if (!frame && visible() && (mode === 'enter' || cycle)) {
+    if (!frame && visible() && (mode === 'enter' || switchSweep || cycle)) {
       last = now();
       frame = requestAnimationFrame(tick);
     }
   }
-  function enter(kind, context) {
+  function enter(kind, context, onComplete) {
     stop();
+    switchSweep = null;
     visit = context;
     started = now();
+    onForwardDone = typeof onComplete === 'function' ? onComplete : null;
     root.querySelector('.sf-dust').style.opacity = '0';
-    box.classList.remove('wf-ready', 'wf-switch');
+    box.classList.remove('wf-ready', 'wf-switch', 'wf-inside-lit');
+    nodes.forEach((g) => g.classList.remove('wf-lit'));
+    stations.forEach((g) => g.classList.remove('wf-lit'));
+    delete box.dataset.wfPhase;
     box.style.removeProperty('--wf-ink');
-    cycle = !still();
+    box.inert = true;
+    cycle = false;
+    const immediateCopy = still() || Boolean(context?.rest) || Boolean(context?.direct) || slide.hasAttribute('data-settled');
+    copyDone = immediateCopy;
+    if (!copyDone) {
+      const expectedVisit = context;
+      const doneCopy = () => {
+        if (visit !== expectedVisit || !visit?.isCurrent?.()) return;
+        copyDone = true;
+        unlockIfReady();
+      };
+      (window.deckCopy?.completion?.(slide) || Promise.resolve('completed')).then(doneCopy);
+    }
     showCase(0);
     artwork = root.filamentArtwork || [];
     root.filamentArtwork = [];
     if (ctx && kind === 'enter-collage' && artwork.length && !still()) {
       mode = 'enter';
-      box.inert = true;
+      box.dataset.wfPhase = 'converge';
+      if (ringShell && sweepArc) {
+        sweepArc.setAttribute('transform', SWEEP_CW);
+        sweepArc.setAttribute('stroke-dashoffset', '1');
+        ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
+      }
       const b = root.getBoundingClientRect();
-      targets = geometry(260).map((p) => ({ x: p.x - b.left, y: p.y - b.top }));
       const scale = Math.min(1.5, devicePixelRatio);
       canvas.width = Math.round(b.width * scale);
       canvas.height = Math.round(b.height * scale);
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      drawFlight(0);
+      nwOrigin = computeNwOrigin();
+      drawLanding(0);
     } else settle();
     wake();
   }
   function exit() {
     stop();
     park();
+    switchSweep = null;
+    onForwardDone = null;
     visit = null;
     cycle = false;
+    copyDone = false;
     mode = 'inactive';
     box.inert = true;
-    box.classList.remove('wf-ready', 'wf-switch');
+    if (ringShell) ringShell.removeAttribute('mask');
+    delete box.dataset.wfPhase;
+    box.classList.remove('wf-ready', 'wf-switch', 'wf-inside-lit');
+    nodes.forEach((g) => g.classList.remove('wf-lit'));
+    stations.forEach((g) => g.classList.remove('wf-lit'));
     box.style.removeProperty('--wf-ink');
     root.querySelector('.sf-dust').style.opacity = '';
   }
@@ -473,12 +681,22 @@ window.installDeckWorkflow = function (root) {
       enter('rest', context);
       return;
     }
-    if (mode === 'enter') settle();
+    copyDone = true;
+    if (mode === 'enter' || switchSweep) settle();
+    else unlockIfReady();
     wake();
   }
+  addEventListener('deck-transaction', (event) => {
+    if (!visit || event.detail?.reason === 'abort') return;
+    if (event.detail?.generation === visit.generation && visit.isCurrent?.()) {
+      copyDone = true;
+      unlockIfReady();
+    }
+  });
   addEventListener('deck-motion', () => {
     if (!visit) return;
     stop();
+    copyDone = true;
     settle();
     box.classList.remove('wf-switch');
     cycle = !still();
@@ -494,11 +712,12 @@ window.installDeckWorkflow = function (root) {
     wake();
   });
   return {
+    ownsForwardEntry: true,
     enter,
     exit,
     restore,
     snapshot,
     ready: () => mode !== 'inactive',
-    state: () => ({ mode, example, stageIndex, caseTime, cycle, pointed, focused }),
+    state: () => ({ mode, example, stageIndex, caseTime, cycle, copyDone, sweeping: Boolean(switchSweep), pointed, focused }),
   };
 };

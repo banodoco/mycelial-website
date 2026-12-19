@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const base=process.argv[2]||'http://127.0.0.1:8240/mycelial/index.html';
-const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
 const page=await browser.newPage({viewport:{width:1280,height:800}}), errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/flywheel.js',async route=>{const res=await route.fetch();let body=await res.text();body=body.replace('const resize = (ctx) => {','window.__p4wheel = () => ({m, activeStage});\n  const resize = (ctx) => {');await route.fulfill({response:res,body});});

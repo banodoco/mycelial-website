@@ -324,7 +324,7 @@
     // The arrival rush: the burst past slide 1's films is quick, then it eases
     // off more slowly, so slowing down and the heading's glide home settle together.
     since += elapsed;
-    if (!rewind && since >= 2.5) entryFinish?.(visitCtx, 'completed');
+    if (!rewind && !workflowOwnedEntry && since >= 2.5) entryFinish?.(visitCtx, 'completed');
     glide *= Math.exp(-(2.2 - 1.25 * (t => t * t * (3 - 2 * t))(clamp((since - 0.6) / 0.8))) * dt);
     // Gathering back into slide 1 (rewind): the arrival's flight runs backwards, the field rushing away from us.
     if (rewind) { // the vanishing point drifts back to the collage, coming to rest there as the motes land
@@ -829,11 +829,11 @@
     document.fonts?.addEventListener?.('loadingdone', fontHandler);
     if (arriving && !motionOff() && !ctx?.direct) { glide = 3.5; boost = 0; since = 0; settled = 0; } // arriving, we fly in past slide 1's collage
     else { glide = 0; boost = 0; since = 9; settled = 1; shift = { x: 0, y: 0, age: 9 }; motes = []; aim(); }
-    if (motionOff() || ctx?.rest || ctx?.direct) { frame(performance.now(), ctx); entryFinish?.(ctx, 'completed'); }
+    if (motionOff() || ctx?.rest || ctx?.direct) { workflowOwnedEntry = false; frame(performance.now(), ctx); entryFinish?.(ctx, 'completed'); }
     else scheduleFrame();
   };
-  const stop = () => { if (rewind) { endRewind(); return; } running = false; pointer = null; if (frameRaf) cancelAnimationFrame(frameRaf); frameRaf = 0; if (fontHandler) document.fonts?.removeEventListener?.('loadingdone', fontHandler); fontHandler = null; };
-  let entryFinish = null, reverseFinish = null;
+  const stop = () => { workflowOwnedEntry = false; if (rewind) { endRewind(); return; } running = false; pointer = null; if (frameRaf) cancelAnimationFrame(frameRaf); frameRaf = 0; if (fontHandler) document.fonts?.removeEventListener?.('loadingdone', fontHandler); fontHandler = null; };
+  let entryFinish = null, reverseFinish = null, workflowOwnedEntry = false;
   const completion = (ctx, assign, cleanup) => {
     let resolve, done = false;
     const promise = new Promise((r) => { resolve = r; });
@@ -853,9 +853,15 @@
     tags.forEach((tag) => { tag.el.style.transitionDuration = ''; });
     card.style.transitionDuration = '';
     if (ctx.from === 0 && !motionOff() && !ctx.rest && !ctx.direct) dissolve(ctx);
+    const kind = ctx.from === 0 && !ctx.direct && !ctx.rest ? 'enter-collage'
+      : ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest';
+    const useWorkflowClock = kind === 'enter-collage' && Boolean(window.FilamentField?.ownsForwardEntry) && !motionOff();
+    workflowOwnedEntry = useWorkflowClock;
+    const onComplete = useWorkflowClock ? () => {
+      if (ctx.isCurrent?.()) entryFinish?.(ctx, 'completed');
+    } : null;
     start(!ctx.rest, ctx);
-    window.FilamentField?.enter(ctx.from === 0 && !ctx.direct && !ctx.rest ? 'enter-collage' :
-      ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest', ctx);
+    window.FilamentField?.enter(kind, ctx, onComplete);
     return promise;
   };
   const sceneExit = (ctx) => {

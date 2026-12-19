@@ -10,7 +10,7 @@ from playwright.async_api import async_playwright
 
 READ = """() => {
  const s=document.querySelector('.slide.on'), h=s?.querySelector('h1');
- const roots=s?.matches('.fw-raise')?[s.querySelector(':scope > .split')]:[s?.querySelector(':scope > .split > :first-child'),s?.querySelector(':scope > .fw-stat')].filter(Boolean);
+ const roots=s?.matches('.fw-raise')?[s.querySelector(':scope > .split')]:[s?.querySelector(':scope > .split > :first-child')].filter(Boolean);
  return {index:window.deckNav?.to,settled:s?.hasAttribute('data-settled'),failed:s?.dataset.deckFailed,
  heading:h?.textContent,box:h?{x:h.getBoundingClientRect().x,y:h.getBoundingClientRect().y,w:h.getBoundingClientRect().width,h:h.getBoundingClientRect().height}:null,
  roots:roots.map(el=>({hidden:el.classList.contains('dt-copy-hidden'),mask:getComputedStyle(el).maskImage||getComputedStyle(el).webkitMaskImage,opacity:getComputedStyle(el).opacity,visibility:getComputedStyle(el).visibility})),

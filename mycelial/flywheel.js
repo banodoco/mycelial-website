@@ -322,9 +322,9 @@
       // Text at the bottom (9): the picture sits above it, clear of the network's node over the label.
       // Text at the very top (10): the picture sits below it, clear of the deck's chrome at the foot.
       const atTop = hosts[s].classList.contains('fw-top');
-      const stat = hosts[s].querySelector('.fw-stat');
-      const top = atTop ? c.bottom + (tall ? 20 : 34) : stat.getBoundingClientRect().bottom + (tall ? 20 : 28);
-      const bottom = atTop ? H - (tall ? 64 : 70) : c.top - (tall ? 26 : 56);
+      const topInset = short ? 8 : tall ? 20 : Math.max(24, 0.035 * H);
+      const top = atTop ? c.bottom + (tall ? 20 : 34) : topInset + (short ? 8 : tall ? 14 : 24);
+      const bottom = atTop ? H - (tall ? 64 : 70) : c.top - (short ? 14 : tall ? 26 : 52);
       const kh = Math.min((W / 2 - mx) / Math.max(cxRef - x0, x1 - cxRef), 1.15);
       const kv = (bottom - top) / (y1 - y0);
       kk = Math.min(kh, kv);
@@ -410,11 +410,11 @@
     wordsBottom = colOf(hosts[1]).getBoundingClientRect().bottom;
     // Each slide fits its own picture: 10's is the bigger one, the wheel grown with the initiatives round it.
     stages = [build(0, fit(0)), build(1, fit(1)), build(2, fit(2))];
-    const countRect = hosts[0].querySelector('.fw-stat').getBoundingClientRect();
     const copyRect = colOf(hosts[0]).getBoundingClientRect();
+    const slide9Top = short ? 8 : tall ? 20 : Math.max(24, 0.035 * H);
     scopeViewport = {
       width: W, height: H, short,
-      top: Math.max(0, countRect.bottom + (tall ? 6 : 10)),
+      top: slide9Top,
       bottom: Math.min(H - (short ? 28 : 58), copyRect.top - (short ? 8 : 12)),
     };
     // Even on the shortest screens, keep enough horizontal space for the
@@ -1241,9 +1241,26 @@
     raf = 0;
     if (!running || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
     const clock = window.deckNow?.() ?? now;
-    // The stat stays on its real node; its count starts once its ink begins to spread.
-    const statPaint = countPending && hosts[0].querySelector('.fw-stat');
-    const revealingStat = statPaint && statPaint.classList.contains('fw-spreading') && parseFloat(statPaint.style.getPropertyValue('--fw-outer')) > 0.05;
+    // The stat lives inside Slide 9's copy column; start the count-up when ink arrives at .fw-stat.
+    const copyCol = countPending && colOf(hosts[0]);
+    const statEl = countPending && hosts[0].querySelector('.fw-stat');
+    let revealingStat = false;
+    if (copyCol && copyCol.classList.contains('fw-spreading')) {
+      const outer = parseFloat(copyCol.style.getPropertyValue('--fw-outer'));
+      if (Number.isFinite(outer) && outer > 0.05) {
+        if (statEl) {
+          const fx = parseFloat(copyCol.style.getPropertyValue('--fw-x'));
+          const fy = parseFloat(copyCol.style.getPropertyValue('--fw-y'));
+          const sr = statEl.getBoundingClientRect();
+          const dist = Number.isFinite(fx) && Number.isFinite(fy)
+            ? Math.hypot((sr.left + sr.right) / 2 - fx, sr.top - fy)
+            : 0;
+          revealingStat = outer >= Math.max(0.05, dist - 24);
+        } else {
+          revealingStat = true;
+        }
+      }
+    }
     if (countPending && activeStage === 0 && (countStarted !== null || revealingStat || hosts[0].hasAttribute('data-settled'))) {
       if (countStarted === null) countStarted = clock;
       const progress = clamp((clock - countStarted) / COUNT_MS);

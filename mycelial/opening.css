@@ -133,10 +133,17 @@ html:not(.deck-motion-off) .lens-next:is(:hover, :focus-visible)::after {
   width: 100%;
   height: 100%;
 }
+/* Single .world-pins container keeps z-index: auto (no stacking context) so rear orbital
+   pins (z-index: 1) sit cleanly behind .earth (z-index: 2) and front pins (10..20) above. */
 .earth {
+  z-index: 2;
   pointer-events: none;
 }
-.world-forecast {
+.world-pins {
+  z-index: auto;
+}
+.world-forecast,
+.world-cultural-stat {
   position: absolute;
   top: calc(100% + clamp(12px, 2vh, 16px));
   width: max-content;
@@ -146,6 +153,7 @@ html:not(.deck-motion-off) .lens-next:is(:hover, :focus-visible)::after {
   justify-content: center;
   text-align: left;
   gap: 12px;
+  margin: 0;
   pointer-events: auto;
   color: #d4c3a9;
   font:
@@ -153,14 +161,25 @@ html:not(.deck-motion-off) .lens-next:is(:hover, :focus-visible)::after {
     serif;
   text-decoration: none;
 }
-.world-forecast svg {
+.world-cultural-stat {
+  pointer-events: none;
+}
+.world-forecast[hidden],
+.world-cultural-stat[hidden] {
+  display: none;
+}
+.world-forecast svg,
+.world-cultural-stat svg {
   width: 36px;
   margin-top: 3px;
+  flex: none;
 }
-.world-forecast em {
+.world-forecast em,
+.world-cultural-stat em {
   color: var(--gold);
 }
-.world-forecast small {
+.world-forecast small,
+.world-cultural-stat small {
   display: block;
   color: var(--soft);
   font:
@@ -207,15 +226,27 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
   pointer-events: auto;
   transition: opacity 0.55s;
 }
-.workflow-box:not(.wf-ready) .step,
-.workflow-box:not(.wf-ready) .inside,
 .workflow-box:not(.wf-ready) .wf-arrow {
   opacity: 0;
 }
-.workflow-box .step,
-.workflow-box .inside,
+.workflow-box:not(.wf-ready):not([data-wf-phase]) .step,
+.workflow-box[data-wf-phase] .step:not(.wf-lit) {
+  opacity: 0;
+  transform: translateY(3px);
+}
+.workflow-box:not(.wf-ready):not(.wf-inside-lit) .inside,
+.workflow-box[data-wf-phase]:not(.wf-inside-lit) .inside {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.workflow-box .step {
+  transition: opacity 0.22s ease-out, transform 0.24s ease-out;
+}
+.workflow-box .inside {
+  transition: opacity 0.28s ease-out, transform 0.32s cubic-bezier(0.22, 0.72, 0.24, 1);
+}
 .workflow-box .wf-arrow {
-  transition: opacity 0.48s;
+  transition: opacity 0.36s ease-out;
 }
 .sf-host:not(.on) .workflow-box {
   opacity: 0;
@@ -296,16 +327,35 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
     margin-bottom: 73px;
   }
 }
+@media (max-width: 760px) and (orientation: portrait) {
+  .world-cultural-stat {
+    top: calc(100% + 8px);
+    font-size: clamp(13.5px, 3.8vw, 15.5px);
+    line-height: 1.06;
+    gap: 8px;
+  }
+  .world-cultural-stat svg {
+    width: 26px;
+  }
+  .world-cultural-stat small {
+    font-size: 9.5px;
+    line-height: 1.15;
+    margin-top: 2px;
+  }
+}
 @media (max-width: 375px) and (orientation: portrait) {
-  .world-forecast {
+  .world-forecast,
+  .world-cultural-stat {
     top: calc(100% + 10px);
     font-size: 15px;
     gap: 7px;
   }
-  .world-forecast svg {
+  .world-forecast svg,
+  .world-cultural-stat svg {
     width: 25px;
   }
-  .world-forecast small {
+  .world-forecast small,
+  .world-cultural-stat small {
     font-size: 10px;
   }
 }
@@ -325,15 +375,18 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
     top: 43%;
     width: min(43vw, 67vh);
   }
-  .world-forecast {
+  .world-forecast,
+  .world-cultural-stat {
     font-size: 14px;
     top: calc(100% + 10px);
     gap: 7px;
   }
-  .world-forecast svg {
+  .world-forecast svg,
+  .world-cultural-stat svg {
     width: 25px;
   }
-  .world-forecast small {
+  .world-forecast small,
+  .world-cultural-stat small {
     font-size: 10px;
   }
 }
@@ -368,6 +421,31 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
   color: #fff0d9;
   letter-spacing: -0.02em;
   text-wrap: balance;
+}
+#nodes > g {
+  transition: opacity 0.16s ease-out;
+}
+#nodes .tick {
+  fill: none;
+  stroke: #967451;
+  stroke-width: 1.1;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.2s ease-out;
+}
+#nodes .point {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.22s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+.workflow-box[data-wf-phase] #nodes > g:not(.wf-lit) {
+  opacity: 0;
+}
+.workflow-box[data-wf-phase] #nodes > g:not(.wf-lit) .tick {
+  stroke-dashoffset: 1;
+}
+.workflow-box[data-wf-phase] #nodes > g:not(.wf-lit) .point {
+  transform: scale(0.45);
 }
 #nodes .point {
   fill: #281b10;
@@ -549,9 +627,15 @@ html.deck-motion-off .wf-detail {
   line-height: 1;
   margin-right: 0.45em;
   border-radius: 50%;
-  background: #46301e;
+  background-color: #221710;
   color: #ffe1ad;
-  box-shadow: 0 0 0 1px #e6bf8170;
+  font-weight: 500;
+  font-size: 0.72em;
+  letter-spacing: 0.03em;
+  box-shadow:
+    0 0 0 1px #e6bf8178,
+    0 2px 6px #09060466;
+  filter: saturate(0.88) contrast(1.04);
 }
 .vc-host .vis.is-crossing .vc,
 .vc-host .vis.is-crossing .vc-label {
@@ -580,6 +664,10 @@ html.deck-motion-off .wf-detail {
 .world .pin:disabled {
   pointer-events: none;
 }
+.world .pin.is-rear {
+  pointer-events: none;
+  filter: brightness(0.72) saturate(0.74);
+}
 .world .pin :is(img, video, .artwork, .portrait) {
   position: absolute;
   inset: 0;
@@ -590,35 +678,48 @@ html.deck-motion-off .wf-detail {
 .world .artwork,
 .world .portrait {
   overflow: hidden;
+  transition:
+    transform 0.36s,
+    box-shadow 0.6s ease;
+  border-radius: 7%;
+}
+.world .artwork {
   box-shadow:
     0 5px 13px #06030591,
     0 0 0 1px #e3b97999;
-  transition:
-    opacity 0.48s,
-    transform 0.36s,
-    border-radius 0.64s,
-    box-shadow 0.6s ease;
   background: #211812;
-  border-radius: 7%;
+  opacity: var(--pin-morph, 0);
+  border-radius: calc(50% - 43% * var(--pin-morph, 0));
+  transform: scale(calc(0.68 + 0.32 * var(--pin-morph, 0)));
 }
 .world .portrait {
-  background-color: #392d29;
   display: grid;
   place-items: center;
-  opacity: 0;
+  opacity: calc(1 - var(--pin-morph, 0));
   border-radius: 50%;
-  font:
-    2.1cqw 'DM Sans',
-    sans-serif;
+  background-color: #221710;
   color: #ffdfaa;
+  font: 2.1cqw 'DM Sans', sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  box-shadow:
+    0 0 0 1px #e6bf8178,
+    0 2px 6px #09060466;
+  filter: saturate(0.88) contrast(1.04);
 }
-.world[data-mode='1'] .artwork {
-  opacity: 0;
-  border-radius: 50%;
-  transform: scale(0.68);
+/* A shown monogram is type, not film: drop the filmic grade for crisp edges. */
+.vc-portrait.is-monogram,
+.world .portrait.is-monogram {
+  filter: none;
+  text-transform: uppercase;
 }
-.world[data-mode='1'] .portrait {
+.world .pin.extra .portrait {
   opacity: 1;
+}
+.world[data-mode='2'] .pin:not(.extra) .artwork {
+  box-shadow:
+    0 8px 20px #040203b8,
+    0 0 0 1px #ecc17aaa;
 }
 .world .pin.active :is(.portrait, .artwork) {
   transform: scale(1.14);
@@ -741,24 +842,21 @@ html.deck-motion-off .wf-detail {
 }
 /* The active SVG starts only once the arriving particles have settled. */
 @media (prefers-reduced-motion: no-preference) {
-  html:not(.deck-motion-off) .wf-ready.wf-switch .step button span {
-    animation: wf-enter 0.45s ease-out both;
-  }
   /* Preserve the original coordinate system of hand-positioned SVG parts. */
   .study .show > :not([transform]) {
     transform-box: fill-box;
     transform-origin: center;
   }
-  html:not(.deck-motion-off) .wf-ready .study .show * {
+  html:not(.deck-motion-off) :is(.wf-ready, .wf-inside-lit) .study .show * {
     animation-duration: var(--time, 0.95s);
     animation-delay: var(--delay, 0.1s);
     animation-timing-function: cubic-bezier(0.22, 0.72, 0.24, 1);
     animation-fill-mode: both;
   }
-  html:not(.deck-motion-off) .wf-ready .study .show {
-    animation: wf-enter 0.55s ease-out both;
+  html:not(.deck-motion-off) :is(.wf-ready, .wf-inside-lit) .study .show {
+    animation: wf-enter 0.42s ease-out both;
   }
-  .wf-ready .show.pose-study > g {
+  :is(.wf-ready, .wf-inside-lit) .show.pose-study > g {
     animation-name: wf-pose;
   }
   .pose-study > g:nth-of-type(2) {
@@ -767,32 +865,32 @@ html.deck-motion-off .wf-detail {
   .pose-study > g:nth-of-type(3) {
     --delay: 0.47s;
   }
-  .wf-ready .show.drawing-study rect:nth-of-type(1) {
+  :is(.wf-ready, .wf-inside-lit) .show.drawing-study rect:nth-of-type(1) {
     animation-name: wf-leaf-left;
   }
-  .wf-ready .show.drawing-study rect:nth-of-type(2) {
+  :is(.wf-ready, .wf-inside-lit) .show.drawing-study rect:nth-of-type(2) {
     animation-name: wf-leaf-right;
   }
-  .wf-ready .show.drawing-study path {
+  :is(.wf-ready, .wf-inside-lit) .show.drawing-study path {
     animation-name: wf-ink;
     --delay: 0.45s;
   }
-  .wf-ready .show.loop-study circle {
+  :is(.wf-ready, .wf-inside-lit) .show.loop-study circle {
     animation-name: wf-sun;
     --time: 1.55s;
   }
-  .wf-ready .show.loop-study path:first-child {
+  :is(.wf-ready, .wf-inside-lit) .show.loop-study path:first-child {
     animation-name: wf-widen;
   }
-  .wf-ready .show .develop {
+  :is(.wf-ready, .wf-inside-lit) .show .develop {
     animation-name: wf-develop;
     --time: 1.45s;
   }
-  .wf-ready .show .sweep {
+  :is(.wf-ready, .wf-inside-lit) .show .sweep {
     animation-name: wf-sweep;
     --time: 1.55s;
   }
-  .wf-ready .show .gem {
+  :is(.wf-ready, .wf-inside-lit) .show .gem {
     animation-name: wf-gem;
   }
   .gem:nth-of-type(3),
@@ -806,44 +904,44 @@ html.deck-motion-off .wf-detail {
   .gem:nth-of-type(5) {
     --delay: 0.61s;
   }
-  .wf-ready .show .lamp {
+  :is(.wf-ready, .wf-inside-lit) .show .lamp {
     animation-name: wf-lamp;
   }
-  .wf-ready .show .beam {
+  :is(.wf-ready, .wf-inside-lit) .show .beam {
     animation-name: wf-beam;
     --delay: 0.52s;
   }
-  .wf-ready .show .swatch {
+  :is(.wf-ready, .wf-inside-lit) .show .swatch {
     animation-name: wf-swatch;
   }
-  .wf-ready .show .depart {
+  :is(.wf-ready, .wf-inside-lit) .show .depart {
     animation-name: wf-depart;
   }
-  .wf-ready .show .arrive {
+  :is(.wf-ready, .wf-inside-lit) .show .arrive {
     animation-name: wf-arrive;
     --delay: 0.45s;
   }
-  .wf-ready .show .trace {
+  :is(.wf-ready, .wf-inside-lit) .show .trace {
     animation-name: wf-trace;
     stroke-dasharray: 1;
     --delay: 0.45s;
   }
-  .wf-ready .show .recede {
+  :is(.wf-ready, .wf-inside-lit) .show .recede {
     animation-name: wf-dolly;
     --time: 1.55s;
   }
-  .wf-ready .show .bars {
+  :is(.wf-ready, .wf-inside-lit) .show .bars {
     animation-name: wf-bars;
     --time: 1.2s;
   }
-  .wf-ready .show .bracket {
+  :is(.wf-ready, .wf-inside-lit) .show .bracket {
     animation-name: wf-track;
   }
-  .wf-ready .show .slip {
+  :is(.wf-ready, .wf-inside-lit) .show .slip {
     animation-name: wf-slip;
     --delay: 0.35s;
   }
-  .wf-ready .show .insert {
+  :is(.wf-ready, .wf-inside-lit) .show .insert {
     animation-name: wf-insert;
     --delay: 0.25s;
   }

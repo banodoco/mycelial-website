@@ -711,7 +711,7 @@
   });
   const restore = () => homes.forEach((s, num) => s.insertBefore(num, s.querySelector(':scope > .split')));
 
-  const textOf = (s) => [s.matches('.fw-raise') ? s.querySelector(':scope > .split') : columnOf(s), s.querySelector(':scope > .fw-stat')].filter(Boolean);
+  const textOf = (s) => [s.matches('.fw-raise') ? s.querySelector(':scope > .split') : columnOf(s)].filter(Boolean);
   const copyRectsOf = (el) => {
     const items = el.matches('.fw-stat') ? [el] : el.matches('.split') ? [...el.children].flatMap((child, i) => i === 0 ? [...child.children] : [child]) : [...copyContent(el).children];
     return items.flatMap((item) => {
@@ -1071,7 +1071,6 @@
   // These forward arrivals keep their picture pace and let only the copy breathe.
   const copyExtra = (context) => {
     if (!(context?.dir > 0) || context.direct || context.rest) return 0;
-    if (context.from === 0 && context.to === 1) return 1500;
     // Slide 4's words take a second longer to arrive.
     if (context.from === 2 && context.to === 3) return 1000;
     // Slide 8 too: a second more on screen, on its 1.3× arrival clock.
