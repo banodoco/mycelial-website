@@ -24,6 +24,38 @@
       const t = Math.max(0, Math.min(1, value));
       return t * t * (3 - 2 * t);
     };
+    const s5 = u => u * u * u * (10 - 15 * u + 6 * u * u);
+    const e1 = u => .78 * s5(u) + .22 * (1 - Math.pow(1 - u, 3));
+    // Exact y(x) for CSS cubic-bezier(x1, y1, x2, y2) via Newton-Raphson.
+    function cubicBezierY(x, x1, y1, x2, y2) {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let t = x;
+      for (let i = 0; i < 6; i++) {
+        const mt = 1 - t;
+        const bx = 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t - x;
+        const dx = 3 * mt * mt * x1 + 6 * mt * t * (x2 - x1) + 3 * t * t * (1 - x2);
+        if (Math.abs(dx) < 1e-6) break;
+        t = Math.max(0, Math.min(1, t - bx / dx));
+      }
+      const mt = 1 - t;
+      return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
+    }
+    const siteScale = portrait ? 1.20 : 1.26;
+    const pan0X = portrait ? 1.8 : 2.6;
+    const pan0Y = portrait ? -1.6 : -2.8;
+    const dustScales = portrait ? [1.06, 1.14, 1.26] : [1.07, 1.17, 1.32];
+    const panWeights = [.35, .72, 1.20];
+    const dustRises = portrait ? [78, 116, 152] : [90, 120, 156];
+    function stage1Frames(scale0, panWeight) {
+      return Array.from({ length: 61 }, (_, i) => {
+        const z = 1 - e1(i / 60);
+        const s = Math.pow(scale0, z);
+        const tx = z * pan0X * panWeight;
+        const ty = z * pan0Y * panWeight;
+        return { transform: `translate3d(${tx.toFixed(4)}vw,${ty.toFixed(4)}vh,0) scale(${s.toFixed(5)})` };
+      });
+    }
 
     function layer(parent, style, w, h) {
       const el = document.createElement(w ? 'canvas' : 'div');
@@ -51,7 +83,7 @@
     }
     const sky = layer(root, 'inset:0');
     const air = layer(sky, 'inset:-28% -14%;background:radial-gradient(ellipse at 70% 53%,#a9581917,transparent 48%),radial-gradient(ellipse at 86% 34%,#ca762411,transparent 37%)');
-    play(air, [{ transform:'translate(2%,14%)' }, { transform:'translate(-2%,-16%)' }], fall, {easing:'cubic-bezier(.27,.29,.55,1)'});
+    play(air, [{ transform:'translate(2%,14%) scale(1.06)' }, { transform:'translate(-2%,-16%) scale(1)' }], fall, {easing:'cubic-bezier(.27,.29,.55,1)'});
     const field = layer(sky, 'inset:0;transform-origin:0 0');
     field.className = 'entry-particles';
     // Each pocket has a centre and spread in viewport units, and a local
@@ -65,8 +97,12 @@
       [[.56,.30,.13,.075,.46], [.84,.57,.13,.067,.37], [.88,1.01,.1,.11,-.68]],
       [[.79,.38,.11,.08,.63], [.62,.86,.14,.08,-.33], [.91,1.35,.12,.12,-.54]],
     ];
+    const zoomLayers = [];
     function dust(depth, count, rise, scale) {
-      const current = layer(field, 'inset:0');
+      const zoomLayer = layer(field, 'inset:0');
+      zoomLayers.push(zoomLayer);
+      play(zoomLayer, stage1Frames(dustScales[depth], panWeights[depth]), fall);
+      const current = layer(zoomLayer, 'inset:0');
       const drift = play(current, [{ transform:'translate(0,0)' }, { transform:'translate(1.7%,-3%)' }],
         9500 - 1650 * depth, { iterations:Infinity, direction:'alternate', easing:'ease-in-out' });
       const extent = 120 + rise;
@@ -131,9 +167,9 @@
     }
     // A looping animation keeps reporting time after the flight ends.
     // The browser starts all planes at the same frame, even on a cold load.
-    const clock = dust(0, portrait ? 490 : 1020, portrait ? 72 : 80, .88);
-    dust(1, portrait ? 214 : 450, 109, .72);
-    dust(2, portrait ? 35 : 74, 144, .45);
+    const clock = dust(0, portrait ? 490 : 1020, dustRises[0], .88);
+    dust(1, portrait ? 214 : 450, dustRises[1], .72);
+    dust(2, portrait ? 35 : 74, dustRises[2], .45);
 
     // Within this additive overlay black erases only our own atmosphere.
     // The soft edge rides with the ground, behind the roots and in front
@@ -195,8 +231,12 @@
         }
       }
       landingX = narrow ? .5 : .69;
-      site.style.left = (landingX * 100) + '%';
-      horizon.style.top = site.style.top = (landingY * 100) + '%';
+      const originX = (landingX * 100) + '%';
+      const originY = (landingY * 100) + '%';
+      const origin = originX + ' ' + originY;
+      for (const zl of zoomLayers) zl.style.transformOrigin = origin;
+      site.style.left = originX;
+      horizon.style.top = site.style.top = originY;
       if (measured && fontsSettled) {
         frozenContact = snapshotContact(frame);
       }
@@ -225,7 +265,9 @@
     position(false);
     // Scattered grains give the approaching ground a shallow, uneven edge.
     // Keep this unlit surface separate from the living filaments.
-    const soil = layer(site, 'width:0;height:0');
+    const cameraRig = layer(site, 'width:0;height:0');
+    play(cameraRig, stage1Frames(siteScale, 1), fall);
+    const soil = layer(cameraRig, 'width:0;height:0');
     soil.className = 'entry-soil';
     const bedWidth = portrait ? 137 : 76;
     const bed = layer(soil, 'width:' + bedWidth + 'vw'
@@ -270,11 +312,20 @@
       play(plane, [{transform:'translateY(' + 58 * direction + 'vh)'}, {transform:'translateY(0)'}],
         fall * .58, approach);
     }
-    approachGround(horizon);
+    const horizonFrames = Array.from({ length: 41 }, (_, i) => {
+      const v = i / 40;
+      const u = .42 + .58 * v;
+      const z = 1 - e1(u);
+      const panY = z * pan0Y;
+      const sSite = Math.pow(siteScale, z);
+      const approachY = 58 * (1 - cubicBezierY(v, .27, .37, .58, .96));
+      return { transform: `translateY(${(panY + sSite * approachY).toFixed(4)}vh)` };
+    });
+    play(horizon, horizonFrames, fall * .58, { delay: fall * .42 });
     approachGround(soil);
     play(soil, [{opacity:0}, {opacity:.78}], fall * .44, {delay:fall * .56});
     play(soil, [{opacity:.78}, {opacity:.39}], 1120, {delay:fall,fill:'forwards',easing:'ease-out'});
-    const ground = layer(site, 'width:0;height:0');
+    const ground = layer(cameraRig, 'width:0;height:0');
     const threadWidth = portrait ? 124 : 77;
     // Convert the exact earth profile into filament canvas coordinates.
     // The topmost threads skim it while the later branches descend.
@@ -403,7 +454,7 @@
     const toVw = x => (x * bedWidth / 1280).toFixed(4) + 'vw';
     const edgePoints = ['-100vw -150vh', '100vw -150vh'];
     for (let x = 640; x >= -640; x -= 8) edgePoints.push(toVw(x) + ' ' + toVw(ridge(x, 0)));
-    const above = layer(site, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
+    const above = layer(cameraRig, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
     above.className = 'entry-above-ground';
     approachGround(above);
     const contact = layer(above, 'width:0;height:0;top:' + toVw(ridge(0, 0)));
@@ -446,11 +497,11 @@
     }));
     const route = Array.from({length:61}, (_,i) => {
       const t = i / 60;
-      // Track one spore in the open space. Most of the fall is
-      // expressed by the rising planes, with just a little local bob.
-      const x = ((1-t) * 2.4 + Math.sin(t*Math.PI) * 3.6 * Math.sin(7.7*t+.7)) * (portrait ? 1.4 : 1);
-      const y = ((1-t) * 3.2 + Math.sin(t*Math.PI) * 2.35 * Math.sin(10*t+.9)) * (portrait ? .58 : 1);
-      return { transform:'translate3d(' + x + 'vw,' + (-y) + 'vh,0)' };
+      // Pure organic wind-bob damped to 0 at endpoints; cameraRig carries Stage 1 drift.
+      const damp = Math.sin(t * Math.PI);
+      const x = damp * 3.6 * Math.sin(7.7 * t + .7) * (portrait ? 1.15 : 1);
+      const y = damp * 2.35 * Math.sin(10 * t + .9) * (portrait ? .58 : 1);
+      return { transform:'translate3d(' + x.toFixed(4) + 'vw,' + (-y).toFixed(4) + 'vh,0)' };
     });
     play(mover, route, fall);
     play(mover, [{opacity:1}, {opacity:.76}], 780, {delay:fall, fill:'forwards', easing:'ease-in-out'});

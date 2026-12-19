@@ -2,7 +2,7 @@
 
 **Branch:** `refactor/mycelial-polish-v1`
 **Manager:** Neon (`gcp/google/gemini-4-neon`)
-**Last Updated:** 2026-12-19 (Checkpoint 12 — Wave 0 + Wave 1 [T1.1, T1.2] + Wave 2 [T2.1–T2.5b] + Wave 3 [T3.4, T3.1, T3.2] DONE)
+**Last Updated:** 2026-12-19 (Checkpoint 13 — Wave 0 + Wave 1 [T1.1, T1.2] + Wave 2 [T2.1–T2.5b] + Wave 3 [T3.4, T3.1, T3.2, T3.3] ALL DONE)
 
 ---
 
@@ -76,6 +76,10 @@
   - Fixed `SHOOT_GLSL` settle light snap (`organism/shaders.js:136`) by blending `light = mix(sproutLight, 1.0, uShoot.w)` so upper stem points/lattice meet `if (young <= 0.0) light = 1.0` continuously with zero frame snap.
   - Fixed Manifesto runner arrival lead (`journey/manifesto/colony.js:517-521, 749-750`) so runners depart at `max(min(sa, sb), max(sa, sb) - travel)` over `span = max(0.25, max(sa, sb) - depart)` and reach target mushrooms right as they rise (`uColonySeconds = max(sa, sb)`), synced identically in `j.groundStarts`.
   - **Verification:** `npm run runtime:build && npm run runtime:check && npm run test:runtime && npm run lint` PASS (release hash `6f304fc3aad9d1fbd66e6ce89404bfec024fa6be21331fee99cd87540b58eec9`, 0 errors); `test-manifesto-motion` (13 PASS), `test-mobile-stability` (14 PASS), `test-frame-order` (26/26 PASS), `test-page-lifetime` (19/19 PASS), `tests/macro-entry.test.mjs` **8/8 PASS**; Chromium bare `/` release filmstrips (7 desktop + 2 Manifesto PNGs in `$OMP_OUT/t32-filmstrips/`): **0 console/page errors**, **0 non-runnable WebGL programs**, `groundChildren === 7`, `uGroundEntryLead === 0.6`.
+- **`T3.3` DONE — Two-Stage Landing Camera Pullback Choreography (`organism/macro-entry.js`, `main.js`):**
+  - **Stage 1 (`organism/macro-entry.js`, `t = 0 -> fall`):** Added 61-keyframe C2 curve `e1(u) = 0.78*s5(u) + 0.22*(1 - (1 - u)^3)`, exponential scale decay `S(u) = S0^(1 - e1(u))`, and pan `(1 - e1(u)) * pan0` (Desktop: `S_site=1.26`, `pan0=(+2.6vw,-2.8vh)`, dust `S0=[1.07,1.17,1.32]`, `panWeights=[0.35,0.72,1.20]`, `rise=[90,120,156]`; Portrait: `S_site=1.20`, `pan0=(+1.8vw,-1.6vh)`, dust `S0=[1.06,1.14,1.26]`, `panWeights=[0.35,0.72,1.20]`, `rise=[78,116,152]`). Wrapped each dust `current` inside `zoomLayer` (transformOrigin synced in `position()` to `${landingX*100}% ${landingY*100}%`) and `soil`/`ground`/`above` inside `cameraRig` (zero WAAPI transforms directly on `field`/`site`, preserving `entry.grow()`), kept `sky` as `root.firstElementChild`, animated `air` `scale(1.06) -> scale(1)`, synced 41-keyframe `horizon` across `0.42*fall -> fall` via exact Newton-Raphson `cubicBezierY` (`delta < 0.0001 vh` vs `soil`), kept pure organic damped `mover` bob, and held exact identity (`scale=1`, `tx=ty=0`) through the 1.2s touchdown breath. Preserved all `T3.1` frozen `contact`, `rootsSnapshot`, and `mix-blend-mode: screen; mix-blend-mode: plus-lighter` fixes.
+  - **Stage 2 (`main.js` `openingView`, unified `pullback = 0.82`):** In macro mode (`heroSpores.mode === 'macro'`), bypassed `growthView()` and interpolated from `startZ = narrow ? 5.60 : 4.60`, `startY = narrow ? 1.72 : 0.95` to `rest = heroMode.viewFor(mode)` via `w = 1 - (1 - u)^1.48`, `ease = s5(w)`, logarithmic `camZ = startZ * (rest.camZ / startZ)^ease`, depth-coupled `depthMix = (camZ - startZ) / (rest.camZ - startZ)` on `panX`/`camY` (eliminating sideways S-hook), and `ease` on `targetY` using `T3.1` frozen `contact.y`.
+  - **Verification:** `npm run runtime:check && npm run test:runtime && npm run lint` PASS (release hash `292300b77e9718ec9db96b363ba5fca4a8d6749e2e6d6a5432ac93cafac55d4a`, 0 errors); `test-page-lifetime` (19/19 PASS), `test-mobile-stability` (14/14 PASS), `test-frame-order` (26/26 PASS), `tests/macro-entry.test.mjs` **8/8 PASS** against bare `RUNTIME_MODE=release` server; Chromium SwiftShader WebGL2 verification across `1440x900`, `375x667`, `390x844`, `430x932`: **116 PASS / 0 FAIL**, **0 console/page errors**, `firstCamZ = 4.6000` (desktop) / `5.6000` (all 3 phones), cumulative zoom `3.07x / 2.68x / 2.50x / 2.50x` (all `<= 3.50x`), `camZ`/`panX` monotonic (`worstReversal = 0.00000`), `groundChildren === 7`, `contact` & `rootsSnapshot` frozen, 16 filmstrip PNGs visually verified.
 ---
 
 ## Pre-Existing Baseline Failures on `main` @ `22be957` (Unrelated to Our Changes)
@@ -91,7 +95,6 @@
 ## Exact Resume State (Next Job Starts Here)
 
 1. **Git Auth Note:** This EC2 worker has no GitHub push credentials (`github-worker.py` absent, `gh auth status` logged out). All commits live cleanly on `refactor/mycelial-polish-v1` AND are backed up to `$OMP_OUT/mycelial-polish-v1.bundle` (`git fetch <bundle> refactor/mycelial-polish-v1`).
-2. **Wave 1 (`T1.1`, `T1.2`) + Wave 2 (`T2.1`–`T2.5b`) + `T3.4` + `T3.1` + `T3.2` are DONE and committed cleanly.**
-3. **Next Wave 3 task:** `T3.3` (Two-Stage Landing Camera Pullback Choreography).
-4. **Wave 4:** `T4.1` [N — DeepSeek], `T4.2` [S — Astra ACCEPT/HOLD review], `T4.3` [Refined — Neon sign-off].
-5. **Note on `helium` agent:** `~/.omp/agent/models.yml` `gcp-native.models` now has `thinking: google-level` cloned from `gemini-4-neon` for `gemini-helium` (`omp-vertex gemini-helium` verified `OK`); future fresh `omp` sessions can pin `helium.md` to `gcp-native/gemini-helium` (`gcp/google/gemini-helium` OpenAI-compat fails with HTTP 400 missing `thought_signature` on multi-turn tool calls).
+2. **Wave 1 (`T1.1`, `T1.2`) + Wave 2 (`T2.1`–`T2.5b`) + Wave 3 (`T3.4`, `T3.1`, `T3.2`, `T3.3`) are ALL DONE and committed cleanly.**
+3. **Next phase — Wave 4:** `T4.1` [N — DeepSeek] (full runtime packaging, check suites, browser/mobile/capture verification & final before/after trace), `T4.2` [S — Astra independent `ACCEPT/HOLD` review], `T4.3` [Refined — Neon sign-off].
+4. **Note on `helium` agent:** `~/.omp/agent/models.yml` `gcp-native.models` now has `thinking: google-level` cloned from `gemini-4-neon` for `gemini-helium` (`omp-vertex gemini-helium` verified `OK`); future fresh `omp` sessions can pin `helium.md` to `gcp-native/gemini-helium` (`gcp/google/gemini-helium` OpenAI-compat fails with HTTP 400 missing `thought_signature` on multi-turn tool calls).

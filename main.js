@@ -380,16 +380,18 @@ const heroCues = attachHeroCues(document.querySelector('.ui .hero-cues'));
 // Start close to the crossing in the prelude. Pull the camera itself
 // back as the stem climbs, ending at the exact Mission pose used by flight.
 function openingView(mode, progress) {
-  const view = growthView(heroMode.viewFor(mode), mode, progress);
+  const rest = heroMode.viewFor(mode);
+  if (heroSpores.mode !== 'macro') return growthView(rest, mode, progress);
+  const pullback = .82;
+  if (progress >= pullback) return { ...rest };
   const narrow = mode === 'mobile' || mode === 'tablet';
-  const pullback = narrow ? .42 : .6;
-  if (heroSpores.mode !== 'macro' || progress >= pullback) return view;
   const { width, height } = visibleSize();
-  const u = progress / pullback;
-  const ease = u * u * (3 - 2 * u);
-  const startZ = narrow ? 5.25 : 4.12;
-  const tangent = Math.tan(view.fov * Math.PI / 360);
-  const startY = narrow ? 1.65 : .85;
+  const u = Math.max(0, progress) / pullback;
+  const w = 1 - Math.pow(1 - u, 1.48);
+  const ease = w * w * w * (10 - 15 * w + 6 * w * w);
+  const startZ = narrow ? 5.60 : 4.60;
+  const tangent = Math.tan(rest.fov * Math.PI / 360);
+  const startY = narrow ? 1.72 : .95;
   const distance = Math.hypot(startZ, .15);
   // Match the opening composition, including the measured mobile gap. The
   // controls put the eye .15 world units to the right of their target.
@@ -402,9 +404,17 @@ function openingView(mode, progress) {
   const pitch = Math.atan2(.031 - startY, distance + startX * .15 / distance)
     + Math.atan((2 * contactY - 1) * tangent);
   const target = startY + Math.tan(pitch) * distance;
-  const blend = (from, to) => from + (to - from) * ease;
-  return { ...view, camZ:blend(startZ, view.camZ), panX:blend(startX, view.panX),
-    camY:blend(startY, view.camY), targetY:blend(target, view.targetY) };
+  const camZ = startZ * Math.pow(rest.camZ / startZ, ease);
+  const depthSpan = rest.camZ - startZ;
+  const depthMix = Math.abs(depthSpan) > 1e-6 ? (camZ - startZ) / depthSpan : ease;
+  const blend = (from, to, t) => from + (to - from) * t;
+  return {
+    ...rest,
+    camZ,
+    panX: blend(startX, rest.panX, depthMix),
+    camY: blend(startY, rest.camY, depthMix),
+    targetY: blend(target, rest.targetY, ease),
+  };
 }
 
 let sceneApi = null;
