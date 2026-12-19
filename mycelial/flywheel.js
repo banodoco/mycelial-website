@@ -27,12 +27,136 @@
   const THREAD = '240,200,119', NODE = '255,217,145', CORE = '255,241,214';
   const TAU = Math.PI * 2, RAD = Math.PI / 180;
   const communityCount = hosts[0].querySelector('.fw-stat b span');
-  // Slide 9's head count runs up from an earlier figure to today's as its line is revealed.
-  const COUNT_FROM = 18932, COUNT_TO = 23932, COUNT_MS = 4000;
-  let countStarted = null, countPending = false;
+  // Slide 9 visual legend choreography:
+  // After Slide 9 settles (role orbs, outer rings and copy loaded):
+  //   Stage A: CCW striped community ring draws from Toolmakers (+RING_DELAY, RING_DUR)
+  //   Stage B: Striped headline underline sweeps left-to-right (ringEnd, UNDERLINE_DUR)
+  //   Stage C: Community count-up (18,932 -> 23,932) starts when .fw-stat appears and
+  //            finishes exactly COUNT_TAIL_MS (5,000 ms) after Stage B completes.
+  const COUNT_FROM = 18932, COUNT_TO = 23932;
+  const RING_DELAY = 450, RING_DUR = 1200, UNDERLINE_DUR = 750, COUNT_TAIL_MS = 5000;
+  const COUNT_NOMINAL_MS = RING_DELAY + RING_DUR + UNDERLINE_DUR + COUNT_TAIL_MS + 600;
+  const easeCount = (q) => 1 - (1 - q) * (1 - q);
+  const s9 = {
+    active: false,
+    ctx: null,
+    settledAt: null,
+    ringStart: null,
+    ringEnd: null,
+    underlineEnd: null,
+    countStart: null,
+    countAnchorAt: null,
+    countAnchorVal: COUNT_FROM,
+    countVal: COUNT_TO,
+    countEnd: null,
+    ringDraw: 1,
+    underline: 1,
+    done: true,
+  };
   const setCommunityCount = (value) => {
-    const text = Math.round(value).toLocaleString('en-US');
-    if (communityCount) communityCount.textContent = text;
+    s9.countVal = clamp(value, COUNT_FROM, COUNT_TO);
+    const text = Math.round(s9.countVal).toLocaleString('en-US');
+    if (communityCount && communityCount.textContent !== text) communityCount.textContent = text;
+  };
+  const setCommunityUnderline = (value) => {
+    const v = clamp(value);
+    s9.underline = v;
+    const text = v <= 0 ? '0' : v >= 1 ? '1' : v.toFixed(4);
+    if (hosts[0].style.getPropertyValue('--fw-underline-p') !== text) {
+      hosts[0].style.setProperty('--fw-underline-p', text);
+    }
+  };
+  const snapSlide9Legend = () => {
+    s9.active = false;
+    s9.ctx = null;
+    s9.settledAt = s9.ringStart = s9.ringEnd = s9.underlineEnd = null;
+    s9.countStart = s9.countAnchorAt = s9.countEnd = null;
+    s9.countAnchorVal = COUNT_TO;
+    s9.ringDraw = 1;
+    s9.done = true;
+    setCommunityUnderline(1);
+    setCommunityCount(COUNT_TO);
+  };
+  const armSlide9Legend = (ctx) => {
+    s9.active = true;
+    s9.ctx = ctx;
+    s9.settledAt = s9.ringStart = s9.ringEnd = s9.underlineEnd = null;
+    s9.countStart = s9.countAnchorAt = s9.countEnd = null;
+    s9.countAnchorVal = COUNT_FROM;
+    s9.ringDraw = 0;
+    s9.done = false;
+    setCommunityUnderline(0);
+    setCommunityCount(COUNT_FROM);
+  };
+  const cancelSlide9Legend = () => {
+    s9.active = false;
+    s9.ctx = null;
+  };
+  const stepSlide9Legend = (clock) => {
+    if (!s9.active || activeStage !== 0) return;
+    if (s9.settledAt === null && hosts[0].hasAttribute('data-settled')) {
+      s9.settledAt = clock;
+      s9.ringStart = clock + RING_DELAY;
+      s9.ringEnd = s9.ringStart + RING_DUR;
+      s9.underlineEnd = s9.ringEnd + UNDERLINE_DUR;
+      s9.countEnd = s9.underlineEnd + COUNT_TAIL_MS;
+      if (s9.countStart === null) {
+        s9.countStart = clock;
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = COUNT_FROM;
+      } else {
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = s9.countVal;
+      }
+    }
+    if (s9.ringStart !== null) {
+      s9.ringDraw = easeIO(clamp((clock - s9.ringStart) / RING_DUR));
+    }
+    if (s9.ringEnd !== null && clock >= s9.ringEnd) {
+      setCommunityUnderline(ease(clamp((clock - s9.ringEnd) / UNDERLINE_DUR)));
+    } else if (s9.underline !== 0) {
+      setCommunityUnderline(0);
+    }
+    if (s9.countStart === null) {
+      const copyCol = colOf(hosts[0]);
+      const statEl = hosts[0].querySelector('.fw-stat');
+      let revealingStat = false;
+      if (copyCol && copyCol.classList.contains('fw-spreading')) {
+        const outer = parseFloat(copyCol.style.getPropertyValue('--fw-outer'));
+        if (Number.isFinite(outer) && outer > 0.05) {
+          if (statEl) {
+            const fx = parseFloat(copyCol.style.getPropertyValue('--fw-x'));
+            const fy = parseFloat(copyCol.style.getPropertyValue('--fw-y'));
+            const sr = statEl.getBoundingClientRect();
+            const dist = Number.isFinite(fx) && Number.isFinite(fy)
+              ? Math.hypot((sr.left + sr.right) / 2 - fx, sr.top - fy)
+              : 0;
+            revealingStat = outer >= Math.max(0.05, dist - 24);
+          } else {
+            revealingStat = true;
+          }
+        }
+      }
+      if (revealingStat) {
+        s9.countStart = clock;
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = COUNT_FROM;
+      }
+    }
+    if (s9.countStart !== null) {
+      if (s9.countEnd !== null) {
+        const span = Math.max(1, s9.countEnd - s9.countAnchorAt);
+        const cp = clamp((clock - s9.countAnchorAt) / span);
+        setCommunityCount(s9.countAnchorVal + (COUNT_TO - s9.countAnchorVal) * easeCount(cp));
+        if (cp >= 1 && s9.ringDraw >= 1 && s9.underline >= 1) {
+          s9.active = false;
+          s9.done = true;
+        }
+      } else {
+        const cp = clamp((clock - s9.countStart) / COUNT_NOMINAL_MS, 0, 0.25);
+        setCommunityCount(COUNT_FROM + (COUNT_TO - COUNT_FROM) * easeCount(cp));
+      }
+    }
   };
 
   // ---- The layer -------------------------------------------------------------------------
@@ -488,10 +612,23 @@
   const k01 = (t0, d) => clamp((ta - t0) / d);
   window.AstridFlywheel = {
     glow: (s) => { const st = stages[s]; return st && { x: st.ring[0], y: st.ring[1], r: 40 * st.k }; },
-    // Read-only fitted ring geometry for real desktop-viewport regression QA.
+    // Read-only fitted ring geometry and Slide 9 legend choreography state for QA.
     scopeGeometry: () => ({
       ring: stages[0]?.ring.slice() || null,
       viewport: scopeViewport && { ...scopeViewport },
+    }),
+    legendState: () => ({
+      active: s9.active,
+      done: s9.done,
+      ringDraw: s9.ringDraw,
+      underline: s9.underline,
+      countVal: Math.round(s9.countVal),
+      settledAt: s9.settledAt,
+      ringStart: s9.ringStart,
+      ringEnd: s9.ringEnd,
+      underlineEnd: s9.underlineEnd,
+      countStart: s9.countStart,
+      countEnd: s9.countEnd,
     }),
   };
   // How far each card has come out (it follows the move from 9; drawing fresh on 10 or 11, it comes last).
@@ -707,18 +844,24 @@
     const qr = ease(k01(T.ring, 1.1));
     if (qr > 0) {
       const a0 = Math.PI + turn();
-      const solidOuter = Scope ? 1 - 0.85 * pa : 1;
+      const solidOuter = Scope ? 1 - pa : 1;
       const solidInner = Scope ? 1 - 0.58 * pa : 1;
       [[0, 1.1, 0.62 * solidOuter], [-lane(), 0.7, 0.34 * solidInner]].forEach(([off, w, al]) => {
+        if (al <= 0.003) return;
         for (const dir of [1, -1]) {
           const h = line(arc(a0, a0 + dir * Math.PI * qr, 0).map(([x, y]) => [cx + (x - cx) * (rx + off) / rx, cy + (y - cy) * (ry + off) / ry]));
           stroke(h, 0, h.total, w * LW, THREAD, al * (0.85 + 0.25 * boost));
         }
       });
       if (Scope && pa > 0.003) {
-        Scope.paintCommunityRing(g, cur.ring, {
-          tall, qr, a0, scale: k, lw: LW, opacity: pa, boost,
-        });
+        const ringP = unhanding ? s9.ringDraw * qr : s9.ringDraw;
+        if (ringP > 0) {
+          Scope.paintCommunityRing(g, cur.ring, {
+            tall, progress: ringP, scale: k, lw: LW,
+            opacity: pa * (unhanding ? smooth(clamp(ta / HAND_END)) : 1),
+            boost,
+          });
+        }
       }
       halo(cx, cy, Math.max(rx, ry) * 1.15, 0.035 * qr * bright);
       for (let i = 0; i < nb; i += (pa > .6 ? 4 : 1)) {
@@ -1252,32 +1395,7 @@
     raf = 0;
     if (!running || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
     const clock = window.deckNow?.() ?? now;
-    // The stat lives inside Slide 9's copy column; start the count-up when ink arrives at .fw-stat.
-    const copyCol = countPending && colOf(hosts[0]);
-    const statEl = countPending && hosts[0].querySelector('.fw-stat');
-    let revealingStat = false;
-    if (copyCol && copyCol.classList.contains('fw-spreading')) {
-      const outer = parseFloat(copyCol.style.getPropertyValue('--fw-outer'));
-      if (Number.isFinite(outer) && outer > 0.05) {
-        if (statEl) {
-          const fx = parseFloat(copyCol.style.getPropertyValue('--fw-x'));
-          const fy = parseFloat(copyCol.style.getPropertyValue('--fw-y'));
-          const sr = statEl.getBoundingClientRect();
-          const dist = Number.isFinite(fx) && Number.isFinite(fy)
-            ? Math.hypot((sr.left + sr.right) / 2 - fx, sr.top - fy)
-            : 0;
-          revealingStat = outer >= Math.max(0.05, dist - 24);
-        } else {
-          revealingStat = true;
-        }
-      }
-    }
-    if (countPending && activeStage === 0 && (countStarted !== null || revealingStat || hosts[0].hasAttribute('data-settled'))) {
-      if (countStarted === null) countStarted = clock;
-      const progress = clamp((clock - countStarted) / COUNT_MS);
-      setCommunityCount(COUNT_FROM + (COUNT_TO - COUNT_FROM) * ease(progress));
-      if (progress === 1) countPending = false;
-    }
+    stepSlide9Legend(clock);
     const stretch = ctx.from === 7 && ctx.to === 8 && !ctx.direct && !ctx.rest && hand && ta < HAND_END ? FLOWERS_HANDOFF_STRETCH : 1;
     const elapsed = Math.max(0, (clock - (last || clock)) / 1000) / stretch, dt = Math.min(0.05, elapsed);
     last = clock;
@@ -1413,15 +1531,15 @@
   const enter = (ctx) => {
     questions.enter(ctx);
     if (ctx.to === 8) {
-      countStarted = null;
-      countPending = !motionOff() && !ctx.direct && !ctx.rest;
-      setCommunityCount(countPending ? COUNT_FROM : COUNT_TO);
-    } else countPending = false;
+      if (motionOff() || ctx.rest) snapSlide9Legend();
+      else armSlide9Legend(ctx);
+    } else cancelSlide9Legend();
     let resolve;
     const done = new Promise((r) => { resolve = r; });
     operation = { ctx, resolve };
     ctx.defer(() => {
       stop();
+      if (s9.ctx === ctx) cancelSlide9Legend();
       clearFullCards();
       releaseText(ctx);
       if (unhanding) endUnhand('cancelled');
@@ -1478,6 +1596,7 @@
   };
   const exit = (ctx) => {
     reverseCtx = ctx;
+    cancelSlide9Legend();
     let resolve;
     const done = new Promise((r) => { resolve = r; });
     operation = { ctx, resolve };
@@ -1525,6 +1644,7 @@
     entryCtx = ctx;
     if (ctx.to < 8 || ctx.to > 10) {
       activeStage = -1;
+      cancelSlide9Legend();
       if (unhanding) endUnhand();
       else {
         stop();
@@ -1544,6 +1664,9 @@
       buildFulls();
       html.classList.toggle('fw-quiet', target < 2);
       setVisible(true);
+      if (target === 0) snapSlide9Legend();
+    } else if (target === 0 && motionOff()) {
+      snapSlide9Legend();
     }
     if (!layout()) { releaseText(ctx); finishOperation(ctx, 'failed'); return false; }
     stop();
@@ -1559,8 +1682,9 @@
   };
   const restore = (ctx) => {
     cancelHandoffFrame?.();
-    if (ctx.to < 8 || ctx.to > 10) { if (unhanding) endUnhand(); return true; }
+    if (ctx.to < 8 || ctx.to > 10) { cancelSlide9Legend(); if (unhanding) endUnhand(); return true; }
     activeStage = ctx.to - 8; entryCtx = ctx;
+    if (activeStage === 0) snapSlide9Legend();
     if (!layout()) return false;
     begun = true; morph = null; hand = null; m = activeStage;
     ta = Math.max(ta, T.chips + 1);
@@ -1573,7 +1697,7 @@
 
   const syncMotion = () => {
     if (motionOff() && activeStage >= 0) {
-      if (countPending) { countPending = false; setCommunityCount(COUNT_TO); }
+      if (activeStage === 0) snapSlide9Legend();
       if (unhanding) endUnhand();
       stop();
       begun = false;

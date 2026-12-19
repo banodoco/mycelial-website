@@ -172,11 +172,28 @@
   // Inner community ring striped container stroke: matches Slide 9's
   // .fw-community-stripe warm-gold (#ecc57e / #e0ab5e) 60/40 dash rhythm,
   // locked to an even integer dash count around the ellipse perimeter so
-  // both ends meet seamlessly during 8->9 trace-in and settled state.
-  const paintCommunityRing = (g, ring, {
-    tall = false, qr = 1, a0 = Math.PI, scale = 1, lw = 1, opacity = 1, boost = 0,
-  } = {}) => {
-    if (!g || opacity <= .003 || qr <= .003) return;
+  // dashes stay anchored at Toolmakers (ROLE_ANGLES[3], +126°) while extending
+  // counter-clockwise and closing with zero seam.
+  const TOOLMAKERS_ANGLE = ROLE_ANGLES[3];
+  const paintCommunityRing = (g, ring, opts = {}, progressArg) => {
+    const isAlpha = typeof opts === 'number';
+    const {
+      tall = false,
+      progress: optProgress,
+      qr,
+      startAngle = TOOLMAKERS_ANGLE,
+      scale = 1,
+      lw = 1,
+      opacity = isAlpha ? opts : 1,
+      boost = 0,
+    } = isAlpha ? {} : (opts || {});
+    const p = clamp(
+      progressArg !== undefined ? progressArg
+        : optProgress !== undefined ? optProgress
+        : qr !== undefined ? qr
+        : 1
+    );
+    if (!g || opacity <= .003 || p <= 0) return;
     const [cx, cy, rx, ry] = ring;
     const ds = tall ? clamp(scale, .75, .95) : clamp(scale * 1.15, .78, 1.08);
     const targetPeriod = (tall ? 9.5 : 12.5) * ds;
@@ -187,10 +204,10 @@
     const dash = period * duty;
     const gap = period - dash;
     const lit = 0.9 + 0.15 * boost;
+    const endAngle = p >= .9999 ? startAngle - TAU : startAngle - p * TAU;
     const trace = (rx_, ry_) => {
       g.beginPath();
-      if (qr >= .999) g.ellipse(cx, cy, Math.max(.1, rx_), Math.max(.1, ry_), 0, a0, a0 + TAU);
-      else g.ellipse(cx, cy, Math.max(.1, rx_), Math.max(.1, ry_), 0, a0 - Math.PI * qr, a0 + Math.PI * qr);
+      g.ellipse(cx, cy, Math.max(.1, rx_), Math.max(.1, ry_), 0, startAngle, endAngle, true);
     };
     g.save();
     // Subtle warm-gold backing glow so the striped container feels tactile and luminous
@@ -206,17 +223,8 @@
     g.strokeStyle = rgba(STRIPE, .92 * opacity * lit);
     g.setLineDash([dash, gap]);
     g.lineDashOffset = -dash * .5;
-    if (qr >= .999) {
-      g.beginPath();
-      g.ellipse(cx, cy, Math.max(.1, rx), Math.max(.1, ry), 0, a0, a0 + TAU);
-      g.stroke();
-    } else {
-      for (const ccw of [false, true]) {
-        g.beginPath();
-        g.ellipse(cx, cy, Math.max(.1, rx), Math.max(.1, ry), 0, a0, a0 + (ccw ? -1 : 1) * Math.PI * qr, ccw);
-        g.stroke();
-      }
-    }
+    trace(rx, ry);
+    g.stroke();
     g.setLineDash([]);
     g.lineDashOffset = 0;
     g.restore();

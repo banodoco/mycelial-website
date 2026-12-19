@@ -1149,22 +1149,23 @@
     --fw-stripe-period: 12.5px;
     --fw-stripe-h: 2px;
     --fw-stripe-y: calc(100% - 0.08em);
+    --fw-stripe-vis: clamp(0, var(--fw-underline-p, 1) * 40, 1);
     padding: 0 0.06em 0.13em 0;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
     background-image:
       var(--gild),
       repeating-linear-gradient(90deg,
-        rgb(236 197 126 / 0.92) 0 var(--fw-stripe-dash),
+        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-vis))) 0 var(--fw-stripe-dash),
         transparent var(--fw-stripe-dash) var(--fw-stripe-period));
     background-repeat: no-repeat, no-repeat;
     background-position: 0 0, 0 var(--fw-stripe-y);
-    background-size: 100% 100%, calc(100% - 0.06em) var(--fw-stripe-h);
+    background-size: 100% 100%, calc((100% - 0.06em) * var(--fw-underline-p, 1)) var(--fw-stripe-h);
     -webkit-background-clip: text, border-box;
     background-clip: text, border-box;
   }
   .fw-host .fw-spreading h1 em.fw-community-stripe {
-    --fw-stripe-alpha: clamp(0, (var(--fw-reveal-alpha, 0) - 0.38) / 0.52, 1);
+    --fw-stripe-alpha: calc(clamp(0, (var(--fw-reveal-alpha, 0) - 0.38) / 0.52, 1) * var(--fw-stripe-vis));
     background-image:
       radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
         rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px)),
@@ -1174,7 +1175,7 @@
     background-attachment: fixed, scroll;
     background-repeat: no-repeat, no-repeat;
     background-position: 0 0, 0 var(--fw-stripe-y);
-    background-size: 100% 100%, calc(100% - 0.06em) var(--fw-stripe-h);
+    background-size: 100% 100%, calc((100% - 0.06em) * var(--fw-underline-p, 1)) var(--fw-stripe-h);
     -webkit-background-clip: text, border-box;
     background-clip: text, border-box;
   }
@@ -3345,14 +3346,17 @@
   const slideFragment = () => /^#-?\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : null;
   const storeSlideLocation = () => {
     const number = slideFragment();
+    // The deck's position lives in history.state, never in the address bar: an
+    // integer fragment is a one-way inbound pointer, consumed here so the URL a
+    // reader copies is always clean and sharing it never carries a position. A
+    // foreign anchor (#help) is not ours, so it keeps its own meaning.
     const foreign = location.hash && number === null;
-    // Keep an explicit #1 deep link, but leave the ordinary opening URL clean.
-    const bare = i === 0 && (!location.hash || number > 1);
-    const fragment = foreign ? location.hash : bare ? '' : `#${i + 1}`;
+    const fragment = foreign ? location.hash : '';
     const url = `${location.pathname}${location.search}${fragment}`;
     if (history.state?.deckSlide !== i + 1 || location.hash !== fragment) {
-      // Replacing the current entry keeps arrow navigation out of browser Back
-      // history. replaceState itself emits no hashchange or popstate event.
+      // Replacing the current entry keeps navigation out of browser Back history
+      // and remembers the slide across reloads. replaceState itself emits no
+      // hashchange or popstate event.
       history.replaceState({ ...history.state, deckSlide: i + 1 }, '', url);
     }
   };
