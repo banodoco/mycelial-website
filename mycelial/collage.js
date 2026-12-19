@@ -293,19 +293,22 @@
     root.classList.toggle('is-small', cw < 200); // a narrow card names its film on two short lines
     // The label: centred under the ring, as wide as the room either side of its middle allows.
     const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, vis.clientWidth - mid - 8, 300);
-    // Center the combined (sphere + gap + caption) lockup inside the usable
-    // stage above the bottom chrome, capping height at 0.83 of available room
-    // so even max-height Cultural stacks (R_CULT * 1.36) stay clear of worldTop.
+    // Center the combined (sphere + gap + caption) lockup against the full
+    // viewport height on desktop so top and bottom margins match visually,
+    // while sizing to 0.83 of room above the bottom chrome so Cultural stacks
+    // (R_CULT * 1.36) stay clear of the ceiling and captions clear the chrome.
     const worldLeft = under2 ? 0 : words.right;
     const worldTop = under2 ? Math.max(0, tb.bottom - vb.top) : 0;
     const worldWidth = vis.clientWidth - worldLeft;
     const worldBottom = Math.min(vis.clientHeight, footer - vb.top);
     const compact = innerHeight <= 490 || innerWidth <= 375;
-    const forecast = compact ? 50 : under2 ? 48 : 62;
+    const forecast = compact ? 50 : under2 ? 48 : 58;
     const limit = worldBottom - forecast;
     const avail = Math.max(0, limit - worldTop);
-    const y = (worldTop + worldBottom - forecast) / 2;
     const size = Math.min(worldWidth * 0.84, avail * 0.83);
+    const y = under2
+      ? (worldTop + worldBottom - forecast) / 2
+      : Math.min((worldTop + vis.clientHeight - forecast) / 2, limit - size / 2);
     vis.style.setProperty('--world-x', `${worldLeft + worldWidth / 2}px`);
     vis.style.setProperty('--world-y', `${y}px`);
     vis.style.setProperty('--world-width', `${worldWidth}px`);

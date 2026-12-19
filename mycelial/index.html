@@ -228,6 +228,8 @@
     --soft: #b8a98f;
     --gild: linear-gradient(176deg, #fbe7bd 0%, #f0c67e 38%, #d99a4a 70%, #b9772f 100%);
     --gold: #e0ab5e;
+    --sub-gap: clamp(1rem, 2.4vh, 1.5rem);
+    --cta-gap: clamp(0.85rem, 1.8vh, 1.15rem);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
@@ -279,7 +281,7 @@
     -webkit-background-clip: text; background-clip: text; color: transparent;
     padding: 0 0.06em 0.08em 0;
   }
-  .body { margin-top: 2.4rem; max-width: 58ch; font-size: clamp(1.05rem, 1.35vw, 1.3rem); line-height: 1.55; color: var(--soft); }
+  .body { margin-top: var(--sub-gap); max-width: 58ch; font-size: clamp(1.05rem, 1.35vw, 1.3rem); line-height: 1.55; color: var(--soft); }
   .body ul { margin: 0.6rem 0 0; padding-left: 1.1em; }
   .body li { margin: 0.25rem 0; }
   .body > p { margin: 0 0 0.6rem; }
@@ -325,7 +327,7 @@
   @media (min-width: 761px) and (min-height: 501px) {
     .vc-host .split h1 { font-size: clamp(1.9rem, min(3.6vw, 7vh), 6rem); } /* growing on with a large screen, as the ring does */
     /* The deck's body size, which collage.js may let grow a little to span the ring. */
-    .vc-host .split .body { margin-top: clamp(1rem, 2.6vh, 1.6rem);
+    .vc-host .split .body { margin-top: var(--sub-gap);
       font-size: calc(clamp(1.05rem, min(1.35vw, 2.75vh), 1.5rem) * var(--sub-size, 1)); line-height: var(--sub-lh, 1.55); }
   }
   .vc-host .vis { position: absolute; inset: 0; z-index: 1; display: block; overflow: clip; pointer-events: none;
@@ -866,7 +868,7 @@
   @media (min-width: 761px) and (min-height: 501px) {
     html[data-ver="f"] .slide .body.desktop-subtitle {
       display: block; max-width: 23em; text-wrap: balance;
-      margin-top: clamp(.9rem, 2.6vh, 1.5rem);
+      margin-top: var(--sub-gap);
       font-size: clamp(1.05rem, min(1.35vw, 2.75vh), 1.5rem); line-height: 1.55;
     }
     html[data-ver="f"] .st-host .body.desktop-subtitle { width: 40vw; max-width: none; }
@@ -1146,7 +1148,7 @@
   html[data-ver="f"] .fw-raise:is(.on, [data-deck-present]) > .split { position: relative; z-index: 1; will-change: opacity; }
   html[data-ver="f"] .fw-raise { justify-content: center; padding-bottom: 4vh; }
   html[data-ver="f"] .fw-raise h1 { max-width: 13em; font-size: clamp(2.1rem, 3.7vw, 3.9rem); }
-  .fw-sub { max-width: 30em; margin: 1.1rem auto 0; font-size: clamp(1.02rem, 1.3vw, 1.25rem); line-height: 1.5; color: var(--soft); text-wrap: balance; }
+  .fw-sub { max-width: 30em; margin: var(--sub-gap) auto 0; font-size: clamp(1.02rem, 1.3vw, 1.25rem); line-height: 1.5; color: var(--soft); text-wrap: balance; }
   /* Slide 10: the text at the very top, the wheel and its initiatives below it (9 bottom, 10 top, 11 middle). */
   html[data-ver="f"] .fw-top { justify-content: flex-start; padding-top: max(40px, 5.6vh); padding-bottom: 0; }
   /* While the wheel is up, the network the earlier slides left behind steps back a little, as on slides 4 and 8. */
@@ -1307,7 +1309,7 @@
   .fw-astrid-full { height: auto; aspect-ratio: 16 / 9.6; }
   .fw-astrid-full .fw-seat { opacity: 1; will-change: transform; } /* a picture on its own layer, scaled as the small card's canvas is */
   /* Slide 9: the community stat sits directly beneath the headline in the bottom copy lockup. */
-  .fw-stat { margin: .85rem auto 0; max-width: 34em; text-align: center; font: 400 clamp(1.02rem, 1.25vw, 1.22rem)/1.4 "EB Garamond", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; color: var(--soft); letter-spacing: .01em; text-wrap: balance; }
+  .fw-stat { margin: var(--sub-gap) auto 0; max-width: 34em; text-align: center; font: 400 clamp(1.02rem, 1.25vw, 1.22rem)/1.4 "EB Garamond", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; color: var(--soft); letter-spacing: .01em; text-wrap: balance; }
   .fw-stat b { font-weight: 500; color: #ecc57e; font-variant-numeric: lining-nums tabular-nums; }
   .fw-stat a { margin-left: .25em; color: #f0c67e; text-decoration: none; }
   .fw-stat a:hover, .fw-stat a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
@@ -1397,7 +1399,7 @@
     html[data-ver="f"] .fw-raise > .split { row-gap: clamp(.85rem, 2.4vh, 1.5rem); }
     html[data-ver="f"] .fw-raise h1 { max-width: 20em; font-size: clamp(2rem, min(3.2vw, 6.4vh), 3.4rem); line-height: 1.08; }
     html[data-ver="f"] .fw-raise h1 em { display: block; }
-    .fw-raise .fw-sub { margin-top: clamp(.85rem, 2.3vh, 1.4rem); max-width: 31em; line-height: 1.4; }
+    .fw-raise .fw-sub { margin-top: var(--sub-gap); max-width: 31em; line-height: 1.4; }
     .fw-raise .fw-asks { position: relative; left: auto; top: auto; translate: none; margin-top: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .fw-asks, .fw-ask-card, .fw-ask-q, .fw-ask-q::before { transition: none !important; } }

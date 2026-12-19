@@ -6,7 +6,7 @@
   display: block;
   background: none;
   padding: 0;
-  margin-top: 0.35em;
+  margin-top: max(0px, calc(var(--cta-gap) - (40px - 1.2em) / 2));
   min-height: 40px;
   border: none;
   color: #d7ab72;
@@ -215,25 +215,35 @@ html:not(.deck-motion-off) .wf-advance:is(:hover, :focus-visible)::after {
 .world-forecast:hover small {
   color: var(--gold);
 }
-/* Slide two keeps the deck's text column and the original network anchor. */
+/* Slide two sits bottom-left in normal reading order (02 The problem -> h1 -> summary -> CTA). */
 html[data-ver='f'] .sf-host.ff-layout {
-  justify-content: center;
+  justify-content: flex-end;
   text-align: left;
-  padding: 5vh 7vw 9vh 9vw;
+  padding: 5vh 7vw max(88px, 11vh) 9vw;
 }
 html[data-ver='f'] .sf-host.ff-layout > .split {
   width: 48%;
   text-align: left;
 }
+html[data-ver='f'] .sf-host.ff-layout > .split > :first-child {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
 html[data-ver='f'] .sf-host.ff-layout h1 {
   font-size: clamp(28px, min(3.55vw, 6.6vh), 68px);
   text-wrap: balance;
   line-height: 1.08;
+  margin-bottom: 0;
 }
 .sf-host.ff-layout .body {
-  margin-top: 1.6em;
+  margin-top: var(--sub-gap);
+  margin-bottom: 0;
   max-width: 42ch;
   line-height: 1.45;
+}
+.sf-host.ff-layout .wf-advance {
+  align-self: flex-start;
 }
 .workflow-box {
   position: absolute;
@@ -407,7 +417,7 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
 }
 @media (max-height: 490px) and (orientation: landscape) {
   html[data-ver='f'] .sf-host.ff-layout {
-    padding: 28px 5vw 46px;
+    padding: 16px 5vw 72px;
   }
   html[data-ver='f'] .sf-host.ff-layout h1 {
     font-size: clamp(19px, 6.45vh, 29px);
@@ -876,8 +886,6 @@ html.deck-motion-off #nodes .point {
 }
 
 .sf-host.ff-layout .wf-copy {
-  margin-bottom: 0;
-  min-height: 4lh;
   text-wrap: pretty;
 }
 .study {
