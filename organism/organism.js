@@ -1098,7 +1098,7 @@ function bodyColor(a, u, stem = false) {
 // The same radial key drives both the ink and the opaque tissue beneath it.
 // A transparent depth-writing shell still hides the rising stalk, so unbuilt
 // fragments must be discarded, rather than just faded to black.
-function capGrowthKey(x, z) {
+function capGrowthKey(x, _y, z) {
   const a = Math.atan2(z, x + 0.075);
   const radial = Math.hypot(x + 0.075, z) / rimRad(a);
   const t = Math.min(1, Math.max(0, radial));
@@ -1135,21 +1135,21 @@ function capGrowthKey(x, z) {
 // frame (measured: keying from 1.65 + PI started the sweep at the front)
 const CAP_START_AZ = 1.65;
 /** 0 at the back of the cap (CAP_START_AZ) .. 1 at the front. */
-const capRound = (x, z) => Math.abs(angWrap(Math.atan2(z, x + 0.075) - CAP_START_AZ)) / Math.PI;
+const capRound = (x, _y, z) => Math.abs(angWrap(Math.atan2(z, x + 0.075) - CAP_START_AZ)) / Math.PI;
 // The margin is nearly constant in radius. A radial key makes its whole
 // depth mask pop in together. Sweep it with the ink, leaving room for the
 // shader's 0.012 inset even where the two fronts meet.
-const rimKey = (x, z) => 0.985 * capRound(x, z);
-function capInKey(x, z) {
+const rimKey = (x, y, z) => 0.985 * capRound(x, y, z);
+function capInKey(x, y, z) {
   const a = Math.atan2(z, x + 0.075);
   const r = Math.hypot(x + 0.075, z) / rimRad(a);
   const depth = r <= 1 ? 1 - r : 0.02 + Math.min(0.06, (r - 1) * 1.5);
-  const round = capRound(x, z);
+  const round = capRound(x, y, z);
   const tide = 0.5 + 0.3 * Math.sin(2 * a + 0.6) + 0.2 * Math.sin(5 * a - 1.3);
   const start = 0.24 * round + 0.06 * tide;
   return Math.min(0.985, start + (0.95 - start) * Math.min(1, depth));
 }
-function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
+function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
   const pos = mesh.geometry.attributes.position;
   const keys = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
@@ -1157,19 +1157,20 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
     keys[i] = keyAt(x, pos.getY(i), z);
   }
   mesh.geometry.setAttribute('aBodyGrowth', new THREE.BufferAttribute(keys, 1));
+  const lid = maxY !== null;
   mesh.material.onBeforeCompile = shader => {
     shader.uniforms.uBodyProgress = drawU;
     shader.uniforms.uBodyWindow = { value: new THREE.Vector2(start, end) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBodyGrowth; varying float vBodyGrowth;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBodyGrowth = aBodyGrowth;');
+      .replace('#include <common>', `#include <common>\nattribute float aBodyGrowth; varying float vBodyGrowth;${lid ? ' varying float vBodyY;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBodyGrowth = aBodyGrowth;${lid ? ' vBodyY = position.y;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBodyProgress; uniform vec2 uBodyWindow; varying float vBodyGrowth;')
+      .replace('#include <common>', `#include <common>\nuniform float uBodyProgress; uniform vec2 uBodyWindow; varying float vBodyGrowth;${lid ? ' varying float vBodyY;' : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float grown = clamp((uBodyProgress - uBodyWindow.x) / (uBodyWindow.y - uBodyWindow.x), 0.0, 1.0);
-        if (vBodyGrowth > grown - 0.012) discard;`);
+        if (vBodyGrowth > grown - 0.012${lid ? ` || (uBodyProgress < 1.0 && vBodyY > ${maxY.toFixed(4)})` : ''}) discard;`);
   };
-  mesh.material.customProgramCacheKey = () => 'cap-body-growth-v1';
+  mesh.material.customProgramCacheKey = () => lid ? 'cap-body-growth-v1-lidded' : 'cap-body-growth-v1';
   return mesh;
 }
 // ---- opaque shells: a shaded body beneath the luminous surface ----
@@ -1616,7 +1617,7 @@ ctx.stemKey = stemKey;
     stemGroup.add(growCapBody(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       vertexColors: true, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
-    })), ...GROWTH.stem, stemKey));
+    })), ...GROWTH.stem, stemKey, shoot ? null : capThroat.y));
   }
   const lp = [], lc = [], lt = [], pp = [], pc = [], ps = [];
   const RINGS = 46, SEGS = 34;
@@ -2616,8 +2617,8 @@ for (const object of mushroom.children) {
   const draw = object.geometry.attributes.aDraw;
   if (!draw) continue;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    draw.setX(i, way === 'round' ? rimKey(x, z) : way === 'in' ? capInKey(x, z) : capGrowthKey(x, z));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    draw.setX(i, way === 'round' ? rimKey(x, y, z) : way === 'in' ? capInKey(x, y, z) : capGrowthKey(x, y, z));
   }
   draw.needsUpdate = true;
 }
