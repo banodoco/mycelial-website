@@ -949,6 +949,15 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        hero's Mission-pose gradient, which releases as the journey starts */
     padding: 1.6rem 2rem;
   }
+  /* The copy layer's two animation channels, declared as such. The block's
+     opacity is one envelope (copy-arrival.js paints it every arrival frame)
+     and its children's transforms are the other (`rise = 0.16em * (1 - s)`,
+     one continuous curve). Both are compositor-only, so naming them lets the
+     layers be created once instead of on the first frame that changes them —
+     which is the frame the chapter's words appear on. */
+  .j-block { will-change: opacity; }
+  .j-h,
+  .j-sub { will-change: transform; }
   .j-block::before {
     content: "";
     position: absolute;

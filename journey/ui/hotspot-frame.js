@@ -186,11 +186,19 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     ? new ResizeObserver((entries) => {
       for (const entry of entries) {
         const box = entry.borderBoxSize?.[0];
-        if (box && (box.inlineSize > 0 || box.blockSize > 0)) {
-          chipSizes.set(entry.target, { w: box.inlineSize, h: box.blockSize });
-        } else {
-          chipSizes.delete(entry.target);
-        }
+        /* ZERO IS A MEASUREMENT, NOT AN ABSENCE (2026-12). Owned's sixteen
+           `.j-hot.bare` chips are 0x0 boxes pinned on their node's centre by
+           design (site.css: `padding: 0`), so the old `> 0` test rejected
+           every one of them at every observation. The cache then missed on
+           every frame and the per-frame pass fell through to `offsetWidth` —
+           a live read that forces an UpdateLayoutTree sixteen times per
+           flight frame. The only box this cache may NOT trust is a DETACHED
+           node's: it has no layout to report at all, so it stays a miss and
+           the next pass retries. */
+        if (!entry.target.isConnected) { chipSizes.delete(entry.target); continue; }
+        chipSizes.set(entry.target, box
+          ? { w: box.inlineSize, h: box.blockSize }
+          : { w: entry.contentRect.width, h: entry.contentRect.height });
       }
     })
     : null;
@@ -277,16 +285,29 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     const vp = visibleSize();
     const { width, height } = vp;
     const viewKey = `${vp.left},${vp.top},${width}x${height}`;
-    if (fontsDirty || viewKey !== lastViewKey) {
+    const invalidated = fontsDirty || viewKey !== lastViewKey;
+    if (invalidated) {
       if (fontsDirty) { fontsDirty = false; fontsEpoch += 1; }
       lastViewKey = viewKey;
       for (const block of Object.values(blocks)) blockBoundsCache.delete(block);
       for (const h of hotspots) chipSizes.delete(h.btn);
     }
     copyBounds.clear();
+    /* THE WARM PASS. On the first frame and on every invalidation (fonts
+       settled, viewport moved, a resize, a lift re-fit) every block is read,
+       VISIBLE OR NOT: a `visibility: hidden` copy block still has layout, so
+       its rect is as real as a shown one's — and this is the read half of
+       the frame, before any write. What it buys is the REVEAL itself. ui.js
+       runs `copy.step()` (which flips `visibility: visible` and the child
+       transforms) BEFORE `measure()`, so a live rect read here — and
+       `admits()` has one on its fallback path — lands on dirty style and
+       forces a synchronous layout on the exact frame a chapter's words
+       appear. Warm, that frame answers from cache instead, and the steady
+       state reads only the blocks whose key moved. */
     for (const block of Object.values(blocks)) {
-      if (block.style.visibility !== 'visible') continue;
-      copyBounds.set(block, measureBlock(block, viewKey));
+      if (block.style.visibility !== 'visible' && !invalidated) continue;
+      const bounds = measureBlock(block, viewKey);
+      if (block.style.visibility === 'visible') copyBounds.set(block, bounds);
     }
     const tabRadius = 11 * journeyScale(width, height);
     for (const h of hotspots) {
@@ -299,7 +320,10 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         const w = h.btn.offsetWidth;
         const hPx = h.btn.offsetHeight;
         sz = { w, h: hPx };
-        if (w > 0 || hPx > 0) chipSizes.set(h.btn, sz);
+        // A connected chip's 0x0 is its real box (`.j-hot.bare`): cache it
+        // like any other size so the read happens once and not every frame.
+        // Only a detached button stays a miss, for the next pass to retry.
+        if (w > 0 || hPx > 0 || h.btn.isConnected) chipSizes.set(h.btn, sz);
       }
       h.pillW = sz.w;
       h.pillH = sz.h;

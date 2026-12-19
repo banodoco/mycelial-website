@@ -254,31 +254,48 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
     arrivalMotion.clear(a);
   }
 
-  /** Keep the chapter copy's quiet line-rise on the same reversible value as
-   *  its scroll-authored block opacity. This is deliberately not an animation
-   *  clock: a stopped, reversed or interrupted journey freezes/retraces these
-   *  transforms with the opacity that is already on screen. The lead fractions
-   *  are the existing `.j-arrive` order (heading, sub, action); opacity remains
-   *  owned only by the block envelope, so the fades are never multiplied. */
+  /** Keep the chapter copy's quiet line-rise on the same value as its
+   *  scroll-authored block opacity — ONE gesture, not two easings in series.
+   *
+   *  The band already hands `s` in eased. The old form ran a SECOND
+   *  `smoothA` per child under its own lead (0.12 heading, 0.26 sub, 0.40
+   *  row), so the words' offset and the block's opacity disagreed about the
+   *  middle of the reveal, and the tail dropped the property outright below
+   *  a 0.0005 em threshold — a one-frame compositing change at `s ~ 0.97`,
+   *  right where the eye is most likely to still be watching. `1 - s` IS
+   *  the opacity's complement, so the rise starts exactly when the words do,
+   *  is monotone by construction, and reaches EXACTLY zero at rest: the
+   *  transform is left in place at identity instead of being snapped off.
+   *
+   *  `em` and not `px` so the lift stays proportional to the type it moves
+   *  (`.j-h` is a clamped, viewport-responsive size); the value is written
+   *  only when it changes, so a held frame costs nothing. */
+  const COPY_RISE_EM = 0.16;
   const copyRiseNodes = new WeakMap();
+  const copyRiseWritten = new WeakMap();
   function paintCopyRise(block, s) {
-    let stages = copyRiseNodes.get(block);
-    if (!stages) {
-      stages = [
-        [block.querySelector('.j-h'), 0.12],
-        [block.querySelector('.j-sub'), 0.26],
-        ...[...block.querySelectorAll('.j-act')].map((node) => [node, 0.40]),
-      ];
-      copyRiseNodes.set(block, stages);
+    let nodes = copyRiseNodes.get(block);
+    if (!nodes) {
+      nodes = [
+        block.querySelector('.j-h'),
+        block.querySelector('.j-sub'),
+        ...block.querySelectorAll('.j-act'),
+      ].filter(Boolean);
+      copyRiseNodes.set(block, nodes);
     }
-    for (const [node, lead] of stages) {
-      if (!node) continue;
-      const phase = smoothA((s - lead) / Math.max(1e-6, 1 - lead));
-      const rise = 0.16 * (1 - phase);
-      if (rise < 0.0005) node.style.removeProperty('transform');
-      else node.style.transform = `translateY(${rise.toFixed(4)}em)`;
+    const rise = `translateY(${(COPY_RISE_EM * (1 - s)).toFixed(4)}em)`;
+    for (const node of nodes) {
+      if (copyRiseWritten.get(node) === rise) continue;
+      copyRiseWritten.set(node, rise);
+      node.style.transform = rise;
     }
   }
+
+/* Last-written values, per copy block. The two statements below have
+   DIFFERENT thresholds (0.002 for visibility, 0.5 for the row's `inert`) and
+   different readers, so each keeps its own memo: one shared "changed?" flag
+   would let a held opacity suppress a visibility flip. */
+const blockPaint = new WeakMap();
 
   /** One painter per `copySurface.host`. This was an `id === 'mission'` test;
    *  it is a two-entry lookup now, so the answer to "where does this
@@ -295,10 +312,17 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
       heroBlock.style.visibility = s > 0.002 ? '' : 'hidden';
     },
     block(id, s) {
-      if (!blocks[id]) return;
-      blocks[id].style.opacity = s;
-      blocks[id].style.visibility = s > 0.002 ? 'visible' : 'hidden';
-      paintCopyRise(blocks[id], s);
+      const block = blocks[id];
+      if (!block) return;
+      let last = blockPaint.get(block);
+      if (!last) blockPaint.set(block, last = { opacity: null, visibility: null });
+      if (last.opacity !== s) { last.opacity = s; block.style.opacity = s; }
+      const visibility = s > 0.002 ? 'visible' : 'hidden';
+      if (last.visibility !== visibility) {
+        last.visibility = visibility;
+        block.style.visibility = visibility;
+      }
+      paintCopyRise(block, s);
       // A chapter's action pair is the only INTERACTIVE thing in the copy
       // layer, so it is the only thing for which "mostly faded out" is not
       // good enough. `visibility` above covers the last 0.2% of the fade; a
