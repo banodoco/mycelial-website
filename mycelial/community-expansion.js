@@ -8,7 +8,7 @@
   const smooth = (u) => { const v = clamp(u); return v * v * (3 - 2 * v); };
   const lerp = (a, b, u) => a + (b - a) * u;
   const rgba = (rgb, a) => 'rgba(' + rgb + ',' + clamp(a).toFixed(4) + ')';
-  const GOLD = '240,200,119', LIGHT = '255,217,145';
+  const GOLD = '240,200,119', LIGHT = '255,217,145', STRIPE = '236,197,126', WARM = '224,171,94';
   const ROLES = Object.freeze(['Artists', 'Model trainers', 'Workflow builders', 'Toolmakers', 'Knowledge sharers']);
   const ROLE_ANGLES = Object.freeze(ROLES.map((_, i) => -Math.PI / 2 + i * TAU / ROLES.length));
   const roleRadius = (scale = 1, tall = false) => (tall ? 13 : 20) * Math.max(.75, scale);
@@ -122,16 +122,15 @@
     g.save();
     g.lineCap = 'round'; g.lineJoin = 'round';
 
-    // Middle: porous open-source ecosystem, similar material to inner wheel
-    // but perceptibly larger and less intense.
+    // Middle: open-source ecosystem — quieter, finer solid ring so the striped
+    // warm-gold signature belongs exclusively to the inner community container.
     if (middle > .003) {
-      g.lineWidth = Math.max(.9, 1.05 * k);
-      g.strokeStyle = rgba(GOLD, .60 * middle);
+      g.lineWidth = Math.max(.75, .9 * k);
+      g.strokeStyle = rgba(GOLD, .38 * middle);
       oval(g, z.cx, z.cy, mx, my); g.stroke();
-      g.setLineDash([2.6 * k, 8 * k]);
-      g.strokeStyle = rgba(LIGHT, .25 * middle);
-      oval(g, z.cx, z.cy, mx + 9 * k, my + 8 * k); g.stroke();
-      g.setLineDash([]);
+      g.lineWidth = Math.max(.45, .55 * k);
+      g.strokeStyle = rgba(LIGHT, .12 * middle);
+      oval(g, z.cx, z.cy, mx + 7 * k, my + 6 * k); g.stroke();
 
       // Sparse luminous points between the existing community and its wider
       // open-source peers. No random frame-to-frame positions or clutter.
@@ -140,8 +139,8 @@
         const f = .24 + ((i * 7) % 13) / 17;
         const x = z.cx + Math.cos(a) * lerp(z.rx * 1.08, mx, f);
         const y = z.cy + Math.sin(a) * lerp(z.ry * 1.08, my, f);
-        spark(g, x, y, (i % 6 === 0 ? 1.7 : 1.0) * k,
-          (i % 5 === 0 ? .56 : .30) * middle);
+        spark(g, x, y, (i % 6 === 0 ? 1.55 : .95) * k,
+          (i % 5 === 0 ? .44 : .22) * middle);
       }
       for (let i = 0; i < 6; i++) {
         const a = i * TAU / 6 + .35;
@@ -149,25 +148,77 @@
         const u = (f + 1) % 1;
         const x = z.cx + Math.cos(a) * lerp(z.rx, mx, u);
         const y = z.cy + Math.sin(a) * lerp(z.ry, my, u);
-        spark(g, x, y, 1.5 * k, .55 * middle);
+        spark(g, x, y, 1.35 * k, .44 * middle);
       }
     }
 
-    // Outer: ONE uninterrupted, clearly visible, horizontally broad ellipse.
-    // Use the same warm gold as the other rings rather than a new motif.
+    // Outer: ONE uninterrupted, quieter horizontally broad solid ellipse.
     if (world > .003) {
-      g.lineWidth = Math.max(1.0, 1.23 * k);
-      g.strokeStyle = rgba(GOLD, .57 * world);
+      g.lineWidth = Math.max(.8, .95 * k);
+      g.strokeStyle = rgba(GOLD, .34 * world);
       oval(g, z.cx, z.cy, wx, wy); g.stroke();
-      g.lineWidth = Math.max(.5, .7 * k);
-      g.strokeStyle = rgba(LIGHT, .18 * world);
+      g.lineWidth = Math.max(.45, .55 * k);
+      g.strokeStyle = rgba(LIGHT, .11 * world);
       oval(g, z.cx, z.cy, wx - 5 * k, wy - 4 * k); g.stroke();
       for (let i = 0; i < 12; i++) {
         const a = (i + .25) * TAU / 12;
         const [x, y] = point(z.cx, z.cy, wx, wy, a);
-        spark(g, x, y, (i % 3 === 0 ? 1.65 : 1.0) * k, .39 * world);
+        spark(g, x, y, (i % 3 === 0 ? 1.5 : .95) * k, .30 * world);
       }
     }
+    g.restore();
+  };
+
+  // Inner community ring striped container stroke: matches Slide 9's
+  // .fw-community-stripe warm-gold (#ecc57e / #e0ab5e) 60/40 dash rhythm,
+  // locked to an even integer dash count around the ellipse perimeter so
+  // both ends meet seamlessly during 8->9 trace-in and settled state.
+  const paintCommunityRing = (g, ring, {
+    tall = false, qr = 1, a0 = Math.PI, scale = 1, lw = 1, opacity = 1, boost = 0,
+  } = {}) => {
+    if (!g || opacity <= .003 || qr <= .003) return;
+    const [cx, cy, rx, ry] = ring;
+    const ds = tall ? clamp(scale, .75, .95) : clamp(scale * 1.15, .78, 1.08);
+    const targetPeriod = (tall ? 9.5 : 12.5) * ds;
+    const duty = tall ? 5.5 / 9.5 : 7.5 / 12.5;
+    const perim = Math.PI * (3 * (rx + ry) - Math.sqrt(Math.max(0, (3 * rx + ry) * (rx + 3 * ry))));
+    const count = Math.max(24, Math.round(perim / targetPeriod / 2) * 2);
+    const period = perim / count;
+    const dash = period * duty;
+    const gap = period - dash;
+    const lit = 0.9 + 0.15 * boost;
+    const trace = (rx_, ry_) => {
+      g.beginPath();
+      if (qr >= .999) g.ellipse(cx, cy, Math.max(.1, rx_), Math.max(.1, ry_), 0, a0, a0 + TAU);
+      else g.ellipse(cx, cy, Math.max(.1, rx_), Math.max(.1, ry_), 0, a0 - Math.PI * qr, a0 + Math.PI * qr);
+    };
+    g.save();
+    // Subtle warm-gold backing glow so the striped container feels tactile and luminous
+    g.setLineDash([]);
+    g.lineCap = 'round';
+    g.lineWidth = tall ? Math.max(3.6, 4.6 * lw) : Math.max(4.5, 6.2 * lw);
+    g.strokeStyle = rgba(WARM, .11 * opacity * lit);
+    trace(rx, ry);
+    g.stroke();
+    // Primary crisp warm-gold striped ring matching .fw-community-stripe
+    g.lineCap = 'butt';
+    g.lineWidth = tall ? Math.max(1.45, 1.75 * lw) : Math.max(1.85, 2.25 * lw);
+    g.strokeStyle = rgba(STRIPE, .92 * opacity * lit);
+    g.setLineDash([dash, gap]);
+    g.lineDashOffset = -dash * .5;
+    if (qr >= .999) {
+      g.beginPath();
+      g.ellipse(cx, cy, Math.max(.1, rx), Math.max(.1, ry), 0, a0, a0 + TAU);
+      g.stroke();
+    } else {
+      for (const ccw of [false, true]) {
+        g.beginPath();
+        g.ellipse(cx, cy, Math.max(.1, rx), Math.max(.1, ry), 0, a0, a0 + (ccw ? -1 : 1) * Math.PI * qr, ccw);
+        g.stroke();
+      }
+    }
+    g.setLineDash([]);
+    g.lineDashOffset = 0;
     g.restore();
   };
 
@@ -224,6 +275,6 @@
     });
     g.restore();
   };
-  const api = Object.freeze({ ROLES, ROLE_ANGLES, ORBIT_PERIOD, roleRadius, rolePositions, orbitAngle, orbitHits, geometry, labelPositions, visibility, paint, paintRoles });
+  const api = Object.freeze({ ROLES, ROLE_ANGLES, ORBIT_PERIOD, roleRadius, rolePositions, orbitAngle, orbitHits, geometry, labelPositions, visibility, paint, paintCommunityRing, paintRoles });
   if (typeof window !== 'undefined') window.MycelialCommunityExpansion = api;
 })();

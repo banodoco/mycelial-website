@@ -67,8 +67,9 @@ test('the live deck includes the renderer before flywheel and retains the 8-11 t
   const flywheel = readFileSync(join(__dirname, '../mycelial/flywheel.js'), 'utf8');
   assert.ok(html.indexOf('src="community-expansion.js"') > 0);
   assert.ok(html.indexOf('src="community-expansion.js"') < html.indexOf('src="flywheel.js"'));
-  assert.match(html, /carry <em>its creative momentum far beyond it/);
+  assert.match(html, /<em class="fw-community-stripe">a community we’ve spent years cultivating<\/em>/);
   assert.match(flywheel, /Scope\.paint\(g, cur\.ring/);
+  assert.match(flywheel, /Scope\.paintCommunityRing\(g, cur\.ring/);
   assert.match(flywheel, /reversingTo8: !!unhanding/);
   assert.match(flywheel, /deckRegisterScene\(\[8, 9, 10\]/);
   assert.match(flywheel, /window\.AstridFlowers\.prepareReturn\(ctx\)/);
@@ -152,4 +153,25 @@ test('wide desktop, phone and landscape rings never cross vertically', () => {
       'outer ring crosses ecosystem ring at ' + view.width + 'x' + view.height);
     assert.ok(z.rx < z.openRx && z.openRx < z.reachRx);
   }
+});
+
+test('inner community ring striped stroke restores line dash and drawing state cleanly', () => {
+  let saves = 0, restores = 0, strokes = 0;
+  const dashes = [];
+  const g = {
+    save() { saves++; }, restore() { restores++; },
+    beginPath() {}, ellipse() {}, stroke() { strokes++; },
+    setLineDash(pattern) { dashes.push(pattern.slice()); },
+    lineDashOffset: 0,
+  };
+  scope.paintCommunityRing(g, [720, 360, 185, 185], { qr: 0, opacity: 1 });
+  assert.equal(strokes, 0);
+  for (const qr of [0.5, 1]) {
+    scope.paintCommunityRing(g, [720, 360, 185, 185], { qr, a0: Math.PI, scale: 0.9, lw: 1, opacity: 1 });
+    assert.equal(saves, restores);
+    assert.deepEqual(Array.from(dashes.at(-1)), []);
+    assert.equal(g.lineDashOffset, 0);
+  }
+  assert.ok(dashes.some((d) => d.length === 2 && d[0] > d[1] && d[1] > 0));
+  assert.ok(strokes >= 4);
 });

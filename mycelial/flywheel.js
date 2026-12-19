@@ -703,21 +703,29 @@
     });
 
     // The ring: two strands traced from the artists' side round both ways; beads on the inner one turn with it.
+    // On slide 9 (pa > 0), crossfade into the warm-gold striped community ring matching the headline legend.
     const qr = ease(k01(T.ring, 1.1));
     if (qr > 0) {
       const a0 = Math.PI + turn();
-      [[0, 1.1, 0.62], [-lane(), 0.7, 0.34]].forEach(([off, w, al]) => {
+      const solidOuter = Scope ? 1 - 0.85 * pa : 1;
+      const solidInner = Scope ? 1 - 0.58 * pa : 1;
+      [[0, 1.1, 0.62 * solidOuter], [-lane(), 0.7, 0.34 * solidInner]].forEach(([off, w, al]) => {
         for (const dir of [1, -1]) {
           const h = line(arc(a0, a0 + dir * Math.PI * qr, 0).map(([x, y]) => [cx + (x - cx) * (rx + off) / rx, cy + (y - cy) * (ry + off) / ry]));
           stroke(h, 0, h.total, w * LW, THREAD, al * (0.85 + 0.25 * boost));
         }
       });
+      if (Scope && pa > 0.003) {
+        Scope.paintCommunityRing(g, cur.ring, {
+          tall, qr, a0, scale: k, lw: LW, opacity: pa, boost,
+        });
+      }
       halo(cx, cy, Math.max(rx, ry) * 1.15, 0.035 * qr * bright);
       for (let i = 0; i < nb; i += (pa > .6 ? 4 : 1)) {
         const th = (i / nb) * TAU + spin, rel = (((th - a0) % TAU) + TAU) % TAU, reach = Math.min(rel, TAU - rel) / Math.PI;
         if (reach > qr) continue;
         const [x, y] = ell(th, -lane());
-        dot(x, y, 0.9 * Math.max(0.7, k), NODE, (i % 6 === 0 ? 0.7 : 0.32) * bright * (pa > .6 ? .5 : 1));
+        dot(x, y, 0.9 * Math.max(0.7, k), NODE, (i % 6 === 0 ? 0.7 : 0.32) * bright * (pa > .6 ? .42 : 1));
       }
     }
 
