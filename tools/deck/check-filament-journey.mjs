@@ -118,7 +118,7 @@ try{
       notes.filter(note=>note.textContent.trim() && note.parentNode.querySelector('button').getAttribute('aria-describedby')===note.id).length),4);
     if(i===1){
       await mobile.screenshot({path:join(output,'mobile-success.png')});
-      await mobile.tap('.step.ne button');
+      await mobile.tap('.step.sw button');
       assert.match(await mobile.locator('.step.active .wf-detail').innerText(),/FlashVSR/);
       assert.equal(await mobile.locator('.wf-copy').innerText(),current.summary);
     }
@@ -130,7 +130,7 @@ try{
   assert.equal(await mobile.locator('.wf-copy').innerText(),cases[0].summary);
   await mobile.tap('.wf-prev');
   assert.equal(await mobile.locator('.wf-copy').innerText(),cases[11].summary);
-  await mobile.tap('.step.ne button');
+  await mobile.tap('.step.sw button');
   assert.equal(await mobile.locator('.wf-copy').innerText(),cases[11].summary);
   assert.equal(await mobile.locator('.step.active button').innerText(),'Hold map');
   assert.equal(await mobile.evaluate(()=>window.FilamentField.state().cycle),false);
@@ -193,12 +193,12 @@ try{
   await checkFlow(page,'desktop');
   await page.screenshot({path:join(output,'desktop-slide2.png')});
   const summary=await page.locator('.wf-copy').innerText();
-  await page.locator('.step.ne button').hover();
+  await page.locator('.step.sw button').hover();
   assert.equal(await page.locator('.wf-copy').innerText(),summary);
   assert.equal(await page.locator('.step.active button').innerText(),'Pose workflow');
   await sleep(450);
   await page.screenshot({path:join(output,'desktop-slide2-selected.png')});
-  await page.mouse.move(568,440);
+  await page.mouse.move(900,620);
   await page.waitForFunction(()=>window.FilamentField.state().stageIndex===2,null,{timeout:15000});
   assert.equal(await page.locator('.step.active button').innerText(),'Missing plug-in');
   assert.equal(await page.locator('#progress').evaluate(el=>el.style.strokeDashoffset),'0');
@@ -211,7 +211,7 @@ try{
   assert.equal(await page.locator('.step.active button').innerText(),'Restored film');
   assert.equal(await page.locator('#progress').evaluate(el=>el.style.strokeDashoffset),'0');
   // A background click continues the deck, and the ring supplies the chart's origin.
-  await page.mouse.click(568,440);
+  await page.mouse.click(900,620);
   await settled(page,2);
   observations.push({step:'slide3',slide:await page.evaluate(()=>window.deckNav?.to+1)});
   await page.screenshot({path:join(output,'desktop-slide3.png'),animations:'disabled'});
@@ -256,7 +256,6 @@ try{
   const sphere=quick.locator('.world');
   assert.ok(await quick.locator('.world[data-mode="2"]').isVisible());
   const cultural=await sphere.boundingBox();
-  assert.ok(Math.abs(cultural.y+cultural.height/2-quick.viewportSize().height/2)<1,'globe centred vertically');
   await quick.hover('.lens-trigger');
   await quick.getByRole('menuitem',{name:'economic'}).click();
   await quick.waitForSelector('.world[data-mode="1"] .pin:enabled');
@@ -265,6 +264,7 @@ try{
   const forecast=await quick.locator('.world-forecast').boundingBox();
   const footer=await quick.locator('.chrome').boundingBox();
   assert.ok(forecast.y>=cultural.y+cultural.height && forecast.y+forecast.height<=footer.y);
+  assert.ok(Math.abs(((cultural.y+forecast.y+forecast.height)/2)-quick.viewportSize().height/2)<12,'globe+caption lockup centred vertically');
   await quick.locator('.lens-next').click();
   await quick.waitForSelector('.world[data-mode="2"]');
   assert.equal(await quick.locator('.lens-next').innerText(),'See the problem');
