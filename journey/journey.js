@@ -46,6 +46,7 @@ import { navigationDurationSeconds } from './navigation-timing.js';
 import { applyChapterFrame } from './frame-application.js';
 import { inputPortOf } from './claim.js';
 import { createTransitionController } from './transition/controller.js';
+import { createHeroFieldGate } from './hero-field.js';
 import { createFramePublisher } from './frame/publication.js';
 import { createManifestoBranch } from './manifesto/branch.js';
 import { compileForFrame, prepareGpuWarmup } from './boot/hero-gpu.js';
@@ -452,7 +453,7 @@ export function boot(opts = {}) {
          faster than the steering's once-per-frame look), because the model's
          wrap fires from inside scroll.update(), one line before the steering
          runs. Navigating would be the harsh path with the stuck-hero bug on
-         top: directJumpTo -> placeAt -> setOwned(true) captures `hero` from
+         top: directJumpTo -> setOwned(true) captures `hero` from
          a camera the first lap still has mid-flight. Steering the live lap
          instead is exactly what the visitor meant, and the wrap block that
          called us raises the wall itself, so the gesture is retired the same
@@ -559,9 +560,11 @@ export function boot(opts = {}) {
     return 1 - smooth01((phase - 0.025) / 0.525);
   };
 
-  /** The ONE place the hero furniture's visibility reaches the DOM. */
+  const heroField = createHeroFieldGate(sceneApi);
+  /** Paint the callouts and gate the opening field on the same frame. */
   function paintHeroFurniture(a) {
     heroShown = a;
+    heroField.set(a);
     // .spill also owns the full-width shadow below the navigation.
     // The camera phase is already eased. Capture the starting light once
     // per flight so reversing direction continues from the painted frame.
@@ -708,7 +711,7 @@ export function boot(opts = {}) {
     const pose = poseAt(p, { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 38 },
       director.heroPose, ASPECT ?? sceneApi.camera.aspect, visibleSize().width);
     const fog = director.fogAt(p);
-    return { position: pose.pos.clone(), target: pose.target.clone(), fov: pose.fov, roll: pose.roll || 0,
+    return { position: pose.pos, target: pose.target, fov: pose.fov, roll: pose.roll || 0,
       fogNear: fog.near, fogFar: fog.far };
   }
   function endManifestoPassage() {
@@ -758,7 +761,7 @@ export function boot(opts = {}) {
       railFlight: ticket,
       chapterEntry: startChapterEntry(chapterId, chapters[chapterId], guarded),
     });
-    placeAt(targetP, { snap: false });
+    placeAt(targetP, { snap: false, present: true });
     const look1 = lens.lookOf(targetP);
     transition.setBlending(true, dstX, seconds);
     manifestoPassage = { kind, ticket, look0, look1, look: { ...look1 }, flight: true };
@@ -1052,24 +1055,18 @@ export function boot(opts = {}) {
       // it is director(presentedP). A generic jump may cross the same numeric
       // interval but its live pose is not on the route, so never switch it.
       && (!overtaken || wasRouteFaithful);
-    const cam = sceneApi.camera, ctl = sceneApi.controls;
+    const liveCamera = sceneApi.camera, ctl = sceneApi.controls;
     const fog = sceneApi.scene.fog;
-    const pos0 = cam.position.clone(), tgt0 = ctl.target.clone(), fov0 = cam.fov;
-    const roll0 = cam.userData.journeyRoll || 0;
+    const pos0 = liveCamera.position.clone(), tgt0 = ctl.target.clone(), fov0 = liveCamera.fov;
+    const roll0 = liveCamera.userData.journeyRoll || 0;
     const fogN0 = fog ? fog.near : 0, fogF0 = fog ? fog.far : 0;
     // the LIVE grade, not lookOf(origin p) — a jump overtaking a jump starts
     // from a graded frame that is mid-blend and belongs to no p at all, which
     // is the same reason pos0 above is read off the camera rather than the route
     const look0 = { ...lens.look };
-    // A jump overtakes a jump: drop the old blend BEFORE placing, so the
-    // placement's own dt = 0 frames are not stepped by it (the blend now runs
-    // inside applyFrame — see the frame-order block there). The new blend
-    // starts from where the old one had actually reached, which pos0 above
-    // has already captured.
+    // Bank the presented pose before retiring the previous clock and tickets.
     transition.abandonForJump();
-    // ...and a jump AWAY from the hero arms its furniture DEPARTURE here,
-    // before placeAt's dt = 0 passes can snap the scrim off on the click
-    // frame — the up-wrap flash (2026-08-16; see the departure term).
+    // The up-wrap retires the furniture from its actual painted value.
     if (wrap && chapterId !== 'mission') transition.armHeroExit(true);
     else if (!wrap) transition.clearHeroTerms(chapterId !== 'mission');
     // Place, arm, never replay — but WITHOUT the eased-state snap. A jump is
@@ -1079,8 +1076,6 @@ export function boot(opts = {}) {
     // is the frame the journey's state and camera agree again. Visible intro
     // clocks are deliberately excluded; they may outlive the camera move.
     // This is the WebGL half of what ui.armCopyEntry does for the copy layer.
-    // Install before placeAt: its two synchronous dt=0 passes must see the
-    // beginning of the entry, not one transient fully-arrived drive(p) state.
     // This first leg already owns a complete progress-authored arrival. A
     // second navigation-only chapter clock would make its scene diverge from
     // an equal-p scroll sample even after the camera path was corrected.
@@ -1090,16 +1085,14 @@ export function boot(opts = {}) {
       targetP,
       phase: 0,
     } : null;
-    // The wrap's copy envelope can only be priced after placeAt() reveals the
-    // destination camera. Bank the copy that is actually visible before that
-    // synchronous placement so the eventual arm fades from screen truth even
-    // when the source rest was itself established by a dt === 0 placement.
+    // A dt=0 rest need not match the copy's last eased sample. Preserve
+    // the visible source for the reversible envelope before pricing it.
     if (wrap) guarded('ui', () => ui.prepareCopyEntry(chapterId));
     /* THE LAUNCH IS ONE TRANSACTION (2026-08-30). beginFlight() raises
        `transitioning` and `cameraStateDisagree` and installs the rail ticket;
        beginBlend() is what finally gives the flight a clock that can ever
-       lower them again. Everything BETWEEN the two could throw — placeAt's
-       two synchronous frames, the arc and pace measurement, the duration law,
+       lower them again. Everything BETWEEN the two could throw — state
+       placement, the arc and pace measurement, the duration law,
        the destination grade — and nothing rolled the raise back. One throw in
        that window therefore cost the SESSION rather than the click: the two
        flags stayed up for as long as the page lived, and with
@@ -1144,6 +1137,12 @@ export function boot(opts = {}) {
       // Overtaken un-owned flights still need this invariant before placement.
       if (!director.owned) guarded('director', () => director.applyHeroPose());
       placeAt(targetP, { snap: false });
+      // Commit the responsive hero boundary (including a pending resize)
+      // before sampling. No frame reader sees the parked destination. The
+      // compositor still runs director.apply at its actual coordinate below,
+      // so roll, FOV and handheld history have exactly one live writer.
+      director.setOwned(targetP > HERO_OWNED_P);
+      const cam = restPoseOf(chapterId);
       /* THE WAY HOME (2026-08-12 — the loop; re-judged twice on 2026-09-01,
          and the second reading is the owner-confirmed final form). A wrap is
          the same transition as every other nav jump; only its PATH is
@@ -1308,7 +1307,7 @@ export function boot(opts = {}) {
       // the gaze if the previous flight actually reached the roots.
       const emerging = fromChapterId === 'owned' && chapterId === 'mission' && pos0.y < 0;
       const tgtDip = emerging ? Math.min(1.25, -pos0.y * 1.25) : equipLeg
-        ? -Math.min(1.0, Math.abs(ctl.target.y - tgt0.y) * 0.35) * (slowedEquipExit ? 0.25 : 1) : 0;
+        ? -Math.min(1.0, Math.abs(cam.target.y - tgt0.y) * 0.35) * (slowedEquipExit ? 0.25 : 1) : 0;
       const skim = flybyLeg ? {
         depth: FLYBY_DEPTH, lift: FLYBY_LIFT,
         gx: 0, gy: FLYBY_GAZE_Y, gz: 0,
@@ -1400,13 +1399,9 @@ export function boot(opts = {}) {
       // frame: p does not move during a jump, so the destination ramp is a
       // constant, and reading it live would feed the blend back into itself at
       // p = 0 exactly as the position once did (the M4 stuck camera).
-      const fogN1 = fog ? fog.near : 0, fogF1 = fog ? fog.far : 0;
-      // ...and so does THE GRADE, for exactly the same reason and read at
-      // exactly the same two moments (2026-08-13 — the loop's seam; see the
-      // `override` block in lens.js). look0 is captured above, before placeAt,
-      // because it is what is on screen; look1 is read here, after placeAt has
-      // let lens.update() write the destination's per-leg curve.
-      const look1 = lens.lookOf(journey.progress);
+      const fogN1 = cam.fogNear, fogF1 = cam.fogFar;
+      // Sample the destination grade without overwriting the presented one.
+      const look1 = lens.lookOf(targetP);
       transition.beginBlend({ t: 0, dur, play: 1, pos0, tgt0, fov0, roll0, fog, fogN0, fogF0, fogN1, fogF1,
         az1, bow, rise, tgtDip, slowedEquipExit, skim, look0, look1, look: { ...look1 },
         // The direct descent passes through Inspire's rail coordinates,
@@ -1427,29 +1422,6 @@ export function boot(opts = {}) {
       // Past this line the flight owns a clock that can end it, so the
       // rollback below stands down and the tail arms the copy and the hero.
       launched = true;
-      // cam.position is the DESTINATION pose here — placeAt above let the
-      // director write it, and az1/len are already measured against it. A
-      // chapter whose reveal is paced (not merely gated) by the camera needs to
-      // know where the move ENDS, not only that a move is running: see Final's
-      // BLEND_REVEAL_RATE, which spends the reveal over the move instead of over
-      // whatever fraction of it the path happens to spend crossing the band.
-      // ...and HOW LONG it has to get there. `dstCamX` alone answers "where does
-      // this move end", which is enough to pace an ARRIVAL: the arriving chapter
-      // is clamped by the camera on its way up, so the move's own landing sets
-      // the deadline. A DEPARTURE has no such clamp — the leaving chapter is
-      // free-running downward — so without the duration it can only guess, and
-      // the guess it has been making is the ladder's own clock, which spends the
-      // whole field in the first third of the lap (26-scroll-loop.md §26).
-      // On the route-faithful first leg the chapters already consume frameP,
-      // exactly as they do under scroll. Advertising a destination-parked
-      // camera disagreement here would reintroduce nav-only reveal behaviour.
-      if (!routeFaithful) transition.setBlending(true, cam.position.x, dur);
-      // The destination's copy is timed against THIS move, not against the click
-      // (Hannah, 2026-08-07 — "the text for the new section INSTANTLY appears").
-      // The duration is only knowable here, after placeAt has let the director
-      // write the destination pose, which is why the hand-off is one call at the
-      // end of the jump rather than a constant in ui.js. See the copy-entry
-      // block there, and COPY_JUMP_LEAD / COPY_JUMP_COPY_TAIL_S.
       // Ordinary clicks now expose their camera-authored `travelP` to the copy
       // layer, so its existing scroll bands and speed/settle envelope can own the
       // whole handoff. A cyclic wrap has no monotone section coordinate across
@@ -1459,11 +1431,14 @@ export function boot(opts = {}) {
       // same reason and on the same envelope. It is the third member of the
       // family a8d4518 (chapter geometry) and d1ecc23 (section copy) opened, and
       // the only one that had never been given a ticket.
-      if (wrap) transition.armHeroEntry(chapterId, dur);
-      // A readiness promise can launch between animator callbacks and the
-      // compositor's draw. Publish phase zero now so that draw never sees the
-      // temporary destination camera used to measure the flight above.
+      if (wrap) transition.armHeroEntry(chapterId, dur, { deferPaint: true });
+      // The ticket and blend first become observable together. A readiness
+      // callback can launch between the animator pass and the draw.
       applyFrame(targetP, 0);
+      // Final latches its arrival from the seam's newly armed amountTarget.
+      // Signal after the phase-zero drive, before any chapter animator runs.
+      // The first leg uses the scroll contract; a failed step already landed.
+      if (!routeFaithful && transition.blend) transition.setBlending(true, cam.position.x, dur);
     } catch (err) {
       console.error('[journey] the jump did not launch — it lands directly:', err);
     } finally {
@@ -1551,9 +1526,8 @@ export function boot(opts = {}) {
 
      Stepping the blend here instead costs nothing and removes the whole
      class: a reader can no longer see a pose that is not the presented one.
-     placeAt's own dt = 0 frames run with no blend in flight (directJumpTo
-     drops it before placing), so deep links, ?p=, ?pose= and the frozen
-     ?capture= path are untouched — they place, and this block does nothing. */
+     A click publishes only after installing its blend; deep links, ?p=,
+     ?pose= and frozen ?capture= still place without a flight. */
   function applyFrame(p, dt) {
     /* A CANCELLED BLEND DIES BEFORE OWNERSHIP IS DECIDED (2026-08-14 —
        Hannah's stuck hero). The cancellation test used to live at the top of
@@ -1603,7 +1577,9 @@ export function boot(opts = {}) {
        the no-blend path the model must not read its clock at all. */
     if (transition.blend) {
       const claim = transition.blendCancelled();
-      if (claim) {
+      // setProgress clears direction, not input freshness. The synchronous
+      // launch cannot be cancelled by the gesture that just triggered it.
+      if (claim && (dt > 0 || transition.blend.advanced)) {
         if (transition.blend.wrapDir && claim.dir) {
           transition.steerWrapBlend(claim.dir);
           // The steering gesture is retired on the spot — the same retirement
@@ -1752,13 +1728,9 @@ export function boot(opts = {}) {
            and read `phase` as it is mutated. A frozen copy would stop the
            rail docking and the copy carry from tracking the lap. The
            publication's own header states this refusal.
-         * `transition.cameraStateDisagree` — NOT the same value as
-           `frame.transitionPhase.disagree`. beginFlight() raises the flag
-           BEFORE beginBlend() exists, and placeAt() publishes two dt=0 frames
-           in between, on which phaseOf() answers null. rail.js edge-detects
-           this flag (`jumpStarted`), so routing it through the frame would
-           move that edge by two frames. Measured by reading the order in
-           directJumpTo; see D1's evidence note.
+         * `transition.cameraStateDisagree` — rail.js edge-detects this flag.
+           Clicks publish it alongside the blend, but Manifesto passage still
+           places with a live ticket and no blend or transitionPhase.
          * `transition.chapterEntry`, `transition.stepHeroEntry/Exit` — the
            controller's own per-frame steppers, called not read. */
     guarded('seams', () => seams.update(frame.routeP, frame.scenePresentedP));
@@ -1874,18 +1846,17 @@ export function boot(opts = {}) {
   /** Place the journey at p in one tick. `snap` is the PLACEMENT contract —
    *  every eased chapter state jumps to its target so a dt = 0 ride (deep
    *  link, ?p=, ?pose=, hidden-tab ?capture= burst) renders the finished
-   *  frame. A nav JUMP passes snap: false: there the camera is about to
-   *  travel for the best part of a second, and throwing the chapters to their
-   *  arrived states while it does is what left the epilogue composed over a
-   *  Mission camera. endCamBlend performs only the narrower nav-landing
-   *  reconciliation; the full placement snap remains exclusive to this path. */
-  function placeAt(p, { detail = null, snap = true } = {}) {
+   *  frame. A live jump places state only: its compositor publishes phase
+   *  zero. Manifesto owns a separate camera and still needs both placement
+   *  passes without snapping the chapters' eased states. */
+  function placeAt(p, { detail = null, snap = true, present = snap } = {}) {
     // A placement is already-arrived by definition. This also keeps a QA
     // placement issued during a flight deterministic rather than inheriting
     // that flight's synthetic chapter-entry position.
     if (snap) transition.chapterEntry = null;
     journey.snapTo(p);
     scroll.setProgress(p);
+    if (!present) return;
     // force every seam up to and including the target to arm before anything
     // opens, then place the camera in the same tick so a hidden-tab capture
     // (which only runs frames in bursts) sees the finished frame
