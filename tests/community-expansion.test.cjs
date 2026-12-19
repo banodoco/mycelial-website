@@ -102,11 +102,11 @@ test('all five role-orb centres lie EXACTLY on the inner ellipse', () => {
   }
 });
 
-test('three clear labels and full outer oval fit viewport limits', () => {
+test('two outer labels and full outer oval fit viewport limits', () => {
   const labels = scope.labelPositions([720,370,130,110], false, .8, {
     width: 1440, height: 900, top: 78, bottom: 680,
   });
-  assert.deepEqual(Object.keys(labels).sort(), ['community','open','world']);
+  assert.deepEqual(Object.keys(labels).sort(), ['open','world']);
   const z = scope.geometry([720,370,130,110], false, {
     width:1440,height:900,top:78,bottom:680
   });

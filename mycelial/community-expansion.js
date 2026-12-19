@@ -52,15 +52,13 @@
   };
   const labelPositions = (ring, tall = false, scale = 1, viewport = null) => {
     const z = geometry(ring, tall, viewport);
-    // Three labels, same visual treatment. Place them on clear sections of
-    // their own perimeters, offset from the five community participants.
+    // Two outer-ring labels, same visual treatment. Place them on clear sections
+    // of their own perimeters, offset from the five community participants.
     if (tall) return {
-      community: [z.cx, z.cy + z.ry + roleRadius(scale, tall) + 13 * scale],
       open: [z.cx - z.openRx * .78, z.cy - z.openRy * .72],
       world: [z.cx + z.reachRx * .44, z.cy - z.reachRy * .84],
     };
     return {
-      community: [z.cx, z.cy + z.ry * (viewport?.short ? 0.72 : 0.78)],
       open: [z.cx - z.openRx * .78, z.cy - z.openRy * .74],
       world: [z.cx + z.reachRx * .56, z.cy - z.reachRy * .82],
     };

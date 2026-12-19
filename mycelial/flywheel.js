@@ -47,14 +47,12 @@
 
   const tag = (cls, html_) => { const el = document.createElement('div'); el.className = `fw-ax ${cls}`; el.innerHTML = html_; root.appendChild(el); return el; };
   const labels = {
-    astrid: tag('fw-core', 'Astrid'),
     artists: tag('fw-who', 'artists'),
     g0: tag('fw-who fw-l', 'model trainers'),
     g1: tag('fw-who fw-l', 'workflow &amp;<br>infrastructure builders'),
     g2: tag('fw-who fw-l', 'toolmakers'),
     inspire: tag('fw-verb', 'inspire'),
     equip: tag('fw-verb', 'equip'),
-    community: tag('fw-scope', 'OUR COMMUNITY'),
     open: tag('fw-scope', 'OPEN-SOURCE ECOSYSTEM'),
     world: tag('fw-scope', 'WIDER CREATIVE WORLD'),
     ...Object.fromEntries((Scope?.ROLES || []).map((name, i) => ['role' + i, tag('fw-role', name)])),
@@ -245,7 +243,7 @@
   // 11 they sit on the halo as icons ('ring': placed on it at their angle, once the halo is measured).
   const WIDE = {
     ring: [[835, 360, 237, 237], [835, 471, 300, 118], [835, 455, 545, 292]], // cx, cy, rx, ry
-    lens: [[835, 367, 112, 176], [835, 471, 30, 48], [835, 455, 30, 48]], // cx, cy, w, h
+    lens: [[835, 360, 92, 144], [835, 471, 30, 48], [835, 455, 30, 48]], // cx, cy, w, h
     artR: [23, 10, 10],
     artists: [ // Seven artistic practices are now WITHIN the same community ring.
       [[650, 236], [724, 266], [639, 311], [717, 345], [640, 385], [717, 424], [650, 479]],
@@ -274,7 +272,7 @@
   // so inspire runs down the right of the ring and equip back up its left.
   const TALL = {
     ring: [[200, 330, 118, 118], [200, 410, 118, 150], [200, 402, 132, 250]],
-    lens: [[200, 334, 60, 94], [200, 410, 16, 26], [200, 402, 16, 26]],
+    lens: [[200, 330, 50, 78], [200, 410, 16, 26], [200, 402, 16, 26]],
     artR: [10, 6, 6],
     artists: [ // A compact portrait rendering, again fully inside the inner wheel.
       [[145, 263], [131, 292], [158, 305], [129, 330], [160, 351], [133, 374], [148, 401]],
@@ -513,7 +511,8 @@
   const unease = (v) => (v < 0.5 ? Math.cbrt(v / 4) : 1 - Math.cbrt(2 * (1 - v)) / 2); // easeIO's inverse
   const flightQ = () => (m >= 1 ? 1 : m <= 0 ? 0 : smooth(clamp(unease(m) / 0.7)));
   const seatCell = () => (tall || short ? 1 : 2);
-  const lensCell = () => (tall ? 1 : Math.max(short ? 1 : 2, Math.round(2.45 * stages[0].k))); // her cell in the lens on 9 (as settleCur's)
+  const minkCell = (kVal) => (tall ? 1 : Math.max(short ? 0.75 : 1, Math.round(1.85 * kVal * 4) / 4));
+  const lensCell = () => minkCell(stages[0].k); // her cell in the lens on 9 (as settleCur's)
   // A card's own openness: whole on 10, an icon on 11 (and on a phone on its side); hovered, focused or tapped, it opens again.
   const iconR = () => (tall ? 23 : short ? 22 : 32);
   const openBase = () => (short ? 0 : m <= 1 ? 1 : 1 - smooth(clamp((m - 1) / 0.8)));
@@ -625,13 +624,19 @@
   const paintMink = (x, y, a, u) => {
     if (a <= 0) return;
     const P2 = M.POSES.profile, w = P2[0].length * u, h = P2.length * u;
-    const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
+    const x0 = Math.round((x - w / 2) * dpr) / dpr, y0 = Math.round((y - h / 2) * dpr) / dpr;
     g.globalAlpha = a;
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      g.fillStyle = M.COLORS[ch];
-      g.fillRect(x0 + i * u, y0 + j * u, u, u);
+    for (let j = 0; j < P2.length; j++) {
+      const py0 = Math.round((y0 + j * u) * dpr) / dpr;
+      const py1 = Math.round((y0 + (j + 1) * u) * dpr) / dpr;
+      for (let i = 0; i < P2[0].length; i++) {
+        const ch = P2[j][i];
+        if (ch === '.') continue;
+        const px0 = Math.round((x0 + i * u) * dpr) / dpr;
+        const px1 = Math.round((x0 + (i + 1) * u) * dpr) / dpr;
+        g.fillStyle = M.COLORS[ch];
+        g.fillRect(px0, py0, px1 - px0, py1 - py0);
+      }
     }
     g.globalAlpha = 1;
   };
@@ -754,7 +759,7 @@
           node(lp[0], lp[1], 0.55, spokes * ql);
         }
       }
-      const u = hq < 0.5 ? hand.core.cell : cell;
+      const u = hand && hq < 1 ? lerp(hand.core.cell, cell, hq) : cell;
       const mx = lerp(hand ? hand.mo.x : M.LENS.x * cell, M.LENS.x * cell, hq), my = lerp(hand ? hand.mo.y : M.LENS.y * cell, M.LENS.y * cell, hq);
       if (fq <= 0.001) { paintMink(lens[0] + mx, lens[1] + my, hand ? 1 : smooth(k01(T.lens + 0.45, 0.5)), u); minkAt = [lens[0] + mx, lens[1] + my]; } // once she's off, she flies above the cards
     }
@@ -867,8 +872,6 @@
     lastPlacedM = m;
     if (!mChanged || !morph) layoutVersion++;
     const ql = k01(T.labels, 0.6);
-    const lens = cur.lens;
-    put(labels.astrid, lens[0] + M.LENS.x * cell * (1 - clamp(m)), lens[1] - lens[3] / 2 - lerp(22 * k, 13, clamp(m)), 0.5, 0.5); // over the lens, wherever she sits
     put(labels.artists, cur.artistsLabel[0], cur.artistsLabel[1], 0.5, 0.5);
     cur.groups.forEach(([x, y], j) => {
       // All builders are within the community; place their labels underneath.
@@ -886,15 +889,13 @@
       // readable size. Reserve the actual rows, including wrapped role names.
       if (tall) {
         const height = key => lsz.get(labels[key])[1];
-        const lastRow = Math.max(...roles.map((p, i) => p.y + radius + gap + height('role' + i)));
-        positions.community[1] = Math.max(positions.community[1], lastRow + 5 + height('community') / 2);
         positions.open[1] = Math.min(positions.open[1], roles[0].y - radius - 5 - height('open') / 2);
       }
       roles.forEach((p, i) => {
         if (short && i === 0) put(labels.role0, p.x, p.y - radius - 3, .5, 1);
         else put(labels['role' + i], p.x, p.y + radius + gap, .5, 0);
       });
-      for (const key of ['community', 'open', 'world']) {
+      for (const key of ['open', 'world']) {
         const [width] = lsz.get(labels[key]) || [0, 0];
         const x = clamp(positions[key][0], width / 2 + 12, Math.max(width / 2 + 12, W - width / 2 - 12));
         put(labels[key], x, positions[key][1], 0.5, 0.5);
@@ -903,10 +904,8 @@
     const pa = nine(), reach = scopeQ();
     for (const key in labels) {
       let opacity;
-      if (key === 'astrid') opacity = smooth(k01(T.lens + 0.6, 0.5)) * lensA();
-      else if (key.startsWith('role')) opacity = pa * smooth(k01(T.grp - .1, .6));
+      if (key.startsWith('role')) opacity = pa * smooth(k01(T.grp - .1, .6));
       else if (['artists', 'g0', 'g1', 'g2', 'inspire', 'equip'].includes(key)) opacity = 0;
-      else if (key === 'community') opacity = smooth(k01(T.labels, .6)) * pa;
       else if (key === 'open') opacity = smooth(clamp((reach - .04) / .74));
       else if (key === 'world') opacity = smooth(clamp((reach - .28) / .72));
       else opacity = ql * pa;
@@ -1036,11 +1035,15 @@
     if (!cx2) return;
     const P2 = M.POSES.profile;
     cx2.clearRect(0, 0, cx2.canvas.width, cx2.canvas.height);
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      cx2.fillStyle = M.COLORS[ch];
-      cx2.fillRect(i * u * d, j * u * d, u * d, u * d);
+    for (let j = 0; j < P2.length; j++) {
+      const y0 = Math.round(j * u * d), y1 = Math.round((j + 1) * u * d);
+      for (let i = 0; i < P2[0].length; i++) {
+        const ch = P2[j][i];
+        if (ch === '.') continue;
+        const x0 = Math.round(i * u * d), x1 = Math.round((i + 1) * u * d);
+        cx2.fillStyle = M.COLORS[ch];
+        cx2.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
   };
   const seatPaint = document.createElement('canvas'); // off the page: the fuller card's seat is painted here
@@ -1141,7 +1144,7 @@
     cur = f < 1e-4 ? stages[a] : mixed(stages[a], stages[b], f);
     // The lens waits for the artists and the groups to go into the circle, then folds into the core.
     if (m > 0 && m < 1) { const q = smooth(clamp((m - 0.3) / 0.7)); cur = { ...cur, lens: stages[0].lens.map((v, i) => lerp(v, stages[1].lens[i], q)) }; }
-    cell = tall ? 1 : Math.max(short ? 1 : 2, Math.round(2.45 * cur.k));
+    cell = minkCell(cur.k);
   };
   // Test the ring's outline, not its bounding box: on 11 the text sits inside
   // the halo. Card bounds are the clipped, scaled rectangles calculated by place().
@@ -1395,7 +1398,6 @@
     ta -= elapsed;
     flashes.role.fill(0); // 9→8 withdraws role activation before handing off
     spin += dt * 0.08;
-    setOp(labels.astrid, smooth(k01(T.lens + 0.6, 0.5)));
     if (!u.shown && ta <= 0.5) { u.shown = true; reverseCtx.present(flSlide, '', 'dt-await'); }
     if (ta <= 0) { endUnhand(); return false; }
     return true;

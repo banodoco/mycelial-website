@@ -41,8 +41,8 @@ const snapshot = async (page, name) => {
   await page.screenshot({ path: join(output, name + '.png'), animations: 'disabled' });
   observations.push(await page.evaluate((shot) => {
     const scopeLabels = [...document.querySelectorAll('.fw-scope')];
-    const a = scopeLabels[1]; // Open-source ecosystem
-    const b = scopeLabels[2]; // Wider creative world
+    const a = scopeLabels[0]; // Open-source ecosystem
+    const b = scopeLabels[1]; // Wider creative world
     const host = document.querySelector('.slide.on');
     const main = host?.querySelector('h1')?.getBoundingClientRect();
     const fitted = window.AstridFlywheel?.scopeGeometry?.();
@@ -194,15 +194,15 @@ try {
     if (o.currentSlide === 9 && (!o.verticalRingGaps || o.verticalRingGaps.some(gap => gap <= 0)))
       throw new Error('Ring outlines overlap vertically on ' + o.shot + ': ' + JSON.stringify(o.verticalRingGaps));
     if (o.currentSlide === 9 && o.roleCount !== 5) throw new Error('Missing community roles on ' + o.shot + ': ' + o.roleCount);
-    if (o.currentSlide === 9 && o.visibleScopeLabels.length !== 3)
-      throw new Error('Expected exactly three ecosystem labels on ' + o.shot + ': ' + o.visibleScopeLabels.join(' / '));
+    if (o.currentSlide === 9 && o.visibleScopeLabels.length !== 2)
+      throw new Error('Expected exactly two ecosystem labels on ' + o.shot + ': ' + o.visibleScopeLabels.join(' / '));
     if (o.currentSlide === 9 && o.roleOverlaps.length) throw new Error('Overlapping role labels on ' + o.shot + ': ' + o.roleOverlaps.join(', '));
     if (o.currentSlide === 9 && o.clippedRoles.length) throw new Error('Clipped role labels on ' + o.shot + ': ' + o.clippedRoles.join(', '));
   }
   const at9 = observations.filter((o) => o.currentSlide === 9);
   for (const o of at9) {
     if (o.outerOpacity < .9 || o.worldOpacity < .9)
-      throw new Error('Three concentric scales must remain visible in ' + o.shot);
+      throw new Error('Both outer ecosystem labels must remain visible in ' + o.shot);
   }
   const at10 = observations.find((o) => o.shot === 'desktop-9-to-10');
   if (!at10 || at10.outerOpacity > 0.08) throw new Error('Outer circle did not fold before slide 10');
