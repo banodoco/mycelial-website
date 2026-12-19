@@ -308,8 +308,10 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     let preludeError = null;
     try {
       scene.setGroundEntryLead?.(heroSpores.preludeLandingStatus().impactAgeSeconds);
-      heroSpores.adopt();
     } catch (err) { preludeError = err; }
+    try {
+      heroSpores.adopt();
+    } catch (err) { preludeError = preludeError || err; }
     document.body.classList.remove('scene-preparing');
     document.body.classList.add('scene-intro-live');
     // THE STRIKE: the prelude's convergence pulse arrives on this same

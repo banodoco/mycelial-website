@@ -3107,6 +3107,7 @@ function macroPreload(entry) {
   let firstDepth;
   return {
     mode: 'macro',
+    get contact() { return entry.contact; },
     takeRoots: () => entry.takeRoots?.(),
     boot() { performance.mark('hero-spores-live'); },
     get ownsFrame() { return !entry.released && !entry.gone; },
@@ -3118,16 +3119,19 @@ function macroPreload(entry) {
     preludeDismiss: entry.dismiss,
     stop: entry.stop,
     adopt() {},
-    syncCamera(camera, projection, seconds) {
+    syncCamera(camera, projection, seconds, groundSpan) {
       if (!entry.released || entry.gone) return;
       camera.updateMatrixWorld();
       const m = camera.matrixWorldInverse.elements, p = projection.elements;
       const y = LANDING_SITES[0][1];
       const depth = -(m[14] + m[6] * y);
-      if (depth < .01) return entry.stop();
+      if (!Number.isFinite(depth) || depth < .01) return entry.stop();
       firstDepth ??= depth;
-      entry.grow((1 + p[0] * (m[12] + m[4] * y) / depth - p[8]) / 2,
-        (1 - p[5] * (m[13] + m[5] * y) / depth + p[9]) / 2, firstDepth / depth, seconds);
+      const sx = (1 + p[0] * (m[12] + m[4] * y) / depth - p[8]) / 2;
+      const sy = (1 - p[5] * (m[13] + m[5] * y) / depth + p[9]) / 2;
+      const scale = firstDepth / depth;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(scale)) return;
+      entry.grow(sx, sy, scale, seconds, groundSpan);
     },
   };
 }

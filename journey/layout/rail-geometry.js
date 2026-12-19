@@ -417,25 +417,32 @@ let landingFrame = null;
 
 /** The preboot rail is already in the HTML when the spore worker starts.
  * Measure its painted circle, including ancestor scale and Safari's resolved
- * viewport units. Cache the shared result so the worker and scene use one
- * anchor without measuring layout on every growth frame. */
+ * viewport units. Cache the shared result keyed on live vs preboot rail and
+ * layout state so the worker and scene use one anchor and invalidate on swap. */
 export function mobileLandingY(width, height) {
+  const doc = globalThis.document;
+  const liveRail = doc?.querySelector?.('.j-rail:not(.j-rail-preboot)') || null;
+  const rail = liveRail || doc?.querySelector?.('.j-rail') || null;
+  const railKind = liveRail ? 'live' : rail ? 'preboot' : 'none';
+  const railLayout = rail?.getAttribute?.('data-layout') || '';
   const viewport = globalThis.visualViewport;
-  const key = `${width}/${height}/${viewport?.width}/${viewport?.height}`;
-  if (landingFrame?.key === key) return landingFrame.y;
+  const key = `${width}/${height}/${viewport?.width}/${viewport?.height}/${railKind}/${railLayout}`;
+  if (landingFrame?.key === key && landingFrame.rail === rail) return landingFrame.y;
   const row = rowLayout(width, height);
-  const mark = globalThis.document?.querySelector?.('.j-rail [data-chapter="equip"] .j-rail-mark');
+  const mark = rail?.querySelector?.('[data-chapter="equip"] .j-rail-mark')
+    || doc?.querySelector?.('.j-rail [data-chapter="equip"] .j-rail-mark');
   if (mark && typeof getComputedStyle === 'function') {
     const rect = mark.getBoundingClientRect();
     const boxHeight = parseFloat(getComputedStyle(mark).height);
     if (rect.height > 0 && boxHeight > 0 && row.majorRingD > 0) {
       const scale = rect.height / boxHeight;
       const y = rect.top + rect.height / 2 - row.majorRingD * scale / 2 - 10;
-      landingFrame = { key, y };
+      landingFrame = { key, rail, y };
       return y;
     }
   }
   // Non-DOM callers and a missing shell retain a deterministic fallback.
-  // Do not cache it: the real preboot geometry can become available later.
+  // Invalidate any stale cache and do not cache the fallback.
+  landingFrame = null;
   return Math.min(row.centreY, height * .865) - row.majorRingD / 2 - 10;
 }

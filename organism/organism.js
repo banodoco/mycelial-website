@@ -2408,8 +2408,10 @@ const animationLifecycle = createAnimationLifecycle({
       const settle = THREE.MathUtils.smoothstep(progress, GROWTH.gills[0] - .010, GROWTH.stem[1] + .012);
       shoot.set(height, spread, THREE.MathUtils.smoothstep(progress, .025, .08), settle);
     }
-    heroSpores.syncCamera(camera, _steadyProj, elapsed);
-    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed);
+    const groundStart = GROWTH.ground[0] * intro;
+    const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
+    heroSpores.syncCamera(camera, _steadyProj, elapsed - groundStart, groundSpan);
+    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed - groundStart, groundSpan);
   },
   render: () => composer.render(),
   viewSize: visibleSize,
@@ -2558,12 +2560,18 @@ const introApi = setupIntro(ctx);
 let updateLandingRoots = null;
 if (macroEntry && deferIntro) {
   let filaments;
-  updateLandingRoots = seconds => {
-    if (seconds >= 1.52) {
+  const MAX_LANDING_DIST = 45;
+  updateLandingRoots = (seconds, groundSpan) => {
+    const span = Number.isFinite(groundSpan) && groundSpan > 0
+      ? groundSpan
+      : Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
+    const u = Math.max(0, seconds) / span;
+    if (u >= .50) {
       if (filaments) {
         filaments.removeFromParent();
         filaments.geometry.dispose();
         filaments.material.dispose();
+        filaments = null;
       }
       updateLandingRoots = null;
       return;
@@ -2585,22 +2593,40 @@ if (macroEntry && deferIntro) {
       const windowMs = lastArrival + 100;
       const birth = [];
       for (const {path, side, light, arrival} of paths) {
+        let chain = -1;
         for (let i = 0; i < path.length; i++) {
           const [x, y] = path[i];
+          if (!Number.isFinite(x) || !Number.isFinite(y)) { chain = -1; continue; }
           ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * (y - origin) * unit * aspect, 0)
             .applyMatrix4(unproject).sub(camera.position);
-          // During an interrupted entrance the view may already be turning
-          // toward the sky. Discard the temporary trace at the horizon.
-          if (ray.y >= -1e-6) { updateLandingRoots = null; return; }
-          const point = ray.multiplyScalar((foot.y - camera.position.y) / ray.y).add(camera.position);
+          // During an interrupted entrance or low pitch, skip invalid,
+          // skyward, or unbounded horizon rays per vertex and break the
+          // segment chain rather than aborting the entire trace.
+          if (!Number.isFinite(ray.x) || !Number.isFinite(ray.y) || !Number.isFinite(ray.z)
+              || ray.y >= -1e-4) {
+            chain = -1;
+            continue;
+          }
+          const t = (foot.y - camera.position.y) / ray.y;
+          if (!Number.isFinite(t) || t <= 0) { chain = -1; continue; }
+          const px = camera.position.x + ray.x * t;
+          const py = foot.y;
+          const pz = camera.position.z + ray.z * t;
+          if (!Number.isFinite(px) || !Number.isFinite(pz)
+              || Math.hypot(px - foot.x, pz - foot.z) > MAX_LANDING_DIST) {
+            chain = -1;
+            continue;
+          }
           const index = positions.length / 3;
-          positions.push(point.x, point.y, point.z);
+          positions.push(px, py, pz);
           birth.push(arrival[i] / windowMs);
           const heat = light * (1 - i / (path.length - 1));
           colors.push(heat, heat * .48, heat * .14);
-          if (i) indices.push(index - 1, index);
+          if (chain !== -1) indices.push(chain, index);
+          chain = index;
         }
       }
+      if (!indices.length) { updateLandingRoots = null; return; }
       filaments = makeLines(positions, colors, 0);
       filaments.name = 'landing-filaments';
       filaments.geometry.setIndex(indices);
@@ -2608,7 +2634,7 @@ if (macroEntry && deferIntro) {
       drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
       scene.add(filaments);
     }
-    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(seconds, .24, 1.52));
+    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .065, .50));
   };
 }
 // Gills open outward from the stalk; the dome then rises inward from the

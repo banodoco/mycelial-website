@@ -345,8 +345,10 @@ export function growthView(view, mode, progress) {
   const ease = p * p * (3 - 2 * p);
   if (p === 1) return { ...view };
   const vp = visibleSize();
-  const landingPixelY = mobileLandingY(vp.width, vp.top + vp.height);
-  const ndcY = 1 - 2 * (landingPixelY - vp.top) / vp.height;
+  const macroContact = globalThis.__macroEntry?.contact;
+  const ndcY = Number.isFinite(macroContact?.y)
+    ? 1 - 2 * macroContact.y
+    : 1 - 2 * (mobileLandingY(vp.width, vp.top + vp.height) - vp.top) / vp.height;
   // At panX=0 the landing and Equip share the viewport centre. The renderer
   // keeps its eye 0.15 units right of its target; include that in the pitch
   // solve so the prelude and real camera project the same world landing.

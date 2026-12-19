@@ -396,8 +396,11 @@ function openingView(mode, progress) {
   const horizontal = .38 * tangent * width / height;
   const startX = narrow ? 0 : -horizontal * Math.hypot(distance, startY - .031)
     / (startZ / distance + horizontal * .15 / Math.hypot(distance, startY - .031));
+  const macroContact = window.__macroEntry?.contact;
+  const contactY = Number.isFinite(macroContact?.y) ? macroContact.y
+    : (Number.isFinite(window.__macroEntry?.landingY) ? window.__macroEntry.landingY : (narrow ? .69 : .5));
   const pitch = Math.atan2(.031 - startY, distance + startX * .15 / distance)
-    + Math.atan((2 * window.__macroEntry.landingY - 1) * tangent);
+    + Math.atan((2 * contactY - 1) * tangent);
   const target = startY + Math.tan(pitch) * distance;
   const blend = (from, to) => from + (to - from) * ease;
   return { ...view, camZ:blend(startZ, view.camZ), panX:blend(startX, view.panX),

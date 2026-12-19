@@ -9,7 +9,7 @@
   const root = document.createElement('div');
   root.setAttribute('aria-hidden', 'true');
   root.id = 'macro-entry';
-  root.style.cssText = 'position:fixed;inset:var(--visible-top,0px) var(--visible-right,0px) var(--visible-bottom,0px) var(--visible-left,0px);overflow:hidden;pointer-events:none;z-index:0;mix-blend-mode:plus-lighter';
+  root.style.cssText = 'position:fixed;inset:var(--visible-top,0px) var(--visible-right,0px) var(--visible-bottom,0px) var(--visible-left,0px);overflow:hidden;pointer-events:none;z-index:0;mix-blend-mode:screen;mix-blend-mode:plus-lighter';
   document.currentScript.before(root);
   try {
     const portrait = innerHeight > innerWidth && innerWidth <= 900;
@@ -145,26 +145,64 @@
     // shot. Measure their visible artwork, excluding generous tap padding.
     let landingX = portrait ? .5 : .69;
     let landingY = portrait ? .69 : .5;
+    let frozenContact = null;
+    let rootsSnapshot = null;
+    let fontsSettled = !document.fonts || document.fonts.status === 'loaded';
     let observer;
     let released = false, gone = false, armed = false, dismissing = false;
-    function position() {
-      if (released || gone) return;
+    function snapshotContact(frame) {
+      const w = frame?.width > 0 ? frame.width : (innerWidth || 1);
+      const h = frame?.height > 0 ? frame.height : (innerHeight || 1);
+      const left = Number.isFinite(frame?.left) ? frame.left : 0;
+      const top = Number.isFinite(frame?.top) ? frame.top : 0;
+      const px = left + landingX * w;
+      const py = top + landingY * h;
+      return Object.freeze({ x: landingX, y: landingY, px, py, w, h });
+    }
+    function position(reproject = false) {
+      if (gone) return;
       const frame = root.getBoundingClientRect();
+      if (!(frame.width > 0 && frame.height > 0)) return;
+      const resized = !frozenContact
+        || Math.abs(frame.width - frozenContact.w) > .5
+        || Math.abs(frame.height - frozenContact.h) > .5;
+      if (released) {
+        if (reproject && resized && frozenContact) {
+          frozenContact = Object.freeze({
+            x: frozenContact.x,
+            y: frozenContact.y,
+            px: frame.left + frozenContact.x * frame.width,
+            py: frame.top + frozenContact.y * frame.height,
+            w: frame.width,
+            h: frame.height,
+          });
+        }
+        return;
+      }
+      if (frozenContact && !(reproject && resized)) return;
       const narrow = frame.height > frame.width && frame.width <= 900;
+      let measured = !narrow;
       landingY = narrow ? .69 : .5;
       if (narrow) {
         const cue = document.querySelector('.ui .hero-cue-word')?.getBoundingClientRect();
-        const nav = document.querySelector('.j-rail-slot[data-chapter="equip"] .j-sym')?.getBoundingClientRect();
+        const nav = (document.querySelector('.j-rail:not(.j-rail-preboot) .j-rail-slot[data-chapter="equip"] .j-sym')
+          || document.querySelector('.j-rail-slot[data-chapter="equip"] .j-sym'))?.getBoundingClientRect();
         if (cue?.height && nav?.height && nav.top > cue.bottom) {
           // Centre the lit spore in the visible gap. Its centre sits above
           // the point of contact and the navigation SVG has inset artwork.
           landingY = ((cue.bottom + nav.top) / 2 + 4 - frame.top) / frame.height;
+          measured = true;
         }
       }
       landingX = narrow ? .5 : .69;
       site.style.left = (landingX * 100) + '%';
       horizon.style.top = site.style.top = (landingY * 100) + '%';
+      if (measured && fontsSettled) {
+        frozenContact = snapshotContact(frame);
+      }
     }
+    const onResize = () => position(true);
+    const onLayout = () => position(false);
     const stage = document.getElementById('stage');
     let grain;
     function layout(hero) {
@@ -173,15 +211,18 @@
       stage.style.setProperty('opacity', '0', 'important');
       grain = document.querySelector('.grain');
       if (grain) grain.style.opacity = '.017';
-      position();
+      position(false);
       if (typeof ResizeObserver === 'function') {
-        observer = new ResizeObserver(position);
+        observer = new ResizeObserver(entries => {
+          const rootChanged = entries.some(entry => entry.target === root);
+          position(rootChanged);
+        });
         observer.observe(root);
         observer.observe(hero);
       }
-      document.fonts?.ready.then(position);
+      document.fonts?.ready.then(() => { fontsSettled = true; onLayout(); });
     }
-    position();
+    position(false);
     // Scattered grains give the approaching ground a shallow, uneven edge.
     // Keep this unlit surface separate from the living filaments.
     const soil = layer(site, 'width:0;height:0');
@@ -481,8 +522,8 @@
       stage.style.removeProperty('opacity');
       grain?.style.removeProperty('opacity');
       observer?.disconnect();
-      removeEventListener('visibleviewportchange', position);
-      removeEventListener('resize', position);
+      removeEventListener('visibleviewportchange', onResize);
+      removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', visibility);
     }
     function visibility() {
@@ -495,18 +536,38 @@
     function dismiss() {
       if (gone || dismissing) return;
       dismissing = true;
-      root.animate([{opacity:0}],{duration:240,fill:'forwards'}).onfinish = stop;
+      const anim = root.animate([{opacity:0}],{duration:240,fill:'forwards'});
+      anim.onfinish = stop;
+      anim.oncancel = stop;
     }
-    addEventListener('visibleviewportchange', position);
-    addEventListener('resize', position);
+    addEventListener('visibleviewportchange', onResize);
+    addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', visibility);
     visibility();
+    const DEFAULT_GROUND_SPAN = .64 * 5.775;
+    function buildRootsSnapshot() {
+      const clonedPaths = Object.freeze(paths.map(({ path, side, light, arrival, order }) => Object.freeze({
+        path: Object.freeze(path.map(pt => Object.freeze([pt[0], pt[1]]))),
+        side,
+        light,
+        arrival: Object.freeze(arrival.slice()),
+        order,
+      })));
+      // Each side spans half of threadWidth (vw) in 830 drawing units.
+      return Object.freeze({
+        paths: clonedPaths,
+        rootAge,
+        lastArrival,
+        unit: threadWidth / (2 * 830 * 100),
+        origin: surface(0),
+      });
+    }
     window.__macroEntry = {
       layout, startupProgress,
-      get landingY() { return landingY; },
+      get contact() { return frozenContact || snapshotContact(root.getBoundingClientRect()); },
+      get landingY() { return frozenContact ? frozenContact.y : landingY; },
       takeRoots() {
-        // Each side spans half of threadWidth (vw) in 830 drawing units.
-        return {paths, rootAge, lastArrival, unit:threadWidth / (2 * 830 * 100), origin:surface(0)};
+        return rootsSnapshot || buildRootsSnapshot();
       },
       get released() { return released; },
       get gone() { return gone; },
@@ -532,38 +593,48 @@
       },
       strike() {
         endTrace();
+        if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
+        if (!rootsSnapshot) rootsSnapshot = buildRootsSnapshot();
         released = true;
         if (time() < fall) dismiss();
       },
       // Follow the true perspective projection of the stalk during pullback.
-      grow(x, y, scale, seconds) {
+      grow(x, y, scale, seconds, groundSpan) {
         if (gone || dismissing || !released) return;
-        if (seconds >= 2.35) { stop(); return; }
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale)
+            || !Number.isFinite(seconds)) return;
+        const span = Number.isFinite(groundSpan) && groundSpan > 0 ? groundSpan : DEFAULT_GROUND_SPAN;
+        const u = Math.max(0, seconds) / span;
+        if (u >= .635) { stop(); return; }
         if (seconds > 0 && (visibleSince != null || remainingMs > 0)) {
           clearStartupWatch();
           visibleSince = null;
         }
+        const anchorX = frozenContact ? frozenContact.x : landingX;
+        const anchorY = frozenContact ? frozenContact.y : landingY;
         site.style.left = (100 * x) + '%';
         horizon.style.top = site.style.top = (100 * y) + '%';
         // Trade the canvas strokes for their projected twins before the
         // stalk widens. No foreground threads remain across the stem.
-        // The same birth times drive both surfaces through the crossfade.
-        if (seconds < .32 && rootAge < lastArrival) paintThreads(rootAge + seconds * 1000);
-        const sceneMix = smooth(seconds / .32);
+        // Drive all post-release fades from the single GROWTH.ground schedule
+        // so 2D soil stays visible until 3D ground coverage arrives.
+        const handoffU = .32 / DEFAULT_GROUND_SPAN;
+        if (u < handoffU && rootAge < lastArrival) paintThreads(rootAge + seconds * 1000);
+        const sceneMix = smooth(u / handoffU);
         stage.style.setProperty('opacity', String(sceneMix), 'important');
         threads.style.opacity = String(1 - sceneMix);
         contact.style.opacity = String(1 - sceneMix);
-        if (grain) grain.style.opacity = String(.017 + .028 * smooth(seconds / 1.8));
+        if (grain) grain.style.opacity = String(.017 + .028 * smooth(u / .487));
         site.style.transform = 'scale(' + scale + ')';
-        root.style.opacity = String(1 - smooth(seconds / 2.35));
-        site.style.opacity = String(1 - smooth(seconds / 1.53));
-        bed.style.opacity = String(1 - smooth(seconds / .54));
-        spark.style.opacity = String(1 - smooth(seconds / .32));
+        root.style.opacity = String(1 - smooth(u / .635));
+        site.style.opacity = String(1 - smooth((u - .12) / .38));
+        bed.style.opacity = String(1 - smooth((u - .15) / .35));
+        spark.style.opacity = String(1 - sceneMix);
         // Project each airborne point P as the new foot plus the camera's
         // depth ratio times (P - original foot). This scales both fleck
         // diameters and separation together, even during a slow frame.
-        const dx = (x - scale * landingX) * 100;
-        const dy = (y - scale * landingY) * 100;
+        const dx = (x - scale * anchorX) * 100;
+        const dy = (y - scale * anchorY) * 100;
         field.style.transform = 'translate3d(' + dx + '%,' + dy + '%,0) scale(' + scale + ')';
       },
       dismiss, stop,
