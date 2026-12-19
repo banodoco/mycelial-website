@@ -16,7 +16,7 @@
 - **Wave / Checkpoint discipline (CRITICAL for EC2 30-min job / 120-min boot timers):**
   - Maintain a live progress ledger at `$OMP_OUT/status.json` AND commit clean progress notes to `docs/plans/mycelial-polish-progress.md` on the branch.
   - After EACH completed task/phase: run its verification gate, commit cleanly to `refactor/mycelial-polish-v1`, `git push origin refactor/mycelial-polish-v1` (or save a git bundle to `$OMP_OUT/` if push fails), and emit a concise status update via `omp-send "..."`.
-  - If a task requires **Astra (`S`)** and EC2 denies `aws/us.openai.gpt-6.3-astra`, record `"needs_local_astra": ["T2.2", ...]` in `$OMP_OUT/status.json` + `omp-send`, finish all non-blocked EC2 tasks, push the branch, and yield cleanly so the local Mac orchestrator runs Astra and pushes back!
+  - **Astra (`S`) is verified LIVE on EC2** (`aws/us.openai.gpt-6.3-astra`; cold start can exceed 20 s, so allow normal tool timeouts). If a run still cannot reach it, record `"needs_local_astra": ["T2.2", ...]` in `$OMP_OUT/status.json` + `omp-send`, finish all non-blocked EC2 tasks, push the branch, and yield cleanly so the local Mac orchestrator runs Astra and pushes back!
 
 ---
 
@@ -26,10 +26,21 @@ Adapted from `astrid-dev` N / X / S / T rubric + owner model assignments:
 
 | Tier | Difficulty / Scope | Model | Delegation Rule |
 |---|---|---|---|
-| **Normal (`N`)** | Run-of-the-mill: research, scouting, file reading, focused unit/contract tests, `runtime:build`/`runtime:check`, mechanical edits, Chromium trace/screenshot capture | **DeepSeek** (`modal-deepseek-nf/deepseek-ai/DeepSeek-V4.1-1216`) | Executes directly (default `task` / `scout` subagents). |
-| **Extra Hard (`X`)** | Intricate multi-file engineering, coupled bugs, state-machine / generator / layout-thrash / GPU-loop refactors | **Gemini Helium** (`gcp/google/gemini-helium`) | Delegates routine reading, scouting, and test runs to **DeepSeek (`N`)** subagents. |
-| **Very Refined (`Refined`)** | High-craft visual choreography, perceptual continuity, shader/color/motion polish, two-stage camera pullback, visual Chromium review, Manager orchestration | **Neon** (`gcp/google/gemini-4-neon`) | Delegates routine legwork & capture runs to **DeepSeek (`N`)** subagents. |
-| **Super Hard (`S`)** | Load-bearing architecture, high-risk invariants (`directJumpTo` state split, 3-target WebGL post-processing + fused final pass), independent `ACCEPT/HOLD` code reviews | **Astra** (`aws/us.openai.gpt-6.3-astra`) | Delegates routine exploration to **DeepSeek (`N`)** subagents. *(If EC2 denies Astra, hand off via branch + `$OMP_OUT/status.json` to local Mac Astra.)* |
+| **Normal (`N`)** | Run-of-the-mill: research, scouting, file reading, focused unit/contract tests, `runtime:build`/`runtime:check`, mechanical edits, Chromium trace/screenshot capture | **DeepSeek** (`modal-deepseek-nf/deepseek-ai/DeepSeek-V4.1-1216`) | Executes directly (default `task` / `scout` / `deepseek` subagents). |
+| **Extra Hard (`X`)** | Intricate multi-file engineering, coupled bugs, state-machine / generator / layout-thrash / GPU-loop refactors | **Neon** (`gcp/google/gemini-4-neon`) | `gcp/google/gemini-helium` returned **`not found`** on EC2 Vertex, so `X` promotes cleanly to **Neon**, which delegates routine reading, scouting, and test runs to **DeepSeek (`N`)** subagents. |
+| **Very Refined (`Refined`)** | High-craft visual choreography, perceptual continuity, shader/color/motion polish, two-stage camera pullback, visual Chromium review, Manager orchestration | **Neon** (`gcp/google/gemini-4-neon`) | Manager + `neon` subagents; delegates routine legwork & capture runs to **DeepSeek (`N`)** subagents. |
+| **Super Hard (`S`)** | Load-bearing architecture, high-risk invariants (`directJumpTo` state split, 3-target WebGL post-processing + fused final pass), independent `ACCEPT/HOLD` code reviews | **Astra** (`aws/us.openai.gpt-6.3-astra`) | **Verified LIVE on EC2** — `astra` subagents, cold start can exceed 20 s (allow normal tool timeouts). Delegates routine exploration to **DeepSeek (`N`)** subagents. *(If EC2 is unreachable, hand off via branch + `$OMP_OUT/status.json` to local Mac Astra.)* |
+
+**EC2 probe results (2026-12-19, verified on `i-08f6c995931bfd254`):** `gcp/google/gemini-helium` is **`not found`** on EC2 Vertex, and `aws/us.openai.gpt-6.3-astra` **IS LIVE** on EC2. The table above is the corrected, probe-verified routing.
+
+### 2.1 Bootstrap — Native Subagent Model Pinning (do this at the START of Wave 0)
+
+`~/.omp/agent/agents/` is **absent** on EC2, so at the very start of Wave 0 create these files (then confirm each loads) so native `task` subagents route to the exact probe-verified EC2 models:
+- `mkdir -p ~/.omp/agent/agents`
+- `~/.omp/agent/agents/scout.md` → `model: modal-deepseek-nf/deepseek-ai/DeepSeek-V4.1-1216`
+- `~/.omp/agent/agents/deepseek.md` → `model: modal-deepseek-nf/deepseek-ai/DeepSeek-V4.1-1216`
+- `~/.omp/agent/agents/neon.md` → `model: gcp/google/gemini-4-neon`
+- `~/.omp/agent/agents/astra.md` → `model: aws/us.openai.gpt-6.3-astra`
 
 ---
 
@@ -53,12 +64,12 @@ Adapted from `astrid-dev` N / X / S / T rubric + owner model assignments:
 - **`T0.2` [Refined — Neon]:** Inspect Wave 0 baseline filmstrips & trace JSON; confirm exact baseline defects (cap dark silhouette at 3.23–4.68 s, mobile landing ground visibility, click-frame forced reflows, frame drops) and save baseline report to `$OMP_OUT/baseline-report.md`.
 
 ### Wave 1 — Independent High-Impact Correctness Fixes (Run `T1.1` & `T1.2` in Parallel!)
-- **`T1.1` [Extra Hard `X` — Gemini Helium] — Cap Growth-Key Contract & Early Silhouette Fix:**
+- **`T1.1` [Extra Hard `X` — Neon] — Cap Growth-Key Contract & Early Silhouette Fix:**
   - Unify `capGrowthKey` (`:1101`), `capRound` (`:1138`), `rimKey` (`:1142`), `capInKey` (`:1143–1151`), `growCapBody` (`:1152–1170`), **and** stroke re-key calls (`:2610–2622`) in `organism/organism.js` onto ONE explicit `(x, y, z)` contract (preserving nested `capRound` calls & `0.012` shader inset).
   - Verify finite `aBodyGrowth` & `aDraw`, `(x,z)` invariance across varying `y`, `y`-sensitivity on `stemKey`.
   - Inspect macro stem core (`:1708–1753`, `SHOOT_GLSL` deformed front) vs legacy stem core (`:1616`) & gill lamella walls (`:1389–1408`) in real Chromium filmstrips at `p = .37/.49/.56/.61/.66/.82` (both bare `/` AND legacy `?introat`). Fix legacy unclamped core stub cleanly without breaking macro `SHOOT_GLSL` deformation.
   - *Validation:* `tests/macro-entry.test.mjs` (`:315–321` 10 rim bands on `mushroom.children[2]`) + Chromium visual filmstrip confirming zero dark cap silhouette ahead of ink.
-- **`T1.2` [Extra Hard `X` — Gemini Helium] — Audio Single-State-Machine & Dim/Still Muted Icon:**
+- **`T1.2` [Extra Hard `X` — Neon] — Audio Single-State-Machine & Dim/Still Muted Icon:**
   - Collapse `journey/audio/soundscape.js` + `index.html:128–156` + `journey/audio/score.js:690–692` (`cancelScheduledValues` before `setTargetAtTime`) to ONE transport state machine: `'muted' | 'starting' | 'playing'`.
   - **Fresh load always defaults to `'muted'`** (delete `localStorage['mycelial.sound']` auto-restore, 5 document-capture `gesture()` listeners, `explicitPlay` split, dead `.waiting` class) — while **honoring an explicit pre-module tap** on `.sound-toggle` in `index.html:128–156` (setting `navigator.audioSession.type = 'playback'` synchronously inside that tap).
   - `opId`-serialize all async `suspend()`/`resume()`, suspend immediately (`0 ms` delay) + synchronous `paint()` on `pagehide`/`visibilitychange (hidden)`, coalesce `pageshow`/`visibilitychange`, recreate `ctx` if `ctx.state === 'closed'`, keep trusted cue handlers distinct from start listeners.
@@ -67,7 +78,7 @@ Adapted from `astrid-dev` N / X / S / T rubric + owner model assignments:
   - *Validation:* Update & pass `tests/soundscape.test.mjs` + `tests/navigation-entry.test.mjs` (preserving early-click/double-tap/cancel/hide/show/interruption/BFCache coverage) + Chromium visual check of desktop & mobile `.sound-toggle` in muted vs playing states.
 
 ### Wave 2 — Periodic & First-Scan Stutter Unknotting + Measured M2 Speed Wins
-- **`T2.1` [Extra Hard `X` — Gemini Helium] — Break Per-Frame DOM Write→Read Thrash (`2A-i`) + Layer Promotion Fixes:**
+- **`T2.1` [Extra Hard `X` — Neon] — Break Per-Frame DOM Write→Read Thrash (`2A-i`) + Layer Promotion Fixes:**
   - Memoize per-frame DOM writes in `journey/ui/logo-morph.js`, `journey/rail.js` (`paintHorizontalProgress`, `paintPurposeHandoff`), and `journey/ui/hotspot-frame.js`.
   - Replace `.ui .logo` `width: calc(...)` animation (`mycelial.css:87`) with compositor-only `transform` while preserving interactive hit/focus box (`mycelial.css:79–121`) — verify on BOTH `/` and `/ownership/`.
   - Replace per-frame `chips.measure()` / `placePop()` / `placeCard()` `getBoundingClientRect`/`offsetWidth` readbacks with `ResizeObserver` + `document.fonts.ready` caches; derive `railMask` exclusion arithmetically from `rowLayout()`; fix `rail-geometry.js:427` `mobileLandingY` dead `::after` query; cache portrait Equip `headingTop()` (`equip/index.js:200–250`) on size/font changes while retaining the 16-step nonlinear solve.
@@ -80,12 +91,12 @@ Adapted from `astrid-dev` N / X / S / T rubric + owner model assignments:
 - **`T2.3` [Super Hard `S` — Astra] — Finite TAA Consolidation + Measured 3-Target 1× Post-Processing & Fused Grade+Output (`2B`):**
   - **2B-i (Always ship):** Fold `isnan/isinf` history sanitization & output checks into **both** classic and 9-tap guarded branches of `organism/organism.js:293–321`; delete `journey/lens.js:269–297` `hardenTAA`; preserve `?taaclassic`/`?notaa`.
   - **2B-ii (Measured M2 TBDR speed win):** Implement 1 dedicated 4× HalfFloat+Depth scene target (`sceneApi.sceneTarget`) + 2 identical 1× depthless HalfFloat composer targets (relying on Three's built-in MSAA resolve at `three.module.js:30018`; retire `pinSceneTarget`). Migrate **ALL 6 scene-target consumers atomically**: `hero-gpu.js` (`compileForFrame`, `renderShellVariants`, `verifyFrameDraw`, `warmOnce`), `journey.js:2385–2405` (`warmDraw`), **AND `journey/manifesto/colony.js:805–846` (Manifesto warm draw)**, plus `onSize` (Bloom stays CSS px), disposal, context recovery, and test fixtures (`test-gpu-preparation.mjs`, `test-rest-warm-queue.mjs`, `test-initial-render-target-size.mjs`). Also evaluate fusing `GradePass` + `OutputPass` (ACES + sRGB tonemap in one final pass) to cut an extra full-screen HalfFloat DRAM round-trip every frame on M2. Test all TAA × `[g]` combinations; ship only if traces show net frame-time/hitch win!
-- **`T2.4` [Extra Hard `X` — Gemini Helium] — Immediate Entry, Owned Generator Slicing & Warm-Queue Policy (`2C`):**
+- **`T2.4` [Extra Hard `X` — Neon] — Immediate Entry, Owned Generator Slicing & Warm-Queue Policy (`2C`):**
   - Add Inspire's scene-parented `lipHolder` (`inspire/index.js:849–853`) to boot/rest warmup; ensure direct Purpose/Manifesto entry without Final rest avoids unbounded `runJob(job, Infinity)` (`colony.js:866–899`) and warms `final/clones-materials.js` + `manifesto/colony.js` lazy `onBeforeCompile` programs.
   - Convert `createOwned` (`owned/index.js:73–119`) into a `function*` generator yielding between heavy units without exposing partial geometry.
   - Refactor `portrait-remix.js:157–307` to prepare off-to-the-side and atomically publish matching variant/names/maps (preserving manual Remix, synchronous `pending` contract, `?nowarm`, and cached 2-cell `paintActive()` hover repaint).
   - Fix warm-queue `pointermove` starvation & review `deviceMemory <= 8` conservative gating while preserving safety guards & migrating `tools/test-rest-warm-queue.mjs` (W1–W20) cleanly.
-- **`T2.5` [Extra Hard `X` — Gemini Helium] — Trace-Driven CPU/GPU Speed Pass (`spores.js` + Chapter Hotspots + Audio IR):**
+- **`T2.5` [Extra Hard `X` — Neon] — Trace-Driven CPU/GPU Speed Pass (`spores.js` + Chapter Hotspots + Audio IR):**
   - Prime `spores.js` `colorBase`/`sizeBase` in `prime()` (eliminating first-Inspire-crossing lazy 67 KB allocation) and optimize (or GPU-offload via uniforms if uniform-census-safe) the 4,200-dot Inspire `emphasize()`/`dim()` nested CPU loops & redundant per-frame `color`/`psize` VBO uploads.
   - Decouple `score.js:75–108` 288k-sample ConvolverNode IR synthesis from the click frame (slice/defer cleanly without altering sound).
   - Address any other chapter hotspot proven >2 ms in Wave 0 traces (`owned/portraits.js:1877–1883` 25-attr re-place storm, `connect/tendrils.js:980–1000`, `manifesto/colony.js:318–363` `cullBodies`/`updateViewFrustum`).
