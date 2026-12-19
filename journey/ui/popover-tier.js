@@ -174,23 +174,67 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
      and is what makes a top-edge chip open downwards — can never slide the
      popover over the chip it belongs to. Only the below/above fallback shares
      the chip's columns, and that one is placed past the chip's own edge. */
+  let popBox = null;
+  let lastPopSide = null;
+  let lastPopTransform = null;
+  const popObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0];
+      if (box && box.inlineSize > 0 && box.blockSize > 0) {
+        popBox = { width: box.inlineSize, height: box.blockSize };
+      } else {
+        popBox = null;
+      }
+    })
+    : null;
+  if (popObserver && pop) popObserver.observe(pop);
+  globalThis.document?.fonts?.ready?.then(() => { popBox = null; });
+
+  function readPopBox() {
+    if (popBox && popBox.width > 0 && popBox.height > 0) return popBox;
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    if (w > 0 && h > 0) {
+      popBox = { width: w, height: h };
+      return popBox;
+    }
+    return pop.getBoundingClientRect();
+  }
+
+  function chipRectFor(node) {
+    if (node.pillW > 0 && node.pillH > 0
+      && Number.isFinite(node.pendX) && Number.isFinite(node.sy)) {
+      const left = node.pendX - 11;
+      const top = node.sy - (node.dodgeY || 0) - (node.pinY || 11);
+      return {
+        left,
+        right: left + node.pillW,
+        top,
+        bottom: top + node.pillH,
+        width: node.pillW,
+        height: node.pillH,
+      };
+    }
+    return node.btn.getBoundingClientRect();
+  }
+
   function placePop() {
     if (!popNode) return;
-    const c = popNode.btn.getBoundingClientRect();
-    const p = pop.getBoundingClientRect();
+    const c = chipRectFor(popNode);
+    const p = readPopBox();
     const vw = window.innerWidth, vh = window.innerHeight;
     const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
     let x = c.right + POP_GAP;
-    let side = 'right';
+    let popSide = 'right';
     if (x + p.width > vw - POP_MARGIN) {
       x = c.left - POP_GAP - p.width;
-      side = 'left';
-      if (x < POP_MARGIN) side = 'below';
+      popSide = 'left';
+      if (x < POP_MARGIN) popSide = 'below';
     }
 
     let y;
-    if (side === 'below') {
+    if (popSide === 'below') {
       x = clamp(c.left, POP_MARGIN, Math.max(POP_MARGIN, vw - POP_MARGIN - p.width));
       y = c.bottom + POP_GAP;
       // no room under it either — go above, still clear of the chip
@@ -200,8 +244,15 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
       y = clamp(y, POP_MARGIN, Math.max(POP_MARGIN, vh - POP_MARGIN - p.height));
     }
 
-    pop.dataset.side = side;
-    pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (lastPopSide !== popSide) {
+      lastPopSide = popSide;
+      pop.dataset.side = popSide;
+    }
+    const tr = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (lastPopTransform !== tr) {
+      lastPopTransform = tr;
+      pop.style.transform = tr;
+    }
   }
 
   let popEnterTimer = null;
@@ -256,6 +307,7 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
       pop.classList.remove('j-pop-exit');
     }
     if (popNode !== h) {
+      popBox = null;
       setStage(h.id);
       popTitle.textContent = d.title;
       popShort.textContent = d.short;

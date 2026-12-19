@@ -854,8 +854,47 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
   /** Place the card against its node. A no-op for the sheet, which owns its
    *  own geometry (PL-1.3), and for a card with no anchor to speak of, which
    *  keeps the pre-2026-08-13 flank position as its honest fallback. */
+  let cardBox = null;
+  let lastCardAnchor = null;
+  let lastCardSide = null;
+  let lastCardTransform = null;
+  let lastCardFx = null;
+  let lastCardFy = null;
+  const cardObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0];
+      if (box && box.inlineSize > 0 && box.blockSize > 0) {
+        cardBox = { width: box.inlineSize, height: box.blockSize };
+      } else {
+        cardBox = null;
+      }
+    })
+    : null;
+  if (cardObserver && card) cardObserver.observe(card);
+  globalThis.document?.fonts?.ready?.then(() => { cardBox = null; });
+
+  function readCardBox(cardAnchor) {
+    if (cardAnchor !== lastCardAnchor) {
+      lastCardAnchor = cardAnchor;
+      cardBox = null;
+    }
+    if (cardBox && cardBox.width > 0 && cardBox.height > 0) return cardBox;
+    const w = card.offsetWidth;
+    const h = card.offsetHeight;
+    if (w > 0 && h > 0) {
+      cardBox = { width: w, height: h };
+      return cardBox;
+    }
+    return card.getBoundingClientRect();
+  }
+
   function placeCard(cardAnchor) {
-    if (card.classList.contains('sheet')) return;
+    if (card.classList.contains('sheet')) {
+      lastCardTransform = null;
+      lastCardFx = null;
+      lastCardFy = null;
+      return;
+    }
     const vp = visibleSize();
     const view = { w: vp.width, h: vp.height };
     const a = anchorPoint(cardAnchor, projection.snapshot(), view);
@@ -864,21 +903,49 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
       // before this pass — a deep link to a node the current pose does not
       // show has nothing to be near, and pretending otherwise would put the
       // card at an arbitrary edge.
-      const p0 = card.getBoundingClientRect();
-      card.dataset.side = 'flank';
-      card.style.transform = `translate(${Math.round(view.w * 0.966 - p0.width)}px, ${Math.round((view.h - p0.height) / 2)}px)`;
-      card.style.removeProperty('--j-card-fx');
-      card.style.removeProperty('--j-card-fy');
+      const p0 = readCardBox(cardAnchor);
+      if (lastCardSide !== 'flank') {
+        lastCardSide = 'flank';
+        card.dataset.side = 'flank';
+      }
+      const tr0 = `translate(${Math.round(view.w * 0.966 - p0.width)}px, ${Math.round((view.h - p0.height) / 2)}px)`;
+      if (lastCardTransform !== tr0) {
+        lastCardTransform = tr0;
+        card.style.transform = tr0;
+      }
+      if (lastCardFx !== null) {
+        lastCardFx = null;
+        card.style.removeProperty('--j-card-fx');
+      }
+      if (lastCardFy !== null) {
+        lastCardFy = null;
+        card.style.removeProperty('--j-card-fy');
+      }
       return;
     }
-    const p = card.getBoundingClientRect();
+    const p = readCardBox(cardAnchor);
     const placed = resolveCardPlacement(a, p, view,
       railBox(railGeom.snapshot(), RAIL_EXCLUSION_PAD));
     const { fx, fy } = filamentOffset(a, placed, p);
-    card.dataset.side = placed.side;
-    card.style.transform = `translate(${Math.round(placed.x)}px, ${Math.round(placed.y)}px)`;
-    card.style.setProperty('--j-card-fx', `${fx.toFixed(1)}px`);
-    card.style.setProperty('--j-card-fy', `${fy.toFixed(1)}px`);
+    if (lastCardSide !== placed.side) {
+      lastCardSide = placed.side;
+      card.dataset.side = placed.side;
+    }
+    const tr = `translate(${Math.round(placed.x)}px, ${Math.round(placed.y)}px)`;
+    if (lastCardTransform !== tr) {
+      lastCardTransform = tr;
+      card.style.transform = tr;
+    }
+    const fxVal = `${fx.toFixed(1)}px`;
+    if (lastCardFx !== fxVal) {
+      lastCardFx = fxVal;
+      card.style.setProperty('--j-card-fx', fxVal);
+    }
+    const fyVal = `${fy.toFixed(1)}px`;
+    if (lastCardFy !== fyVal) {
+      lastCardFy = fyVal;
+      card.style.setProperty('--j-card-fy', fyVal);
+    }
   }
   /** WHICH vessel discloses `nodeId`, and the rule that only one may.
    *

@@ -2,7 +2,7 @@
 
 **Branch:** `refactor/mycelial-polish-v1`
 **Manager:** Neon (`gcp/google/gemini-4-neon`)
-**Last Updated:** 2026-12-19 (Checkpoint 2 — Wave 0 + Wave 1 [T1.1, T1.2] 100% DONE; Wave 2 pre-scouted)
+**Last Updated:** 2026-12-19 (Checkpoint 4 — Wave 0 + Wave 1 [T1.1, T1.2] + Wave 2 [T2.1] DONE; T2.2–T2.5 WIP preserved in `/tmp/prior-wave2-wip.patch`)
 
 ---
 
@@ -33,6 +33,13 @@
   - Implemented tab-return bounded `400 ms` resume probe requiring advancing `ctx.currentTime` + `500 ms` zombie watchdog while keeping UI showing Muted during the probe.
   - Dimmed & stilled the 7-bar audio icon when muted (deleted `previewBands`, permanent muted 60 fps `rAF`, `opening-wave` CSS animation, and `getBoundingClientRect` handoff); live `AnalyserNode` `rAF` runs ONLY while `'playing'`.
   - **Verification:** `tests/navigation-entry.test.mjs` **6/6 PASS**; `tests/soundscape.test.mjs` **15/15 PASS** (including new state-machine test covering double-tap cancel, closed-context recreation, OS interruption, and stalled 400 ms tab-return probe); `npm run runtime:build && npm run runtime:check && npm run test:runtime && npm run lint` all PASS (`0` errors, release hash `b0b697eb685afea4bd6a0a26f0adf78fac3230e9547e11e753feda76cc120de8`); Chromium visual verification (`$OMP_OUT/t12-desktop-muted.png`, `t12-desktop-playing.png`, `t12-mobile-muted.png`, `t12-mobile-playing.png`) confirms unmistakable dim/still muted vs bright/live playing states on desktop and mobile.
+
+### Wave 2 — Periodic & First-Scan Stutter Unknotting (1/5 DONE)
+- **`T2.1` DONE — Per-Frame DOM Write->Read Thrash (`2A-i`) & Layer Promotion (`hero.css`, `mycelial.css`, `journey/ui/logo-morph.js`, `journey/ui/hotspot-frame.js`, `journey/ui/popover-tier.js`, `journey/ui.js`, `journey/layout/rail-geometry.js`, `journey/rail.js`, `journey/chapters/equip/index.js`):**
+  - Memoized per-frame DOM/CSS variable/class/opacity writes across `logo-morph.js` (`--logo-away-u`, `--logo-reading-u`, `logo-compact`), `rail.js` (`memoVar`/`purposeVar` across `paintHorizontalProgress` and `paintPurposeHandoff`, `ringLastOpacity`, `lastLabelStage`, `purposeArrivingOn`, `branchDotOn`, `followingClassOn`, `betweenClassOn`, per-slot `lastGatherX`/`lastGatheredAway`), `hotspot-frame.js` (`lastTransform`, `lastOp`, `lastPe`, `lastVis`, `setVar`), `popover-tier.js` (`lastPopSide`, `lastPopTransform`), and `ui.js` (`placeCard` `lastCardSide`/`lastCardTransform`/`lastCardFx`/`lastCardFy`).
+  - Replaced `.ui .logo` `width: calc(...)` animation (`mycelial.css:87`) with fixed `width: var(--control-d)` + compositor-only `transform: translateY(-50%) scaleX(calc(1 - var(--brand-away)))` on `.ui .logo::before` and explicit `.logo-compact` focus ring on `::after`, preserving hit/focus box on both `/` and `/ownership/`.
+  - Replaced per-frame `chips.measure()` / `placePop()` / `placeCard()` `getBoundingClientRect`/`offsetWidth` readbacks with `ResizeObserver` + `document.fonts.ready` caches; derived `createRailExclusion()` (`rail-geometry.js`) arithmetically from `rowLayout()` and root inline vars; fixed `mobileLandingY` dead `::after` query using `row.majorRingD`; cached portrait Equip `headingTop()` (`equip/index.js:206-238`) with `ResizeObserver` + `document.fonts.ready` while preserving the 16-step bisection solve; added `will-change: opacity` on `.scrim`/`.spill` (`hero.css`).
+  - **Verification:** `npm run runtime:build && npm run runtime:check && npm run test:runtime` PASS (release hash `3cd3feaa792cc6454fea09102e5bc7b78b218a25d086ecbc570c0c5e29a1ba69`); `npm run lint` (0 errors); `npm run test:unit`, `test:harness`, `test:static`, `test:deck`, `test-ui-lifecycle.mjs` (25/25), `test-frame-order.mjs` (26/26), `test-transition.mjs` (30/30), `test-mobile-stability.mjs` (ALL PASS), `tests/navigation-entry.test.mjs` (6/6) PASS. Chromium (`RUNTIME_MODE=release`) verified 0 console/page errors, `/` (`t21-home-intro.png`) and `/ownership/` (`t21-ownership-desktop.png`) logo hit/focus geometry (`aRect: 44x44`, `beforeTransform: matrix(1,0,0,1,0,-22)`, `hitAtWordmark: true`), and `steadyIdle1s: { layouts: 0, recalcs: 0 }` on bare `/` desktop (down from baseline ~1.0 layout/frame). Note: live Intro->Inspire post-ready flight trace on SwiftShader timed out waiting for `prepareChapter` rAF slices under ~0.4 fps software WebGL; next job should run a fast `?nointro` or higher-timeout trace alongside T2.2 nav matrix.
 ---
 
 ## Pre-Existing Baseline Failures on `main` @ `22be957` (Unrelated to Our Changes)
@@ -48,15 +55,7 @@
 ## Exact Resume State (Next Job Starts Here)
 
 1. **Git Auth Note:** This EC2 worker has no GitHub push credentials (`github-worker.py` absent, `gh auth status` logged out). All commits live cleanly on `refactor/mycelial-polish-v1` AND are backed up to `$OMP_OUT/mycelial-polish-v1.bundle` (`git fetch <bundle> refactor/mycelial-polish-v1`).
-2. **Wave 1 is 100% DONE (`T1.1` + `T1.2`). Wave 2 targets are pre-scouted and ready to launch in parallel on Turn 1:**
-   - **`T2.1` [X — Neon] — Per-frame DOM write->read thrash (`2A-i`) + layer promotion:**
-     - `journey/ui/logo-morph.js:14-17`: memoize `--logo-away-u` & `--logo-reading-u`.
-     - `journey/rail.js:2151-2290` (`paintHorizontalProgress`), `2379-2809` (`paintPurposeHandoff`), arithmetic `railMask` from `rowLayout()`.
-     - `journey/ui/hotspot-frame.js`: memoize per-frame DOM writes, replace `chips.measure()`/`placePop()`/`placeCard()` `getBoundingClientRect`/`offsetWidth` with `ResizeObserver` + `document.fonts.ready` caches.
-     - `mycelial.css:79-121`: replace `.ui .logo` `width: calc(...)` with compositor-only `transform` (verify `/` and `/ownership/`).
-     - `journey/rail-geometry.js:427`: fix dead `mobileLandingY` `::after` query.
-     - `journey/chapters/equip/index.js:200-250`: cache portrait `headingTop()` on size/font changes while preserving 16-step solve.
-     - `hero.css`: pre-promote `.scrim`/`.spill` (`will-change: opacity`) + audit `.j-rail` SVG triple `filter: drop-shadow`.
+2. **Wave 1 (`T1.1`, `T1.2`) + `T2.1` are DONE and committed cleanly. Full Wave 2 WIP diff from prior job is backed up at `/tmp/prior-wave2-wip.patch` (4,223 lines) for reference when executing `T2.2`–`T2.5`. Next job starts directly on `T2.2`:**
    - **`T2.2` [S — Astra] — Isolate live click-jump placement (`2A-ii`):**
      - `journey/journey.js` (`directJumpTo` `:1018-1478`, `placeAt` `:1882-1897`, `applyFrame` `:1557-1836`, `paintHeroFurniture` `:563-586`) + `journey/transition/controller.js` (`heroGateHold`, `heroField`, `setBlending`).
      - Preserve `cameraStateDisagree` (`publication.js:55-68`, `rail.js:2937-2950`), Final `setBlending` freeze (`final/index.js:1300-1315`), `scroll.js:1304-1333` `bankStall`, `applyHandheld`/`hhLastP`.

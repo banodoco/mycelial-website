@@ -11,9 +11,26 @@ export function createLogoMorph(element) {
   let readingFrom = 0;
   let readingTo = 0;
   let passagePhase = 0;
+  let lastAway = null;
+  let lastReading = null;
+  let lastCompact = null;
   const paint = () => {
-    element?.style.setProperty('--logo-away-u', String(value));
-    element?.style.setProperty('--logo-reading-u', String(reading));
+    if (!element) return;
+    const awayStr = String(value);
+    if (awayStr !== lastAway) {
+      lastAway = awayStr;
+      element.style.setProperty('--logo-away-u', awayStr);
+    }
+    const readingStr = String(reading);
+    if (readingStr !== lastReading) {
+      lastReading = readingStr;
+      element.style.setProperty('--logo-reading-u', readingStr);
+    }
+    const compact = value > 0.5;
+    if (compact !== lastCompact) {
+      lastCompact = compact;
+      element.classList?.toggle('logo-compact', compact);
+    }
   };
   paint();
   return {

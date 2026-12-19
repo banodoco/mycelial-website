@@ -581,6 +581,27 @@ export function createRail({ onNav, ready = true } = {}) {
     purposeVarsWritten.set(name, value);
     root.style.setProperty(name, value);
   };
+  const elVarsWritten = new WeakMap();
+  const memoVar = (el, name, value) => {
+    let vars = elVarsWritten.get(el);
+    if (!vars) elVarsWritten.set(el, vars = new Map());
+    if (vars.get(name) === value) return;
+    vars.set(name, value);
+    el.style.setProperty(name, value);
+  };
+  let ringLastOpacity = null;
+  let wrapClassOn = null;
+  let betweenClassOn = null;
+  let followingClassOn = null;
+  let ownershipActiveOn = null;
+  let manifestoActiveOn = null;
+  let purposeVisibleOn = null;
+  let purposeGatherOn = null;
+  let purposeChildSelOn = null;
+  let purposeTravelOn = null;
+  let purposeArrivingOn = null;
+  let lastLabelStage = null;
+  let branchDotOn = null;
   // Keep the early-painted rail honest: no queued gestures before the scene
   // can navigate. Capture also guards synthetic activation of disabled links.
   for (const type of ['click', 'pointerdown', 'keydown']) {
@@ -864,7 +885,9 @@ export function createRail({ onNav, ready = true } = {}) {
   ];
   // Initialize before this subtree enters the DOM: no legacy opacity:1 frame.
   function ownPhoneNames() {
-    for (const { name, fade } of purposeNames) {
+    for (const entry of purposeNames) {
+      const { name, fade } = entry;
+      entry.lastOp = null;
       fade.reset();
       if (phonePurposeLabels.matches) {
         name.style.setProperty('opacity', '0', 'important');
@@ -1787,7 +1810,7 @@ export function createRail({ onNav, ready = true } = {}) {
        the change cannot pop: it is continuous in the same coordinate
        every other painted quantity here rides. Written for EVERY tier;
        only the hero-copy GATE below stays desktop-only. */
-    root.style.setProperty('--nav-content-u', (1 - u).toFixed(4));
+    purposeVar('--nav-content-u', (1 - u).toFixed(4));
     /* The phone tier keeps its own hero-copy timing (copy-arrival treats
        `null` as "the rail is not gating here") — see DEFECT-01 #2 for why
        stepping this gate on a resize crossing latched the hero copy over
@@ -2205,8 +2228,8 @@ export function createRail({ onNav, ready = true } = {}) {
           : (phase < 0.5 ? first - outside : last + outside);
       }
     }
-    activeRing.style.setProperty('--active-x', `${ringX.toFixed(3)}px`);
-    activeRing.style.setProperty('--ring-d', `${at.d.toFixed(2)}px`);
+    memoVar(activeRing, '--active-x', `${ringX.toFixed(3)}px`);
+    memoVar(activeRing, '--ring-d', `${at.d.toFixed(2)}px`);
     /* The node is CHROME, and chrome arrives with the detachment (owner,
        fifth pass): embedded in the hero the instrument is scenery and
        marks nothing, so the node's presence rides dockingU — the same
@@ -2225,10 +2248,18 @@ export function createRail({ onNav, ready = true } = {}) {
     for (let i = 0; i < ROW_N; i++) {
       underMark = Math.min(underMark, clearOfMark(Math.abs(ringX - L.centres[i]), L.ringDia[i] / 2));
     }
-    activeRing.style.opacity = (ringOpacity * dockingU * underMark).toFixed(6);
-    root.style.setProperty('--nav-position', horizontalPosition.toFixed(4));
-    root.classList.toggle('j-rail-wrap-progress', !!wrap);
-    root.style.setProperty(
+    const ringOp = (ringOpacity * dockingU * underMark).toFixed(6);
+    if (ringOp !== ringLastOpacity) {
+      ringLastOpacity = ringOp;
+      activeRing.style.opacity = ringOp;
+    }
+    purposeVar('--nav-position', horizontalPosition.toFixed(4));
+    const wrapOn = !!wrap;
+    if (wrapOn !== wrapClassOn) {
+      wrapClassOn = wrapOn;
+      root.classList.toggle('j-rail-wrap-progress', wrapOn);
+    }
+    purposeVar(
       '--wrap-core-label-u',
       (wrap ? railWrapCoreLabelPresence(wrap) : 1).toFixed(5),
     );
@@ -2265,12 +2296,12 @@ export function createRail({ onNav, ready = true } = {}) {
       // small enough that the mark reads as a lit node, not a button.
       const scale = 1 + 0.05 * proximity;
       const glow = 0.02 + 0.26 * proximity;
-      s.li.style.setProperty('--glyph-r', rgb[0].toFixed(2));
-      s.li.style.setProperty('--glyph-g', rgb[1].toFixed(2));
-      s.li.style.setProperty('--glyph-b', rgb[2].toFixed(2));
-      s.li.style.setProperty('--glyph-alpha', alpha.toFixed(3));
-      s.li.style.setProperty('--glyph-scale', scale.toFixed(4));
-      s.li.style.setProperty('--glyph-glow', glow.toFixed(3));
+      memoVar(s.li, '--glyph-r', rgb[0].toFixed(2));
+      memoVar(s.li, '--glyph-g', rgb[1].toFixed(2));
+      memoVar(s.li, '--glyph-b', rgb[2].toFixed(2));
+      memoVar(s.li, '--glyph-alpha', alpha.toFixed(3));
+      memoVar(s.li, '--glyph-scale', scale.toFixed(4));
+      memoVar(s.li, '--glyph-glow', glow.toFixed(3));
 
       if (i < ROW_N - 1) {
         // The connector runs between THIS circle's edge and the next one's.
@@ -2281,7 +2312,7 @@ export function createRail({ onNav, ready = true } = {}) {
         const a = L.centres[i] + L.ringDia[i] / 2 + L.connectorAir;
         const b = L.centres[i + 1] - L.ringDia[i + 1] / 2 - L.connectorAir;
         const fill = Math.max(0, Math.min(b - a, ringX - a));
-        s.li.style.setProperty('--connector-fill', `${fill.toFixed(3)}px`);
+        memoVar(s.li, '--connector-fill', `${fill.toFixed(3)}px`);
       }
     });
   }
@@ -2294,7 +2325,7 @@ export function createRail({ onNav, ready = true } = {}) {
     const nearest = ((nearestStep % N) + N) % N;
     curIndex = nearest;
     prevCur = nearest;
-    root.style.setProperty('--cur', pos.toFixed(4));
+    purposeVar('--cur', pos.toFixed(4));
     /* THE MOON'S PER-SLOT FOLLOW WRITES ARE RETIRED (2026-08-26, owner:
        "when I scroll between sections the labels disappear"). This loop
        used to restate every slot's angle, its edge-fade opacity and the
@@ -2308,10 +2339,16 @@ export function createRail({ onNav, ready = true } = {}) {
        update() has already run this frame; nothing per-slot is left for
        the follower to say. */
     for (const slot of slots) {
-      slot.li.classList.remove('j-pill-up', 'j-pill-dn', 'j-rail-recycle');
+      const cl = slot.li.classList;
+      if (cl.contains('j-pill-up') || cl.contains('j-pill-dn') || cl.contains('j-rail-recycle')) {
+        cl.remove('j-pill-up', 'j-pill-dn', 'j-rail-recycle');
+      }
     }
     const between = Math.abs(pos - nearestStep) > 0.002;
-    root.classList.toggle('j-rail-between', between);
+    if (between !== betweenClassOn) {
+      betweenClassOn = between;
+      root.classList.toggle('j-rail-between', between);
+    }
     if (between !== wasBetweenRests) {
       wasBetweenRests = between;
       if (between) clearTimeout(turnTimer);
@@ -2657,16 +2694,20 @@ export function createRail({ onNav, ready = true } = {}) {
       channel + (ownershipTarget.rgb[channelIndex] - channel) * ownershipU);
     const ownershipAlpha = ownershipBase.alpha
       + (ownershipTarget.alpha - ownershipBase.alpha) * ownershipU;
-    ownershipSlot.style.setProperty('--glyph-r', ownershipRgb[0].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-g', ownershipRgb[1].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-b', ownershipRgb[2].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-alpha', ownershipAlpha.toFixed(3));
-    ownershipSlot.style.setProperty('--glyph-scale', (1 + 0.05 * ownershipU).toFixed(4));
-    ownershipSlot.style.setProperty('--glyph-glow', (0.02 + 0.26 * ownershipU).toFixed(3));
-    ownershipSlot.classList.toggle(
-      'active',
-      selectedChapterId === 'owned' && ownershipU >= 0.9999,
-    );
+    memoVar(ownershipSlot, '--glyph-r', ownershipRgb[0].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-g', ownershipRgb[1].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-b', ownershipRgb[2].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-alpha', ownershipAlpha.toFixed(3));
+    memoVar(ownershipSlot, '--glyph-scale', (1 + 0.05 * ownershipU).toFixed(4));
+    memoVar(ownershipSlot, '--glyph-glow', (0.02 + 0.26 * ownershipU).toFixed(3));
+    const ownActive = selectedChapterId === 'owned' && ownershipU >= 0.9999;
+    if (ownActive !== ownershipActiveOn) {
+      ownershipActiveOn = ownActive;
+      ownershipSlot.classList.toggle(
+        'active',
+        selectedChapterId === 'owned' && ownershipU >= 0.9999,
+      );
+    }
     // The Manifesto lights as the dot arrives, not on the opening beat.
     // On the way home it dims as the dot leaves it, on the same clock.
     const manifestoLit = returnDot
@@ -2674,33 +2715,60 @@ export function createRail({ onNav, ready = true } = {}) {
       : manifestoU * manifestoArrive;
     litPainted = manifestoLit;
     const manifestoTo = GLYPH_COLOURS.active;
-    manifestoSlot.style.setProperty('--glyph-r', (manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-g', (manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-b', (manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-alpha', (manifestoBase.alpha + (manifestoTo.alpha - manifestoBase.alpha) * manifestoLit).toFixed(3));
-    manifestoSlot.style.setProperty('--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(4));
-    manifestoSlot.style.setProperty('--glyph-glow', (0.02 + 0.26 * manifestoLit).toFixed(3));
-    manifestoSlot.classList.toggle('active', manifestoLit >= 0.9999);
+    memoVar(manifestoSlot, '--glyph-r', (manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-g', (manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-b', (manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-alpha', (manifestoBase.alpha + (manifestoTo.alpha - manifestoBase.alpha) * manifestoLit).toFixed(3));
+    memoVar(manifestoSlot, '--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(4));
+    memoVar(manifestoSlot, '--glyph-glow', (0.02 + 0.26 * manifestoLit).toFixed(3));
+    const manActive = manifestoLit >= 0.9999;
+    if (manActive !== manifestoActiveOn) {
+      manifestoActiveOn = manActive;
+      manifestoSlot.classList.toggle('active', manActive);
+    }
     const labelStage = railPurposeLabelStage({ tree: treeU, ownership: gatherU });
     const labelFade = labelStage === 'leaving'
       ? Math.max(0, Math.min(1, 1 - treeU / PURPOSE_LABEL_TOP_AT))
       : 1;
 
-    root.classList.toggle('j-rail-purpose-visible', treeU > 0.001);
-    root.classList.toggle('j-rail-purpose-gathering', gatherU > 0.001);
+    const purposeVis = treeU > 0.001;
+    if (purposeVis !== purposeVisibleOn) {
+      purposeVisibleOn = purposeVis;
+      root.classList.toggle('j-rail-purpose-visible', purposeVis);
+    }
+    const purposeGather = gatherU > 0.001;
+    if (purposeGather !== purposeGatherOn) {
+      purposeGatherOn = purposeGather;
+      root.classList.toggle('j-rail-purpose-gathering', gatherU > 0.001);
+    }
     // A child selection owns label silence immediately, even if a quick
     // click interrupts Purpose before its geometric gather stage begins.
-    root.classList.toggle('j-rail-purpose-child-selected', manifestoOpen || selectedChapterId === 'owned');
-    root.classList.toggle('j-rail-purpose-travelling', (!!ticket && cameraPhase < 0.9999) || crossing);
+    const childSel = manifestoOpen || selectedChapterId === 'owned';
+    if (childSel !== purposeChildSelOn) {
+      purposeChildSelOn = childSel;
+      root.classList.toggle('j-rail-purpose-child-selected', childSel);
+    }
+    const purposeTravel = (!!ticket && cameraPhase < 0.9999) || crossing;
+    if (purposeTravel !== purposeTravelOn) {
+      purposeTravelOn = purposeTravel;
+      root.classList.toggle('j-rail-purpose-travelling', purposeTravel);
+    }
     /* A stationary pointer can cross a moving icon during a direct arrival.
        Do not let that incidental :hover expose Purpose's above-seat labels
        before the camera has actually landed. */
-    root.classList.toggle(
-      'j-rail-purpose-arriving',
-      !!ticket && selectedChapterId === 'final',
-    );
-    for (const stage of ['below', 'leaving', 'above', 'gathering']) {
-      root.classList.toggle(`j-rail-purpose-labels-${stage}`, labelStage === stage);
+    const purposeArriving = !!ticket && selectedChapterId === 'final';
+    if (purposeArriving !== purposeArrivingOn) {
+      purposeArrivingOn = purposeArriving;
+      root.classList.toggle(
+        'j-rail-purpose-arriving',
+        !!ticket && selectedChapterId === 'final',
+      );
+    }
+    if (labelStage !== lastLabelStage) {
+      lastLabelStage = labelStage;
+      for (const stage of ['below', 'leaving', 'above', 'gathering']) {
+        root.classList.toggle(`j-rail-purpose-labels-${stage}`, labelStage === stage);
+      }
     }
     purposeVar('--purpose-label-fade', labelFade.toFixed(5));
     // Child labels emerge with the last half of the tree's camera-paced arrival.
@@ -2758,8 +2826,8 @@ export function createRail({ onNav, ready = true } = {}) {
       const k = Math.max(0, Math.min(1, (Math.hypot(c.x, c.y) - ringR * 0.6) / (ringR * 1.4)));
       return (k * k * (3 - 2 * k)).toFixed(5);
     };
-    root.style.setProperty('--purpose-ownership-reveal', childReveal(ownershipAt));
-    root.style.setProperty('--purpose-manifesto-reveal', childReveal(manifestoAt));
+    purposeVar('--purpose-ownership-reveal', childReveal(ownershipAt));
+    purposeVar('--purpose-manifesto-reveal', childReveal(manifestoAt));
     if (phonePurposeLabels.matches) {
       const now = performance.now();
       const travelling = (!!ticket && cameraPhase < .9999) || crossing;
@@ -2774,7 +2842,11 @@ export function createRail({ onNav, ready = true } = {}) {
           show: geometryReady && reveal >= .9999 && (purposeRest || asked),
           concealed: treeU <= .001 || childU <= .001 || reveal <= .001,
         });
-        entry.name.style.setProperty('opacity', opacity.toFixed(5), 'important');
+        const opStr = opacity.toFixed(5);
+        if (entry.lastOp !== opStr) {
+          entry.lastOp = opStr;
+          entry.name.style.setProperty('opacity', opStr, 'important');
+        }
       }
     }
 
@@ -2784,13 +2856,16 @@ export function createRail({ onNav, ready = true } = {}) {
       || ownershipU > 0.001 || branchDot;
     // the row's own node yields to the branch dot (as it does to Ownership's
     // through the handoff classes), so exactly one point is ever travelling
-    root.classList.toggle('j-rail-branch-dot', branchDot);
-    root.style.setProperty(
+    if (branchDot !== branchDotOn) {
+      branchDotOn = branchDot;
+      root.classList.toggle('j-rail-branch-dot', branchDot);
+    }
+    purposeVar(
       '--purpose-indicator-opacity',
       (dedicatedIndicator ? treeU * indicatorVisibility : 0).toFixed(5),
     );
-    root.style.setProperty('--purpose-indicator-x', `${indicatorX.toFixed(3)}px`);
-    root.style.setProperty('--purpose-indicator-y', `${indicatorY.toFixed(3)}px`);
+    purposeVar('--purpose-indicator-x', `${indicatorX.toFixed(3)}px`);
+    purposeVar('--purpose-indicator-y', `${indicatorY.toFixed(3)}px`);
 
     slots.forEach((slot, index) => {
       const gatherX = railGatherX({
@@ -2798,11 +2873,18 @@ export function createRail({ onNav, ready = true } = {}) {
         width: L.width,
         phase: horizontalGatherU,
       });
-      slot.li.style.setProperty('--purpose-gather-x', `${(gatherX + groupShift).toFixed(3)}px`);
+      const gatherXVal = `${(gatherX + groupShift).toFixed(3)}px`;
+      if (slot.lastGatherX !== gatherXVal) {
+        slot.lastGatherX = gatherXVal;
+        slot.li.style.setProperty('--purpose-gather-x', gatherXVal);
+      }
       const gatheredAway = slot.id !== 'final' && gatherU >= 0.9999;
-      slot.li.style.visibility = gatheredAway ? 'hidden' : '';
-      slot.item.inert = gatheredAway;
-      slot.item.setAttribute('aria-hidden', String(gatheredAway));
+      if (slot.lastGatheredAway !== gatheredAway) {
+        slot.lastGatheredAway = gatheredAway;
+        slot.li.style.visibility = gatheredAway ? 'hidden' : '';
+        slot.item.inert = gatheredAway;
+        slot.item.setAttribute('aria-hidden', String(gatheredAway));
+      }
     });
   }
 
@@ -2938,13 +3020,17 @@ export function createRail({ onNav, ready = true } = {}) {
     wasCameraStateDisagree = cameraStateDisagree;
     const following = pinnedRevealed && Date.now() >= followReadyAt
       && (!cameraStateDisagree || (!!railWrap && !isColumn));
-    root.classList.toggle('j-rail-following', following);
+    if (following !== followingClassOn) {
+      followingClassOn = following;
+      root.classList.toggle('j-rail-following', following);
+    }
     let wroteJumpAngles = false;
     if (jumpStarted && !(railWrap && !isColumn)) {
       const target = CHAPTERS.findIndex(c => c.id === chapterAt(railP).id);
       root.classList.remove('j-rail-between');
+      betweenClassOn = false;
       wasBetweenRests = false;
-      root.style.setProperty('--cur', String(target));
+      purposeVar('--cur', String(target));
       writeAngles(target);
       wroteJumpAngles = true;
     }
@@ -3033,7 +3119,7 @@ export function createRail({ onNav, ready = true } = {}) {
       const cur = CHAPTERS.findIndex(c => c.id === nowId);
       // The fan is anchored on the current slot: --cur positions every other
       // slot relative to it, --d is each slot's distance for the stagger.
-      if (!following) root.style.setProperty('--cur', String(cur));
+      if (!following) purposeVar('--cur', String(cur));
       slots.forEach((s, i) => {
         s.li.classList.toggle('now', s.id === nowId);
         s.li.style.setProperty('--d', String(Math.abs(i - cur)));

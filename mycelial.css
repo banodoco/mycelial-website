@@ -84,10 +84,20 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   transition: none;
   --control-d: calc(44 * var(--ui-unit, 1px));
   --brand-width: 15rem;
-  width: calc(var(--control-d) + (var(--brand-width) - var(--control-d)) * (1 - var(--brand-away)));
+  width: var(--control-d);
   min-width: var(--control-d);
   height: var(--control-d);
   gap: 0;
+}
+/* Hit extension over the wordmark scales on the compositor instead of animating
+   the link's layout width every frame during camera flight. */
+.ui .logo::before {
+  left: var(--control-d);
+  top: 50%;
+  width: calc(var(--brand-width) - var(--control-d));
+  height: max(var(--control-d), 44px);
+  transform-origin: left center;
+  transform: translateY(-50%) scaleX(calc(1 - var(--brand-away)));
 }
 .ui .logo .wordmark-window {
   position: absolute;
@@ -131,8 +141,25 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   inset: calc(-7.43 * var(--ui-unit, 1px)) auto auto calc(-8.25 * var(--ui-unit, 1px));
 }
 .ui .logo:hover .wordmark { color: var(--gold-bright); }
-.ui .logo:focus-visible { outline: 1px solid var(--gold-bright); outline-offset: 12px; }
-.ui .logo:focus-visible::after { display: none; }
+.ui .logo:focus-visible { outline: none; }
+.ui .logo:is(.logo, .logo-away):focus-visible::after {
+  display: block;
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--brand-width);
+  height: var(--control-d);
+  transform: none;
+  outline: 1px solid var(--gold-bright);
+  outline-offset: 12px;
+  border-radius: 0;
+  pointer-events: none;
+}
+.ui .logo.logo-compact:focus-visible::after,
+.ui .logo.logo-away:not([style*="--logo-away-u"]):focus-visible::after {
+  width: var(--control-d);
+}
 /* Preserve the original mission wording, with the scale and italic rhythm
    of the supplied identity boards. The 3D organism remains the hero art. */
 .ui .hero {

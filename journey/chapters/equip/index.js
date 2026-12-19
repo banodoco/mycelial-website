@@ -204,23 +204,36 @@ export function createEquip(sceneApi) {
   }
 
   /* The heading's LAID-OUT top (offsets, so the copy's arrival transform
-     never moves the target), re-read when the frame size changes and at most
-     every HEAD_STALE_MS otherwise, so a late font reflow cannot leave a
-     stale seat. NaN when the block is not laid out. */
-  const HEAD_STALE_MS = 250;
-  let headTop = NaN, headKey = '', headAt = -Infinity, headEl = null;
+     never moves the target), cached by viewport size and invalidated by
+     ResizeObserver and document.fonts.ready so steady frames never force
+     layout reads while late font reflows still re-seat cleanly. NaN when
+     the block is not laid out. */
+  let headTop = NaN, headKey = '', headDirty = true, headEl = null;
+  let headObserved = null, headBlockObserved = null;
+  const headObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => { headDirty = true; })
+    : null;
+  globalThis.document?.fonts?.ready?.then(() => { headDirty = true; });
   function headingTop() {
-    const key = `${visibleSize().width}x${visibleSize().height}`;
-    const now = performance.now();
-    if (key === headKey && now - headAt < HEAD_STALE_MS) return headTop;
-    headKey = key; headAt = now;
+    const vp = visibleSize();
+    const key = `${vp.width}x${vp.height}`;
+    if (!headDirty && key === headKey && headEl && headEl.isConnected) return headTop;
+    headKey = key;
     if (!headEl || !headEl.isConnected) {
       headEl = typeof document === 'undefined' ? null
         : document.querySelector('.j-block[data-chapter="equip"] .j-h');
+      if (headObserver && headEl && headEl !== headObserved) {
+        headObserver.disconnect();
+        headObserved = headEl;
+        headObserver.observe(headEl);
+        headBlockObserved = headEl.closest?.('.j-block') || null;
+        if (headBlockObserved) headObserver.observe(headBlockObserved);
+      }
     }
     let y = 0;
     for (let el = headEl; el; el = el.offsetParent) y += el.offsetTop;
     headTop = headEl && headEl.offsetHeight > 0 ? y : NaN;
+    headDirty = Number.isNaN(headTop);
     return headTop;
   }
   const _sa = new THREE.Vector3();
