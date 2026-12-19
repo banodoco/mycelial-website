@@ -151,15 +151,22 @@ try{
     assert.equal(await mobile.evaluate(()=>window.deckNav.to),0);
     assert.equal(await mobile.locator('.vc-flight').count(),0);
     lines.add(await opening.innerText());
-    await mobile.locator('.pin:enabled').first().tap();
-    assert.ok(await mobile.locator('.world-tip').isVisible());
     const globe=await mobile.locator('.world').boundingBox();
     assert.ok(globe.width>mobile.viewportSize().width*.75);
     if(word==='economic')economicGlobe=globe;
     else assert.deepEqual(globe,economicGlobe,'both perspectives keep the same sphere');
-    const tip=await mobile.locator('.world-tip').boundingBox();
-    assert.ok(tip.x>=0 && tip.x+tip.width<=mobile.viewportSize().width);
-    assert.ok(tip.y>=globe.y-40 && tip.y+tip.height<mobile.viewportSize().height-50);
+    await mobile.locator('.pin:enabled').first().tap();
+    if(word==='economic'){
+      assert.ok(await mobile.locator('.world-tip').isVisible());
+      const tip=await mobile.locator('.world-tip').boundingBox();
+      assert.ok(tip.x>=0 && tip.x+tip.width<=mobile.viewportSize().width);
+      assert.ok(tip.y>=globe.y-40 && tip.y+tip.height<mobile.viewportSize().height-50);
+    }else{
+      await mobile.waitForSelector('.vc-box.is-on video');
+      assert.ok(await mobile.locator('.vc-box.is-on').isVisible());
+      await mobile.keyboard.press('Escape');
+      await mobile.waitForFunction(()=>!document.querySelector('.vc-box.is-on'));
+    }
     assert.equal(await mobile.locator('.world-forecast').isVisible(),word==='economic');
     await mobile.screenshot({path:join(output,'mobile-'+word+'.png')});
   }
