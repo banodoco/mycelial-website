@@ -999,7 +999,7 @@ const ctx = {
   rand, randRange, gauss, heat, pushC,
   makePoints, makeLines, makeDenseLines,
   drawU, drawWin,
-  capUnderPt, groundY, breeze,
+  capUnderPt, capUnderY, groundY, breeze,
   // cap form language the spore system's braid modes are authored against:
   // the organism's OWN functions — the journey's anatomy.js mirror exists
   // for chapter geometry, but spore behaviour reads the one truth here.
@@ -1059,15 +1059,17 @@ function capTopPt(u, a) { // u in [0,1] from apex to rim
   const x = Math.cos(a) * r - 0.15 * (1 - uc * uc); // apex nudged off-center
   return new THREE.Vector3(x, y, Math.sin(a) * r);
 }
+function capUnderY(u, a) { // scalar underside height — capUnderPt(...).y with no Vector3
+  const edge = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2);
+  return CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
+       + rimYoff(a) * Math.pow(u, 1.6) + marginDroop(u, a)
+       - 0.11 * edge // the margin has thickness
+       - 0.36 * Math.exp(-Math.pow(u / 0.22, 2)); // rounded throat into the stem
+}
 function capUnderPt(u, a) { // gill skirt underside — shallow, so the cap keeps its flesh
   const r = Math.max(u * rimRad(a), 0.2);
-  const edge = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2);
-  const y = CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
-          + rimYoff(a) * Math.pow(u, 1.6) + marginDroop(u, a)
-          - 0.11 * edge // the margin has thickness
-          - 0.36 * Math.exp(-Math.pow(u / 0.22, 2)); // rounded throat into the stem
   const x = Math.cos(a) * r - 0.075 * (1 - u * u);
-  return new THREE.Vector3(x, y, Math.sin(a) * r);
+  return new THREE.Vector3(x, capUnderY(u, a), Math.sin(a) * r);
 }
 
 // form-language consts for the extracted spore system (see the ctx note)

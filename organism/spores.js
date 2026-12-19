@@ -18,11 +18,11 @@ import { EXITS as INSPIRE_EXITS, EXIT_SLOT } from '../inspire-exits.js';
 // the back-side gills, and BREEZE_DIR carries it out from there — the plume is
 // a consequence of the wind, not a shape we drew.
 export function createSpores(ctx) {
-  const { rand, gauss, pushC, makePoints, capUnderPt, tiltX, leanZ, scene } = ctx;
+  const { rand, gauss, pushC, makePoints, capUnderPt, capUnderY, tiltX, leanZ, scene } = ctx;
   // cap form language for the driven modes (the lit routes are authored
   // against the organism's own rim, not a mirror)
   const { rimRad, rimYoff } = ctx;
-  const capFlow = createCapFlow(capUnderPt, rimRad);
+  const capFlow = createCapFlow(capUnderPt, rimRad, capUnderY);
   const capInverse = new THREE.Matrix4(), capFrom = new THREE.Vector3(), capTo = new THREE.Vector3();
   const emitter = new THREE.Vector3(), previousCapInverse = new THREE.Matrix4();
   ctx.mushroom.updateWorldMatrix(true, false);
@@ -611,11 +611,19 @@ export function createSpores(ctx) {
         if (dts > 0) {
           // Include the moving shell's own velocity: the old position is
           // measured in the previous cap frame, the proposal in this one.
+          // Reject on the PREVIOUS-local point first: the shell only steers
+          // shed inside its own footprint, so a dot already outside the local
+          // bounds (the bulk of the plume, high above the cap) can never be
+          // touched — and never pays for the candidate transform or the
+          // (deferred) candidate surface/top solves inside capFlow.advance.
           capFrom.set(arr[i3], arr[i3 + 1], arr[i3 + 2]).applyMatrix4(previousCapInverse);
-          capTo.set(x, y, z).applyMatrix4(capInverse);
-          if (capFlow.advance(capFrom, capTo, dts)) {
-            capTo.applyMatrix4(ctx.mushroom.matrixWorld);
-            x = capTo.x; y = capTo.y; z = capTo.z;
+          if (capFrom.y >= 2.2 && capFrom.y <= 4.5
+            && capFrom.x * capFrom.x + capFrom.z * capFrom.z <= 8.5) {
+            capTo.set(x, y, z).applyMatrix4(capInverse);
+            if (capFlow.advance(capFrom, capTo, dts)) {
+              capTo.applyMatrix4(ctx.mushroom.matrixWorld);
+              x = capTo.x; y = capTo.y; z = capTo.z;
+            }
           }
         }
         // spent — release again from its own gill spot. The bounds are closed on
@@ -822,7 +830,7 @@ export function createSpores(ctx) {
   // scratch: per-region scalars, rebuilt each drive (regions.length ~9; flat
   // parallel arrays so the 4,200-dot loop touches no objects)
   const ax = [], ay = [], az = [], bx = [], by = [], bz = [], ab2 = [],
-        r0 = [], r1 = [], kk = [];
+        r0 = [], r1 = [], r1sq = [], kk = [];
 
   // ?tkdbg=1 — perf + animator-order probe hooks (QA)
   // (parsed once, in ../flags.js — THE flag registry)
@@ -888,6 +896,11 @@ export function createSpores(ctx) {
     bBx: new Float32Array(6), bBy: new Float32Array(6), bBz: new Float32Array(6),
     bDx: new Float32Array(6), bDy: new Float32Array(6), bDz: new Float32Array(6),
     bIl2: new Float32Array(6),
+    // per-exit world AABB of the two bounding capsules, inflated by R_BOUND —
+    // the cheapest conservative reject, run before the capsule math
+    bMinX: new Float32Array(3), bMaxX: new Float32Array(3),
+    bMinY: new Float32Array(3), bMaxY: new Float32Array(3),
+    bMinZ: new Float32Array(3), bMaxZ: new Float32Array(3),
   };
   // D27: 1.45 covers the tightened tubes (strand spread ±0.36 + wobble
   // ~0.25 + widest R1 0.55) with margin; 2.1 was sized for the old 1.10
@@ -900,15 +913,22 @@ export function createSpores(ctx) {
     out[2][o] = mEl[2] * lx + mEl[6] * ly + mEl[10] * lz + mEl[14];
   }
 
-  function buildRoutes(tNow, leanScale, mEl) {
+  // ---- static route geometry (per exit) -------------------------------
+  // The inner/lip/rim scalars are pure functions of the exits' fixed
+  // azimuths (capUnderY/rimRad/rimYof take no time); only the world
+  // transform (the moving shell) and the braid's own tNow wobble change per
+  // frame. Cache the static half once per driver claim so the per-frame
+  // rebuild pays only for the transform and the time-varying braid.
+  let rtExits = null, rt = null;
+  function buildRouteStatics() {
     const srcAz = exits[EXIT_SLOT.CENTER].az;
-    const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
-    const BA = [seg.bAx, seg.bAy, seg.bAz], BB = [seg.bBx, seg.bBy, seg.bBz];
-    // shared source geometry (all three chains are born in the source wedge —
-    // the delta rule)
-    const inner = capUnderPt(0.55, srcAz); inner.y -= 0.10;
+    const innerR = Math.max(0.55 * rimRad(srcAz), 0.2);
+    const innerX = Math.cos(srcAz) * innerR - 0.075 * (1 - 0.55 * 0.55);
+    const innerY = capUnderY(0.55, srcAz) - 0.10;
+    const innerZ = Math.sin(srcAz) * innerR;
     const srcR = rimRad(srcAz) + 0.08, srcY = rimYof(srcAz);
     const srcLipX = Math.cos(srcAz) * srcR, srcLipZ = Math.sin(srcAz) * srcR;
+    const ex = [];
     for (let e = 0; e < 3; e++) {
       const spec = exits[e];
       const a = spec.az, migF = e !== EXIT_SLOT.CENTER;
@@ -916,14 +936,43 @@ export function createSpores(ctx) {
       const lipX = Math.cos(a) * rimR, lipY = rimY + 0.10, lipZ = Math.sin(a) * rimR;
       const sSrc1 = migF ? 0.15 : 0.22;   // arc where the source stage ends
       const sRise0 = migF ? 0.42 : sSrc1; // arc where the rise begins
+      const riseTop = spec.riseMax;
+      const strands = [];
+      for (let s = 0; s < 3; s++) {
+        strands.push({
+          rise: spec.riseMin + ((s + 0.5) / 3) * (spec.riseMax - spec.riseMin),
+          azS: a + (s - 1) * 0.15,
+          sp: s * 2.094 + e * 1.3,   // strand winding phase
+        });
+      }
+      ex.push({
+        migF, rimR, rimY, lipX, lipY, lipZ, sSrc1, sRise0,
+        topRimX: Math.cos(a) * (rimR + 0.19), topRiseX: riseTop * DRIFT_RX,
+        topYbase: rimY + 0.10, topRiseY: riseTop,
+        topRimZ: Math.sin(a) * (rimR + 0.19), topRiseZ: riseTop * DRIFT_RZ,
+        strands,
+      });
+    }
+    rt = { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ, ex };
+    rtExits = exits;
+  }
+
+  function buildRoutes(tNow, leanScale, mEl) {
+    if (rtExits !== exits) buildRouteStatics();
+    const { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ } = rt;
+    const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
+    const BA = [seg.bAx, seg.bAy, seg.bAz], BB = [seg.bBx, seg.bBy, seg.bBz];
+    for (let e = 0; e < 3; e++) {
+      const st = rt.ex[e];
+      const { migF, sSrc1, sRise0, rimR, rimY, lipX, lipY, lipZ } = st;
       let n = 0;
       const base = e * MAXSEG;
-      const put = (lx1, ly1, lz1, lx2, ly2, lz2, s0, s1, rr0, rr1, st) => {
+      const put = (lx1, ly1, lz1, lx2, ly2, lz2, s0, s1, rr0, rr1, stg) => {
         const o = base + n;
         xfPush(mEl, lx1, ly1, lz1, A, o);
         xfPush(mEl, lx2, ly2, lz2, B, o);
         seg.s0A[o] = s0; seg.s1A[o] = s1;
-        seg.r0A[o] = rr0; seg.r1A[o] = rr1; seg.stA[o] = st;
+        seg.r0A[o] = rr0; seg.r1A[o] = rr1; seg.stA[o] = stg;
         const dx = seg.bxA[o] - seg.axA[o], dy = seg.byA[o] - seg.ayA[o],
               dz = seg.bzA[o] - seg.azA[o];
         const l2 = dx * dx + dy * dy + dz * dz;
@@ -934,7 +983,7 @@ export function createSpores(ctx) {
         n++;
       };
       // source wedge: inner gills -> source lip
-      put(inner.x, inner.y, inner.z, srcLipX, srcY, srcLipZ,
+      put(innerX, innerY, innerZ, srcLipX, srcY, srcLipZ,
           0, sSrc1, R0_SRC, R1_SRC, 0);
       // migrant walk: source lip -> release lip (rim chord; sagitta < R1)
       if (migF) {
@@ -943,14 +992,11 @@ export function createSpores(ctx) {
       }
       // braided rise: 3 winding strands, sampled SEG segments each. Strand
       // heights split the exit's [riseMin, riseMax] band so the tips vary.
+      // Only these terms carry tNow (the lane spread is HALF the old braid's
+      // curl); the lip/rim scalars above are reused, not re-derived.
       for (let s = 0; s < 3; s++) {
-        const rise = spec.riseMin + ((s + 0.5) / 3) * (spec.riseMax - spec.riseMin);
-        // Lane spread: HALF the old braid's strand curl (0.30) — a lit lane
-        // has the tube's own width on top of the spine spread, so the spine
-        // trio must sit tighter than the positional braid did or the three
-        // strands read as one wide wash.
-        const azS = a + (s - 1) * 0.15;
-        const sp = s * 2.094 + e * 1.3;   // strand winding phase
+        const sd = st.strands[s];
+        const rise = sd.rise, azS = sd.azS, sp = sd.sp;
         let px = 0, py = 0, pz = 0;
         for (let q = 0; q <= SEG; q++) {
           const hh = q / SEG;
@@ -979,21 +1025,33 @@ export function createSpores(ctx) {
       }
       seg.n[e] = n;
       // bounding capsules: src inner -> release lip, release lip -> top
-      const riseTop = spec.riseMax;
-      const topX = Math.cos(a) * (rimR + 0.19) + leanScale * riseTop * DRIFT_RX;
-      const topY = rimY + 0.10 + riseTop;
-      const topZ = Math.sin(a) * (rimR + 0.19) + leanScale * riseTop * DRIFT_RZ;
-      xfPush(mEl, inner.x, inner.y, inner.z, BA, e * 2);
+      const topX = st.topRimX + leanScale * st.topRiseX;
+      const topY = st.topYbase + st.topRiseY;
+      const topZ = st.topRimZ + leanScale * st.topRiseZ;
+      xfPush(mEl, innerX, innerY, innerZ, BA, e * 2);
       xfPush(mEl, lipX, lipY, lipZ, BB, e * 2);
       xfPush(mEl, lipX, lipY, lipZ, BA, e * 2 + 1);
       xfPush(mEl, topX, topY, topZ, BB, e * 2 + 1);
+      let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity,
+          mnZ = Infinity, mxZ = -Infinity;
       for (let b = e * 2; b <= e * 2 + 1; b++) {
         const dx = seg.bBx[b] - seg.bAx[b], dy = seg.bBy[b] - seg.bAy[b],
               dz = seg.bBz[b] - seg.bAz[b];
         const l2 = dx * dx + dy * dy + dz * dz;
         seg.bDx[b] = dx; seg.bDy[b] = dy; seg.bDz[b] = dz;
         seg.bIl2[b] = l2 > 1e-9 ? 1 / l2 : 0;
+        const x0 = seg.bAx[b], y0 = seg.bAy[b], z0 = seg.bAz[b];
+        const x1 = seg.bBx[b], y1 = seg.bBy[b], z1 = seg.bBz[b];
+        if (x0 < mnX) mnX = x0; if (x1 < mnX) mnX = x1;
+        if (x0 > mxX) mxX = x0; if (x1 > mxX) mxX = x1;
+        if (y0 < mnY) mnY = y0; if (y1 < mnY) mnY = y1;
+        if (y0 > mxY) mxY = y0; if (y1 > mxY) mxY = y1;
+        if (z0 < mnZ) mnZ = z0; if (z1 < mnZ) mnZ = z1;
+        if (z0 > mxZ) mxZ = z0; if (z1 > mxZ) mxZ = z1;
       }
+      seg.bMinX[e] = mnX - R_BOUND; seg.bMaxX[e] = mxX + R_BOUND;
+      seg.bMinY[e] = mnY - R_BOUND; seg.bMaxY[e] = mxY + R_BOUND;
+      seg.bMinZ[e] = mnZ - R_BOUND; seg.bMaxZ[e] = mxZ + R_BOUND;
     }
   }
 
@@ -1069,8 +1127,13 @@ export function createSpores(ctx) {
         // per-dot arrival gate (pure in (eff, hash) — the schedule share)
         const gate = ss(0, CONV_RAMP, rev - sw * CONV_STAG);
         if (gate <= 0) continue;
-        // cheap reject: the exit's two bounding capsules (inlined — this is
-        // the hottest arithmetic on the page; no function calls in here)
+        // cheapest reject first: the exit's capsule AABB, inflated by R_BOUND
+        // (a superset of the capsule test, so no dot that could bind is lost)
+        if (px < seg.bMinX[e] || px > seg.bMaxX[e]
+          || py < seg.bMinY[e] || py > seg.bMaxY[e]
+          || pz < seg.bMinZ[e] || pz > seg.bMaxZ[e]) continue;
+        // the exit's two bounding capsules (inlined — this is the hottest
+        // arithmetic on the page; no function calls in here)
         let inBound = false;
         for (let b = e * 2; b <= e * 2 + 1; b++) {
           const ox = px - seg.bAx[b], oy = py - seg.bAy[b], oz = pz - seg.bAz[b];
@@ -1213,7 +1276,7 @@ export function createSpores(ctx) {
       const dx = rg.b.x - rg.a.x, dy = rg.b.y - rg.a.y, dz = rg.b.z - rg.a.z;
       bx[n] = dx; by[n] = dy; bz[n] = dz;
       ab2[n] = Math.max(dx * dx + dy * dy + dz * dz, 1e-6);
-      r0[n] = rg.r0; r1[n] = rg.r1; kk[n] = rg.k;
+      r0[n] = rg.r0; r1[n] = rg.r1; r1sq[n] = rg.r1 * rg.r1; kk[n] = rg.k;
       n++;
     }
     const gradOn = grad && grad.k > 0.004;
@@ -1237,8 +1300,9 @@ export function createSpores(ctx) {
         let t = (px * bx[j] + py * by[j] + pz * bz[j]) / ab2[j];
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const dx = px - bx[j] * t, dy = py - by[j] * t, dz = pz - bz[j] * t;
-        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < r1[j]) {
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < r1sq[j]) {   // squared outer radius: no sqrt for the reject
+          const d = Math.sqrt(d2);
           let s = d <= r0[j] ? 1 : 1 - (d - r0[j]) / (r1[j] - r0[j]);
           s = s * s * (3 - 2 * s);
           const v = kk[j] * s;
