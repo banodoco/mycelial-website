@@ -2345,7 +2345,7 @@ export function boot(opts = {}) {
     }
     const textureBytes = (t) => ((t.image && t.image.width * t.image.height) || 0) * 4;
 
-    /** One draw of `batch` into a 1x1 target of the composer's own format
+    /** One draw of `batch` into a 1x1 target of the scene target's format
      *  and sample count — the hero-gpu.js precedent, minus its full-size
      *  target: no pixel, viewport, scissor or TAA history a frame reads is
      *  touched. The real Scene is rendered, so fog and the program variants
@@ -2357,7 +2357,7 @@ export function boot(opts = {}) {
     function warmDraw(batch) {
       const scene = sceneApi.scene;
       const camera = sceneApi.camera;
-      const source = sceneApi.composer && sceneApi.composer.readBuffer;
+      const source = sceneApi.sceneTarget;
       if (!scene || !camera || !source || typeof r.render !== 'function' || typeof r.setRenderTarget !== 'function') return;
       if (!warmTarget) { warmTarget = source.clone(); warmTarget.setSize(1, 1); }
       if (!warmCamera) warmCamera = camera.clone(false);

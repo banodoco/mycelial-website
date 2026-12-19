@@ -7,10 +7,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const organismSource = await readFile(join(root, 'organism/organism.js'), 'utf8');
 const rendererSource = await readFile(join(root, 'organism/renderer.js'), 'utf8');
 
-// Initial construction has two size spaces. The supplied composer target and
-// TAA history are physical drawing-buffer pixels; composer bookkeeping and
+// Initial construction has two size spaces. Scene, post and TAA targets
+// are physical drawing-buffer pixels; composer bookkeeping and
 // bloom remain CSS pixels.
-const composerConstruction = organismSource.indexOf('const composer = new EffectComposer');
+const composerConstruction = organismSource.indexOf('const composer = new SceneComposer');
 const logicalSizeNormalization = organismSource.indexOf(
   'composer.setSize(_cssSize.width, _cssSize.height)');
 const taaRegistration = organismSource.indexOf('composer.addPass(taaPass)');
@@ -18,6 +18,10 @@ assert.ok(composerConstruction >= 0
   && logicalSizeNormalization > composerConstruction
   && logicalSizeNormalization < taaRegistration,
 'the composer logical CSS size must be normalized before TAA is registered');
+for (const target of ['sceneTarget', 'composer.renderTarget1', 'composer.renderTarget2', 'taaPass']) {
+  assert.ok(organismSource.indexOf(`${target}.setSize(_dbSize.width, _dbSize.height);`) > taaRegistration,
+    `${target} must use integer drawing-buffer dimensions after pass registration`);
+}
 assert.match(organismSource,
   /const _cssSize = renderer\.getSize\(new THREE\.Vector2\(\)\);/,
   'initial logical sizing must come from the renderer');
@@ -42,6 +46,8 @@ assert.ok(viewportStart >= 0 && viewportEnd > viewportStart,
   'organism must construct the shared viewport synchronizer');
 const viewportBlock = organismSource.slice(viewportStart, viewportEnd + 4);
 for (const [pattern, message] of [
+  [/sceneTarget\.setSize\(db\.width, db\.height\);/,
+    'sceneTarget must take drawing-buffer dimensions'],
   [/composer\.renderTarget1\.setSize\(db\.width, db\.height\);/,
     'renderTarget1 must take drawing-buffer dimensions'],
   [/composer\.renderTarget2\.setSize\(db\.width, db\.height\);/,
@@ -135,6 +141,7 @@ try {
       projectionUpdates: 0,
       updateProjectionMatrix() { this.projectionUpdates += 1; },
     };
+    const sceneTarget = sizeTarget();
     const composer = {
       renderTarget1: sizeTarget(),
       renderTarget2: sizeTarget(),
@@ -151,6 +158,7 @@ try {
           db: { width: db.x, height: db.y },
           css: { width: cssWidth, height: cssHeight },
         });
+        sceneTarget.setSize(db.x, db.y);
         composer.renderTarget1.setSize(db.x, db.y);
         composer.renderTarget2.setSize(db.x, db.y);
         taa.setSize(db.x, db.y);
@@ -168,6 +176,8 @@ try {
       db: initialBuffer,
       css: { width: 1440, height: 900 },
     }, `DPR${initialDpr} initial sync must separate drawing-buffer and CSS sizes`);
+    assert.deepEqual([sceneTarget.width, sceneTarget.height], [initialBuffer.width, initialBuffer.height],
+      `DPR${initialDpr} scene target must equal the renderer drawing buffer`);
     assert.deepEqual(
       [composer.renderTarget1.width, composer.renderTarget1.height],
       [initialBuffer.width, initialBuffer.height],
@@ -186,6 +196,8 @@ try {
     // Adaptive DPR changes call viewport.sync without changing camera aspect.
     renderer.dpr = initialDpr === 1 ? 2 : 1.5;
     viewport.sync();
+    assert.deepEqual([sceneTarget.width, sceneTarget.height], [1440 * renderer.dpr, 900 * renderer.dpr],
+      'adaptive sync must resize the scene target');
     assert.deepEqual([taa.width, taa.height],
       [1440 * renderer.dpr, 900 * renderer.dpr],
       'adaptive sync must re-read the new renderer drawing buffer');
@@ -200,9 +212,10 @@ try {
     viewport.resize();
     assert.equal(camera.aspect, 1.5);
     assert.equal(camera.projectionUpdates, 1);
-    assert.deepEqual([composer.renderTarget1.width, composer.renderTarget1.height],
-      [1200 * renderer.dpr, 800 * renderer.dpr],
-      'resize must route drawing-buffer dimensions to composer targets');
+    for (const target of [sceneTarget, composer.renderTarget1, composer.renderTarget2]) {
+      assert.deepEqual([target.width, target.height], [1200 * renderer.dpr, 800 * renderer.dpr],
+        'resize must route drawing-buffer dimensions to scene and post targets');
+    }
     assert.deepEqual([taa.width, taa.height],
       [1200 * renderer.dpr, 800 * renderer.dpr],
       'resize must route drawing-buffer dimensions to TAA');

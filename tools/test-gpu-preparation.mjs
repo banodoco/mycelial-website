@@ -82,29 +82,30 @@ const savedWarn = console.warn;
 console.warn = (...args) => warnings.push(args);
 try {
   let target = { canvas: true };
-  const renderTarget = { frame: true };
+  const sceneTarget = new WebGLRenderTarget(413, 781, { samples: 4 });
+  const composer = { readBuffer: new WebGLRenderTarget(413, 781, { depthBuffer: false }) };
   const observations = [];
   const r = {
     getContext: () => ({ isContextLost: () => false }),
     getRenderTarget: () => target,
     setRenderTarget(value) { target = value; },
-    render() {},
+    render() { assert.equal(target, sceneTarget, 'verification draws into the scene target'); },
     compileAsync(_object, _camera, _scene, options) {
       observations.push({ target, signal: options.signal });
       return Promise.resolve();
     },
   };
-  const api = { renderer: r, scene, camera, composer: { readBuffer: renderTarget } };
+  const api = { renderer: r, scene, camera, sceneTarget, composer };
   assert.equal(await prepareHeroGpu(api), true);
   assert.equal(await prepareGpuWarmup(api), true);
   assert.equal(observations.length, 2);
-  assert(observations.every(value => value.target === renderTarget && value.signal instanceof AbortSignal));
+  assert(observations.every(value => value.target === sceneTarget && value.signal instanceof AbortSignal));
   assert.deepEqual(target, { canvas: true }, 'preparation restores the frame target');
 
   // The actual target is bound for every variant. Only the fragments and
   // clears are limited, and a throw cannot crop subsequent visible frames.
   for (const failDraw of [false, true]) {
-    const buffer = new WebGLRenderTarget(413, 781);
+    const buffer = sceneTarget;
     buffer.scissor.set(4, 5, 400, 770);
     buffer.scissorTest = failDraw;
     const previous = failDraw ? buffer : null;
@@ -123,7 +124,7 @@ try {
       },
     };
     const intro = { eachShellVariant(draw) { draw(); draw(); draw(); } };
-    const result = prepareHeroGpu({ scene, camera, renderer, intro, composer: { readBuffer: buffer } });
+    const result = prepareHeroGpu({ scene, camera, renderer, intro, sceneTarget, composer });
     if (failDraw) await assert.rejects(result, /test shell draw failed/);
     else assert.equal(await result, true);
     assert.equal(draws, failDraw ? 1 : 3);
@@ -160,7 +161,7 @@ try {
   // It must rewarm the fresh generation and prove a frame rather than fail.
   let lostNow = false, compileCalls = 0, draws = 0;
   r.getContext = () => ({ isContextLost: () => lostNow });
-  r.render = () => { draws++; };
+  r.render = () => { assert.equal(target, sceneTarget); draws++; };
   r.compileAsync = () => ++compileCalls === 1 ? Promise.reject(contextError) : Promise.resolve();
   assert.equal(await prepareGpuWarmup(api, { timeoutMs: 80, recoveryTimeoutMs: 30 }), true);
   assert.equal(compileCalls, 2);

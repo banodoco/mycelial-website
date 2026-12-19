@@ -9,10 +9,8 @@
  *   M2  the frame loop's fourth gate (organism/animation.js), EXECUTED with a
  *       fake rAF: cadence 2 draws every other frame, 0 draws nothing, 1 draws
  *       every frame, a window resize always draws, animators run every frame.
- *   M3  one multisampled composer target: renderTarget2 is single-sampled
- *       with no depth, the scene target is pinned back to rt1 after every
- *       composed frame, and (simulated with the vendored composer's own swap
- *       rule) the scene never draws into rt2 whatever the swap parity.
+ *   M3  one dedicated 4x scene target, two depthless post buffers. Run the
+ *       actual composer against a recording renderer at both swap parities.
  *   M4  the canvas is not multisampled (only full-screen passes reach it).
  *   M5  a retired portrait atlas releases its canvas backing store at once.
  */
@@ -21,6 +19,7 @@ import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { installVendorResolver } from './render-report-lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let failed = 0;
@@ -113,33 +112,66 @@ row('M2c', 'cadence 0 holds (no draws); 1 draws every frame; a resize always dra
 
 /* ---- M3 ---- */
 const org = await readFile(join(root, 'organism/organism.js'), 'utf8');
-const composerSrc = await readFile(join(root, 'vendor/three/addons/postprocessing/EffectComposer.js'), 'utf8');
-row('M3a', 'renderTarget2 is replaced by a single-sampled, depthless target and the old one disposed', () => {
-  const at = org.indexOf('const composer = new EffectComposer');
-  const blk = org.slice(at, org.indexOf('composer.addPass(new RenderPass', at));
-  assert.match(blk, /new THREE\.WebGLRenderTarget\(_dbSize\.width, _dbSize\.height,\s*\{ type: THREE\.HalfFloatType, depthBuffer: false \}\)/);
-  assert.doesNotMatch(blk.slice(blk.indexOf('const single')), /samples/);
-  assert.match(blk, /composer\.renderTarget2\.dispose\(\);\s*composer\.renderTarget2 = single;/);
-  assert.match(blk, /composer\.readBuffer = composer\.renderTarget1;\s*composer\.writeBuffer = single;/);
-});
-row('M3b', 'every composed frame is followed by the pin back to rt1', () => {
-  assert.match(org, /render: \(\) => \{ composer\.render\(\); pinSceneTarget\(\); \}/);
-  assert.match(org, /const pinSceneTarget = \(\) => \{\s*if \(composer\.readBuffer !== composer\.renderTarget1\) composer\.swapBuffers\(\);/);
-});
-row('M3c', 'simulated with the vendored swap rule, the scene never draws into rt2 at any parity', () => {
-  // the vendored composer swaps after each enabled pass with needsSwap
-  assert.match(composerSrc, /if \( pass\.needsSwap \) \{/);
-  assert.match(composerSrc, /this\.writeBuffer = this\.renderTarget1;\s*this\.readBuffer = this\.renderTarget2;/);
-  for (const swaps of [[false, false, true, true, true], [false, false, true, true], [false, false, false, true, true, true]]) {
-    const c = { renderTarget1: 'rt1', renderTarget2: 'rt2', readBuffer: 'rt1', writeBuffer: 'rt2',
-      swapBuffers() { [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer]; } };
-    for (let f = 0; f < 7; f++) {
-      assert.equal(c.readBuffer, 'rt1', `frame ${f}, ${swaps.filter(Boolean).length} swaps: scene target`);
-      for (const s of swaps) if (s) c.swapBuffers();
-      if (c.readBuffer !== c.renderTarget1) c.swapBuffers(); // pinSceneTarget
-    }
+installVendorResolver();
+// Exercise production construction and the vendored passes without a GL context.
+const setup = org.slice(org.indexOf('const _cssSize ='), org.indexOf('// Halton(2,3)'));
+const moduleSource = `
+  ${org.match(/^import .* from 'three(?:\/addons\/postprocessing\/.*)?';$/gm).join('\n')}
+  export { THREE };
+  export function build(renderer, scene, camera, TAA_CLASSIC, NOTAA) {
+    ${setup}
+    return { composer, sceneTarget, taaPass, bloom };
+  }`;
+const { THREE, build } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+const scene = new THREE.Scene();
+const draws = [];
+let active = null;
+const renderer = {
+  outputColorSpace: THREE.SRGBColorSpace, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95,
+  getSize: v => v.set(391, 727), getPixelRatio: () => 1.5,
+  getDrawingBufferSize: v => v.set(586, 1090),
+  getRenderTarget: () => active, setRenderTarget(t) { active = t; },
+  getClearColor() {}, setClearColor() {}, getClearAlpha: () => 1, clear() {},
+  render(object) { draws.push({ object, target: active, material: object.material }); },
+};
+const { composer, sceneTarget, taaPass, bloom } = build(renderer, scene, new THREE.Camera(), false, false);
+row('M3a', 'only the dedicated scene target has MSAA and depth; post targets match the integer buffer', () => {
+  for (const target of [sceneTarget, composer.renderTarget1, composer.renderTarget2, taaPass.history]) {
+    assert.equal(target.texture.type, THREE.HalfFloatType);
+    assert.equal(target.samples, target === sceneTarget ? 4 : 0);
+    assert.equal(target.depthBuffer, target === sceneTarget);
+    assert.deepEqual([target.width, target.height], [586, 1090]);
   }
+  assert.deepEqual([bloom.renderTargetBright.width, bloom.renderTargetBright.height], [196, 364]);
 });
+row('M3b', 'scene rendering needs no buffer pin or manual swap', () => {
+  assert.doesNotMatch(org, /pinSceneTarget|composer\.swapBuffers/);
+  assert.match(org, /render: \(\) => composer\.render\(\)/);
+  assert.equal(taaPass.blendMat.uniforms.uGuard.value, 1);
+  const classic = build(renderer, scene, new THREE.Camera(), true, true);
+  assert.equal(classic.taaPass.blendMat.uniforms.uGuard.value, 0);
+  assert.equal(classic.taaPass.enabled, false);
+  classic.composer.dispose();
+});
+row('M3c', 'at either parity the scene resolves into the current read buffer before additive bloom', () => {
+  const buffers = new Set();
+  for (const enabled of [true, false, true, false]) {
+    taaPass.enabled = enabled;
+    const post = composer.readBuffer;
+    buffers.add(post);
+    draws.length = 0;
+    composer.render();
+    assert.equal(draws[0].object, scene);
+    assert.equal(draws[0].target, sceneTarget);
+    assert.equal(draws[1].material, composer.copyPass.material);
+    assert.equal(composer.copyPass.uniforms.tDiffuse.value, sceneTarget.texture);
+    assert.equal(draws[1].target, post);
+    assert.equal(draws.find(d => d.material === bloom.blendMaterial).target, post);
+    assert.ok(draws.slice(1).every(d => d.target !== sceneTarget));
+  }
+  assert.equal(buffers.size, 2);
+});
+composer.dispose();
 /* ---- M4 ---- */
 const rend = await readFile(join(root, 'organism/renderer.js'), 'utf8');
 row('M4', 'the canvas is not multisampled: WebGLRenderer({ antialias: false, ... })', () => {

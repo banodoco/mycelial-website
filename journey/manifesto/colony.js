@@ -796,7 +796,7 @@ ${seatRetirementGLSL}
   /** The colony's buffers, first-sight uploads included, sent to the GPU
    *  ahead of the flight: one draw of the real scene (so every program
    *  variant matches the frame's) through a camera that sees only the
-   *  colony's layer, into the composer's own buffer (overwritten by the
+   *  colony's layer, into the scene's own buffer (overwritten by the
    *  next frame), scissored to one pixel, with every instance count and
    *  draw range at zero — the bindings upload, nothing is drawn. */
   const WARM_LAYER = 31;
@@ -826,7 +826,7 @@ ${seatRetirementGLSL}
         if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = 0;
         else o.geometry.setDrawRange(0, 0);
       }
-      r.setRenderTarget(sceneApi.composer?.readBuffer || null);
+      r.setRenderTarget(sceneApi.sceneTarget);
       r.autoClear = false;
       r.setScissorTest(true);
       r.setScissor(0, 0, 1, 1);

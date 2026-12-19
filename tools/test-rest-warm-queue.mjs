@@ -173,7 +173,8 @@ const renderer = {
   // three's projectObject: invisible subtrees skipped, layers tested per object
   render: (s, cam) => {
     assert(!probing, 'W12 the report draws nothing');
-    assert.equal(target && target.w, 1, 'W2 warm draws go to the 1x1 target only');
+    assert.deepEqual([target.w, target.h, target.samples], [1, 1, 4],
+      'W2 warm draws use a 1x1 clone of the MSAA scene target, not the post buffer');
     assert.equal(cam.layers.mask, (1 << 30) >>> 0, 'W2 through the warm layer only');
     const drawn = [];
     const walk = (o) => {
@@ -195,10 +196,15 @@ const camera = {
   clone(recursive) { assert.equal(recursive, false, 'camera cloned without children'); const c = { ...camera, layers: new Layers() }; return c; },
   copy(from, recursive) { assert.equal(recursive, false, 'camera copied without children'); return this; },
 };
+const sceneTarget = {
+  samples: 4,
+  clone() { return { samples: this.samples, setSize(w, h) { this.w = w; this.h = h; } }; },
+};
+const composer = { readBuffer: { samples: 0, clone: sceneTarget.clone } };
 const sceneApi = {
   renderer, scene, camera, rendererName: 'Fake GPU',
   intro: { complete: true },
-  composer: { readBuffer: { clone: () => ({ w: 0, setSize(w) { this.w = w; } }) } },
+  sceneTarget, composer,
 };
 const chapters = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, { group }]));
 const transition = { blend: null, cameraStateDisagree: false };
@@ -403,7 +409,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
     },
   };
   const api = { renderer: r2, scene: world, camera, rendererName: 'Fake GPU', intro: { complete: true },
-    composer: { readBuffer: { clone: () => ({ w: 0, setSize(w) { this.w = w; } }) } } };
+    sceneTarget, composer };
   const tr = { blend: null, cameraStateDisagree: false };
   const qq = factory(api, Object.fromEntries(Object.entries(gs).map(([id, group]) => [id, { group }])), tr,
     { active: false, returning: false, progress: 0, prewarm: () => true }, { progress: 0 }, () => ({ id: S.here }),

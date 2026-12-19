@@ -85,8 +85,8 @@ import { visibleViewport, visibleSize } from '../visible-viewport.js';
        and with it the driver-side objects, but the JS-side graph is reclaimed
        only by dropping every reference to `scene` — which the public API,
        held by main.js, is precisely what prevents.
-     · The composer's three render targets and the TAA history (the pass owns
-       `dispose()`; nothing calls it).
+     · SceneComposer.dispose() owns all three frame targets and the passes,
+       including TAA history. There is still no scene-wide teardown caller.
      · A caller. `sceneApi` is handed to the journey layer, which holds it for
        the page's life; there is no generation counter and no revocation, so a
        disposed scene would stay reachable and still be driven — the same
@@ -207,41 +207,33 @@ const {
 // gill lines crawl across the pixel grid as the mushroom sways.
 const _cssSize = renderer.getSize(new THREE.Vector2());
 const _dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
-  // 4x; measured, 8x buys no further smoothness here and costs twice the fill
-  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, samples: 4 }));
+const sceneTarget = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
+  { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 });
+class SceneComposer extends EffectComposer {
+  dispose() {
+    sceneTarget.dispose();
+    for (const pass of this.passes) pass.dispose();
+    super.dispose();
+  }
+}
+// EffectComposer clones this target. Both sides of the post chain are
+// single-sample and depthless, regardless of TAA or grade swap parity.
+const composer = new SceneComposer(renderer, new THREE.WebGLRenderTarget(
+  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, depthBuffer: false }));
 // A supplied target makes EffectComposer assume its dimensions are logical
 // CSS pixels. This target is already in physical drawing-buffer pixels, so
 // normalize the composer's logical size before adding any passes; otherwise it
 // multiplies the TAA history by DPR a second time until the first resize.
 composer.setSize(_cssSize.width, _cssSize.height);
-/* ONE MULTISAMPLED TARGET, NOT TWO (2026-11-11 — mobile stability: "the
-   site shuts down after I click around a bunch", iPhone). EffectComposer
-   makes its second ping-pong buffer by clone(), so renderTarget2 inherited
-   samples: 4 and a 4x depth buffer: at a phone's 2x DPR that is ~60 MB of
-   GPU memory (4x RGBA16F colour + 4x depth) for a buffer that only ever
-   receives full-screen passes, where every sample of a pixel is the same
-   value and the resolve returns it unchanged. Only the scene draw needs
-   the samples. It landed in rt2 on alternate frames because this pipeline
-   swaps an odd number of times per frame (TAA, grade, output), so the
-   read buffer flipped every frame; `pinSceneTarget` below swaps back after
-   each composed frame, so the scene always draws into rt1 — which is also
-   what the warm-up and compile helpers that bind `composer.readBuffer`
-   (journey/boot/hero-gpu.js, journey.js warm queue) always assumed. */
-{
-  const single = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
-    { type: THREE.HalfFloatType, depthBuffer: false });
-  composer.renderTarget2.dispose();
-  composer.renderTarget2 = single;
-  // the constructor starts with readBuffer = rt2; the scene must draw into
-  // the multisampled one from the very first frame (and the boot warm-ups)
-  composer.readBuffer = composer.renderTarget1;
-  composer.writeBuffer = single;
+class SceneRenderPass extends RenderPass {
+  render(renderer, writeBuffer, readBuffer) {
+    super.render(renderer, writeBuffer, sceneTarget);
+    // WebGLRenderer resolves MSAA at the end of render(). Seed the current
+    // post buffer for bloom's in-place additive blend, without another 4x draw.
+    if (!this.renderToScreen) composer.copyPass.render(renderer, readBuffer, sceneTarget);
+  }
 }
-const pinSceneTarget = () => {
-  if (composer.readBuffer !== composer.renderTarget1) composer.swapBuffers();
-};
-composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new SceneRenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(_cssSize.width, _cssSize.height), 0.56, 0.45, 0.1);
 composer.addPass(bloom);
 // Keep first construction identical to syncRenderSizes(): the bloom spread is
@@ -301,23 +293,32 @@ class TemporalAccumulatePass extends Pass {
         uniform sampler2D tDiffuse; uniform sampler2D tHistory; uniform float uW;
         uniform vec2 uTexel; uniform float uGuard;
         varying vec2 vUv;
+        // Even mix(cur, NaN, 0) can poison every subsequent history frame.
+        bool nonFinite(vec4 v) { return any(isnan(v)) || any(isinf(v)); }
         float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
         void main() {
           vec4 cur = texture2D(tDiffuse, vUv);
           vec4 hist = texture2D(tHistory, vUv);
-          if (uGuard < 0.5) { gl_FragColor = mix(cur, hist, uW); return; }
-          vec3 lo = cur.rgb, hi = cur.rgb;
-          for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-              vec3 s = texture2D(tDiffuse, vUv + uTexel * vec2(float(x), float(y))).rgb;
-              lo = min(lo, s); hi = max(hi, s);
+          if (nonFinite(hist)) hist = cur;
+          vec4 result;
+          if (uGuard < 0.5) {
+            result = mix(cur, hist, uW);
+          } else {
+            vec3 lo = cur.rgb, hi = cur.rgb;
+            for (int y = -1; y <= 1; y++) {
+              for (int x = -1; x <= 1; x++) {
+                vec4 s = texture2D(tDiffuse, vUv + uTexel * vec2(float(x), float(y)));
+                if (nonFinite(s)) continue;
+                lo = min(lo, s.rgb); hi = max(hi, s.rgb);
+              }
             }
+            vec3 h = clamp(hist.rgb, lo, hi);
+            float lc = luma(cur.rgb), lh = luma(h);
+            float jump = abs(lc - lh) / max(max(lc, lh), 0.02);
+            float w = uW * (1.0 - smoothstep(0.45, 0.9, jump));
+            result = vec4(mix(cur.rgb, h, w), mix(cur.a, hist.a, w));
           }
-          vec3 h = clamp(hist.rgb, lo, hi);
-          float lc = luma(cur.rgb), lh = luma(h);
-          float jump = abs(lc - lh) / max(max(lc, lh), 0.02);
-          float w = uW * (1.0 - smoothstep(0.45, 0.9, jump));
-          gl_FragColor = vec4(mix(cur.rgb, h, w), mix(cur.a, hist.a, w));
+          gl_FragColor = nonFinite(result) ? vec4(0.0, 0.0, 0.0, 1.0) : result;
         }`,
       depthTest: false, depthWrite: false,
     });
@@ -350,7 +351,12 @@ class TemporalAccumulatePass extends Pass {
     this.blendMat.uniforms.uTexel.value.set(1 / width, 1 / height);
     this.validHistory = false; // stale-size history would smear a resize
   }
-  dispose() { this.history.dispose(); this.quad.dispose(); }
+  dispose() {
+    this.history.dispose();
+    this.blendMat.dispose();
+    this.copyMat.dispose();
+    this.quad.dispose();
+  }
 }
 // below this history share the pass is skipped outright (taaFrame)
 const TAA_MIN_WEIGHT = 0.02;
@@ -360,11 +366,11 @@ const taaPass = new TemporalAccumulatePass(_dbSize.width, _dbSize.height);
 if (NOTAA) taaPass.enabled = false;
 composer.addPass(taaPass);
 composer.addPass(new OutputPass());
-// The composer sized its first target and handed every pass CSS size x
-// ratio, unrounded (1090.5 rows at 727 x 1.5); the drawing buffer is
-// floored. The scene's targets take the renderer's integer size, as every
-// later resize already gives them.
+// CSS size times DPR can be fractional (727 x 1.5 = 1090.5 rows).
+// Match the renderer's integer drawing buffer before the first frame.
+sceneTarget.setSize(_dbSize.width, _dbSize.height);
 composer.renderTarget1.setSize(_dbSize.width, _dbSize.height);
+composer.renderTarget2.setSize(_dbSize.width, _dbSize.height);
 taaPass.setSize(_dbSize.width, _dbSize.height);
 
 // Halton(2,3) offsets: a low-discrepancy walk over the pixel, so even a short
@@ -2403,7 +2409,7 @@ const animationLifecycle = createAnimationLifecycle({
     heroSpores.syncCamera(camera, _steadyProj, elapsed);
     if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed);
   },
-  render: () => { composer.render(); pinSceneTarget(); },
+  render: () => composer.render(),
   viewSize: visibleSize,
 });
 const { animators, addAnimator } = animationLifecycle;
@@ -2675,6 +2681,7 @@ animationLifecycle.start();
 const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
+    sceneTarget.setSize(db.width, db.height);
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
     taaPass.setSize(db.width, db.height);
@@ -2943,6 +2950,7 @@ const sceneApi = {
   rendererName,
   /** The THREE.EffectComposer (render pass + bloom + output) — render through this, not `renderer`. */
   composer,
+  sceneTarget,
   /** The OrbitControls instance attached to `camera`. */
   controls,
   /** Project a WORLD point to NDC through the camera's projection with the TAA
@@ -3067,7 +3075,7 @@ const sceneApi = {
    *  it at the size already in force, which the vendored render target treats
    *  as a no-op apart from the flag (it disposes only when a dimension
    *  actually changes). Deliberately narrower than `viewport.sync()`, which
-   *  reaches the same flag by reallocating three render targets. */
+   *  also resizes the scene, post and bloom targets. */
   invalidateFrameHistory() {
     const db = renderer.getDrawingBufferSize(_taaDb);
     taaPass.setSize(db.width, db.height);

@@ -16,16 +16,16 @@
 import { reportPageError } from '../../page-error.js';
 
 /** compileAsync, but for the program variant the frame actually draws.
- *  The scene is rendered into the composer's offscreen target, and three
+ *  The scene is rendered into a dedicated offscreen target, and three
  *  keys a program on its output (linear, no tone mapping into a target;
  *  sRGB + ACES to the canvas). Compiled with no target bound, a warm-up
  *  builds the CANVAS variant — a program no frame ever uses — and the real
- *  one still compiles on first sight. So the composer's target is bound
+ *  one still compiles on first sight. So the scene target is bound
  *  for the synchronous part of the call and then put back. */
 export function compileForFrame(sceneApi, object, options = {}) {
   const method = typeof sceneApi.renderer.compileAsync === 'function' ? 'compileAsync' : 'compile';
   const r = sceneApi.renderer;
-  const target = sceneApi.composer && sceneApi.composer.readBuffer;
+  const target = sceneApi.sceneTarget;
   if (!target || typeof r.setRenderTarget !== 'function') {
     return r[method](object, sceneApi.camera, sceneApi.scene, options);
   }
@@ -50,13 +50,13 @@ function renderShellVariants(sceneApi) {
   const intro = sceneApi.intro;
   if (!intro || typeof intro.eachShellVariant !== 'function'
       || typeof r.render !== 'function' || typeof r.setRenderTarget !== 'function') return;
-  // The composer's own buffer, not a scratch target: the GPU driver also
+  // The scene's own buffer, not a scratch target: the GPU driver also
   // builds its pipeline state on a program's first draw, keyed on the
   // target's format and sample count, so only a draw into the real target
   // leaves nothing for the growth's first stem-fade frame to build. The
   // buffer is overwritten by the next composed frame, and while the scene
   // holds its frame (organism/animation.js holdRender) nothing reads it.
-  const target = sceneApi.composer && sceneApi.composer.readBuffer;
+  const target = sceneApi.sceneTarget;
   if (!target) return;
   const previous = r.getRenderTarget();
   // These three invisible draws need the real render path (including
@@ -85,7 +85,7 @@ function renderShellVariants(sceneApi) {
 function verifyFrameDraw(sceneApi, compileError) {
   const r = sceneApi.renderer;
   if (typeof r.render !== 'function') throw compileError;
-  const target = sceneApi.composer && sceneApi.composer.readBuffer;
+  const target = sceneApi.sceneTarget;
   const bindTarget = target && typeof r.setRenderTarget === 'function';
   const previous = bindTarget ? r.getRenderTarget() : null;
   try {

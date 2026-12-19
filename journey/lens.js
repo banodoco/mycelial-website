@@ -41,14 +41,6 @@
 //                    and zero at every rest.
 //
 // Also owned here (W5):
-//   - TAA history sanitise (Connect's W4-B discovery): on this ANGLE/Metal
-//     stack a single NaN fragment poisons the TAA history FOREVER
-//     (mix(x, NaN, 0) is NaN, and the blend re-poisons its own feedback
-//     loop every frame). The hero's TemporalAccumulatePass is core-owned by
-//     the composer platform, so the lens patches its blend shader at boot:
-//     non-finite history pixels are replaced by the current frame, and a
-//     non-finite blend result flushes to black for that one frame. The worst
-//     any future chapter NaN can do is a one-frame shimmer that heals.
 //   - prefers-reduced-motion: grain FREEZES to a static frame (handoff,
 //     VISUAL FINISHING) — the anti-banding texture stays, the motion goes.
 //   - setTier(2): grade identity first (LUT/lift/roll-off + grain + vignette
@@ -259,43 +251,6 @@ function lookAt(p, out) {
   return out;
 }
 
-/* ================================================================
-   TAA history sanitise (W4-B stability finding, implemented core-side)
-   ================================================================
-   The hero's TemporalAccumulatePass lives in mushroom-scene.js (frozen);
-   the lens is the composer's core-side tenant, so the hardening is applied
-   here as a boot-time patch of the blend material. GLSL is compiled as
-   ES 3.00 under WebGL2, so isnan()/isinf() are real builtins. */
-function hardenTAA(composer) {
-  const taa = composer.passes.find((ps) => ps && ps.history && ps.blendMat);
-  if (!taa) {
-    console.warn('[journey-lens] TAA pass not found — history sanitise NOT installed');
-    return false;
-  }
-  if (/sanitise/.test(taa.blendMat.fragmentShader)) return true;   // idempotent
-  taa.blendMat.fragmentShader = /* glsl */`
-    uniform sampler2D tDiffuse; uniform sampler2D tHistory; uniform float uW;
-    varying vec2 vUv;
-    void main() {
-      // W5 history sanitise: on this ANGLE/Metal stack a NaN pixel in the
-      // feedback loop is otherwise held forever (mix(x, NaN, 0.0) is NaN).
-      // Non-finite history is replaced by the current frame; a non-finite
-      // blend result flushes to black for one frame. Either way the loop
-      // re-converges instead of blacking the composer permanently.
-      vec4 c = texture2D(tDiffuse, vUv);
-      vec4 h = texture2D(tHistory, vUv);
-      float hs = h.r + h.g + h.b + h.a;
-      if (isnan(hs) || isinf(hs)) h = c;
-      vec4 o = mix(c, h, uW);
-      float os = o.r + o.g + o.b + o.a;
-      if (isnan(os) || isinf(os)) o = vec4(0.0, 0.0, 0.0, 1.0);
-      gl_FragColor = o;
-    }`;
-  taa.blendMat.needsUpdate = true;
-  console.info('[journey-lens] TAA history sanitise installed');
-  return true;
-}
-
 /* THE LENS IS A SINGLETON, CREATED AT SCENE INIT (2026-08-16 — Hannah: "a
    weird shift like a filter has been added after the whole thing loads").
    The grade used to be born inside journey boot, 7.6s+ after load, because it
@@ -313,8 +268,6 @@ let _lens = null;
 export function createLens(sceneApi) {
   if (_lens) return _lens;
   const { composer, renderer, camera } = sceneApi;
-
-  hardenTAA(composer);
 
   const pass = new ShaderPass(GradeShader);
   const db = renderer.getDrawingBufferSize(new THREE.Vector2());
