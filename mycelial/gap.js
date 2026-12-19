@@ -302,12 +302,12 @@
   // ---- Leaving for slide 4, and coming back ---------------------------------
   const vis = root.parentElement;
   // On to slide 4 the tools scatter like startled mice, rippling out from the empty ring: each freezes for a beat,
-  // then dashes off towards the bottom left, away from the ring, gathering speed and veering once or twice as it
+  // then dashes off towards the bottom right, away from the ring, gathering speed and veering once or twice as it
   // goes, and towards the end of its run shrinks and is gone. The chart's axes and labels fade with the slide, and
   // the ring is left to lift off alone and become the core's bright eye (core.js); the tools are still running as it
   // lands, and the last are gone as the core's lens begins to draw. They never cross slide 4's words once those may
-  // be showing: a tool whose way lies across them veers further left, or fades out before it reaches them. Back from
-  // slide 4 it is the same runs played backwards, unhurried: the tools creep in from the bottom left while slide 4's
+  // be showing: a tool whose way lies across them veers further right, or fades out before it reaches them. Back from
+  // slide 4 it is the same runs played backwards, unhurried: the tools creep in from the bottom right while slide 4's
   // picture comes apart, weaving gently, slowing as they come, and settle in their places as the ring lands home.
   // While they run they are copies on a layer of their own over both slides (the chart's own discs wait hidden), so
   // the run outlasts slide 3's fade and slide 4's arrival; the layer goes when the last run ends or the visit does.
@@ -346,7 +346,7 @@
     }
     return boxes;
   };
-  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom left (leaning away
+  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom right (leaning away
   // from the ring), speeding up to a steady dash, weaving gently once or twice about its heading; it stays whole for
   // most of the run and shrinks and fades over its last stretch. Laid out in the leaving's own time (RUN); coming
   // back plays the same frames backwards over `span` seconds.
@@ -387,10 +387,10 @@
         const w = side * sway * dist * Math.sin(Math.PI * bends * q) * smooth(clamp(q * 2.5));
         return { t, x: hx_ * dist * a - hy_ * w, y: hy_ * dist * a + hx_ * w, o: 1 - smooth(clamp((t - 0.62) / 0.38)) };
       });
-      // The first heading that keeps clear of the words, turning from bottom left towards plain left.
-      let bx = -0.55 + 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
+      // The first heading that keeps clear of the words, turning from bottom right towards plain right.
+      let bx = 0.55 - 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
       for (const k of [0, 0.25, 0.5, 0.75, 1]) {
-        let ux = bx * (1 - k) - k, uy = by * (1 - k) - 0.1 * k;
+        let ux = bx * (1 - k) + k, uy = by * (1 - k) - 0.1 * k;
         const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
         for (const dist of [dist0, dist0 * 0.75]) {
           const pts = path(ux, uy, dist);

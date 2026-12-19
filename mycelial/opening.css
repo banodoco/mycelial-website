@@ -215,11 +215,11 @@ html:not(.deck-motion-off) .wf-advance:is(:hover, :focus-visible)::after {
 .world-forecast:hover small {
   color: var(--gold);
 }
-/* Slide two pairs the workflow ring on the left with top-right, right-aligned copy. */
+/* Slide two pairs the workflow ring on the left with vertically centred, right-aligned copy. */
 html[data-ver='f'] .sf-host.ff-layout {
-  justify-content: flex-start;
+  justify-content: center;
   text-align: right;
-  padding: max(60px, 11vh) 9vw 5vh 7vw;
+  padding: clamp(28px, 4.5vh, 48px) 9vw clamp(56px, 8.5vh, 84px) 7vw;
 }
 html[data-ver='f'] .sf-host.ff-layout > .split {
   width: 48%;
@@ -630,7 +630,7 @@ html.deck-motion-off #nodes .pulse {
   --py: -5.17cqw;
   --pop-y: -12px;
 }
-.step.sw button {
+.step.se button {
   color: #a49480;
 }
 .step button[aria-current='step'],
@@ -944,8 +944,8 @@ html.deck-motion-off #nodes .point {
 [data-result='success'] #nodes > g:last-child .result-mark {
   opacity: 1;
 }
-[data-result='blocked'] .se button,
-[data-result='success'] .sw button {
+[data-result='blocked'] .sw button,
+[data-result='success'] .se button {
   color: var(--outcome);
 }
 /* The active SVG starts only once the arriving particles have settled. */
