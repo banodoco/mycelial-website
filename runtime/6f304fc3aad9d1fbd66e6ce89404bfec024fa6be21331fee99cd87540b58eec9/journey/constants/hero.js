@@ -1,0 +1,1 @@
+export const HERO_INTRO_MS=7600;export const DEEP_LINK_DETAIL_DELAY_MS=600;

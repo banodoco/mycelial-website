@@ -514,9 +514,11 @@ ${seatRetirementGLSL}
         // distance along the strand from the end that was there first
         float along = sb >= sa ? aColonyPath.x : 1. - aColonyPath.x;
         float travel = 0.9 + aColonyPath.y * 0.07;
-        // the tip sets out a little before the later body, and reaches it
-        // as that body rises
-        float passed = uColonySeconds - (max(sa, sb) - 0.5 * travel) - along * travel;
+        // depart from the earlier body once it exists, timed so the tip reaches
+        // the later body right as it rises
+        float depart = max(min(sa, sb), max(sa, sb) - travel);
+        float span = max(0.25, max(sa, sb) - depart);
+        float passed = uColonySeconds - depart - along * span;
         float grown = smoothstep(0., 0.2, passed);
         float flash = passed > 0. ? exp(-passed / 1.3) : 0.;
         vColonyLink = grown * (1. + 4. * flash) * min(colonyPresence(uColonyGate, aColonyOwners.xy), colonyPresence(uColonyGate, aColonyOwners.zw));`);
@@ -744,7 +746,8 @@ ${seatRetirementGLSL}
         const first = batch.first, ia = owners[first*2], ib = owners[first*2+1];
         const sa = ia < 0 || j.plan[ia*2] < 0 ? -1e3 : j.plan[ia*2];
         const sb = ib < 0 || j.plan[ib*2] < 0 ? -1e3 : j.plan[ib*2];
-        return Math.max(sa, sb) - .5 * (.9 + paths[first*2+1] * .07);
+        const travel = .9 + paths[first*2+1] * .07;
+        return Math.max(Math.min(sa, sb), Math.max(sa, sb) - travel);
       });
       j.sporeStarts = sporeBatches.map(batch => j.plan[batch.owner*2] + .6*j.plan[batch.owner*2+1]);
       j.groundIndex = new Uint32Array(groundDraw.index.array.length);

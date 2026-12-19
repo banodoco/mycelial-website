@@ -708,9 +708,11 @@ function injectDraw(mat, navPocket = false) {
         'transformed += uGroundAdosDelta * aGroundAdosW;\n' +
         '{ float dp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);\n' +
         '  float head = smoothstep(0.0, 0.012, dp - aDraw);\n' +
-        '  float tip = smoothstep(0.03, 0.0, abs(dp - aDraw)) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
-        '  vDraw = head + tip * 1.7;\n' +
-        (navPocket ? `  vDraw *= smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);\n` : '') +
+        '  float tip = (1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw))) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
+        (navPocket
+          ? `  float entry = smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);\n` +
+            '  vDraw = head * entry + tip * 1.7 * mix(0.65, 1.0, entry);\n'
+          : '  vDraw = head + tip * 1.7;\n') +
         '  vPulse = pulseAt((modelMatrix * vec4(transformed, 1.0)).xyz); }');
     const pocketDecl = navPocket
       ? '\nuniform vec4 uGroundNavPocketPx;\nuniform float uGroundNavPocketAmount;'
@@ -760,6 +762,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       uPulseP: pulseP,
       ...welcomeUniforms,
       uGroundAdosDelta: groundAdosDelta,
+      uGroundEntryLead: groundEntryLead,
       fogNear: { value: FOG_NEAR },
       fogFar: { value: FOG_FAR },
     },
@@ -776,6 +779,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       varying float vBlur;
       uniform float time;
       uniform vec3 uGroundAdosDelta;
+      uniform float uGroundEntryLead;
       #ifdef SPORE_PLUME
         ${SPORE_WAVE_GLSL}
       #else
@@ -808,6 +812,11 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
         // stays the same while the flicker goes away.
         float sz = psize * vTw * (300.0 / -mv.z) * (1.0 + 1.35 * vBlur);
         #ifdef GROUND_MOTES
+          float gEntry = smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);
+          float gDp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);
+          float gHead = smoothstep(0.0, 0.012, gDp - aDraw);
+          float gTip = (1.0 - smoothstep(0.0, 0.03, abs(gDp - aDraw))) * smoothstep(0.0, 0.01, gDp) * (1.0 - step(0.999, gDp));
+          vDraw = gHead * gEntry + gTip * 1.7 * mix(0.65, 1.0, gEntry);
           // At the soil crossing, let the nearest junctions fall out of
           // focus before their sprites fill the frame or hit the near plane.
           float ground = smoothstep(0.18, 1.45, vFogDepth);
@@ -2620,8 +2629,10 @@ if (macroEntry && deferIntro) {
           const index = positions.length / 3;
           positions.push(px, py, pz);
           birth.push(arrival[i] / windowMs);
-          const heat = light * (1 - i / (path.length - 1));
-          colors.push(heat, heat * .48, heat * .14);
+          const level = light * (1 - i / (path.length - 1));
+          heat(level, tmpC);
+          const fade = Math.min(1, level * 3);
+          colors.push(tmpC.r * fade, tmpC.g * fade, tmpC.b * fade);
           if (chain !== -1) indices.push(chain, index);
           chain = index;
         }

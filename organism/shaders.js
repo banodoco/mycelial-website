@@ -7,7 +7,7 @@ export const DRAW_GLSL = `
       float drawAt(vec3 p) {
         float dp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);
         float head = smoothstep(0.0, 0.012, dp - aDraw);
-        float tip = smoothstep(0.03, 0.0, abs(dp - aDraw)) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));
+        float tip = (1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw))) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));
         // The lid follows the core. A skipped intro parks without drawing.
         vec4 wp = modelMatrix * vec4(p, 1.0);
         float lid = 1.0 - smoothstep(uClampY - 0.2, uClampY, wp.y) * (1.0 - step(1.0, uProg));
@@ -133,7 +133,8 @@ export const SHOOT_GLSL = `
     vec2 centre = aStemAxis.xy * mix(uShoot.y, 1.0, uShoot.w)
       + bend * smoothstep(0.0, 0.48, y) * soft * young;
     // Fade as the strands converge. Avoid a hot dot where all 48 meet.
-    light = uShoot.z * smoothstep(0.025, 0.40, t) * (1.0 + 0.68 * soft * (1.0 - t));
+    float sproutLight = uShoot.z * smoothstep(0.025, 0.40, t) * (1.0 + 0.68 * soft * (1.0 - t));
+    light = mix(sproutLight, 1.0, uShoot.w);
     vec2 xz = centre + section * radial;
     return vec3(xz.x, mix(y, aStemAxis.z, uShoot.w), xz.y);
   }

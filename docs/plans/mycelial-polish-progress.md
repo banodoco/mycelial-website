@@ -2,7 +2,7 @@
 
 **Branch:** `refactor/mycelial-polish-v1`
 **Manager:** Neon (`gcp/google/gemini-4-neon`)
-**Last Updated:** 2026-12-19 (Checkpoint 11 — Wave 0 + Wave 1 [T1.1, T1.2] + Wave 2 [T2.1–T2.5b] + Wave 3 [T3.4, T3.1] DONE)
+**Last Updated:** 2026-12-19 (Checkpoint 12 — Wave 0 + Wave 1 [T1.1, T1.2] + Wave 2 [T2.1–T2.5b] + Wave 3 [T3.4, T3.1, T3.2] DONE)
 
 ---
 
@@ -69,6 +69,13 @@
   - Isolated `scene.setGroundEntryLead?.(...)` in its own `try/catch` separate from `heroSpores.adopt()` in `journey/boot/handoff.js`.
   - Unified post-release fade timings across `organism/macro-entry.js` and `organism/organism.js` onto ONE `GROWTH.ground * intro` emergence schedule (keeping WAAPI `fall` untouched) so 2D soil remains visible until 3D ground coverage arrives.
   - **Verification:** `npm run runtime:build && npm run runtime:check && npm run test:runtime` PASS (release hash `cea27a835bf1421358e9a93d360b6712b3066502b7a722ea825ba5ffb5781fd4`); `npm run lint` PASS (`0` errors); `tools/test-page-lifetime.mjs` **19/19 PASS**; `tools/test-mobile-stability.mjs` **ALL PASS**; `tools/test-frame-order.mjs` **26/26 PASS**; `tests/macro-entry.test.mjs` **8/8 PASS** against bare `RUNTIME_MODE=release` server; 9/9 `mobileLandingY` cache/swap unit checks PASS. Bare release `/` Chromium SwiftShader WebGL2 filmstrips (`0/.24/.32/.54/1.52/2.35s`) across Desktop `1440x900` + Phones `375x667`, `390x844`, `430x932` (`$OMP_OUT/t31-filmstrips/`): **0 console/page errors**, `mixBlendMode: plus-lighter`, `groundChildren === 7`, frozen `contact`, `roots` survive `stop()`, visually confirmed seamless continuous ground on all 4 viewports. (Note: `tools/test-intro-lifecycle.mjs:570` fails identically at pre-T3.1 HEAD `952d38f` on stale `clippingPlanes` assertion unrelated to T3.1.)
+- **`T3.2` DONE — Seed -> Ground Network Visual Craft Polish (`organism/shaders.js`, `organism/organism.js`, `journey/manifesto/colony.js`):**
+  - Fixed reversed-edge `smoothstep(0.03, 0.0, abs(dp - aDraw))` -> `(1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw)))` in both `DRAW_GLSL` (`organism/shaders.js:10`) and `injectDraw` (`organism/organism.js:711`), restoring subtle growing-tip embers cleanly on GLSL ES drivers.
+  - Unified the ground entry envelope (`smoothstep(0.0, 3.0, uProg * intro + uGroundEntryLead)`) across ground lines/ribbons (`injectDraw(..., true)`) and ground points (`makePoints` `#ifdef GROUND_MOTES`, binding `uGroundEntryLead: groundEntryLead`) without lifting macro `groundEntryLead` (`0.6`) prematurely, applying `head * entry + tip * 1.7 * mix(0.65, 1.0, entry)` so leading ember tips stay `> 1.0` from `r = 0` outward while body trails stay softly enveloped.
+  - Replaced burnt-orange `colors.push(heat, heat * .48, heat * .14)` in `landing-filaments` (`organism/organism.js`) with `heat(level, tmpC)` + smooth tail taper (`Math.min(1, level * 3)`), matching the 2D/3D ground palette with zero LCG changes or allocations.
+  - Fixed `SHOOT_GLSL` settle light snap (`organism/shaders.js:136`) by blending `light = mix(sproutLight, 1.0, uShoot.w)` so upper stem points/lattice meet `if (young <= 0.0) light = 1.0` continuously with zero frame snap.
+  - Fixed Manifesto runner arrival lead (`journey/manifesto/colony.js:517-521, 749-750`) so runners depart at `max(min(sa, sb), max(sa, sb) - travel)` over `span = max(0.25, max(sa, sb) - depart)` and reach target mushrooms right as they rise (`uColonySeconds = max(sa, sb)`), synced identically in `j.groundStarts`.
+  - **Verification:** `npm run runtime:build && npm run runtime:check && npm run test:runtime && npm run lint` PASS (release hash `6f304fc3aad9d1fbd66e6ce89404bfec024fa6be21331fee99cd87540b58eec9`, 0 errors); `test-manifesto-motion` (13 PASS), `test-mobile-stability` (14 PASS), `test-frame-order` (26/26 PASS), `test-page-lifetime` (19/19 PASS), `tests/macro-entry.test.mjs` **8/8 PASS**; Chromium bare `/` release filmstrips (7 desktop + 2 Manifesto PNGs in `$OMP_OUT/t32-filmstrips/`): **0 console/page errors**, **0 non-runnable WebGL programs**, `groundChildren === 7`, `uGroundEntryLead === 0.6`.
 ---
 
 ## Pre-Existing Baseline Failures on `main` @ `22be957` (Unrelated to Our Changes)
@@ -84,7 +91,7 @@
 ## Exact Resume State (Next Job Starts Here)
 
 1. **Git Auth Note:** This EC2 worker has no GitHub push credentials (`github-worker.py` absent, `gh auth status` logged out). All commits live cleanly on `refactor/mycelial-polish-v1` AND are backed up to `$OMP_OUT/mycelial-polish-v1.bundle` (`git fetch <bundle> refactor/mycelial-polish-v1`).
-2. **Wave 1 (`T1.1`, `T1.2`) + Wave 2 (`T2.1`–`T2.5b`) + `T3.4` + `T3.1` are DONE and committed cleanly.**
-3. **Next Wave 3 tasks:** `T3.2` (Seed -> Ground Network Visual Craft Polish), `T3.3` (Two-Stage Landing Camera Pullback Choreography).
+2. **Wave 1 (`T1.1`, `T1.2`) + Wave 2 (`T2.1`–`T2.5b`) + `T3.4` + `T3.1` + `T3.2` are DONE and committed cleanly.**
+3. **Next Wave 3 task:** `T3.3` (Two-Stage Landing Camera Pullback Choreography).
 4. **Wave 4:** `T4.1` [N — DeepSeek], `T4.2` [S — Astra ACCEPT/HOLD review], `T4.3` [Refined — Neon sign-off].
 5. **Note on `helium` agent:** `~/.omp/agent/models.yml` `gcp-native.models` now has `thinking: google-level` cloned from `gemini-4-neon` for `gemini-helium` (`omp-vertex gemini-helium` verified `OK`); future fresh `omp` sessions can pin `helium.md` to `gcp-native/gemini-helium` (`gcp/google/gemini-helium` OpenAI-compat fails with HTTP 400 missing `thought_signature` on multi-turn tool calls).
