@@ -247,8 +247,8 @@ window.installDeckWorkflow = function (root) {
   const CONVERGE_CORE_AT = 600;
   const CONVERGE_END = 1090;
   const IGNITE_AT = 980;
-  const SWEEP_AT = 1260;
-  const SWEEP_DUR = 940;
+  const SWEEP_AT = IGNITE_AT;
+  const SWEEP_DUR = 1440;
   const LANDING_DUR = SWEEP_AT + SWEEP_DUR;
   const SWITCH_SWEEP_DUR = 720;
   const PULSE_DUR = 740;
@@ -495,6 +495,15 @@ window.installDeckWorkflow = function (root) {
   }
   $('.wf-prev').onclick = () => change(-1);
   $('.wf-next').onclick = () => change(1);
+  const advance = $('.wf-advance');
+  if (advance) {
+    advance.onclick = (e) => {
+      e.stopPropagation();
+      const btn = document.getElementById('nextBtn');
+      if (btn && !btn.disabled) btn.click();
+      else dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    };
+  }
   const gold = '#e0ab5e';
   function geometry(count) {
     const b = route.getBoundingClientRect();
@@ -652,18 +661,10 @@ window.installDeckWorkflow = function (root) {
       }
       ctx.globalAlpha = 1;
     }
-    // Phase 1 (980-1260ms): Node 0 plugs in seamlessly at full opacity, blooms pulse & pops NW label.
+    // Phase 1+2 (980-2420ms): Node 0 plugs in seamlessly at full opacity, blooms pulse, pops NW label,
+    // and launches the 1440ms clockwise SVG mask sweep around ring-shell on the exact same beat.
     if (elapsed >= IGNITE_AT) {
-      if (elapsed < SWEEP_AT) {
-        box.dataset.wfPhase = 'ignite';
-        if (ringShell && !ringShell.hasAttribute('mask')) {
-          sweepArc.setAttribute('transform', SWEEP_CW);
-          sweepArc.setAttribute('stroke-dashoffset', '1');
-          ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
-        }
-        spark.setAttribute('transform', 'translate(184.0345 184.0345)');
-        spark.setAttribute('opacity', Math.min(1, (elapsed - IGNITE_AT) / 180).toFixed(3));
-      }
+      box.dataset.wfPhase = 'sweep';
       box.style.setProperty('--wf-ink', '1');
       nodes[0].classList.add('wf-lit');
       stations[0].classList.add('wf-lit');
@@ -671,10 +672,6 @@ window.installDeckWorkflow = function (root) {
         node0Ignited = true;
         pulseNode(0, 1);
       }
-    }
-    // Phase 2 (1260-2200ms): 940ms clockwise SVG mask sweep around ring-shell.
-    if (elapsed >= SWEEP_AT) {
-      box.dataset.wfPhase = 'sweep';
       if (ringShell && !ringShell.hasAttribute('mask')) {
         sweepArc.setAttribute('transform', SWEEP_CW);
         ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');

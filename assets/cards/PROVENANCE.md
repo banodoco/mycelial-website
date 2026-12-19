@@ -101,10 +101,14 @@ ffmpeg; nothing larger was kept):
 | cherrybomb | Cherrybomb (Original Music) — sagansagansagans (Crest) | /submissions/entry/13c435a1-057a-441b-b729-545d61cb111b | 69.0 s (focus 42%) · 69.0–72.5 s, 360×600 | 1920×1080, 16 fps |
 | to-be-continued | To be continued — davidmaruscsak00 (Crest) | /submissions/entry/c7041961-a637-489d-91c0-84e10e40cb53 | 9.25 s · 9.25–13.25 s, 352×440 | 1280×720, 16 fps |
 
-Clicking a tile plays the whole film from where arcagidan.com hosts it
-(Cloudflare Stream, customer-xt84pg68d7eakb9h, in its own iframe player, with the
-stream's thumbnail at the frame above as its poster); none of that is stored
-here. These replace the stand-in clips video-1..4-60.mp4 (cut from the site's
+Clicking a tile plays the whole film from the recipient's own upload: the tile's
+`data-film-src` is the public url of that submission's master in the prize's
+storage (`…/storage/v1/object/public/videos/submissions/<submission>/<uuid>.mp4`,
+the file its entry page plays), opened in a native player with the frame above as
+its poster; none of that is stored here. The Cloudflare Stream films the deck
+first used (customer-xt84pg68d7eakb9h) answer 404, so the card's own silent
+preview stands in only when the master cannot be had.
+These replace the stand-in clips video-1..4-60.mp4 (cut from the site's
 own hero videos), which nothing used any more.
 - 2026-10-17 (G5b): The Cellist's frame changed from the hooded face (13.0 s) to
   the cello being played, the bow and both hands (112.5 s), so the five tiles are

@@ -309,6 +309,13 @@ THIS SOFTWARE.
       if (hot === i) inspect(-1);
     };
     b.onclick = (e) => {
+      // A film's pin in Cultural opens that film, in the ring's own player, as its card does on the ring below; the
+      // artists' pins, and the economic view, keep the quick look.
+      if (lens === 2 && i < films.length) {
+        inspect(-1);
+        root.openFilm?.(tiles[i]);
+        return;
+      }
       inspect(e.pointerType === 'touch' && hot === i ? -1 : i);
     };
     return b;
