@@ -1641,9 +1641,11 @@ THIS SOFTWARE.
     if (emergeDirection !== -1) freezePose();
   }
 
+  const slideEl = root.closest('.slide');
   const active = () =>
     (lens || leavingLens) &&
-    root.closest('.slide').matches('.on:not(.vc-dissolve)') &&
+    slideEl.matches('.on') &&
+    (!slideEl.classList.contains('vc-dissolve') || emergeDirection === 1) &&
     !document.hidden &&
     !document.querySelector('#overview.on');
 
@@ -1699,11 +1701,11 @@ THIS SOFTWARE.
       raf = 0;
       last = 0;
       running = false;
-      if (lens && root.closest('.slide').matches('.on.vc-dissolve')) render();
+      if (lens && slideEl.matches('.on.vc-dissolve')) render();
       else freezePose();
       inspect(-1);
       pause();
-      if ((lens || world.hidden) && !root.closest('.slide').classList.contains('vc-dissolve')) {
+      if ((lens || world.hidden) && !slideEl.classList.contains('vc-dissolve')) {
         surface.width = surface.height = starLayer.width = starLayer.height = sphereLayer.width = sphereLayer.height = 1;
         sphereKey = '';
       }
@@ -1750,6 +1752,33 @@ THIS SOFTWARE.
     emergeValue = clamp01(value);
     if (!running && active()) render();
   }
+  function beginEmerge(targetLens) {
+    const nextLens = targetLens || lens;
+    if (!nextLens || !motionOK()) return false;
+    lens = nextLens;
+    leavingLens = 0;
+    emergeValue = 0;
+    emergeDirection = 1;
+    emergeTargetLens = nextLens;
+    spinBoostStart = nowFX;
+    spinBoostAmp = EMERGE_SPIN_BOOST;
+    modeMix = nextLens === 2 ? 1 : 0;
+    modeDur = 0;
+    pinAnimActive = false;
+    for (let i = 0; i < films.length; i++) pinMix[i] = modeMix;
+    stackRise = nextLens === 2 ? 1 : 0;
+    stackDur = 0;
+    world.classList.remove('is-morphing');
+    setStatAlpha(0);
+    if (nextLens === 2) {
+      for (let i = films.length; i < pins.length; i++) {
+        pins[i].hidden = true;
+        pins[i].disabled = true;
+      }
+    }
+    sync();
+    return true;
+  }
 
   function endEmerge() {
     if (emergeValue === null && !leavingLens && !emergeDirection) return;
@@ -1757,6 +1786,7 @@ THIS SOFTWARE.
     emergeDirection = 0;
     emergeTargetLens = 0;
     leavingLens = 0;
+    if (!lens) lastPose = null;
     setStatAlpha(1);
     sync();
   }
@@ -1783,6 +1813,7 @@ THIS SOFTWARE.
         emergeTargetLens = 0;
         emergeDirection = 0;
         emergeValue = null;
+        lastPose = null;
         world.classList.remove('is-morphing');
         setStatAlpha(1);
       }
@@ -1884,6 +1915,7 @@ THIS SOFTWARE.
   // Export stratified visible points (land + rim + bounded visible stack tips + visible front orbital cards)
   // in client px with finite depth in [0, 1]. Uses frozen lastPose when canvas is already parked/hidden.
   root.globeParticles = () => {
+    if (!lens && !leavingLens) return null;
     const pose = (() => {
       const rect = surface.getBoundingClientRect();
       if (rect.width > 1 && lens) {
@@ -2157,6 +2189,7 @@ THIS SOFTWARE.
     pinAnchors,
     freezePose,
     setEmerge,
+    beginEmerge,
     endEmerge,
     emergenceTargets,
     projectTargets,

@@ -298,7 +298,8 @@
   .vc-host .vc-spreading .num, .vc-host .vc-spreading .num .act,
   .vc-host .vc-spreading h1, .vc-host .vc-spreading h1 .lens-trigger, .vc-host .vc-spreading h1 .nb, .vc-host .vc-spreading h1 em,
   .vc-host .vc-spreading .body, .vc-host .vc-spreading .body .nb, .vc-host .vc-spreading .body b,
-  .vc-host .vc-spreading .lens-next {
+  .vc-host .vc-spreading .lens-next,
+  .vc-host .vc-spreading .lens-next::after {
     color: transparent; -webkit-text-fill-color: transparent;
     -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
     background-image: radial-gradient(circle at var(--vc-x, 0px) var(--vc-y, 0px),
@@ -308,7 +309,8 @@
   .vc-host .vc-spreading .num .act, .vc-host .vc-spreading .body { --vc-ink: 184 169 143; }
   .vc-host .vc-spreading h1, .vc-host .vc-spreading .body b { --vc-ink: 239 230 214; }
   .vc-host .vc-spreading h1 em { --vc-ink: 224 175 102; }
-  .vc-host .vc-spreading .lens-next { --vc-ink: 240 198 126; text-shadow: none; transition: none; }
+  .vc-host .vc-spreading .lens-next { --vc-ink: 215 171 114; text-shadow: none; transition: none; }
+  .vc-host .vc-spreading .lens-next::after { transform: none; transition: none; }
   /* The subtitle: quieter and smaller than the headline, set in even lines. */
   .vc-host .split .body { max-width: 18em; text-wrap: balance; }
   /* If a critical font cannot load, keep the chosen fallback for this document.

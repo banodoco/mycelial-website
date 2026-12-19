@@ -143,18 +143,13 @@ try{
   const lines=new Set([creative]);
   let economicGlobe;
   assert.equal(await mobile.locator('.vc-copy sup').count(),0);
-  for(const word of ['economic','cultural','creative']){
+  // The forward button walks the lenses once: creative -> economic -> cultural -> slide 2.
+  for(const word of ['economic','cultural']){
     assert.match(await mobile.locator('.lens-next').innerText(),new RegExp(word));
-    await mobile.tap('.lens-trigger');
-    await mobile.getByRole('menuitem',{name:word}).tap();
+    await mobile.tap('.lens-next');
     await mobile.waitForFunction(w=>document.querySelector('.lens-trigger').textContent===w,word);
     assert.equal(await mobile.evaluate(()=>window.deckNav.to),0);
     assert.equal(await mobile.locator('.vc-flight').count(),0);
-    if(word==='creative'){
-      assert.equal(await opening.innerText(),creative);
-      assert.equal(lines.size,3);
-      break;
-    }
     lines.add(await opening.innerText());
     await mobile.locator('.pin:enabled').first().tap();
     assert.ok(await mobile.locator('.world-tip').isVisible());
@@ -168,6 +163,20 @@ try{
     assert.equal(await mobile.locator('.world-forecast').isVisible(),word==='economic');
     await mobile.screenshot({path:join(output,'mobile-'+word+'.png')});
   }
+  // The last lens announces the handoff to slide 2 instead of looping back to creative.
+  assert.equal(await mobile.locator('.lens-next').innerText(),'See the problem');
+  await mobile.tap('.lens-next');
+  await settled(mobile,1);
+  await mobile.keyboard.press('ArrowLeft');
+  await settled(mobile,0);
+  // Returning to creative is the lens menu's job; the forward button never loops.
+  await mobile.tap('.lens-trigger');
+  await mobile.getByRole('menuitem',{name:'creative'}).tap();
+  await mobile.waitForFunction(()=>document.querySelector('.lens-trigger').textContent==='creative');
+  assert.equal(await mobile.evaluate(()=>window.deckNav.to),0);
+  assert.equal(await mobile.locator('.vc-flight').count(),0);
+  assert.equal(await opening.innerText(),creative);
+  assert.equal(lines.size,3);
   assert.equal(await mobile.locator('.world').isVisible(),false);
   await assertNoFlash(mobile,'mobile-no-flash');
   await mobile.close();
@@ -258,12 +267,11 @@ try{
   assert.ok(forecast.y>=cultural.y+cultural.height && forecast.y+forecast.height<=footer.y);
   await quick.locator('.lens-next').click();
   await quick.waitForSelector('.world[data-mode="2"]');
+  assert.equal(await quick.locator('.lens-next').innerText(),'See the problem');
+  // The final lens hands off to slide 2 rather than looping back to creative.
   await quick.locator('.lens-next').click();
-  await quick.waitForSelector('.vis.is-crossing canvas.vc-flight');
-  await quick.waitForSelector('.vc-flight',{state:'detached'});
-  assert.equal(await quick.locator('.world').isVisible(),false);
-  await quick.keyboard.press('ArrowRight');
   await quick.waitForFunction(()=>window.FilamentField.state().mode==='enter');
+  await settled(quick,1);
   await quick.evaluate(()=>{location.hash='#3'});
   await settled(quick,2);
   assert.equal(await quick.evaluate(()=>window.FilamentField.state().mode),'inactive');

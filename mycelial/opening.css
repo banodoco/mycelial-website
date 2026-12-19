@@ -24,11 +24,8 @@
 .lens-next:is(:hover, :focus-visible) {
   color: #ffda9d;
 }
-html:not(.deck-motion-off) .lens-next:is(:hover, :focus-visible)::after {
+html:not(.deck-motion-off) .vc-copy:not(.vc-spreading) .lens-next:is(:hover, :focus-visible)::after {
   transform: translateX(3px);
-}
-.vc-spreading .lens-next::after {
-  visibility: hidden;
 }
 .lens-trigger {
   padding: 0;
@@ -233,7 +230,7 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
 .workflow-box:not(.wf-ready):not([data-wf-phase]) .step,
 .workflow-box[data-wf-phase] .step:not(.wf-lit) {
   opacity: 0;
-  transform: translateY(3px);
+  transform: translate(var(--pop-x, 0px), var(--pop-y, 0px)) scale(0.84);
 }
 .workflow-box:not(.wf-ready):not(.wf-inside-lit) .inside,
 .workflow-box[data-wf-phase]:not(.wf-inside-lit) .inside {
@@ -241,13 +238,25 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
   transform: scale(0.96);
 }
 .workflow-box .step {
-  transition: opacity 0.42s ease-out, transform 0.46s cubic-bezier(0.22, 0.72, 0.24, 1);
+  transform-origin: var(--px) var(--py);
+  transition:
+    opacity 0.86s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.98s cubic-bezier(0.22, 1.16, 0.36, 1);
+}
+.workflow-box.wf-reset .step,
+.workflow-box.wf-reset .inside,
+.workflow-box.wf-reset #nodes > g,
+.workflow-box.wf-reset #nodes .tick,
+.workflow-box.wf-reset #nodes .point {
+  transition: none !important;
 }
 .workflow-box .inside {
-  transition: opacity 0.52s ease-out, transform 0.56s cubic-bezier(0.22, 0.72, 0.24, 1);
+  transition:
+    opacity 1.04s ease-out,
+    transform 1.12s cubic-bezier(0.22, 0.72, 0.24, 1);
 }
 .workflow-box .wf-arrow {
-  transition: opacity 0.48s ease-out;
+  transition: opacity 0.88s ease-out;
 }
 .sf-host:not(.on) .workflow-box {
   opacity: 0;
@@ -285,7 +294,7 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
   opacity: 1;
 }
 html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
-  animation: wf-enter 0.58s cubic-bezier(0.22, 0.72, 0.24, 1) both;
+  animation: wf-enter 1.08s cubic-bezier(0.22, 0.72, 0.24, 1) both;
 }
 @keyframes wf-enter {
   from {
@@ -448,6 +457,12 @@ html:not(.deck-motion-off) .wf-ready.wf-switch .inside {
 .workflow-box[data-wf-phase] #nodes > g:not(.wf-lit) .point {
   transform: scale(0.45);
 }
+.workflow-box[data-wf-phase='ignite'] #nodes > g:first-child.wf-lit,
+.workflow-box[data-wf-phase='sweep'] #nodes > g:first-child.wf-lit,
+.workflow-box[data-wf-phase='ignite'] #nodes > g:first-child.wf-lit .point,
+.workflow-box[data-wf-phase='sweep'] #nodes > g:first-child.wf-lit .point {
+  transition: none;
+}
 #nodes .point {
   fill: #281b10;
   stroke: #d09f65;
@@ -531,18 +546,22 @@ html.deck-motion-off #nodes .pulse {
 .step.nw,
 .step.sw {
   --px: 67.4%;
+  --pop-x: 12px;
 }
 .step.ne,
 .step.se {
   --px: 32.6%;
+  --pop-x: -12px;
 }
 .step.nw,
 .step.ne {
   --py: calc(100% + 5.17cqw);
+  --pop-y: 12px;
 }
 .step.se,
 .step.sw {
   --py: -5.17cqw;
+  --pop-y: -12px;
 }
 .step.sw button {
   color: #a49480;
@@ -565,21 +584,21 @@ html.deck-motion-off #nodes .pulse {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(var(--offset));
+  transform: translate(calc(var(--pop-x, 0px) * 0.45), calc(var(--pop-y, 0px) * 0.65)) scale(0.88);
   transition:
-    opacity 0.16s,
-    visibility 0s 0.16s,
-    transform 0.2s ease-out;
+    opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s 0.72s,
+    transform 0.88s cubic-bezier(0.22, 1.16, 0.36, 1);
 }
 .step:is(.nw, .ne) .wf-detail {
   bottom: 100%;
   padding-bottom: 0.3cqw;
-  --offset: 4px;
+  transform-origin: var(--px) 100%;
 }
 .step:is(.sw, .se) .wf-detail {
   top: 100%;
   padding-top: 0.9cqw;
-  --offset: -4px;
+  transform-origin: var(--px) 0%;
 }
 .step.active .wf-detail {
   visibility: visible;
@@ -587,7 +606,11 @@ html.deck-motion-off #nodes .pulse {
   transform: none;
   transition-delay: 0s;
 }
-html.deck-motion-off .wf-detail {
+html.deck-motion-off .wf-detail,
+html.deck-motion-off .workflow-box .step,
+html.deck-motion-off #nodes > g,
+html.deck-motion-off #nodes .tick,
+html.deck-motion-off #nodes .point {
   transition: none;
 }
 #example {
