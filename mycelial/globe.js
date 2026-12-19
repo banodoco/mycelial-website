@@ -45,6 +45,10 @@ THIS SOFTWARE.
     const x = clamp01(t);
     return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
   };
+  const smootherstep = (t) => {
+    const x = clamp01(t);
+    return x * x * x * (x * (x * 6 - 15) + 10);
+  };
   const easeOutCubic = (t) => 1 - (1 - clamp01(t)) ** 3;
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -114,11 +118,11 @@ THIS SOFTWARE.
   const EMERGE_SPIN_BOOST = 1.5; // 2.5x peak angular velocity at frame 0
   const MORPH_SPIN_BOOST = 0.35; // gentle buoyancy on 1 <-> 2 transitions
   const SPIN_DECAY_MS = 1400;
-  const MODE_DUR = 1220;
-  const PIN_TRAVEL_DUR = 920;
-  const PIN_STAGGER_MS = 52; // 6 * 52 + 920 = 1232ms total span
-  const STACK_RISE_DUR = 1420;
-  const STACK_RETRACT_DUR = 1280;
+  const MODE_DUR = 1480;
+  const PIN_TRAVEL_DUR = 1520;
+  const PIN_STAGGER_MS = 75; // 6 * 75 + 1520 = 1970ms total span
+  const STACK_RISE_DUR = 1620;
+  const STACK_RETRACT_DUR = 1450;
 
   let lens = 0,
     film = 0,
@@ -1197,6 +1201,8 @@ THIS SOFTWARE.
   const pinMix = new Float32Array(films.length);
   const pinFrom = new Float32Array(films.length);
   const pinTarget = new Float32Array(films.length);
+  const pinLin = new Float32Array(films.length);
+  const pinLinFrom = new Float32Array(films.length);
   let pinAnimStart = 0,
     pinAnimActive = false,
     pinGoingCult = true;
@@ -1231,12 +1237,16 @@ THIS SOFTWARE.
       for (let i = 0; i < films.length; i++) {
         const order = pinGoingCult ? i : films.length - 1 - i;
         const u = clamp01((elapsed - order * PIN_STAGGER_MS) / PIN_TRAVEL_DUR);
-        pinMix[i] = lerp(pinFrom[i], pinTarget[i], easeInOutCubic(u));
+        pinMix[i] = lerp(pinFrom[i], pinTarget[i], smootherstep(u));
+        pinLin[i] = lerp(pinLinFrom[i], pinTarget[i], u);
         if (u < 1) anyMoving = true;
       }
       if (!anyMoving) {
         pinAnimActive = false;
-        for (let i = 0; i < films.length; i++) pinMix[i] = pinTarget[i];
+        for (let i = 0; i < films.length; i++) {
+          pinMix[i] = pinTarget[i];
+          pinLin[i] = pinTarget[i];
+        }
       }
     }
     if (stackDur > 0) {
@@ -1642,7 +1652,10 @@ THIS SOFTWARE.
       const city = pMix >= 0.5 ? filmOrigins[i].city : ePin.site.city;
       const siteObj = pMix >= 0.5 ? filmOrigins[i] : ePin.site;
       nodeInfo[i] = { x: tx, y: ty, city, site: siteObj };
-      position(i, tx, ty, sz, vis, zIdx, isOrbRear, pMix);
+      // Smooth crossfade bloom driven by linear time progress (smoothstep 0.10..0.90 ≈ 1000ms visible fade)
+      // rather than double-easing pinMix, so portraits gradually bloom into glowing artwork frames.
+      const artMorph = hop((pinLin[i] - 0.10) / 0.80);
+      position(i, tx, ty, sz, vis, zIdx, isOrbRear, artMorph);
     }
 
     if (emergeDirection !== -1) freezePose();
@@ -1728,7 +1741,7 @@ THIS SOFTWARE.
       stackRise = lens === 2 ? 1 : 0;
       stackDur = 0;
       pinAnimActive = false;
-      for (let i = 0; i < films.length; i++) pinMix[i] = modeMix;
+      for (let i = 0; i < films.length; i++) pinMix[i] = pinLin[i] = modeMix;
       spinBoostAmp = 0;
       emergeValue = null;
       emergeDirection = 0;
@@ -1772,7 +1785,7 @@ THIS SOFTWARE.
     modeMix = nextLens === 2 ? 1 : 0;
     modeDur = 0;
     pinAnimActive = false;
-    for (let i = 0; i < films.length; i++) pinMix[i] = modeMix;
+    for (let i = 0; i < films.length; i++) pinMix[i] = pinLin[i] = modeMix;
     stackRise = nextLens === 2 ? 1 : 0;
     stackDur = 0;
     world.classList.remove('is-morphing');
@@ -1865,6 +1878,7 @@ THIS SOFTWARE.
       pinGoingCult = n === 2;
       for (let i = 0; i < films.length; i++) {
         pinFrom[i] = pinMix[i];
+        pinLinFrom[i] = pinLin[i];
         pinTarget[i] = targetMix;
       }
       stackFrom = stackRise;
@@ -1885,7 +1899,7 @@ THIS SOFTWARE.
       modeMix = targetMix;
       modeDur = 0;
       pinAnimActive = false;
-      for (let i = 0; i < films.length; i++) pinMix[i] = targetMix;
+      for (let i = 0; i < films.length; i++) pinMix[i] = pinLin[i] = targetMix;
       stackRise = n === 2 ? 1 : 0;
       stackDur = 0;
       world.classList.remove('is-morphing');
@@ -1987,8 +2001,56 @@ THIS SOFTWARE.
         if (rz <= 0 && tipRho2 <= 1) continue;
         add(R * (1 + h) * rx, -R * (1 + h) * ry, 2.0 + STACK_DATA[o + 4] * 1.4, (rz + 1) * 0.5);
       }
-      // 4. Visible front orbital card points (z_orbit >= 0 only).
+      // 4. Visible Cultural orbital halo artwork pins sampled into colored pixel grids.
+      const sampler = root.tileColorSampler;
+      const globeCx = rectLeft + X * scale;
+      const globeCy = rectTop + Y * scale;
+      const globeRpx = R * scale;
       for (let i = 0; i < films.length; i++) {
+        const pin = pins[i];
+        const pinOpacity = parseFloat(pin?.style.opacity);
+        if (!pin || !(pinOpacity > 0.08)) continue;
+        const pr = pin.getBoundingClientRect();
+        if (pr.width > 4 && pr.height > 4) {
+          const isRear = pin.classList.contains('is-rear');
+          const sample = sampler?.getSample?.(tiles[i]) || null;
+          const side = isRear ? 4 : Math.max(5, Math.min(7, Math.round(pr.width / 8)));
+          const cellW = pr.width / side;
+          const cellH = pr.height / side;
+          const cellSize = Math.max(2, Math.min(cellW, cellH) * 0.92);
+          const dim = isRear ? 0.72 : 1;
+          const sat = isRear ? 0.74 : 1;
+          const [opx, opy, opz] = orbitPoint((i / films.length) * tau + orbitSpin, rOrbit);
+          const zn = opz / (rOrbit || 1);
+          const pinDepth = isRear ? 0.28 + 0.22 * (zn + 1) * 0.5 : 0.62 + 0.38 * Math.max(0, zn);
+          for (let gy = 0; gy < side; gy++) {
+            for (let gx = 0; gx < side; gx++) {
+              const u = (gx + 0.5) / side;
+              const v = (gy + 0.5) / side;
+              const sx = pr.left + u * pr.width;
+              const sy = pr.top + v * pr.height;
+              if (isRear && Math.hypot(sx - globeCx, sy - globeCy) < globeRpx * 0.99) continue;
+              const ox = (sx - globeCx) / scale;
+              const oy = (sy - globeCy) / scale;
+              const item = {
+                x: sx,
+                y: sy,
+                size: Math.max(1.8, cellSize),
+                depth: clamp01(pinDepth),
+                angle: Math.atan2(oy, ox),
+              };
+              if (sample) {
+                const [rr, gg, bb] = sampler.sampleColor(sample, u, v, 255, 228, 178);
+                const grey = 0.3 * rr + 0.59 * gg + 0.11 * bb;
+                item.r = Math.max(0, Math.min(255, Math.round((grey + (rr - grey) * sat) * dim)));
+                item.g = Math.max(0, Math.min(255, Math.round((grey + (gg - grey) * sat) * dim)));
+                item.b = Math.max(0, Math.min(255, Math.round((grey + (bb - grey) * sat) * dim)));
+              }
+              coords.push(item);
+            }
+          }
+          continue;
+        }
         const [ox, oy, oz] = orbitPoint((i / films.length) * tau + orbitSpin, rOrbit);
         const zn = oz / rOrbit;
         if (zn < 0) continue;

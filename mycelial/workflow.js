@@ -22,7 +22,7 @@ window.installDeckWorkflow = function (root) {
     example = 0;
   let started = 0,
     artwork = [],
-    neOrigin = null,
+    seOrigin = null,
     onForwardDone = null,
     switchSweep = null,
     node0Ignited = false;
@@ -241,9 +241,9 @@ window.installDeckWorkflow = function (root) {
     pinned = -1,
     end = 2;
   const NODE0_X = 415.96551;
-  const NODE0_Y = 184.03449;
-  const SWEEP_CCW = 'translate(600 0) scale(-1 1) rotate(-135 300 300)';
-  const SWEEP_CW = 'rotate(-45 300 300)';
+  const NODE0_Y = 415.96551;
+  const SWEEP_CW = 'rotate(45 300 300)';
+  const SWEEP_CCW = 'translate(600 0) scale(-1 1) rotate(135 300 300)';
   const CONVERGE_DELAY = 240;
   const CONVERGE_MOTE_DUR = 740;
   const CONVERGE_CORE_AT = 600;
@@ -334,7 +334,7 @@ window.installDeckWorkflow = function (root) {
     if (frac === previousFill) return;
     previousFill = frac;
     track.style.strokeDashoffset = 1 - frac;
-    const angle = -Math.PI * (0.25 + (k + travel) * 0.5);
+    const angle = Math.PI * (0.25 + (k + travel) * 0.5);
     spark.setAttribute(
       'transform',
       'translate(' + (300 + 164 * Math.cos(angle)) + ' ' + (300 + 164 * Math.sin(angle)) + ')',
@@ -384,17 +384,17 @@ window.installDeckWorkflow = function (root) {
     caseTime = still() ? stops[end] : 0;
     stageIndex = -1;
     pointed = focused = pinned = -1;
-    // Keep progress and the static guide on the very same counter-clockwise arc from NE.
+    // Keep progress and the static guide on the very same clockwise arc from SE.
     const path = story.success
-      ? 'M415.96551 184.03449 A164 164 0 1 0 415.96551 415.96551'
-      : 'M415.96551 184.03449 A164 164 0 0 0 184.03449 415.96551';
+      ? 'M415.96551 415.96551 A164 164 0 1 1 415.96551 184.03449'
+      : 'M415.96551 415.96551 A164 164 0 0 1 184.03449 184.03449';
     $('#track').setAttribute('d', path);
     track.setAttribute('d', path);
     $('#remaining').setAttribute(
       'd',
       story.success
-        ? 'M415.96551 415.96551 A164 164 0 0 0 415.96551 184.03449'
-        : 'M184.03449 415.96551 A164 164 0 0 0 415.96551 184.03449',
+        ? 'M415.96551 184.03449 A164 164 0 0 1 415.96551 415.96551'
+        : 'M184.03449 184.03449 A164 164 0 0 1 415.96551 415.96551',
     );
     $('#goal').textContent = story.goal;
     summary.textContent = story.summary;
@@ -413,7 +413,7 @@ window.installDeckWorkflow = function (root) {
   function clearSweepMask() {
     if (ringShell) ringShell.removeAttribute('mask');
     if (sweepArc) {
-      sweepArc.setAttribute('transform', SWEEP_CCW);
+      sweepArc.setAttribute('transform', SWEEP_CW);
       sweepArc.setAttribute('stroke-dashoffset', '0');
     }
     delete box.dataset.wfPhase;
@@ -436,10 +436,10 @@ window.installDeckWorkflow = function (root) {
     void box.offsetWidth;
     box.classList.remove('wf-reset');
     stations[0].classList.add('wf-lit');
-    sweepArc.setAttribute('transform', switchSweep.dir > 0 ? SWEEP_CCW : SWEEP_CW);
+    sweepArc.setAttribute('transform', switchSweep.dir > 0 ? SWEEP_CW : SWEEP_CCW);
     sweepArc.setAttribute('stroke-dashoffset', '1');
     ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
-    spark.setAttribute('transform', 'translate(415.9655 184.0345)');
+    spark.setAttribute('transform', 'translate(415.9655 415.9655)');
     spark.setAttribute('opacity', '1');
     pulseNode(0);
   }
@@ -449,7 +449,7 @@ window.installDeckWorkflow = function (root) {
     const t = Math.max(0, Math.min(1, raw));
     const s = easeSweep(t);
     sweepArc.setAttribute('stroke-dashoffset', (1 - s).toFixed(4));
-    const angle = -0.25 * Math.PI - switchSweep.dir * s * Math.PI * 2;
+    const angle = 0.25 * Math.PI + switchSweep.dir * s * Math.PI * 2;
     spark.setAttribute(
       'transform',
       'translate(' + (300 + 164 * Math.cos(angle)).toFixed(2) + ' ' + (300 + 164 * Math.sin(angle)).toFixed(2) + ')',
@@ -511,25 +511,31 @@ window.installDeckWorkflow = function (root) {
     };
   }
   const gold = '#e0ab5e';
-  function geometry(count) {
+  function geometry(count, spread) {
     const b = route.getBoundingClientRect();
     const r = (b.width * 164) / 600;
+    const cx = b.left + b.width / 2;
+    const cy = b.top + b.height / 2;
     return Array.from({ length: count }, (_, i) => {
-      const a = (2 * Math.PI * i) / count;
+      // Keep `named` sequentially ordered by angle for Slide 2->1 return while
+      // spreading `p` (top-20 priority) and `dust` uniformly around all 360°.
+      const idx = spread ? (i * 161) % count : i;
+      const a = (2 * Math.PI * idx) / count;
+      const tier = idx % 3 === 0 ? 2 : idx % 3 === 1 ? 1 : 0;
       return {
-        x: b.left + b.width / 2 + r * Math.cos(a),
-        y: b.top + b.height / 2 + r * Math.sin(a),
+        x: cx + r * Math.cos(a),
+        y: cy + r * Math.sin(a),
         r: 2.5,
-        p: 1 + Math.cos(a),
+        p: tier + ((idx * 7) % count) / (count * 10),
         color: gold,
       };
     });
   }
   function snapshot() {
-    return { named: geometry(60), dust: geometry(260) };
+    return { named: geometry(60, false), dust: geometry(260, true) };
   }
   root.snapshot = snapshot;
-  function computeNeOrigin() {
+  function computeSeOrigin() {
     const rb = root.getBoundingClientRect();
     if (routeSvg && routeSvg.getScreenCTM) {
       const ctm = routeSvg.getScreenCTM();
@@ -554,7 +560,7 @@ window.installDeckWorkflow = function (root) {
   function park() {
     if (canvas.width !== 1) canvas.width = canvas.height = 1;
     artwork = [];
-    neOrigin = null;
+    seOrigin = null;
   }
   function fireForwardDone() {
     const fn = onForwardDone;
@@ -584,12 +590,12 @@ window.installDeckWorkflow = function (root) {
     unlockIfReady();
   }
   function drawLanding(elapsed) {
-    const target = neOrigin || computeNeOrigin();
+    const target = seOrigin || computeSeOrigin();
     const scale = target.scale || 1;
     const pointR = 5.4 * scale;
     const strokeW = 1.75 * scale;
     const auraR = 25 * scale;
-    // Phase 0 (0-980ms): motes curl counter-clockwise tangentially and physically plug into Node 0 (NE).
+    // Phase 0 (0-980ms): motes curl clockwise tangentially and physically plug into Node 0 (SE).
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (elapsed < CONVERGE_END && artwork.length) {
       if (elapsed < IGNITE_AT) {
@@ -601,16 +607,24 @@ window.installDeckWorkflow = function (root) {
           const dx = target.x - m.x;
           const dy = target.y - m.y;
           const dist = Math.hypot(dx, dy) || 1;
-          // Counter-clockwise spiral tangent around target in screen coords (y-down): (-dy, dx)
+          // Clockwise spiral tangent around target in screen coords (y-down): (dy, -dx)
           const curlScale = Math.min(86, dist * 0.24) * (0.65 + (i % 5) * 0.14);
           const perp = Math.sin(u * Math.PI) * (1 - u * 0.45) * curlScale;
-          const x = m.x + dx * u + (-dy / dist) * perp;
-          const y = m.y + dy * u + (dx / dist) * perp;
+          const x = m.x + dx * u + (dy / dist) * perp;
+          const y = m.y + dy * u + (-dx / dist) * perp;
           const size = Math.max(1.2, m.size * (1 - u * 0.52));
           const alpha = Math.min(1, raw / 0.16) * (1 - u * u * 0.42) * 0.94;
           if (alpha <= 0.01) continue;
           ctx.globalAlpha = alpha;
-          ctx.fillStyle = m.color;
+          if (m.r != null && m.g != null && m.b != null) {
+            const cm = u * u;
+            const cr = (m.r + (255 - m.r) * cm + 0.5) | 0;
+            const cg = (m.g + (228 - m.g) * cm + 0.5) | 0;
+            const cb = (m.b + (178 - m.b) * cm + 0.5) | 0;
+            ctx.fillStyle = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+          } else {
+            ctx.fillStyle = m.color;
+          }
           ctx.fillRect(x - size / 2, y - size / 2, size, size);
         }
         // Condense into an exact Node 0 core (r=5.4, #ffe4b2, #382a1e rim + #warm aura) right into IGNITE_AT.
@@ -667,8 +681,8 @@ window.installDeckWorkflow = function (root) {
       }
       ctx.globalAlpha = 1;
     }
-    // Phase 1+2 (980-2420ms): Node 0 plugs in seamlessly at full opacity, blooms pulse, pops NE label,
-    // and launches the 1440ms counter-clockwise SVG mask sweep around ring-shell on the exact same beat.
+    // Phase 1+2 (980-2420ms): Node 0 plugs in seamlessly at full opacity, blooms pulse, pops SE label,
+    // and launches the 1440ms clockwise SVG mask sweep around ring-shell on the exact same beat.
     if (elapsed >= IGNITE_AT) {
       box.dataset.wfPhase = 'sweep';
       box.style.setProperty('--wf-ink', '1');
@@ -679,13 +693,13 @@ window.installDeckWorkflow = function (root) {
         pulseNode(0, 1);
       }
       if (ringShell && !ringShell.hasAttribute('mask')) {
-        sweepArc.setAttribute('transform', SWEEP_CCW);
+        sweepArc.setAttribute('transform', SWEEP_CW);
         ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
       }
       const t = Math.max(0, Math.min(1, (elapsed - SWEEP_AT) / SWEEP_DUR));
       const s = easeSweep(t);
       sweepArc.setAttribute('stroke-dashoffset', (1 - s).toFixed(4));
-      const angle = -0.25 * Math.PI - s * Math.PI * 2;
+      const angle = 0.25 * Math.PI + s * Math.PI * 2;
       spark.setAttribute(
         'transform',
         'translate(' + (300 + 164 * Math.cos(angle)).toFixed(2) + ' ' + (300 + 164 * Math.sin(angle)).toFixed(2) + ')',
@@ -773,7 +787,7 @@ window.installDeckWorkflow = function (root) {
       void box.offsetWidth;
       box.classList.remove('wf-reset');
       if (ringShell && sweepArc) {
-        sweepArc.setAttribute('transform', SWEEP_CCW);
+        sweepArc.setAttribute('transform', SWEEP_CW);
         sweepArc.setAttribute('stroke-dashoffset', '1');
         ringShell.setAttribute('mask', 'url(#wf-sweep-mask)');
       }
@@ -782,12 +796,20 @@ window.installDeckWorkflow = function (root) {
       canvas.width = Math.round(b.width * scale);
       canvas.height = Math.round(b.height * scale);
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      neOrigin = computeNeOrigin();
+      seOrigin = computeSeOrigin();
       drawLanding(0);
-    } else settle();
+    } else settle(kind === 'enter-gap');
     wake();
   }
-  function exit() {
+  function clearBoxVisualState() {
+    if (ringShell) ringShell.removeAttribute('mask');
+    delete box.dataset.wfPhase;
+    box.classList.remove('wf-ready', 'wf-switch', 'wf-inside-lit', 'wf-reset');
+    nodes.forEach((g) => g.classList.remove('wf-lit'));
+    stations.forEach((g) => g.classList.remove('wf-lit'));
+    box.style.removeProperty('--wf-ink');
+  }
+  function exit(ctx) {
     stop();
     park();
     switchSweep = null;
@@ -799,12 +821,13 @@ window.installDeckWorkflow = function (root) {
     copyDone = false;
     mode = 'inactive';
     box.inert = true;
-    if (ringShell) ringShell.removeAttribute('mask');
-    delete box.dataset.wfPhase;
-    box.classList.remove('wf-ready', 'wf-switch', 'wf-inside-lit', 'wf-reset');
-    nodes.forEach((g) => g.classList.remove('wf-lit'));
-    stations.forEach((g) => g.classList.remove('wf-lit'));
-    box.style.removeProperty('--wf-ink');
+    if (ctx && ctx.to === 2 && !ctx.direct && !ctx.rest && !still() && typeof ctx.transitionDefer === 'function') {
+      ctx.transitionDefer(() => {
+        if (mode === 'inactive') clearBoxVisualState();
+      });
+    } else {
+      clearBoxVisualState();
+    }
     root.querySelector('.sf-dust').style.opacity = '';
   }
   function restore(context) {

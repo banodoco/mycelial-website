@@ -630,7 +630,7 @@ html.deck-motion-off #nodes .pulse {
   --py: -5.17cqw;
   --pop-y: -12px;
 }
-.step.se button {
+.step.ne button {
   color: #a49480;
 }
 .step button[aria-current='step'],
@@ -788,7 +788,7 @@ html.deck-motion-off #nodes .point {
   border-radius: 7%;
 }
 .world.is-morphing :is(.artwork, .portrait) {
-  transition: box-shadow 0.72s ease;
+  transition: box-shadow 1.15s ease;
 }
 .world .artwork {
   box-shadow:
@@ -797,13 +797,14 @@ html.deck-motion-off #nodes .point {
   background: #211812;
   opacity: var(--pin-morph, 0);
   border-radius: calc(50% - 43% * var(--pin-morph, 0));
-  transform: scale(calc(0.68 + 0.32 * var(--pin-morph, 0)));
+  transform: scale(calc(0.62 + 0.38 * var(--pin-morph, 0)));
 }
 .world .portrait {
   display: grid;
   place-items: center;
   opacity: calc(1 - var(--pin-morph, 0));
   border-radius: 50%;
+  transform: scale(calc(1 + 0.08 * var(--pin-morph, 0)));
   background-color: #221710;
   color: #ffdfaa;
   font: 2.1cqw 'DM Sans', sans-serif;
@@ -833,6 +834,13 @@ html.deck-motion-off #nodes .point {
   box-shadow:
     0 0 14px #ffb45685,
     0 0 0 1.4px #ffdc95;
+}
+.slide.vc-dissolve:not(.dt-return) .world[data-mode='2'] .pin:not(.extra) {
+  transition:
+    opacity 0.22s ease-out,
+    filter 0.22s ease-out;
+  opacity: 0 !important;
+  filter: blur(1.5px);
 }
 .world-tip {
   position: absolute;
@@ -944,8 +952,8 @@ html.deck-motion-off #nodes .point {
 [data-result='success'] #nodes > g:last-child .result-mark {
   opacity: 1;
 }
-[data-result='blocked'] .sw button,
-[data-result='success'] .se button {
+[data-result='blocked'] .nw button,
+[data-result='success'] .ne button {
   color: var(--outcome);
 }
 /* The active SVG starts only once the arriving particles have settled. */

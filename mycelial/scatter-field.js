@@ -610,10 +610,15 @@
     // filament field instead of flying out into the old perspective starfield.
     // The reverse samples the collage again at its current position.
     const fieldBox=root.getBoundingClientRect();
-    const stride=Math.max(1,Math.ceil(motes.length/1350));
-    root.filamentArtwork=motes.filter((m,i)=>i%stride===0).map((m,i)=>({
+    const coloredCount = motes.reduce((n, m) => n + (m.r != null ? 1 : 0), 0);
+    const hasGold = coloredCount > 0 && coloredCount < motes.length;
+    const stride = hasGold
+      ? Math.max(1, Math.ceil((motes.length - coloredCount) / Math.max(400, 1350 - coloredCount)))
+      : Math.max(1, Math.ceil(motes.length / 1350));
+    root.filamentArtwork=motes.filter((m,i)=>(hasGold&&m.r!=null)||i%stride===0).map((m,i)=>({
       id:i,angle:m.angle,x:m.sx0+base.left-fieldBox.left,y:m.sy0+base.top-fieldBox.top,
       color:m.inks[0],size:Math.min(5,Math.max(1.1,m.cw*.65)),delay:m.delay,
+      ...(m.r != null && m.g != null && m.b != null ? { r: m.r, g: m.g, b: m.b } : {}),
     }));
     root.filamentSuppressMotes=!!window.FilamentField;
     if (root.filamentSuppressMotes) motes = [];
@@ -728,11 +733,21 @@
       const globe = collage.globeParticles?.();
       if (!globe || !globe.length) return [];
       const inks = [inksOf(151, 110, 67), inksOf(206, 155, 87), inksOf(248, 214, 159)];
-      return globe.map(({ x, y, size, depth, angle }, i) => ({
-        sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
-        x: 0, y: 0, z: 2, age: 0, angle,
-        inks: inks[i % 3], delay: 0.06 + (1 - depth) * 0.31 + (i % 11) * 0.016,
-      }));
+      return globe.map(({ x, y, size, depth, angle, r, g, b }, i) => {
+        const hasRgb = r != null && g != null && b != null && Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b);
+        const rr = hasRgb ? Math.max(0, Math.min(255, Math.round(r))) : null;
+        const gg = hasRgb ? Math.max(0, Math.min(255, Math.round(g))) : null;
+        const bb = hasRgb ? Math.max(0, Math.min(255, Math.round(b))) : null;
+        return {
+          sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
+          x: 0, y: 0, z: 2, age: 0, angle,
+          ...(hasRgb ? { r: rr, g: gg, b: bb } : {}),
+          inks: hasRgb ? inksOf(rr | 7, gg | 7, bb | 7) : inks[i % 3],
+          delay: hasRgb
+            ? 0.03 + (1 - depth) * 0.16 + (i % 9) * 0.014
+            : 0.06 + (1 - depth) * 0.31 + (i % 11) * 0.016,
+        };
+      });
     }
     const motes = [];
     const faces = facesOf().map((f) => { const quad = [f.at(0, 0), f.at(1, 0), f.at(1, 1), f.at(0, 1)]; return { ...f, quad, box: bounds(quad) }; });
@@ -784,6 +799,7 @@
             x: xr * cosR + yr * sinR, y: -xr * sinR + yr * cosR, z, sx0, sy0, cw: cw + 0.6, ch: ch + 0.6, age: 0,
             rgb,
             inks: ink ? inksOf(...ink) : unsampled,
+            ...(rgb ? { r: rgb[0], g: rgb[1], b: rgb[2] } : {}),
             delay: 0.05 + Math.hypot(i / cols - 0.5, j / rows - 0.5) * 0.5 + rnd() * 0.3,
           });
         }

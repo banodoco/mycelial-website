@@ -549,7 +549,7 @@
   const arrive = () => {
     if (still || !box || !active()) return;
     const to = nearest(goal());
-    arrival = { t0: performance.now(), from: to + SWEEP, to };
+    arrival = { t0: performance.now(), from: to - SWEEP, to };
     load(tiles[frontOf(to)]);
     turn = null; speed = 0; angle = arrival.from;
     cancelRest();
@@ -588,7 +588,7 @@
       if (generation !== restGeneration) return;
       timer = 0;
       if (!active() || still || held() || turn || front !== frontOf(angle)) return;
-      turnTo(angle - STEP, AUTO, 0, false);
+      turnTo(angle + STEP, AUTO, 0, false);
     }, Math.max(ms, manualUntil - performance.now()));
   };
   // Stopped part way through a turn (focus arriving, the slide left part way): settle on the nearest film.
