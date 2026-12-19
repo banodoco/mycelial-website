@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, '..');
 const THREE_URL = pathToFileURL(join(REPO_ROOT, 'vendor/three/three.module.js')).href;
 const FLAGS_URL = pathToFileURL(join(REPO_ROOT, 'flags.js')).href;
-const RUN_START_SHA = '1eb8f108109be3036d48c61ebfe95f5f17aa8c21';
+const RUN_START_SHA = '742b8b8cfff7e1a64e6f80d81c51e26d86c759c7';
 const STAGE_ROOT = mkdtempSync(join(tmpdir(), 'intro-local-clock-'));
 process.on('exit', () => {
   try { rmSync(STAGE_ROOT, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -218,6 +218,13 @@ function makeScene({ intro = 5.4, deferIntro = false, stemJoinY } = {}) {
     intro,
     deferIntro,
     stemJoinY,
+    stemKey: (x, y, z) => {
+      const th = Math.atan2(z, x);
+      const finger = 0.50 * Math.sin(3 * th + 0.9)
+        + 0.30 * Math.sin(5 * th + 2.1 + 0.9 * Math.hypot(x, z))
+        + 0.20 * Math.sin(11 * th + 4.0);
+      return Math.max(0, Math.min(0.985, y / 3.9 + 0.035 * finger));
+    },
   };
   return {
     ctx,
@@ -235,11 +242,11 @@ function makeScene({ intro = 5.4, deferIntro = false, stemJoinY } = {}) {
 
 function sample(scene) {
   const clip = scene.stemShells[0].material.clippingPlanes;
+  // The stalk core is opaque from the first frame (T3.4): the stem shells no
+  // longer carry a fade, so the oracle pins the choreography that does move —
+  // the draw front, the cap shells, the clip plane and the animator seat.
   return [
     scene.drawU.value,
-    scene.stemShells[0].material.opacity,
-    scene.stemShells[0].material.transparent ? 1 : 0,
-    scene.stemShells[0].visible ? 1 : 0,
     scene.capShells[0].material.opacity,
     scene.capShells[1].material.opacity,
     clip ? clip[0].constant : null,
@@ -541,8 +548,8 @@ assert.ok(globalWriteRun.writes.length > 0,
 for (const [label, from, to, field] of [
   ['window mutant', '[capBeads, 0.625, 0.850]', '[capBeads, 0.626, 0.850]', 'windows'],
   ['clamp mutant', 'uClampY.value = stemJoinY;', 'uClampY.value = stemJoinY + 0.0000001;', 'clampY'],
-  ['draw-key mutant', 'a.setX(i, key);',
-    'a.setX(i, key + 1e-9);', 'aDraw'],
+  ['draw-key mutant', 'stemKey(pos.getX(i), pos.getY(i), pos.getZ(i))',
+    'stemKey(pos.getX(i), pos.getY(i), pos.getZ(i)) + 1e-9', 'aDraw'],
 ]) {
   const mutantSource = mutate(CURRENT_SOURCE, from, to, label);
   const mutant = await loadIntro(mutantSource, label.replace(/ /g, '-'));
@@ -558,9 +565,9 @@ const loweredJoin = runScenario(current.setupIntro, {
 });
 assert.ok(loweredJoin.scene.stemDraw.every(o => o.material.uniforms.uClampY.value === 3.32),
   'the visible stalk stops at the supplied anatomical join');
-assert.ok(loweredJoin.trace.every(frame => frame[6] === null || frame[6] <= 3.32),
+assert.ok(loweredJoin.trace.every(frame => frame[3] === null || frame[3] <= 3.32),
   'the opaque stalk never grows beyond the supplied anatomical join');
-assert.ok(loweredJoin.trace.some(frame => frame[6] === 3.32),
+assert.ok(loweredJoin.trace.some(frame => frame[3] === 3.32),
   'the rising shell reaches the join');
 // The hero has an extended core inside the dome. Its clip and the luminous
 // fibres must travel together, finishing before the scene is parked.

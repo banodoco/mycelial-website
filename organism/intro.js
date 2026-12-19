@@ -87,14 +87,16 @@ export function setupIntro(ctx) {
        non-finite progress parks the shell at the base instead — the shells
        are an occlusion detail, not the picture. */
     const _clipP = Number.isFinite(p) ? p : 0;
-    const [s0, s1] = GROWTH.stem;
     // Only the longer, legacy stipe has a buried extension that must
     // wait for the dome. Keep the solid core and strokes in step.
     const closed = THREE.MathUtils.smoothstep(_clipP, GROWTH.dome[1] - 0.10, GROWTH.dome[1]);
     const open = THREE.MathUtils.smoothstep(_clipP, GROWTH.gills[0], GROWTH.gills[1]);
     const lid = stemJoinY + (shoulderY - stemJoinY) * open + (finalY - shoulderY) * closed;
     if (finalY > stemJoinY) for (const limit of stemLids) limit.value = lid;
-    _shellFade(_stemShells, Math.min(1, Math.max(0, (p - s0) / (s1 - s0 + 0.02))));
+    // The stalk core is opaque from the first frame: it is the stipe's own
+    // body, not a fading occluder. Every stem shell (shootPoint macro path
+    // and the legacy growCapBody + T1.1 lid) stays transparent:false.
+    _shellFade(_stemShells, 1);
     // the cap's body is solid by the time the rim closes over it
     const g0 = GROWTH.gills[0];
     _shellFade(_capShells, Math.min(1, Math.max(0, (p - g0) / 0.12)));
