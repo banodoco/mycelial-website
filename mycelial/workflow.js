@@ -399,19 +399,28 @@ window.installDeckWorkflow = function (root) {
       updateStory();
     }
   }
+  let summaryAnim = null;
+  function cancelSummaryAnim() {
+    if (!summaryAnim) return;
+    try { summaryAnim.cancel(); } catch {}
+    summaryAnim = null;
+  }
   function change(by) {
     if (mode !== 'rest' || box.inert) return;
     switchSweep = null;
+    cancelSummaryAnim();
     cycle = !still();
     showCase(example + by);
     if (!still()) {
-      summary.animate(
+      const anim = summary.animate(
         [
           { opacity: 0, transform: 'translateY(4px)' },
           { opacity: 1, transform: 'none' },
         ],
         { duration: 320, easing: 'ease-out' },
       );
+      summaryAnim = anim;
+      anim.onfinish = anim.oncancel = () => { if (summaryAnim === anim) summaryAnim = null; };
       box.classList.remove('wf-switch');
       void box.offsetWidth;
       box.classList.add('wf-switch');
@@ -611,6 +620,7 @@ window.installDeckWorkflow = function (root) {
   function enter(kind, context, onComplete) {
     stop();
     switchSweep = null;
+    cancelSummaryAnim();
     visit = context;
     started = now();
     onForwardDone = typeof onComplete === 'function' ? onComplete : null;
@@ -626,12 +636,22 @@ window.installDeckWorkflow = function (root) {
     copyDone = immediateCopy;
     if (!copyDone) {
       const expectedVisit = context;
-      const doneCopy = () => {
+      // Scene entry runs synchronously before networkScene.enter() claims this
+      // visit's copy in dot-transitions.js. Subscribe on the next microtask so
+      // deckCopy.completion(slide) binds to the current visit's live state.
+      queueMicrotask(() => {
         if (visit !== expectedVisit || !visit?.isCurrent?.()) return;
-        copyDone = true;
-        unlockIfReady();
-      };
-      (window.deckCopy?.completion?.(slide) || Promise.resolve('completed')).then(doneCopy);
+        if (window.deckCopy?.pending?.(slide, expectedVisit)) {
+          window.deckCopy.completion(slide).then((result) => {
+            if (result !== 'completed' || visit !== expectedVisit || !visit?.isCurrent?.()) return;
+            copyDone = true;
+            unlockIfReady();
+          });
+        } else if (slide.hasAttribute('data-settled') || !window.deckCopy || expectedVisit.terminal) {
+          copyDone = true;
+          unlockIfReady();
+        }
+      });
     }
     showCase(0);
     artwork = root.filamentArtwork || [];
@@ -658,9 +678,9 @@ window.installDeckWorkflow = function (root) {
     stop();
     park();
     switchSweep = null;
+    cancelSummaryAnim();
     onForwardDone = null;
     visit = null;
-    cycle = false;
     copyDone = false;
     mode = 'inactive';
     box.inert = true;
@@ -687,8 +707,8 @@ window.installDeckWorkflow = function (root) {
     wake();
   }
   addEventListener('deck-transaction', (event) => {
-    if (!visit || event.detail?.reason === 'abort') return;
-    if (event.detail?.generation === visit.generation && visit.isCurrent?.()) {
+    if (!visit || event.detail?.reason === 'abort' || !event.detail?.success) return;
+    if (event.detail?.generation === visit.generation && visit.isCurrent?.() && slide.hasAttribute('data-settled') && !window.deckCopy?.pending?.(slide, visit)) {
       copyDone = true;
       unlockIfReady();
     }
@@ -696,6 +716,7 @@ window.installDeckWorkflow = function (root) {
   addEventListener('deck-motion', () => {
     if (!visit) return;
     stop();
+    cancelSummaryAnim();
     copyDone = true;
     settle();
     box.classList.remove('wf-switch');
