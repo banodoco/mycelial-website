@@ -11,23 +11,62 @@
   const summary = slide.querySelector('.vc-copy .body');
   const next = slide.querySelector('.lens-next');
   const summaries = items.map((item) => item.dataset.summary || summary.textContent);
-  const nextLens = () => (lens + 1) % items.length;
+  const nextLabel = (n) =>
+    n < items.length - 1 ? 'Explore ' + items[n + 1].textContent + ' potential' : 'See the problem';
+  const advanceSlide = () => {
+    const btn = document.getElementById('nextBtn');
+    if (btn && !btn.disabled) btn.click();
+    else dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  };
   const tiles = [...root.querySelectorAll('.vc-tile')];
-  const cells = [[7, 9], null, [14, 5], [11, 2], [18, 7], null, null];
-  const initials = ['VF', 'CH', 'MR', 'EC', 'SS', 'S', 'DM'];
+  const cells = [
+    [7, 9],
+    { url: '../assets/contributor-portraits/filmmakers/calvin-herbst.jpg' },
+    [14, 5],
+    [11, 2],
+    [18, 7],
+    { url: '../assets/contributor-portraits/filmmakers/schmede.jpg' },
+    { url: '../assets/contributor-portraits/filmmakers/davidmaruscsak00.jpg' },
+  ];
+  const initials = ['VF', 'CH', 'MR', 'EC', 'SS', 'SC', 'DM'];
+  // The monogram is the visible state of a cell with no image at all, or one that fails to decode.
+  function monogram(el, fallback) {
+    el.style.backgroundImage = '';
+    el.style.backgroundSize = '';
+    el.style.backgroundPosition = '';
+    el.classList.add('is-monogram');
+    el.textContent = typeof fallback === 'string' && fallback.trim() ? fallback.trim() : '?';
+  }
   function portrait(el, cell, fallback) {
-    if (cell) {
+    el.classList.remove('is-monogram');
+    el.style.backgroundRepeat = 'no-repeat';
+    el.style.backgroundSize = 'cover';
+    el.style.backgroundPosition = 'center';
+    if (Array.isArray(cell) && cell.length === 2) {
+      // A [column, row] cell indexes the shared portrait sprite.
+      el.textContent = '';
       el.style.backgroundImage = 'url("../assets/contributor-portraits/profile-sprite.jpg")';
       el.style.backgroundSize = '2000% 1000%';
       el.style.backgroundPosition = (cell[0] / 19) * 100 + '% ' + (cell[1] / 9) * 100 + '%';
-    } else el.textContent = fallback;
+      return;
+    }
+    if (cell && typeof cell.url === 'string' && cell.url) {
+      // A { url } cell is a real portrait; a decode failure drops to the monogram.
+      el.textContent = '';
+      el.style.backgroundImage = 'url("' + cell.url + '")';
+      const probe = new Image();
+      probe.onerror = () => monogram(el, fallback);
+      probe.src = cell.url;
+      return;
+    }
+    monogram(el, fallback);
   }
   tiles.forEach((tile, i) => {
     const badge = document.createElement('span');
     badge.className = 'vc-portrait';
     badge.setAttribute('aria-hidden', 'true');
     // Keep the portrait atlas out of the opening film's critical request path.
-    if (cells[i] && document.readyState !== 'complete') {
+    if (Array.isArray(cells[i]) && document.readyState !== 'complete') {
       addEventListener('load', () => portrait(badge, cells[i], initials[i]), { once: true });
     } else portrait(badge, cells[i], initials[i]);
     tile.querySelector('.vc-name')?.prepend(badge);
@@ -134,14 +173,87 @@
   function cancelFlights() {
     finishFlight?.();
   }
-  // Sample the projected film planes and the same land points used by slide 2.
-  // Read geometry once, then draw only the short flight on a temporary canvas.
-  function fly(points, entering) {
+  // Sample each tile's visible square crop (live frame if playing, else cached still) into RGB.
+  const SAMPLE_SIZE = 16;
+  const tileSamples = new Map();
+  let sampleCanvas = null,
+    sampleCtx = null;
+  const parseObjPos = (str) => {
+    const parts = String(str || '50% 50%').trim().split(/\s+/);
+    const x = parseFloat(parts[0]);
+    const y = parseFloat(parts[1] ?? parts[0]);
+    return [
+      Number.isFinite(x) ? Math.max(0, Math.min(1, x / 100)) : 0.5,
+      Number.isFinite(y) ? Math.max(0, Math.min(1, y / 100)) : 0.5,
+    ];
+  };
+  function drawSquareCrop(media, sw, sh, posStr) {
+    if (!sampleCanvas) {
+      sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = sampleCanvas.height = SAMPLE_SIZE;
+      sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!sampleCtx || !sw || !sh) return null;
+    const [px, py] = parseObjPos(posStr);
+    const side = Math.min(sw, sh);
+    const sx = (sw - side) * px;
+    const sy = (sh - side) * py;
+    sampleCtx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    sampleCtx.drawImage(media, sx, sy, side, side, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    return sampleCtx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+  }
+  function getTileSample(tile) {
+    const video = tile.querySelector('video');
+    const img = tile.querySelector('img');
+    const posStr = tile.dataset.square || '50% 50%';
+    if (tile.classList.contains('is-live') && video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+      try {
+        const data = drawSquareCrop(video, video.videoWidth, video.videoHeight, posStr);
+        if (data) return { data, size: SAMPLE_SIZE };
+      } catch {}
+    }
+    const src = img?.currentSrc || img?.src || '';
+    const cached = tileSamples.get(tile);
+    if (cached && cached.src === src) return cached;
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      try {
+        const data = drawSquareCrop(img, img.naturalWidth, img.naturalHeight, posStr);
+        if (data) {
+          const entry = { src, data, size: SAMPLE_SIZE };
+          tileSamples.set(tile, entry);
+          return entry;
+        }
+      } catch {}
+    }
+    return cached || null;
+  }
+  function sampleColor(sample, u, v, fallbackR, fallbackG, fallbackB) {
+    if (!sample) return [fallbackR, fallbackG, fallbackB];
+    const s = sample.size;
+    const x = Math.max(0, Math.min(s - 1, Math.floor(u * s)));
+    const y = Math.max(0, Math.min(s - 1, Math.floor(v * s)));
+    const o = (y * s + x) * 4;
+    const d = sample.data;
+    if (d[o + 3] < 20) return [fallbackR, fallbackG, fallbackB];
+    return [d[o], d[o + 1], d[o + 2]];
+  }
+  root.activeLens = () => lens;
+  root.getGlobe = () => globe || null;
+  root.tileColorSampler = { getSample: getTileSample, sampleColor, size: SAMPLE_SIZE };
+  // Sample projected film planes, hero filmmaker anchors, and stratified globe points.
+  // Read geometry once, then draw the curved 3D color-morphing flight on a temporary canvas.
+  function fly(points, entering, targetLens, liveBundle) {
     const faces = root.faces().sort((a, b) => a.far - b.far);
     const bounds = vis.getBoundingClientRect();
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    if (!points?.length || !faces.length || !ctx || !bounds.width) return false;
+    const useLive = !!liveBundle && liveBundle.items.length > 0 && globe?.projectTargets?.(liveBundle);
+    const targetCount = useLive ? liveBundle.items.length : points?.length || 0;
+    if (!targetCount || !faces.length || !ctx || !bounds.width) return false;
+    const goldR = 255,
+      goldG = targetLens === 2 ? 217 : 207,
+      goldB = targetLens === 2 ? 150 : 128;
+    const tint = targetLens === 2 ? '#ffd996' : '#ffcf80';
     canvas.className = 'vc-flight';
     canvas.setAttribute('aria-hidden', 'true');
     const dpr = Math.min(devicePixelRatio, 1.5);
@@ -151,43 +263,137 @@
     const films = [];
     // More samples for the large foreground prints, fewer for the back row.
     const weight = faces.reduce((sum, f) => sum + 1 - 0.76 * f.far, 0);
+    const faceSamples = new Map();
     faces.forEach((f) => {
-      const side = Math.max(2, Math.round(Math.sqrt((points.length * (1 - 0.76 * f.far)) / weight)));
+      const side = Math.max(2, Math.round(Math.sqrt((targetCount * (1 - 0.76 * f.far)) / weight)));
+      const sample = getTileSample(f.tile);
+      faceSamples.set(f.tile, sample);
+      const [x0, y0] = f.at(0, 0);
+      const [x1, y1] = f.at(1, 0);
+      const [x2, y2] = f.at(0, 1);
+      const cellW = Math.max(3, Math.min(28, (Math.hypot(x1 - x0, y1 - y0) / side) * 0.96));
+      const cellH = Math.max(3, Math.min(28, (Math.hypot(x2 - x0, y2 - y0) / side) * 0.96));
       for (let j = 0; j < side; j++)
         for (let i = 0; i < side; i++) {
-          const [x, y] = f.at((i + 0.5) / side, (j + 0.5) / side);
-          films.push({ x, y, light: (1 - 0.68 * f.far) * f.through(x, y) });
+          const u = (i + 0.5) / side,
+            v = (j + 0.5) / side;
+          const [x, y] = f.at(u, v);
+          const [r, g, b] = sampleColor(sample, u, v, goldR, goldG, goldB);
+          films.push({ x, y, r, g, b, cellW, cellH, light: (1 - 0.68 * f.far) * f.through(x, y) });
         }
     });
     // Match nearby longitudes to keep a little of each print together.
     films.sort((a, b) => a.x - b.x);
-    points.sort((a, b) => a.x - b.x);
-    const particles = points.map((land, i) => {
-      const film = films[Math.floor((i * films.length) / points.length)];
-      const a = entering ? film : land,
-        b = entering ? land : film;
-      const bend = Math.sin(i * 7.31) * 36;
-      return {
-        x: a.x - bounds.left,
-        y: a.y - bounds.top,
-        dx: b.x - a.x,
-        dy: b.y - a.y,
-        bend,
-        delay: ((i * 37) % 101) / 670,
-        size: land.size,
-        light: film.light,
-      };
+    // Hero identity-preserving anchor flights linking each collage film card to its globe/halo pin.
+    const pinPts = globe?.pinAnchors?.(targetLens) || [];
+    const heroes = [];
+    faces.forEach((f) => {
+      const idx = tiles.indexOf(f.tile);
+      const pin = pinPts[idx];
+      if (idx < 0 || !pin) return;
+      const [fx, fy] = f.at(0.5, 0.5);
+      const [hr, hg, hb] = sampleColor(faceSamples.get(f.tile), 0.5, 0.5, goldR, goldG, goldB);
+      heroes.push({
+        idx,
+        fx: fx - bounds.left,
+        fy: fy - bounds.top,
+        px: pin.x - bounds.left,
+        py: pin.y - bounds.top,
+        r: hr,
+        g: hg,
+        b: hb,
+        bend: Math.sin(idx * 2.1 + 0.4) * 58,
+        visible: pin.visible !== false,
+      });
     });
+    let particles;
+    if (useLive) {
+      // Map every card sample 1:1 onto visible front-hemisphere targets so back-hemisphere
+      // dots (collapsed to ox=0, oy=0 in projectTargets) never carve holes out of the cards.
+      const visOrder = [];
+      for (let k = 0; k < targetCount; k++) {
+        if (liveBundle.tVis[k] > 0.15) visOrder.push(k);
+      }
+      if (!visOrder.length) {
+        for (let k = 0; k < targetCount; k++) visOrder.push(k);
+      }
+      visOrder.sort((a, b) => liveBundle.tx[a] - liveBundle.tx[b]);
+      const delayDiv = entering ? 720 : 840;
+      particles = films.map((film, i) => {
+        const targetIdx = visOrder[Math.floor((i * visOrder.length) / films.length)];
+        const bend = Math.sin(i * 7.31) * 42;
+        const zArc = 0.25 + 0.75 * (liveBundle.tDepth[targetIdx] || 0.4);
+        return {
+          targetIdx,
+          fx: film.x - bounds.left,
+          fy: film.y - bounds.top,
+          r: film.r,
+          g: film.g,
+          b: film.b,
+          cellW: film.cellW,
+          cellH: film.cellH,
+          bend,
+          zArc,
+          delay: ((i * 37) % 101) / delayDiv,
+          size: liveBundle.tSize[targetIdx],
+          light: film.light,
+        };
+      });
+    } else {
+      points.sort((a, b) => a.x - b.x);
+      const sourceList = entering ? points : films;
+      particles = sourceList.map((_, i) => {
+        const land = entering ? points[i] : points[Math.floor((i * points.length) / films.length)];
+        const film = entering ? films[Math.floor((i * films.length) / points.length)] : films[i];
+        const a = entering ? film : land,
+          b = entering ? land : film;
+        const bend = Math.sin(i * 7.31) * 42;
+        const zArc = 0.25 + 0.75 * (land.depth || 0.4);
+        return {
+          targetIdx: -1,
+          fx: film.x - bounds.left,
+          fy: film.y - bounds.top,
+          x: a.x - bounds.left,
+          y: a.y - bounds.top,
+          dx: b.x - a.x,
+          dy: b.y - a.y,
+          r: film.r,
+          g: film.g,
+          b: film.b,
+          cellW: film.cellW,
+          cellH: film.cellH,
+          bend,
+          zArc,
+          delay: ((i * 37) % 101) / (entering ? 720 : 840),
+          size: land.size,
+          light: film.light,
+        };
+      });
+    }
     vis.append(canvas);
-    const duration = 1280;
-    const fade = (el, appear) =>
-      el.animate(
-        appear
-          ? [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }]
-          : [{ opacity: 1 }, { opacity: 0, offset: 0.34 }, { opacity: 0 }],
-        { duration, fill: 'both', easing: 'ease-in-out' },
-      );
-    const fades = [fade(world, entering), fade(root, !entering), fade(caption, !entering)];
+    const duration = entering ? 1780 : 1750;
+    // Overlap artwork dissolve and globe coalescence so there is never a dark void.
+    // On return, dissolve the world while gold dots lift off, then resolve the real cards
+    // only once the color-morphed dots pack into the 7 card silhouettes.
+    const worldFade = world.animate(
+      entering
+        ? [{ opacity: 0 }, { opacity: 1, offset: 0.22 }, { opacity: 1 }]
+        : [{ opacity: 1 }, { opacity: 1, offset: 0.52 }, { opacity: 0, offset: 0.8 }, { opacity: 0 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const rootFade = root.animate(
+      entering
+        ? [{ opacity: 1 }, { opacity: 0.65, offset: 0.2 }, { opacity: 0, offset: 0.48 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 0, offset: 0.64 }, { opacity: 1, offset: 0.94 }, { opacity: 1 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const capFade = caption.animate(
+      entering
+        ? [{ opacity: 1 }, { opacity: 0, offset: 0.34 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 0, offset: 0.68 }, { opacity: 1, offset: 0.96 }, { opacity: 1 }],
+      { duration, fill: 'both', easing: 'ease-in-out' },
+    );
+    const fades = [worldFade, rootFade, capFade];
     let frame;
     finishFlight = () => {
       finishFlight = null;
@@ -207,18 +413,104 @@
         cancelFlights();
         return;
       }
+      // Drive progressive globe coalescence/dissolution in lockstep with particle flight.
+      globe?.setEmerge?.(entering ? t : Math.max(0, 1 - t / 0.55));
+      if (useLive) globe.projectTargets(liveBundle);
       ctx.clearRect(0, 0, bounds.width, bounds.height);
-      const alpha = ease(t / 0.18) * ease((1 - t) / 0.29);
-      ctx.fillStyle = '#ffcf80';
-      for (const p of particles) {
-        const u = ease((t - 0.05 - p.delay) / 0.61);
+      const alpha = entering
+        ? ease(t / 0.14) * ease((1 - t) / 0.22)
+        : ease(t / 0.08) * ease((1 - t) / 0.22);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const u = entering
+          ? ease((t - 0.04 - p.delay) / 0.68)
+          : ease((t - 0.08 - p.delay) / 0.6);
         const globeShare = entering ? u : 1 - u;
         const arc = 4 * u * (1 - u);
-        const x = p.x + p.dx * u + p.bend * arc;
-        const y = p.y + p.dy * u - (25 + p.bend * 0.85) * arc;
-        const size = 3 + (p.size - 3) * globeShare;
-        ctx.globalAlpha = alpha * (p.light * (1 - globeShare) + 0.85 * globeShare);
-        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+        let sx, sy, dx, dy, targetSize, visMul = 1;
+        if (useLive) {
+          const ti = p.targetIdx;
+          const liveX = liveBundle.tx[ti] - bounds.left;
+          const liveY = liveBundle.ty[ti] - bounds.top;
+          sx = entering ? p.fx : liveX;
+          sy = entering ? p.fy : liveY;
+          dx = (entering ? liveX : p.fx) - sx;
+          dy = (entering ? liveY : p.fy) - sy;
+          targetSize = liveBundle.tSize[ti];
+          const tVis = liveBundle.tVis[ti];
+          visMul = entering ? Math.max(tVis, ease((1 - u) / 0.35)) : Math.max(tVis, ease(u / 0.22));
+          if (visMul <= 0.02) continue;
+        } else {
+          sx = p.x;
+          sy = p.y;
+          dx = p.dx;
+          dy = p.dy;
+          targetSize = p.size;
+        }
+        // Bidirectional color morph: true artwork RGB <-> luminous planet gold.
+        const cm = globeShare <= 0 ? 0 : globeShare >= 1 ? 1 : ease((globeShare - 0.04) / 0.92);
+        if (cm >= 0.996) {
+          ctx.fillStyle = tint;
+        } else {
+          const r = (p.r + (goldR - p.r) * cm) | 0;
+          const g = (p.g + (goldG - p.g) * cm) | 0;
+          const b = (p.b + (goldB - p.b) * cm) | 0;
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+        // Curved 3D perspective lift: particles swell slightly at midpoint arc and pack
+        // into perspective-matched film mosaic squares at the card faces.
+        const depthScale = 1 + 0.38 * p.zArc * arc;
+        const cardWeight = Math.pow(1 - globeShare, 3.2);
+        const cardW = 3 + (p.cellW - 3) * cardWeight;
+        const cardH = 3 + (p.cellH - 3) * cardWeight;
+        const w = (cardW * (1 - globeShare) + targetSize * globeShare) * depthScale;
+        const h = (cardH * (1 - globeShare) + targetSize * globeShare) * depthScale;
+        const x = sx + dx * u + p.bend * arc;
+        const y = sy + dy * u - (28 + p.bend * 0.8) * arc;
+        ctx.globalAlpha = alpha * visMul * (p.light * (1 - globeShare) + 0.86 * globeShare);
+        ctx.fillRect(x - w / 2, y - h / 2, w, h);
+      }
+      // Luminous identity threads guiding the 7 filmmakers between ring and live rotating globe/halo.
+      for (let i = 0; i < heroes.length; i++) {
+        const h = heroes[i];
+        const hVis = useLive ? (entering ? liveBundle.pinVis[h.idx] : h.visible) : h.visible;
+        if (!hVis) continue;
+        const u = entering
+          ? ease((t - 0.06 - i * 0.026) / 0.68)
+          : ease((t - 0.08 - i * 0.022) / 0.62);
+        if (u <= 0 || u >= 1) continue;
+        const pinX = useLive ? liveBundle.pinX[h.idx] - bounds.left : h.px;
+        const pinY = useLive ? liveBundle.pinY[h.idx] - bounds.top : h.py;
+        const ax = entering ? h.fx : pinX;
+        const ay = entering ? h.fy : pinY;
+        const bx = entering ? pinX : h.fx;
+        const by = entering ? pinY : h.fy;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const arc = 4 * u * (1 - u);
+        const hx = ax + dx * u + h.bend * arc;
+        const hy = ay + dy * u - 38 * arc;
+        const ha = alpha * arc * 0.92;
+        const trailU = Math.max(0, u - 0.12);
+        const tArc = 4 * trailU * (1 - trailU);
+        const tx = ax + dx * trailU + h.bend * tArc;
+        const ty = ay + dy * trailU - 38 * tArc;
+        const globeShare = entering ? u : 1 - u;
+        const hr = (h.r + (255 - h.r) * globeShare) | 0;
+        const hg = (h.g + (243 - h.g) * globeShare) | 0;
+        const hb = (h.b + (207 - h.b) * globeShare) | 0;
+        ctx.strokeStyle = '#ffe5b0';
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = ha * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.fillStyle = 'rgb(' + hr + ',' + hg + ',' + hb + ')';
+        ctx.globalAlpha = ha;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 2.4 + 2.2 * arc, 0, 2 * Math.PI);
+        ctx.fill();
       }
       frame = requestAnimationFrame(draw);
     }
@@ -226,6 +518,7 @@
     return true;
   }
   function endSwitch() {
+    globe.endEmerge?.();
     world.hidden = world.inert = !lens;
     vis.classList.remove('is-crossing');
     globe.sync();
@@ -237,12 +530,13 @@
     const old = lens;
     const crossesGallery = !old || !n;
     const animate = crossesGallery && !window.deckStill();
+    if (old) globe.freezePose?.();
     const departing = animate && old ? root.globeParticles() : null;
     const selected = old ? globe.selected() : root.frontFilm();
     lens = n;
     trigger.textContent = items[n].textContent;
     summary.textContent = summaries[n];
-    next.textContent = 'Explore ' + items[nextLens()].textContent + ' potential';
+    next.textContent = nextLabel(n);
     if (!window.deckStill()) {
       summary.animate(
         [
@@ -259,12 +553,14 @@
     world.hidden = !n && !animate;
     world.inert = animate || !n;
     if (crossesGallery) root.setGlobe(!!n, selected);
-    globe.show(n, selected);
-    if (animate && !fly(departing || root.globeParticles(), !!n)) endSwitch();
+    globe.show(n, selected, animate ? (n ? { emerging: true } : { leaving: true }) : undefined);
+    const liveBundle = animate ? globe.emergenceTargets?.(n || old) : null;
+    if (animate && !fly(departing || root.globeParticles(), !!n, n || old, liveBundle)) endSwitch();
   }
   next.onclick = () => {
     close();
-    choose(nextLens());
+    if (lens < items.length - 1) choose(lens + 1);
+    else advanceSlide();
   };
   items[0].hidden = true;
   items.forEach(

@@ -324,7 +324,7 @@
     // The arrival rush: the burst past slide 1's films is quick, then it eases
     // off more slowly, so slowing down and the heading's glide home settle together.
     since += elapsed;
-    if (!rewind && since >= 2.5) entryFinish?.(visitCtx, 'completed');
+    if (!rewind && !workflowOwnedEntry && since >= 2.5) entryFinish?.(visitCtx, 'completed');
     glide *= Math.exp(-(2.2 - 1.25 * (t => t * t * (3 - 2 * t))(clamp((since - 0.6) / 0.8))) * dt);
     // Gathering back into slide 1 (rewind): the arrival's flight runs backwards, the field rushing away from us.
     if (rewind) { // the vanishing point drifts back to the collage, coming to rest there as the motes land
@@ -376,7 +376,7 @@
     ctx.clearRect(0, 0, w, h);
     let paint = null;
     for (const o of dust) {
-      if (rewind && collage.inert) break;
+      if (rewind && rewind.targetLens > 0) break;
       travel(o, dz);
       const q = place(o);
       if (q.a <= 0) continue;
@@ -393,6 +393,11 @@
       } else ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
     }
     if (motes.length) {
+      if (rewind && rewind.useLive && rewind.globe) {
+        const emergeProgress = clamp(rewind.t / Math.max(0.01, rewind.landed));
+        rewind.globe.setEmerge(emergeProgress);
+        rewind.globe.projectTargets(rewind.liveBundle);
+      }
       const left = [];
       let ink = null;
       for (const m of motes) {
@@ -407,20 +412,50 @@
           if (go > 0) m.z -= dz; // released, it flies with the field
         }
         const q = place(m);
-        if (!(rewind && m.grid) && (m.z < NEAR || (go >= 1 && (q.x < -60 || q.x > w + 60 || q.y < -60 || q.y > h + 60)))) { if (rewind) left.push(m); continue; }
+        if (!(rewind && (m.grid || m.targetIdx >= 0)) && (m.z < NEAR || (go >= 1 && (q.x < -60 || q.x > w + 60 || q.y < -60 || q.y > h + 60)))) { if (rewind) left.push(m); continue; }
         const e = go * go * (3 - 2 * go);
         const star = clamp(1.7 * q.p, 0.45, 4) * grain;
-        const mw = m.cw + (star - m.cw) * e, mh = m.ch + (star - m.ch) * e;
-        const target = rewind && m.grid ? m.grid : q;
-        const x = m.sx0 + (target.x - m.sx0) * e, y = m.sy0 + (target.y - m.sy0) * e;
-        const glow = 1 + ((0.09 + 0.6 * clamp(q.p / 1.6)) - 1) * e;
-        const alpha = glow * (rewind && m.grid ? 1 : q.a) * (rewind ? smooth(clamp(rewind.t / 0.35)) : clamp((5.6 - m.age) / 2));
+        let x, y, mw, mh, alpha, tint;
+        if (rewind && rewind.useLive && m.targetIdx >= 0) {
+          const ti = m.targetIdx;
+          const lx = rewind.liveBundle.tx[ti] - rewind.base.left;
+          const ly = rewind.liveBundle.ty[ti] - rewind.base.top;
+          const tVis = rewind.liveBundle.tVis[ti];
+          const visMul = Math.max(tVis, smooth(clamp((e - 0.14) / 0.34)));
+          if (visMul <= 0.02) { left.push(m); continue; }
+          const targetSize = rewind.liveBundle.tSize[ti];
+          const arc = 4 * e * (1 - e);
+          const swell = 1 + 0.28 * (m.zArc || 0.5) * arc;
+          mw = mh = (targetSize + (star - targetSize) * e) * swell;
+          const sx = m.grid ? m.grid.x : q.x;
+          const sy = m.grid ? m.grid.y : q.y;
+          x = lx + (sx - lx) * e + (m.bend || 0) * arc;
+          y = ly + (sy - ly) * e - (m.lift || 0) * arc;
+          alpha = visMul * (0.88 * (1 - e) + 0.72 * e) * smooth(clamp(rewind.t / 0.22));
+          tint = m.inks[Math.round(e * INK_STEPS)];
+        } else {
+          mw = m.cw + (star - m.cw) * e;
+          mh = m.ch + (star - m.ch) * e;
+          const target = rewind && m.grid ? m.grid : q;
+          const arc = rewind && m.grid ? 4 * e * (1 - e) : 0;
+          x = m.sx0 + (target.x - m.sx0) * e + (m.bend || 0) * arc;
+          y = m.sy0 + (target.y - m.sy0) * e - (m.lift || 0) * arc;
+          const glow = 1 + ((0.09 + 0.6 * clamp(q.p / 1.6)) - 1) * e;
+          alpha = glow * (rewind && m.grid ? 1 : q.a) * (rewind ? smooth(clamp(rewind.t / 0.24)) : clamp((5.6 - m.age) / 2));
+          if (rewind && m.rgb) {
+            const src = m.srcRgb || GOLD_RGB;
+            const cm = e <= 0 ? 0 : e >= 1 ? 1 : smooth(clamp((e - 0.04) / 0.92));
+            if (cm >= 0.996) tint = m.srcHex || GOLD_HEX;
+            else tint = `rgb(${(m.rgb[0] + (src[0] - m.rgb[0]) * cm) | 0},${(m.rgb[1] + (src[1] - m.rgb[1]) * cm) | 0},${(m.rgb[2] + (src[2] - m.rgb[2]) * cm) | 0})`;
+          } else {
+            tint = m.inks[Math.round(e * INK_STEPS)];
+          }
+        }
         if (alpha <= 0.01) { if (rewind) left.push(m); continue; }
         // Filament canvas draws the same motes on paths *toward* the strands.
         // The old starfield's outward flight must not leak through on entry.
         if (!root.filamentSuppressMotes || rewind) {
           ctx.globalAlpha = alpha;
-          const tint = m.inks[Math.round(e * INK_STEPS)];
           if (tint !== ink) { ink = tint; ctx.fillStyle = ink; }
           ctx.fillRect(x - mw / 2, y - mh / 2, mw, mh);
         }
@@ -430,9 +465,9 @@
       ctx.globalAlpha = 1;
     }
     if (rewind) {
-      const globe = collage.inert;
+      const isGlobe = rewind.targetLens > 0;
       stepRewind();
-      if (globe) return;
+      if (isGlobe) return;
     }
     named.sort((a, b) => b.z - a.z);
     ctx.lineWidth = 1;
@@ -559,7 +594,7 @@
     collageSlide.classList.add('vc-dissolve'); // both slides hold still while they cross
     slide.classList.add('sf-arrive');
     const clear = () => { collageSlide.classList.remove('vc-dissolve'); slide.classList.remove('sf-arrive'); };
-    const cancel = ctx.transitionLater(clear, 900);
+    const cancel = ctx.transitionLater(clear, 1100);
     ctx.transitionDefer(() => { cancel(); clear(); });
     resize(); aim();
     const base = stage.getBoundingClientRect();
@@ -575,10 +610,15 @@
     // filament field instead of flying out into the old perspective starfield.
     // The reverse samples the collage again at its current position.
     const fieldBox=root.getBoundingClientRect();
-    const stride=Math.max(1,Math.ceil(motes.length/1350));
-    root.filamentArtwork=motes.filter((m,i)=>i%stride===0).map((m,i)=>({
+    const coloredCount = motes.reduce((n, m) => n + (m.r != null ? 1 : 0), 0);
+    const hasGold = coloredCount > 0 && coloredCount < motes.length;
+    const stride = hasGold
+      ? Math.max(1, Math.ceil((motes.length - coloredCount) / Math.max(400, 1350 - coloredCount)))
+      : Math.max(1, Math.ceil(motes.length / 1350));
+    root.filamentArtwork=motes.filter((m,i)=>(hasGold&&m.r!=null)||i%stride===0).map((m,i)=>({
       id:i,angle:m.angle,x:m.sx0+base.left-fieldBox.left,y:m.sy0+base.top-fieldBox.top,
       color:m.inks[0],size:Math.min(5,Math.max(1.1,m.cw*.65)),delay:m.delay,
+      ...(m.r != null && m.g != null && m.b != null ? { r: m.r, g: m.g, b: m.b } : {}),
     }));
     root.filamentSuppressMotes=!!window.FilamentField;
     if (root.filamentSuppressMotes) motes = [];
@@ -586,6 +626,19 @@
   // A mote leaves the picture in its own colour and arrives in the field as a star of the same hue, lighter and softer
   // like the field's own kinds, so a dark film still comes apart into light rather than into the black.
   const INK_STEPS = 6;
+  const GOLD_RGB = [224, 171, 94];
+  const GOLD_HEX = '#e0ab5e';
+  const parseColorRgb = (color) => {
+    if (typeof color !== 'string') return GOLD_RGB;
+    const hex = color.trim().match(/^#([0-9a-f]{6})$/i);
+    if (hex) {
+      const n = parseInt(hex[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    const rgb = color.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (rgb) return [+rgb[1], +rgb[2], +rgb[3]];
+    return GOLD_RGB;
+  };
   const inkCache = new Map();
   const unsampled = Array(INK_STEPS + 1).fill(TYPES.model.color);
   const inksOf = (r, g, b) => {
@@ -646,7 +699,7 @@
   // dissolve then reads only a film that is playing. (Once the ring has arrived and settled, so its arrival never drops a frame.)
   const STILL = 64, stills = new Map();
   const readStills = () => {
-    if (collage.inert || !collage.faces || !collageSlide.classList.contains('on')) return;
+    if (collage.inert || collage.activeLens?.() > 0 || !collage.faces || !collageSlide.classList.contains('on')) return;
     const todo = collage.faces().filter((f) => {
       const img = f.tile.querySelector('img');
       return img.complete && img.naturalWidth && stills.get(f.tile)?.src !== img.currentSrc + getComputedStyle(img).objectPosition + f.aspect;
@@ -675,14 +728,26 @@
   };
   const bounds = (q) => [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
   const tileMotes = (base) => {
-    const globe = collage.globeParticles?.();
-    if (globe) {
+    const currentLens = collage.activeLens ? collage.activeLens() : (collage.inert ? 1 : 0);
+    if (currentLens > 0) {
+      const globe = collage.globeParticles?.();
+      if (!globe || !globe.length) return [];
       const inks = [inksOf(151, 110, 67), inksOf(206, 155, 87), inksOf(248, 214, 159)];
-      return globe.map(({ x, y, size, depth, angle }, i) => ({
-        sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
-        x: 0, y: 0, z: 2, age: 0, angle,
-        inks: inks[i % 3], delay: 0.06 + (1 - depth) * 0.31 + (i % 11) * 0.016,
-      }));
+      return globe.map(({ x, y, size, depth, angle, r, g, b }, i) => {
+        const hasRgb = r != null && g != null && b != null && Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b);
+        const rr = hasRgb ? Math.max(0, Math.min(255, Math.round(r))) : null;
+        const gg = hasRgb ? Math.max(0, Math.min(255, Math.round(g))) : null;
+        const bb = hasRgb ? Math.max(0, Math.min(255, Math.round(b))) : null;
+        return {
+          sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
+          x: 0, y: 0, z: 2, age: 0, angle,
+          ...(hasRgb ? { r: rr, g: gg, b: bb } : {}),
+          inks: hasRgb ? inksOf(rr | 7, gg | 7, bb | 7) : inks[i % 3],
+          delay: hasRgb
+            ? 0.03 + (1 - depth) * 0.16 + (i % 9) * 0.014
+            : 0.06 + (1 - depth) * 0.31 + (i % 11) * 0.016,
+        };
+      });
     }
     const motes = [];
     const faces = facesOf().map((f) => { const quad = [f.at(0, 0), f.at(1, 0), f.at(1, 1), f.at(0, 1)]; return { ...f, quad, box: bounds(quad) }; });
@@ -695,13 +760,17 @@
       // The nearer cards that overlap this one at all, each tested by its bounds before its outline.
       const nearer = faces.filter((g) => g.depth > f.depth && g.box[0] < f.box[2] && g.box[2] > f.box[0] && g.box[1] < f.box[3] && g.box[3] > f.box[1]);
       const hidden = (x, y) => nearer.some((g) => x >= g.box[0] && x <= g.box[2] && y >= g.box[1] && y <= g.box[3] && inside(g.quad, x, y));
+      const sampler = collage.tileColorSampler;
+      const sharedSample = sampler ? sampler.getSample(tile) : null;
       let px = null;
-      // What the tile shows: its preview while one plays over it, otherwise its still (both same-origin).
-      const live = tile.classList.contains('is-live') && v && v.readyState >= 2 && v.videoWidth;
-      const still = !live && stills.get(tile);
-      if (still && still.src === img.currentSrc + getComputedStyle(img).objectPosition + f.aspect) px = fromStill(still, cols, rows);
-      else if (live) px = grab(v, v.videoWidth, v.videoHeight, f.aspect, cols, rows);
-      else if (img && img.complete && img.naturalWidth) px = grab(img, img.naturalWidth, img.naturalHeight, f.aspect, cols, rows);
+      if (!sharedSample) {
+        // Fallback only if shared sampler has no decoded frame/still yet.
+        const live = tile.classList.contains('is-live') && v && v.readyState >= 2 && v.videoWidth;
+        const still = !live && stills.get(tile);
+        if (still && still.src === img.currentSrc + getComputedStyle(img).objectPosition + f.aspect) px = fromStill(still, cols, rows);
+        else if (live) px = grab(v, v.videoWidth, v.videoHeight, f.aspect, cols, rows);
+        else if (img && img.complete && img.naturalWidth) px = grab(img, img.naturalWidth, img.naturalHeight, f.aspect, cols, rows);
+      }
       // The film as the ring shows it: paled toward its own grey, then dimmed toward the ground (and faded where it
       // passes under the words).
       const look = (r, g, b, shade) => {
@@ -711,7 +780,8 @@
       for (let j = 0; j < rows; j++) {
         for (let i = 0; i < cols; i++) {
           const k = (j * cols + i) * 4;
-          const [x, y] = f.at((i + 0.5) / cols, (j + 0.5) / rows);
+          const u = (i + 0.5) / cols, vCoord = (j + 0.5) / rows;
+          const [x, y] = f.at(u, vCoord);
           if (hidden(x, y)) continue; // behind a nearer film
           const [xa, ya] = f.at(i / cols, (j + 0.5) / rows), [xb, yb] = f.at((i + 1) / cols, (j + 0.5) / rows);
           const [xc, yc] = f.at((i + 0.5) / cols, j / rows), [xd, yd] = f.at((i + 0.5) / cols, (j + 1) / rows);
@@ -720,10 +790,16 @@
           const z = (1.2 + Math.pow(rnd(), 2) * 3) * (1 + 0.9 * f.far);
           const xr = ((sx0 - cx) / F) * z, yr = ((sy0 - cy) / F) * z;
           const shade = f.shade * (f.through ? f.through(x, y) : 1);
-          const ink = px ? look(px[k], px[k + 1], px[k + 2], shade).map((c) => Math.round(c) | 7) : null; // a little coarse, so colours repeat
+          const raw = sharedSample
+            ? sampler.sampleColor(sharedSample, u, vCoord, GOLD_RGB[0], GOLD_RGB[1], GOLD_RGB[2])
+            : px ? [px[k], px[k + 1], px[k + 2]] : null;
+          const rgb = raw ? look(raw[0], raw[1], raw[2], shade).map((c) => Math.max(0, Math.min(255, Math.round(c)))) : null;
+          const ink = rgb ? rgb.map((c) => c | 7) : null; // a little coarse, so colours repeat
           motes.push({
             x: xr * cosR + yr * sinR, y: -xr * sinR + yr * cosR, z, sx0, sy0, cw: cw + 0.6, ch: ch + 0.6, age: 0,
+            rgb,
             inks: ink ? inksOf(...ink) : unsampled,
+            ...(rgb ? { r: rgb[0], g: rgb[1], b: rgb[2] } : {}),
             delay: 0.05 + Math.hypot(i / cols - 0.5, j / rows - 0.5) * 0.5 + rnd() * 0.3,
           });
         }
@@ -746,10 +822,12 @@
   };
   const regather = (ctx) => {
     const grid = root.snapshot?.().named || [];
+    const targetLens = collage.activeLens ? collage.activeLens() : (collage.inert ? 1 : 0);
+    const isGlobe = targetLens > 0;
     entryCtx = ctx;
     if (frameRaf) cancelAnimationFrame(frameRaf);
     frameRaf = 0; running = true; last = window.deckNow?.() ?? performance.now();
-    collageSlide.classList.add('vc-dissolve'); // the collage holds still, hidden, at full size
+    collageSlide.classList.add('vc-dissolve'); // hold Slide 1 still while returning motes converge
     ctx.present(collageSlide, 'dt-return dt-await');
     ctx.present(slide, 'dt-rewind');
     resize(true);
@@ -760,36 +838,106 @@
     // Each mote is placed where the camera will see its tile once the vanishing point is back at the collage.
     shift = { x: mid.x - cx, y: mid.y - cy, k: 1 };
     aim();
-    motes = tileMotes(base);
-    // Match each globe point to its bearing on the workflow ring.
-    motes.forEach((m, i) => {
-      m.z0 = m.z;
-      const index = m.angle == null ? i : Math.round((1 + m.angle / (2 * Math.PI)) * grid.length);
-      const p = grid[index % grid.length];
-      if (p) m.grid = { x: p.x - base.left, y: p.y - base.top };
-    });
-    const A = Math.max(...motes.map((m) => m.delay + 0.9)), landed = A - Math.min(...motes.map((m) => m.delay));
+    const globe = isGlobe ? collage.getGlobe?.() : null;
+    const emerging = isGlobe && !!globe?.beginEmerge?.(targetLens);
+    const liveBundle = emerging ? globe.emergenceTargets?.(targetLens) : null;
+    const useLive = !!liveBundle && liveBundle.items.length > 0 && !!globe.projectTargets?.(liveBundle);
+    if (useLive) {
+      const inks = [inksOf(151, 110, 67), inksOf(206, 155, 87), inksOf(248, 214, 159)];
+      const earthRect = collageSlide.querySelector('.earth')?.getBoundingClientRect();
+      const gcx = earthRect && earthRect.width ? earthRect.left + earthRect.width / 2 : base.left + mid.x;
+      const gcy = earthRect && earthRect.height ? earthRect.top + earthRect.height / 2 : base.top + mid.y;
+      motes = liveBundle.items.map((_, k) => {
+        const tx = liveBundle.tx[k], ty = liveBundle.ty[k];
+        const angle = Math.atan2(ty - gcy, tx - gcx);
+        const p = grid.length
+          ? grid[((Math.round((1 + angle / (2 * Math.PI)) * grid.length) % grid.length) + grid.length) % grid.length]
+          : null;
+        const bend = Math.sin(k * 7.31) * 34;
+        const depth = liveBundle.tDepth[k] || 0;
+        return {
+          targetIdx: k,
+          sx0: tx - base.left, sy0: ty - base.top, cw: liveBundle.tSize[k], ch: liveBundle.tSize[k],
+          x: 0, y: 0, z: 2, z0: 2, age: 0, angle,
+          grid: p ? { x: p.x - base.left, y: p.y - base.top } : null,
+          inks: inks[k % 3],
+          zArc: 0.25 + 0.75 * depth,
+          bend,
+          lift: 24 + bend * 0.45,
+          delay: 0.04 + (1 - depth) * 0.24 + (k % 11) * 0.012,
+        };
+      });
+    } else {
+      motes = tileMotes(base);
+      // Match each point to its bearing on the workflow ring and store Slide 2 source gold/amber.
+      motes.forEach((m, i) => {
+        m.z0 = m.z;
+        const p = grid.length
+          ? grid[((m.angle == null ? i : Math.round((1 + m.angle / (2 * Math.PI)) * grid.length)) % grid.length + grid.length) % grid.length]
+          : null;
+        if (p) {
+          m.grid = { x: p.x - base.left, y: p.y - base.top };
+          m.srcRgb = parseColorRgb(p.color);
+          m.srcHex = p.color || GOLD_HEX;
+        }
+        if (!isGlobe) {
+          const bend = Math.sin(i * 7.31) * 26;
+          m.bend = bend;
+          m.lift = 18 + bend * 0.4;
+        }
+      });
+    }
+    const A = motes.length ? Math.max(...motes.map((m) => m.delay + 0.9)) : 0.9;
+    const minDelay = motes.length ? Math.min(...motes.map((m) => m.delay)) : 0;
+    const landed = Math.max(0.4, A - minDelay);
     shift.k = k0; // where the vanishing point is now (home, unless it is still drifting there)
     aim();
-    rewind = { ctx, t: 0, k0, A, landed, v0: speed + boost + glide, kept: [...named, ...dust].map((o) => [o, o.x, o.y, o.z]), shown: false };
+    rewind = {
+      ctx, t: 0, k0, A, landed,
+      targetLens,
+      globe: isGlobe ? globe : null,
+      liveBundle: useLive ? liveBundle : null,
+      useLive,
+      base,
+      v0: speed + boost + glide,
+      kept: [...named, ...dust].map((o) => [o, o.x, o.y, o.z]),
+      shown: false,
+      slideFaded: false,
+    };
     pointer = null; front = null; boost = 0; glide = 0; since = 9;
     scheduleFrame();
   };
   const stepRewind = () => {
     const r = rewind;
     if (!r) return;
-    if (!r.shown && r.t >= r.landed) { // back in their tiles: the collage fades in over them, and the field goes
+    if (r.useLive) {
+      // Let the live rotating planet visibly coalesce inside the converging gold dots.
+      if (!r.shown && r.t >= 0.06) {
+        r.shown = true;
+        r.ctx.present(collageSlide, '', 'dt-await');
+      }
+      if (!r.slideFaded && r.t >= r.landed * 0.88) {
+        r.slideFaded = true;
+        r.ctx.present(slide, 'dt-rewound', 'dt-rewind');
+      }
+      if (r.t >= r.landed + 0.55) endRewind();
+      return;
+    }
+    if (!r.shown && r.t >= r.landed * 0.92) { // right as true-color dots pack into the 7 cards: cross-resolve with zero ghost fade
       r.shown = true;
+      r.slideFaded = true;
       r.ctx.present(collageSlide, '', 'dt-await');
       r.ctx.present(slide, 'dt-rewound', 'dt-rewind');
     }
-    if (r.t >= r.landed + 0.7) endRewind();
+    if (r.t >= r.landed + 0.65) endRewind();
   };
   const endRewind = () => {
     if (!rewind) return;
     const r = rewind;
     rewind = null;
+    // Remove .vc-dissolve BEFORE endEmerge() so globe.active() stays true and spin glides uninterrupted.
     collageSlide.classList.remove('vc-dissolve');
+    r.globe?.endEmerge?.();
     r.ctx.present(collageSlide, '', 'dt-return dt-await');
     r.ctx.present(slide, 'dt-rewound', 'dt-rewind');
     for (const [o, x, y, z] of r.kept) { o.x = x; o.y = y; o.z = z; }
@@ -829,11 +977,11 @@
     document.fonts?.addEventListener?.('loadingdone', fontHandler);
     if (arriving && !motionOff() && !ctx?.direct) { glide = 3.5; boost = 0; since = 0; settled = 0; } // arriving, we fly in past slide 1's collage
     else { glide = 0; boost = 0; since = 9; settled = 1; shift = { x: 0, y: 0, age: 9 }; motes = []; aim(); }
-    if (motionOff() || ctx?.rest || ctx?.direct) { frame(performance.now(), ctx); entryFinish?.(ctx, 'completed'); }
+    if (motionOff() || ctx?.rest || ctx?.direct) { workflowOwnedEntry = false; frame(performance.now(), ctx); entryFinish?.(ctx, 'completed'); }
     else scheduleFrame();
   };
-  const stop = () => { if (rewind) { endRewind(); return; } running = false; pointer = null; if (frameRaf) cancelAnimationFrame(frameRaf); frameRaf = 0; if (fontHandler) document.fonts?.removeEventListener?.('loadingdone', fontHandler); fontHandler = null; };
-  let entryFinish = null, reverseFinish = null;
+  const stop = () => { workflowOwnedEntry = false; if (rewind) { endRewind(); return; } running = false; pointer = null; if (frameRaf) cancelAnimationFrame(frameRaf); frameRaf = 0; if (fontHandler) document.fonts?.removeEventListener?.('loadingdone', fontHandler); fontHandler = null; };
+  let entryFinish = null, reverseFinish = null, workflowOwnedEntry = false;
   const completion = (ctx, assign, cleanup) => {
     let resolve, done = false;
     const promise = new Promise((r) => { resolve = r; });
@@ -853,9 +1001,15 @@
     tags.forEach((tag) => { tag.el.style.transitionDuration = ''; });
     card.style.transitionDuration = '';
     if (ctx.from === 0 && !motionOff() && !ctx.rest && !ctx.direct) dissolve(ctx);
+    const kind = ctx.from === 0 && !ctx.direct && !ctx.rest ? 'enter-collage'
+      : ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest';
+    const useWorkflowClock = kind === 'enter-collage' && Boolean(window.FilamentField?.ownsForwardEntry) && !motionOff();
+    workflowOwnedEntry = useWorkflowClock;
+    const onComplete = useWorkflowClock ? () => {
+      if (ctx.isCurrent?.()) entryFinish?.(ctx, 'completed');
+    } : null;
     start(!ctx.rest, ctx);
-    window.FilamentField?.enter(ctx.from === 0 && !ctx.direct && !ctx.rest ? 'enter-collage' :
-      ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest', ctx);
+    window.FilamentField?.enter(kind, ctx, onComplete);
     return promise;
   };
   const sceneExit = (ctx) => {

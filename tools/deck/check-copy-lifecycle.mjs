@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const url = process.argv[2] || 'http://127.0.0.1:8246/mycelial/index.html';
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -26,18 +26,19 @@ try {
   await page.goto(`${url}#9`); await settled(9);
   const failure = await page.evaluate(() => {
     const slide = document.querySelector('.slide.on');
-    const elements = [slide.querySelector(':scope > .split > :first-child'), slide.querySelector(':scope > .fw-stat')];
-    if (elements.some(el => !el)) return { missing: true };
-    elements.forEach(el => el.classList.add('dt-copy-hidden'));
-    const original = elements[0].classList.toggle;
-    elements[0].classList.toggle = () => { throw new Error('injected copy failure'); };
+    const column = slide.querySelector(':scope > .split > :first-child');
+    const stat = column?.querySelector('.fw-stat');
+    if (!column || !stat) return { missing: true };
+    column.classList.add('dt-copy-hidden');
+    const original = column.classList.toggle;
+    column.classList.toggle = () => { throw new Error('injected copy failure'); };
     const result = window.deckCopy.show(slide);
-    delete elements[0].classList.toggle;
-    const secondVisible = !elements[1].classList.contains('dt-copy-hidden');
+    delete column.classList.toggle;
+    const failed = column.classList.contains('dt-copy-hidden');
     window.deckCopy.show(slide);
-    return { result, secondVisible, restored: elements.every(el => !el.classList.contains('dt-copy-hidden')), original: typeof original };
+    return { result, failed, covered: column.contains(stat), restored: !column.classList.contains('dt-copy-hidden'), original: typeof original };
   });
-  assert.equal(failure.result, false); assert(failure.secondVisible && failure.restored);
+  assert.equal(failure.result, false); assert(failure.failed && failure.covered && failure.restored);
   await page.goto(`${url}#4`); await settled(4);
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(300); await page.setViewportSize({ width: 1024, height: 700 });

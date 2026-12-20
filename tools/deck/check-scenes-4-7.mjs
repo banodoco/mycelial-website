@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const base = process.argv[2] || 'http://127.0.0.1:8240/mycelial/index.html';
-const browser = await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH||process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
 const page = await browser.newPage({viewport:{width:1280,height:800}});
 const errors=[]; page.on('pageerror',e=>errors.push(e.message));
 const wait=ms=>page.waitForTimeout(ms);
@@ -26,7 +26,7 @@ try {
   await page.setViewportSize({width:1000,height:660}); await wait(600);
   assert.equal(await page.locator('.slide.on .st-card.is-open').count(),before);
   await go(7); await wait(200); await page.setViewportSize({width:980,height:640}); await go(6); results.push(['race',6,await settled(6)]); await wait(1600); results.push(['stable',6,await settled(6)]);
-  await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p3-stack.png'});
+  await page.screenshot({path:`${process.env.DECK_CAPTURE_DIR||'/tmp'}/mycelial-p3-stack.png`});
   await page.goto(`${base}#4`); await settled(4);
   // Interrupt the decorative Core handoff: the live canvas and editor retain
   // ownership, and no old overlay may survive into the restored Core slide.

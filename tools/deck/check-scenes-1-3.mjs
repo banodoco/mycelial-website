@@ -1,8 +1,21 @@
 // Focused real-scene lifecycle checks; run against a locally served candidate.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const base = process.argv[2] || 'http://127.0.0.1:8240/mycelial/index.html';
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+// CHROMIUM_PATH / CHROME_PATH win; a Mac keeps its Chrome bundle; anywhere else
+// fall back to whichever Chrome Playwright can find.
+const chrome = process.env.CHROMIUM_PATH || process.env.CHROME_PATH
+  || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
+const browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : { channel: 'chrome' }), headless: true });
+// Captures keep the original macOS folder; elsewhere write under $OMP_OUT (the
+// deck's visual-qa dir) or a temp dir.
+const shots = process.env.OMP_OUT ? join(process.env.OMP_OUT, 'visual-qa')
+  : process.env.DECK_SHOTS || (process.platform === 'darwin' ? '/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs' : join(tmpdir(), 'mycelial-deck'));
+mkdirSync(shots, { recursive: true });
+const shot = name => join(shots, name);
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = []; page.on('pageerror', e => errors.push(e.message));
 const wait = ms => page.waitForTimeout(ms);
@@ -35,13 +48,29 @@ try {
   await page.setViewportSize({width:1000,height:680}); await wait(500); result.push(['settled resize',3,await settled(3)]);
   await page.locator('.gp-dot').first().click({force:true}); const wasOpen = await page.locator('.gp-dot.is-open').count(); assert(wasOpen);
   await page.setViewportSize({width:980,height:660}); await wait(500); assert.equal(await page.locator('.gp-dot.is-open').count(),wasOpen);
-  await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-gap.png'});
+  await page.screenshot({path: shot('mycelial-p2-gap.png')});
   await go(2); await settled(2); await wait(350);
-  const pixels1 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
-  await wait(500);
-  const pixels2 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
-  assert.notEqual(pixels1, pixels2, 'field ambient animation must continue');
-  await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-scatter.png'});
+  // Settled slide 2 parks its legacy .ff-canvas at 1x1; the workflow ring is the
+  // live animation now, so watch its own playhead advance, not canvas pixels.
+  assert.deepEqual(await page.locator('.slide.on .ff-canvas').first().evaluate(c => [c.width, c.height]), [1, 1], 'settled slide 2 must park the field canvas');
+  const playhead = () => page.evaluate(() => {
+    const s = document.querySelector('.slide.on');
+    const track = s.querySelector('#progress'), spark = s.querySelector('#traveler');
+    return [track?.style.strokeDashoffset, spark?.getAttribute('transform'),
+      s.querySelectorAll('#nodes > g.done').length, s.querySelectorAll('.step.active').length,
+      s.querySelector('#goal')?.textContent].join('|');
+  });
+  const playhead1 = await playhead();
+  await page.waitForFunction(start => {
+    const s = document.querySelector('.slide.on');
+    const track = s.querySelector('#progress'), spark = s.querySelector('#traveler');
+    return [track?.style.strokeDashoffset, spark?.getAttribute('transform'),
+      s.querySelectorAll('#nodes > g.done').length, s.querySelectorAll('.step.active').length,
+      s.querySelector('#goal')?.textContent].join('|') !== start;
+  }, playhead1, { timeout: 6000, polling: 50 });
+  const playhead2 = await playhead();
+  assert.notEqual(playhead1, playhead2, 'the workflow playhead must keep advancing on settled slide 2');
+  await page.screenshot({path: shot('mycelial-p2-scatter.png')});
   await go(1); await settled(1);
   assert.equal(await page.locator('.gp-dot.is-open').count(), 0, 'departed chart must retire its open detail after the existing exit tail');
   await page.locator('.slide.on .lens-next').click();
@@ -53,7 +82,7 @@ try {
   await page.hover('.lens-trigger');
   await page.getByRole('menuitem',{name:'creative'}).click();
   await page.waitForSelector('.vis:not(.is-world):not(.is-crossing)');
-  await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-collage.png'});
+  await page.screenshot({path: shot('mycelial-p2-collage.png')});
   // Force the actual collage layout to fail, then retry the same viewport size.
   await page.evaluate(() => { const vis = document.querySelector('.slide.on .vis'); Object.defineProperty(vis, 'clientWidth', { configurable:true, get:()=>0 }); });
   await page.setViewportSize({width:940,height:640}); await wait(500);

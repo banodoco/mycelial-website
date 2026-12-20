@@ -548,9 +548,15 @@
       coreArt.style.opacity = oldCoreOpacity; coreArt.style.transition = oldCoreTransition;
     }
     ctx.present(coreSlide, '', 'dt-return dt-await');
+    root.classList.remove('as-in-flight');
     root.style.opacity = oldOpacity;
     avatarImage.style.opacity = oldAvatarOpacity;
-    flight.canvas.remove(); flight = null; done?.('completed');
+    flight.canvas.remove(); flight = null;
+    if (!back && slide.classList.contains('on') && ctx?.isCurrent?.()) {
+      softenNet(true, ctx);
+      window.warmDeckMedia?.(slide);
+    }
+    done?.('completed');
   };
   const roundFrame = (b, n) => {
     const rad = Math.min(12, b.width / 2, b.height / 2), pts = [[b.left + b.width / 2, b.top], [b.right - rad, b.top]];
@@ -573,12 +579,13 @@
     if (!coreSlide || motionOff() || ctx.direct || (ctx.rest && !back)) return;
     const canvas = document.createElement('canvas');
     canvas.className = 'as-core-flight'; canvas.setAttribute('aria-hidden', 'true');
-    Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', zIndex: '100', pointerEvents: 'none' });
+    Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', zIndex: '100', pointerEvents: 'none', willChange: 'transform' });
     const g = canvas.getContext('2d'); if (!g) return;
     let done; const completion = new Promise(resolve => { done = resolve; });
     const coreArt = coreSlide.querySelector('[data-astrid-core]');
     const f = flight = { canvas, raf: 0, done, ctx, back, oldOpacity: root.style.opacity, avatarImage, oldAvatarOpacity: avatarImage.style.opacity,
       coreArt, oldCoreOpacity: coreArt.style.opacity, oldCoreTransition: coreArt.style.transition };
+    root.classList.add('as-in-flight');
     if (!back) avatarImage.style.opacity = '0';
     if (back) {
       ctx.present(slide, 'dt-rewind');
@@ -622,7 +629,7 @@
         const dx = p.x - origin.x, dy = p.y - origin.y, length = Math.hypot(dx, dy) || 1, v = (i * 37 % 97) / 97;
         motes.push({ x: p.x, y: p.y, tx: p.x + dx / length * (40 + 60 * v), ty: p.y + dy / length * (40 + 60 * v) + 30, delay: v * 0.3, r: 0.7 + v * 0.5, away: true });
       });
-      let first = null;
+      let first = null, lastRootOpacity = root.style.opacity, lastAvatarOpacity = avatarImage.style.opacity, lastCoreOpacity = coreArt.style.opacity, lastFill = -1;
       const draw = () => {
         if (flight !== f) return;
         if (!ctx.isTransitionCurrent() || motionOff() || innerWidth !== w || innerHeight !== h) return stopFlight();
@@ -633,26 +640,33 @@
         const coreMix = cross * cross * (3 - 2 * cross);
         const q = easeIO(clamp((e - 0.05) / 1.15));
         const departure = back ? 1 - clamp((elapsed - 1.45) / 0.35) : 1;
-        root.style.opacity = String((0.22 + 0.78 * q) * Math.max(0.001, departure));
+        const rootAlpha = (0.22 + 0.78 * q) * Math.max(0.001, departure);
+        const nextRootOpacity = rootAlpha >= 0.9995 ? '1' : rootAlpha.toFixed(4);
+        if (nextRootOpacity !== lastRootOpacity) { lastRootOpacity = nextRootOpacity; root.style.opacity = nextRootOpacity; }
         // Once the sprite reaches the avatar, the identical destination pixels
         // sit beneath it as it dissolves. They never occupy separate positions.
-        avatarImage.style.opacity = e < 1.25 ? '0' : f.oldAvatarOpacity;
+        const nextAvatarOpacity = e < 1.25 ? '0' : f.oldAvatarOpacity;
+        if (nextAvatarOpacity !== lastAvatarOpacity) { lastAvatarOpacity = nextAvatarOpacity; avatarImage.style.opacity = nextAvatarOpacity; }
         if (back && cross > 0) {
           if (!f.coreShown) { f.coreShown = true; ctx.present(coreSlide, '', 'dt-await'); }
-          coreArt.style.opacity = String(coreMix);
+          const nextCoreOpacity = coreMix >= 0.9995 ? '1' : coreMix.toFixed(4);
+          if (nextCoreOpacity !== lastCoreOpacity) { lastCoreOpacity = nextCoreOpacity; coreArt.style.opacity = nextCoreOpacity; }
         }
         if (back && elapsed >= 1.8 && f.releaseText) { f.releaseText(); f.releaseText = null; }
         // Fade at either end so the real Core and panel edges remain the only settled pictures.
         const edge = back ? Math.min(1, elapsed / 0.18) * (1 - coreMix) : Math.min(1, elapsed / 0.18, (1.85 - elapsed) / 0.3);
         const alpha = edge * (1 - clamp((e - 1.15) / 0.45));
-        g.clearRect(0, 0, w, h); g.lineWidth = core.lineWidth + (1.2 - core.lineWidth) * q; g.strokeStyle = `rgba(240,200,119,${0.8 * alpha})`;
-        core.rings.forEach((r, side) => {
-          g.beginPath(); frames[side].forEach(([x, y], i) => {
-            const [px, py] = r.strand[i];
-            const xx = px + (x - px) * q, yy = py + (y - py) * q;
-            i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
-          }); g.closePath(); g.stroke();
-        });
+        g.clearRect(0, 0, w, h);
+        if (alpha > 0.002) {
+          g.lineWidth = core.lineWidth + (1.2 - core.lineWidth) * q; g.strokeStyle = `rgba(240,200,119,${0.8 * alpha})`;
+          core.rings.forEach((r, side) => {
+            g.beginPath(); frames[side].forEach(([x, y], i) => {
+              const [px, py] = r.strand[i];
+              const xx = px + (x - px) * q, yy = py + (y - py) * q;
+              i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+            }); g.closePath(); g.stroke();
+          });
+        }
         for (const p of motes) {
           const m = clamp((e - p.delay) / 0.9); if (m <= 0 || m >= 1) continue;
           const v = p.away ? 1 - Math.pow(1 - m, 3) : easeIO(m); g.fillStyle = `rgba(255,217,145,${(p.away ? 0.45 : 0.7) * Math.sin(Math.PI * m) * edge})`;
@@ -674,8 +688,11 @@
           g.arc(core.eye.x + (avatar.left + 16 - core.eye.x) * u + arcX, core.eye.y + (avatar.top + 5 - core.eye.y) * u + arcY, 3 * (1 - u) + u, 0, Math.PI * 2); g.fill();
         }
         if (fill > 0) {
-          spriteContext.clearRect(0, 0, 23, 20);
-          for (const cell of spriteCells) if (cell.at <= fill) { spriteContext.fillStyle = cell.color; spriteContext.fillRect(cell.x, cell.y, 1, 1); }
+          if (fill !== lastFill) {
+            lastFill = fill;
+            spriteContext.clearRect(0, 0, 23, 20);
+            for (const cell of spriteCells) if (cell.at <= fill) { spriteContext.fillStyle = cell.color; spriteContext.fillRect(cell.x, cell.y, 1, 1); }
+          }
           const width = (bounds.right - bounds.left) * (1 - u * u) + avatar.width * u * u;
           const height = (bounds.bottom - bounds.top) * (1 - u * u) + avatar.height * u * u;
           g.save();
@@ -687,7 +704,7 @@
         }
         if (elapsed >= (back ? 2.1 : 1.85)) stopFlight(); else f.raf = requestAnimationFrame(draw);
       };
-      f.raf = requestAnimationFrame(draw);
+      draw();
     });
     return completion;
   };
@@ -717,25 +734,28 @@
     const value = `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
     window.deckSetNetMask?.(ctx, 'demo', { image: value, mode: 'luminance', size: '100% 100%' });
   };
-  const layout = () => { sizePic(); measureTl(); placeHead(); toBottom(); if (slide.classList.contains('on')) softenNet(true, entryCtx); };
+  const layout = (skipSoften = false) => { sizePic(); measureTl(); placeHead(); toBottom(); if (!skipSoften && !flight && slide.classList.contains('on')) softenNet(true, entryCtx); };
   new ResizeObserver((es) => { for (const e of es) if (e.target === tl) { measureTl(e.contentRect.width); placeHead(); } }).observe(tl);
   const start = (ctx) => {
     entryCtx = ctx;
     if (document.getElementById('overview')?.classList.contains('on') || (window.deckStill?.() && !motionOff())) { pendingStart = ctx; return; }
     pendingStart = null;
     bindMediaHandlers(ctx);
-    // Also warm direct #5 entry.
-    window.warmDeckMedia(slide);
+    const settled = motionOff() || ctx?.superseded || (ctx?.from === 5 && (ctx?.back || ctx?.dir < 0));
+    const flying = !settled && !ctx?.rest && !ctx?.direct && ctx?.from === 3 && !!coreSlide;
+    // Also warm direct #5 entry (defer during 4→5 flight so video load/decode does not contend).
+    if (!flying) window.warmDeckMedia(slide);
     ensureAvatar();
     running = true;
-    layout();
     // A rapid step can arrive from Core as well as Stack. Show the complete
     // editor immediately, then let the usual reading hold and replay run.
-    if (motionOff() || ctx?.superseded || (ctx?.from === 5 && (ctx?.back || ctx?.dir < 0))) {
+    if (settled) {
+      layout();
       settledState(); td = beatTimes(BEATS[BEATS.length - 1]).done; eventIndex = events.findIndex((event) => event.at > td); wait = 0;
       entryCompletion?.(ctx, 'completed'); wake(); return;
     }
     clearAll();
+    layout(flying);
     td = 0; wait = 0; eventIndex = 0; videoGateSeeking = false; guideGateSeeking = false; imageGate = null; imageGateWait = 0;
     primeCompactChat();
     if (motionOff() || ctx?.rest || ctx?.direct) {

@@ -18,16 +18,13 @@
   // Reduced motion, or the viewer's own "animations off" switch (window.deckStill): no previews, a ring that never
   // turns by itself, and one that jumps rather than swings when asked.
   let still = window.deckStill ? window.deckStill() : matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STREAM = 'https://customer-xt84pg68d7eakb9h.cloudflarestream.com'; // where arcagidan.com hosts its films
   const FILM = 16 / 9; // every film here is 16:9
   const CARD = 1; // every card is square (its width over its height)
   const cropOf = (t) => t.dataset.square || '50% 50%';
   let open = null;
-  const primed = new Map(); // tile → its film's poster, fetched ahead of a click
   const resting = new Map(); // tile → the timers that bring its still back
   const clearResting = (tile) => { (resting.get(tile) || []).forEach(clearTimeout); resting.delete(tile); };
   const overviewOpen = () => document.getElementById('overview')?.classList.contains('on');
-  const posterOf = (tile) => `${STREAM}/${tile.dataset.film}/thumbnails/thumbnail.jpg?time=${tile.dataset.at}s&height=720`;
   const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
   const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)); // to (-π, π]
 
@@ -296,21 +293,22 @@
     root.classList.toggle('is-small', cw < 200); // a narrow card names its film on two short lines
     // The label: centred under the ring, as wide as the room either side of its middle allows.
     const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, vis.clientWidth - mid - 8, 300);
-    // Centre the sphere itself, independent of the forecast. On stacked layouts
-    // and short phones, use the space between the copy and the controls.
+    // Center the combined (sphere + gap + caption) lockup against the full
+    // viewport height on desktop so top and bottom margins match visually,
+    // while sizing to 0.83 of room above the bottom chrome so Cultural stacks
+    // (R_CULT * 1.36) stay clear of the ceiling and captions clear the chrome.
     const worldLeft = under2 ? 0 : words.right;
     const worldTop = under2 ? Math.max(0, tb.bottom - vb.top) : 0;
     const worldWidth = vis.clientWidth - worldLeft;
     const worldBottom = Math.min(vis.clientHeight, footer - vb.top);
     const compact = innerHeight <= 490 || innerWidth <= 375;
-    const forecast = compact ? 50 : 64;
+    const forecast = compact ? 50 : under2 ? 48 : 58;
     const limit = worldBottom - forecast;
-    let y = vis.clientHeight / 2;
-    let size = Math.min(worldWidth * 0.84, 2 * (limit - y));
-    if (under2 || compact) {
-      size = Math.min(worldWidth * 0.84, (limit - worldTop) * 0.91);
-      y = Math.min((worldTop + worldBottom) / 2, limit - size / 2);
-    }
+    const avail = Math.max(0, limit - worldTop);
+    const size = Math.min(worldWidth * 0.84, avail * 0.83);
+    const y = under2
+      ? (worldTop + worldBottom - forecast) / 2
+      : Math.min((worldTop + vis.clientHeight - forecast) / 2, limit - size / 2);
     vis.style.setProperty('--world-x', `${worldLeft + worldWidth / 2}px`);
     vis.style.setProperty('--world-y', `${y}px`);
     vis.style.setProperty('--world-width', `${worldWidth}px`);
@@ -391,9 +389,6 @@
     v.preload = 'auto';
     v.load(); // WebKit only starts on a <source> added later when told to
   };
-  // The film's poster, fetched only once a card is pointed at, pressed or focused: ahead of a click, never for
-  // every film that passes the front.
-  const prime = (tile) => { if (tile.dataset.film && !primed.has(tile)) primed.set(tile, Object.assign(new Image(), { src: posterOf(tile) })); };
   // Each preview plays once, from its start, while its card is at the front, and stays on its last frame; back to
   // its first frame (the still) once it has faded out.
   const preview = (tile, on) => {
@@ -456,10 +451,6 @@
       if (!still) tile.classList.add('is-cue');
       if (!paused()) rest(DIM + HOLD);
     });
-    // Pointed at, pressed or focused, its poster is fetched.
-    tile.addEventListener('pointerenter', () => prime(tile));
-    tile.addEventListener('pointerdown', () => prime(tile));
-    tile.addEventListener('focus', () => prime(tile));
   });
   let playing = null;
   const opening = () => document.documentElement.classList.contains('dt-intro');
@@ -558,7 +549,7 @@
   const arrive = () => {
     if (still || !box || !active()) return;
     const to = nearest(goal());
-    arrival = { t0: performance.now(), from: to + SWEEP, to };
+    arrival = { t0: performance.now(), from: to - SWEEP, to };
     load(tiles[frontOf(to)]);
     turn = null; speed = 0; angle = arrival.from;
     cancelRest();
@@ -597,7 +588,7 @@
       if (generation !== restGeneration) return;
       timer = 0;
       if (!active() || still || held() || turn || front !== frontOf(angle)) return;
-      turnTo(angle - STEP, AUTO, 0, false);
+      turnTo(angle + STEP, AUTO, 0, false);
     }, Math.max(ms, manualUntil - performance.now()));
   };
   // Stopped part way through a turn (focus arriving, the slide left part way): settle on the nearest film.
@@ -610,7 +601,7 @@
   // ---- Hands -----------------------------------------------------------------------------------------------------
   const tileAt = (e) => e.target.closest?.('.vc-tile');
   const perRadian = () => G.k * G.front * G.R; // px the front film moves for a radian of turn
-  // Hover only primes a poster (above). Selection and relay timing follow explicit input.
+  // Hover only warms a preview (above). Selection and relay timing follow explicit input.
   root.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || open || arrival) return;
     const tile = tileAt(e);
@@ -788,18 +779,45 @@
   box2.setAttribute('role', 'dialog');
   box2.setAttribute('aria-modal', 'true');
   box2.setAttribute('aria-label', 'Prize recipient');
-  box2.innerHTML = `<figure class="vc-frame"><img alt=""></figure>
+  box2.innerHTML = `<figure class="vc-frame"></figure>
     <div class="vc-meta"><span class="vc-kicker">Arca Gidan Prize · recipient</span><span class="vc-title"></span>
     <a class="vc-page" target="_blank" rel="noopener">Its page on arcagidan.com ↗</a></div>
     <button class="vc-close" type="button" aria-label="Close">×</button>`;
   document.body.appendChild(box2);
   const frame2 = box2.querySelector('.vc-frame');
-  const poster = frame2.querySelector('img');
   const title = box2.querySelector('.vc-title');
   const page = box2.querySelector('.vc-page');
   const meta = box2.querySelector('.vc-meta');
-  let player = null;
-  poster.addEventListener('load', () => poster.classList.add('is-ready'));
+  let player = null, leaver = null, grew = true;
+  // The film itself, with its own sound: the file the recipient's entry page plays (data-film-src, the public url of
+  // the submission's master on the prize's own storage), the card's still as its poster until the first frame is in.
+  // Built and started inside the press that opened it, so the browser grants the sound a press wins; should it still
+  // refuse, the film starts muted rather than not at all, its own controls there to bring the sound back. Reduced
+  // motion lists the film without fetching it, waiting to be asked. The card's own silent clip stands in if the master
+  // cannot be had, so a clicked card is never a still that does nothing.
+  const start = (v) => {
+    if (still) return;
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  };
+  const film = (tile) => {
+    const v = document.createElement('video');
+    v.controls = v.playsInline = true;
+    v.preload = still ? 'none' : 'auto';
+    v.poster = tile.querySelector('img').currentSrc;
+    v.title = `${tile.dataset.title} by ${tile.dataset.artist}`;
+    v.setAttribute('aria-label', v.title);
+    v.addEventListener('loadeddata', () => v.classList.add('is-ready'), { once: true });
+    let fell = false;
+    v.addEventListener('error', () => {
+      if (fell) return;
+      fell = true;
+      v.src = tile.dataset.preview;
+      start(v);
+    });
+    v.src = tile.dataset.filmSrc || tile.dataset.preview;
+    start(v);
+    return v;
+  };
 
   // Largest 16:9 rect that fits the screen, a little above centre.
   // On a short screen it also stays clear of the title under it (and so the player's controls stay clickable).
@@ -838,35 +856,35 @@
   };
   let at2 = null;
 
-  const show = (tile) => {
+  // `grow` is the ring's own opening: the frame is laid over the card and opens out of it. A film opened from the
+  // Cultural halo opens where the frame already stands, so nothing grows out of a card that is not on screen.
+  const show = (tile, grow = true) => {
     open = tile;
+    leaver = document.activeElement?.closest?.('.vc-tile, .pin') || tile;
+    grew = grow;
     syncPause();
     title.textContent = `${tile.dataset.title} — ${tile.dataset.artist}`;
     page.href = tile.dataset.page;
     at2 = fit();
     const c = crop(tile);
     Object.assign(frame2.style, {
-      left: `${at2.x}px`, top: `${at2.y}px`, width: `${at2.w}px`, height: `${at2.h}px`, transition: 'none', ...over(tile, at2),
+      left: `${at2.x}px`, top: `${at2.y}px`, width: `${at2.w}px`, height: `${at2.h}px`, transition: grow ? 'none' : '',
       // Until the film's own poster is in, the tile's still holds its place in the frame.
       backgroundImage: `url("${tile.querySelector('img').currentSrc}")`,
       backgroundSize: `${c.sw * 100}% 100%`,
       backgroundPosition: `${c.fx * 100}% 50%`,
+      ...(grow ? over(tile, at2) : { transform: 'none', clipPath: 'inset(0 round 6px)' }),
     });
-    poster.classList.remove('is-ready');
-    poster.src = posterOf(tile);
-    player = document.createElement('iframe');
-    player.title = `${tile.dataset.title} by ${tile.dataset.artist}`;
-    player.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
-    player.allowFullscreen = true;
-    const embedding = player;
-    embedding.addEventListener('load', () => { if (player === embedding) embedding.classList.add('is-ready'); }, { once: true });
-    player.src = `${STREAM}/${tile.dataset.film}/iframe?autoplay=${!still}&preload=auto&poster=${encodeURIComponent(posterOf(tile))}`;
+    // Mounted here, in the press that opened it, so the film may start with its sound.
+    player = film(tile);
     frame2.appendChild(player);
     box2.classList.add('is-on');
-    frame2.getBoundingClientRect(); // commit the starting pose before growing
-    frame2.style.transition = '';
-    frame2.style.transform = 'none';
-    frame2.style.clipPath = 'inset(0 round 6px)';
+    if (grow) {
+      frame2.getBoundingClientRect(); // commit the starting pose before growing
+      frame2.style.transition = '';
+      frame2.style.transform = 'none';
+      frame2.style.clipPath = 'inset(0 round 6px)';
+    }
     box2.querySelector('.vc-close').focus({ preventScroll: true });
   };
 
@@ -874,14 +892,17 @@
     if (!open) return;
     const tile = open;
     open = null;
-    Object.assign(frame2.style, over(tile, at2));
+    if (grew) Object.assign(frame2.style, over(tile, at2));
     box2.classList.remove('is-on');
     const gone = player;
     player = null;
-    setTimeout(() => { gone?.remove(); if (!open) poster.removeAttribute('src'); }, 550);
-    tile.focus({ preventScroll: true });
+    gone?.pause?.(); // a film's sound stops with the frame, not with the fade
+    setTimeout(() => gone?.remove(), 550);
+    leaver?.focus({ preventScroll: true }); // the card or the halo pin it was opened from
     syncPause();
   };
+  // A halo pin in Cultural opens the film its card opens on the ring (globe.js), in this same player.
+  root.openFilm = (tile) => { if (tile?.dataset.film) show(tile, false); };
 
   window.deckOverlay?.register({
     isOpen: () => !!open,

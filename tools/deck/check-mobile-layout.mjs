@@ -127,7 +127,7 @@ for (const engine of [chromium, webkit]) {
       await visit(9);
       await page.waitForFunction(() => {
         const labels = [...document.querySelectorAll('.fw-scope, .fw-role')];
-        return labels.length === 8 && labels.every(el => parseFloat(getComputedStyle(el).opacity) > .5);
+        return labels.length === 7 && labels.every(el => parseFloat(getComputedStyle(el).opacity) > .5);
       });
       const overlaps = await page.evaluate(() => {
         const labels = [...document.querySelectorAll('.fw-scope, .fw-role')];

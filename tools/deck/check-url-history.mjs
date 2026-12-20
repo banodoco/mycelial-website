@@ -27,21 +27,23 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
     assert.equal(current.search,root.search,`${label}: query preserved`);cases.push(label);return current;
   };
   try {
-    for (const [hash,n,wanted] of [['#2',2,'#2'],['#0',1,'#1'],['#-4',1,'#1'],['#99',11,'#11'],['#999999999999999999999999',11,'#11'],['#002',2,'#2'],['#2.5',1,'#2.5'],['#2-notes',1,'#2-notes'],['#help',1,'#help'],['',1,'']]) {
+    // An inbound integer fragment navigates to that slide, then is consumed so the
+    // address bar stays clean (empty fragment). A non-integer fragment is a
+    // foreign anchor (#help) and keeps its own meaning.
+    for (const [hash,n,wanted] of [['#2',2,''],['#0',1,''],['#-4',1,''],['#99',11,''],['#999999999999999999999999',11,''],['#002',2,''],['#2.5',1,'#2.5'],['#2-notes',1,'#2-notes'],['#help',1,'#help'],['',1,'']]) {
       await load(root.href+hash);
-      await check(n,wanted,`load ${hash||'bare'} -> ${wanted}, slide ${n}`);
+      await check(n,wanted,`load ${hash||'bare'} -> clean ${wanted||'(empty)'}, slide ${n}`);
     }
-    await load(root.href+'#2');await check(2,'#2','deep link preserved');
+    await load(root.href+'#2');await check(2,'','deep link #2 consumed');
     await page.evaluate(()=>{history.replaceState({...history.state,unrelatedState:'kept'},'',location.href);window.__urlEvents=[];for(const kind of ['popstate','hashchange'])addEventListener(kind,()=>window.__urlEvents.push(kind));});
-    const initial=await read();for(const n of [3,4]){await page.keyboard.press('ArrowRight');await check(n,`#${n}`,`arrow to ${n}`);}
+    const initial=await read();for(const n of [3,4]){await page.keyboard.press('ArrowRight');await check(n,'',`arrow to ${n}`);}
     assert.equal((await read()).length,initial.length,'arrows add no history stops');assert.equal((await read()).state.unrelatedState,'kept');
-    assert.deepEqual(await page.evaluate(()=>window.__urlEvents),[],'replaceState causes no URL event loop');cases.push('arrows preserve metadata and add no events/history entries');
-    await page.evaluate(()=>location.hash='#7');await check(7,'#7','external #7');const linked=await read();assert.equal(linked.length,initial.length+1);
-    await page.evaluate(()=>location.hash='#7');await check(7,'#7','same #7');assert.equal((await read()).length,linked.length);
-    await page.goBack();await check(4,'#4','browser Back');await page.goForward();await check(7,'#7','browser Forward');await page.reload();await check(7,'#7','refresh retains selected slide');
+    assert.deepEqual(await page.evaluate(()=>window.__urlEvents),[],'replaceState causes no URL event loop');cases.push('arrows keep the URL clean and add no events/history entries');
+    await page.evaluate(()=>location.hash='#7');await check(7,'','external #7 consumed');const linked=await read();assert.equal(linked.length,initial.length+1,'an inbound fragment adds exactly one stop');
+    await page.goBack();await check(4,'','browser Back');await page.goForward();await check(7,'','browser Forward');await page.reload();await check(7,'','refresh retains selected slide');
     await load(root.href+'#help');await check(1,'#help','foreign anchor on load');await page.keyboard.press('ArrowRight');await check(2,'#help','foreign anchor preserved through arrow');
     await page.evaluate(()=>location.hash='#2-notes');await check(2,'#2-notes','foreign anchor does not partially parse or navigate');
-    await page.evaluate(()=>{history.replaceState({deckSlide:4,unrelatedState:'kept'},'',location.pathname+location.search);dispatchEvent(new PopStateEvent('popstate'));});await check(4,'#4','legacy hashless state restored');
+    await page.evaluate(()=>{history.replaceState({deckSlide:4,unrelatedState:'kept'},'',location.pathname+location.search);dispatchEvent(new PopStateEvent('popstate'));});await check(4,'','legacy hashless state restored');
     assert.deepEqual(errors,[]);await context.close();
     // Duplicate URL notifications must not restart either a live turn or its replacement.
     const moving=await browser.newContext({viewport:{width:390,height:669}});const live=await moving.newPage();
@@ -57,7 +59,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
         return [start,read()];
       });
       assert.equal(before.target,n);
-      assert.equal(before.hash,`#${n}`);
+      assert.equal(before.hash,'');
       assert.equal(before.slide,n);
       assert.equal(before.direct,n===4);
       assert.deepEqual(after,before,'duplicate current URL notifications preserve selection, pace and generation');

@@ -24,15 +24,22 @@ they survive settlement, refresh on layout, and retire when that visit exits.
 Replacement aborts the old visit without drawing its abandoned
 endpoint. Shared-wheel replacement retains its rendered position.
 
-An ordinary step from rest plays its full animation. If a viewer steps again
-during a turn, the controller aborts the old visit and selects the next slide
-relative to the most recent destination. It also treats subsequent steps
-within `BURST_MS` of an interruption as part of the same burst. A replacement
-has `superseded`, `direct` and `rest` set and must be able to paint the whole
-scene immediately. During the first paint `data-deck-snap` suppresses fades.
-The shared wheel can retarget its active morph between slides 9–11. That case
-uses `superseded` with `direct` false and restores the text immediately while
-the illustration continues. Its old visit still loses ownership.
+With motion enabled, a step selects relative to the latest destination. Every
+accepted selection (including boot and direct jumps) starts a new input interval
+on `performance.now()`, not the paced deck clock. A step from rest outside a
+burst, or any step at least `BURST_MS` (450 ms) later, plays normally. Even if
+the previous scene or copy is unfinished, this **paced replacement** captures
+8↔9 geometry before abort, gathers from the current copy mask and starts a fresh
+transfer without `superseded` or `data-deck-snap`. Ordinary reverse steps keep
+`rest` for the destination and play the handoff with `back` at `BACK_PACE`.
+
+A step less than 450 ms after selection **rapidly supersedes** an active turn
+or continues an armed burst, rearming it for 450 ms even if the turn settles
+immediately. A delayed timer cannot extend that deadline. The new visit sets
+`superseded`, `direct` and `rest`; `data-deck-snap` suppresses first-paint fades.
+When source, destination and next target all share the 9–11 wheel, it can
+retarget its active morph instead: `superseded` stays true, `direct` is false
+and text restores immediately while the illustration continues.
 
 Scene participants may implement `restore(context, claim)` to synchronously
 restore their canonical terminal picture and retire temporary artifacts. This
