@@ -87,9 +87,9 @@ export function bustSeedsFor(nodes, v) {
 export function createPortraitRemix({
   uniforms, nodes, atlasA, atlasB, textureOwner, dealer,
   nodeCount, cols, cell, photosEnabled, swapEpicentre, swapMaxR,
+  onCastCommit = null,
 }) {
   const { dealFor, seatPeople } = dealer;
-
   /* ---------------- photo pipeline (async; never blocks boot) -------------
      REAL CONTRIBUTORS since 2026-08-16. This used to load assets/test-portraits
      — randomuser.me/pravatar stock faces, marked LOOK-DEV ONLY and barred from
@@ -197,6 +197,7 @@ export function createPortraitRemix({
       swap.photo = nextPhoto;
     }
     photosAvailable = true;
+    if (onCastCommit) onCastCommit(nodes.map((nd) => nd.id));
     if (oldRestPhoto !== uniforms.uMapP.value) retire(oldRestPhoto);
     if (swap && oldNextPhoto !== uniforms.uMapP2.value) retire(oldNextPhoto);
     if (pending && !pending.photo) {
@@ -281,6 +282,7 @@ export function createPortraitRemix({
     u.uSwap.value = 0;
     u.uSwapFlare.value = 0;    // back to an exactly-unlit resting field
     swap = null;
+    if (onCastCommit) onCastCommit(nodes.map((nd) => nd.id));
     if (oldBust !== u.uMapA.value) retire(oldBust);
     if (oldPhoto !== u.uMapP.value) retire(oldPhoto);
     schedulePrepare();

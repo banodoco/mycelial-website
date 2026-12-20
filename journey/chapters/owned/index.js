@@ -89,12 +89,14 @@ export function* createOwned(sceneApi, content) {
   // ambient filler nodes that used to pad the glide are gone with them — the
   // glide is populated by the root network itself now, which is what it is
   // for. See portraits.js REST_SITES for the authored arc.
+  let castListener = null;
   const portraits = buildPortraitField({
     leg, contributors, substrate, palette: PAL,
     nodeCount: contributors.length, exposure: EXPOSURE_PLANES,
     // The opt-out is also a startup/perf contract: do not fetch or bake photo
     // atlases that this field is explicitly required never to display.
     photosEnabled: PHOTOS,
+    onCastCommit: (ids) => { if (castListener) castListener(ids); },
   });
   yield;
   // Report C: hand the substrate each face's real attachment points so the
@@ -1166,6 +1168,8 @@ export function* createOwned(sceneApi, content) {
     get portraitMode() { return portraits.mode; },
     /** OW-4.4: consent-gated rendering (per-node, in code). */
     setConsentEnforced(on) { portraits.setConsentEnforced(on); },
+    /** Notify the label-policy owner when a cast commit publishes. */
+    setCastListener(fn) { castListener = typeof fn === 'function' ? fn : null; },
     /** QA: which routable nodes frame at the rest pose. */
     restVisible() { return portraits.restVisible(); },
   };

@@ -898,24 +898,61 @@ ${seatRetirementGLSL}
       return false;
     },
     /** Prepare for a live flight. When `budgetMs` is finite and the flight is
-     *  not yet prewarmed, advance in bounded slices across the opening frames
-     *  rather than blocking the click frame with `runJob(job, Infinity)`. */
+     *  not yet prewarmed, advance in bounded slices across frames without
+     *  running a second slice in the same frame or mutating the prior view
+     *  before atomic publication. */
     prepare(from, aspect, { budgetMs = Infinity } = {}) {
-      purposeMode = false;
-      pendingPrepare = null;
-      cullView = !!sceneApi.camera;
       const key = keyOf(from, aspect);
       if (prepared?.key !== key) {
+        if (pendingPrepare?.key === key) {
+          return false;
+        }
+        pendingPrepare = null;
         if (!job || job.key !== key) job = newJob(from, aspect, key);
         const deadline = Number.isFinite(budgetMs) ? now() + Math.max(0, budgetMs) : Infinity;
         if (!runJob(job, deadline)) {
-          pendingPrepare = { key, aspect, budgetMs: Math.max(4, budgetMs), skipOnce: true };
-          portrait.value = aspect < 0.9 ? 1 : 0;
+          const sliceBudget = Number.isFinite(budgetMs) ? Math.max(4, budgetMs) : 8;
+          pendingPrepare = { key, aspect, budgetMs: sliceBudget, skipOnce: true };
           return false;
         }
         job = null;
       }
+      pendingPrepare = null;
+      purposeMode = false;
+      cullView = !!sceneApi.camera;
       applyPrepared(aspect);
+      return true;
+    },
+    get isPreparing() {
+      return !!pendingPrepare;
+    },
+    advancePrepare() {
+      if (!pendingPrepare) return true;
+      if (pendingPrepare.skipOnce) {
+        pendingPrepare.skipOnce = false;
+        return false;
+      }
+      if (prepared?.key === pendingPrepare.key) {
+        const { aspect } = pendingPrepare;
+        pendingPrepare = null;
+        purposeMode = false;
+        cullView = !!sceneApi.camera;
+        applyPrepared(aspect);
+        return true;
+      }
+      if (job && job.key === pendingPrepare.key) {
+        if (!runJob(job, now() + pendingPrepare.budgetMs)) {
+          return false;
+        }
+        job = null;
+        const { aspect } = pendingPrepare;
+        pendingPrepare = null;
+        purposeMode = false;
+        cullView = !!sceneApi.camera;
+        applyPrepared(aspect);
+        return true;
+      }
+      pendingPrepare = null;
       return true;
     },
     cancelPrepare() {
@@ -927,7 +964,6 @@ ${seatRetirementGLSL}
     setPurpose(amount, pull, near, far) {
       retiring.value = 0; seatRetiring.value = 0;
       if (amount <= .001 && !purposeMode) return;
-      pendingPrepare = null;
       if (!purposeMode) {
         purposeMode = true;
         const ids = [];
@@ -968,34 +1004,9 @@ ${seatRetirementGLSL}
       seatGain.value = 1 + originalLight;
     },
     set(progress, near, far, seconds, retreat = false) {
-      if (pendingPrepare) {
-        if (pendingPrepare.skipOnce && progress <= 0.005 && seatLight.value <= 0.05) {
-          pendingPrepare.skipOnce = false;
-          group.visible = false;
-          fogNear.value = near; fogFar.value = far;
-          return;
-        }
-        pendingPrepare.skipOnce = false;
-        if (prepared?.key === pendingPrepare.key) {
-          const { aspect } = pendingPrepare;
-          pendingPrepare = null;
-          applyPrepared(aspect);
-        } else if (job && job.key === pendingPrepare.key) {
-          const deadline = (progress > 0.005 || seatLight.value > 0.05) ? Infinity : now() + pendingPrepare.budgetMs;
-          if (!runJob(job, deadline)) {
-            group.visible = false;
-            fogNear.value = near; fogFar.value = far;
-            return;
-          }
-          job = null;
-          const { aspect } = pendingPrepare;
-          pendingPrepare = null;
-          applyPrepared(aspect);
-        } else {
-          pendingPrepare = null;
-        }
+      if (pendingPrepare && !api.advancePrepare()) {
+        return false;
       }
-      if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);
       retiring.value = retreat ? 1 : 0;
       /* The ring's own seats stand in for Final's ring from the branch's
         first frame (Final hides its ring lines the moment it opens), so

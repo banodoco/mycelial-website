@@ -854,7 +854,10 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     followParagraph();
     updateReadingEdges();
     panel.focus({ preventScroll: true });
-    if (reduceMotion.matches) { u = 1; apply(1); }
+    if (reduceMotion.matches) {
+      u = 1;
+      if (!field?.isPreparing) apply(1);
+    }
   }
   const landingOf = (land) => land ? { ...from, position: land.position, target: land.target, fov: land.fov, roll: land.roll || 0,
     fogNear: land.fogNear ?? from.fogNear, fogFar: land.fogFar ?? from.fogFar } : { ...from };

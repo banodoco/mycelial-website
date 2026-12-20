@@ -518,7 +518,11 @@ export function boot(opts = {}) {
   // ignite — chapters/inspire/index.js 5c. The gate bound below is ui's eased
   // copy value, so ember + label land timed with the intro.
   const NODE_CHAPTER = registerChapterInteractions(ui, chapters);
-
+  for (const ch of Object.values(chapters)) {
+    if (typeof ch?.setCastListener === 'function') {
+      ch.setCastListener((ids) => ui.refreshLabels(ch.id, ids));
+    }
+  }
   /* ================================================================
      THE HERO FURNITURE — ONE AUTHORITY
      ================================================================

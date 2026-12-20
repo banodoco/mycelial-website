@@ -1101,6 +1101,7 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
 
   return {
     update, addHotspot, addHoverZone, openCard, closeCard, rail, announce,
+    refreshLabels: (chapterId, ids) => policies.refresh(chapterId, ids),
     prepareCopyEntry, armCopyEntry, cancelCopyEntry, setCopyEntryPlay,
     /** A chapter's live eased copy opacity (0..1) — the one signal that
      *  means "the intro is playing": settle-gated on a scroll arrival, the
