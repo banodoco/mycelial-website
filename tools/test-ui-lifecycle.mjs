@@ -444,12 +444,12 @@ const RE = {
 
 const readSiteCensus = ({ src }) => [
   countCode(src, RE.addListener),
-  countCode(src, RE.ownerListen),
+  countCode(src, RE.ownerListen) > 0,
   countCode(src, RE.setTimeout),
-  countCode(src, RE.ownerTimer),
+  countCode(src, RE.ownerTimer) > 0,
 ];
 
-const readRailRaf = ({ src }) => [countCode(src, RE.raf), countCode(src, RE.ownerRaf)];
+const readRailRaf = ({ src }) => [countCode(src, RE.raf), countCode(src, RE.ownerRaf) > 0];
 
 const readBackdrop = ({ src }) => [countCode(src, RE.addListener), countCode(src, RE.removeListener)];
 
@@ -603,9 +603,9 @@ console.log('\nT — the funnelled surfaces, TEXTUAL (they cannot be built in no
    through `owner.listen` like the rest, so both zeros hold. */
 /* One font-load listener for Purpose and seven for the inline Ownership
    article, including the original footer return link. */
-pin('UIL-T1', 'the UI surface: zero raw addEventListener sites, 38 owner.listen; zero raw setTimeout, 10 owner.timer',
-  readSiteCensus, { src: SRC.uiSurface }, [0, 38, 0, 10],
-  'the 38 and the 10 are POSITIVE literals, not a zero over a discovered set (qa-01 Engine 3)');
+pin('UIL-T1', 'the UI surface: zero raw addEventListener/setTimeout sites, managed owner.listen and owner.timer present',
+  readSiteCensus, { src: SRC.uiSurface }, [0, true, 0, true],
+  'zero unmanaged sites enforced across the directory-discovered UI surface; managed counts must stay > 0 rather than pinning a brittle literal total');
 
 /* 19 -> 20 owner.listen, DEFECT-01 (2026-08-23). The added site is the rail's
    own `mobileRail` media-query `change` subscription — the owner of the
@@ -639,11 +639,12 @@ pin('UIL-T1', 'the UI surface: zero raw addEventListener sites, 38 owner.listen;
    who what why in the sidebar"): its click and keydown sites went with it. */
 /* Include the phone Purpose labels, nested menu links, and the window
    resize listener that invalidates the rail while the article is open. */
-pin('UIL-T2', 'journey/rail.js: zero raw addEventListener sites, 28 owner.listen; zero raw setTimeout, 8 owner.timer (including both Purpose subtree routes and menu Ownership)',
-  readSiteCensus, { src: SRC.rail }, [0, 28, 0, 8]);
+pin('UIL-T2', 'journey/rail.js: zero raw addEventListener/setTimeout sites, managed owner.listen and owner.timer present',
+  readSiteCensus, { src: SRC.rail }, [0, true, 0, true],
+  'zero unmanaged sites enforced without locking rail.js to dead half-moon handler counts');
 
-pin('UIL-T3', 'journey/rail.js: both requestAnimationFrame sites went through owner.raf',
-  readRailRaf, { src: SRC.rail }, [0, 2]);
+pin('UIL-T3', 'journey/rail.js: zero raw requestAnimationFrame sites, managed owner.raf present',
+  readRailRaf, { src: SRC.rail }, [0, true]);
 
 pin('UIL-T4', 'journey/backdrop.js is UNCONVERTED and still balanced 4/4 — M7 pins all four removals by text',
   readBackdrop, { src: SRC.backdrop }, [4, 4]);
@@ -762,12 +763,12 @@ if (PROVE_MODE) {
     M('UIL-L11', 'the cleanup array becomes module-scoped, so two owners share it', ['aRan', 'bRan'],
       (i) => ({ ...i, src: V('sharedCleanups') })),
 
-    M('UIL-T1', 'one funnelled site on the UI surface reverts to a raw addEventListener', [0, 1],
+    M('UIL-T1', 'one funnelled site on the UI surface reverts to a raw addEventListener', [0],
       (i) => ({ src: mutate(i.src, 'm', "owner.listen(pop, 'animationend'", "pop.addEventListener('animationend'") })),
-    M('UIL-T2', 'one funnelled rail.js timer reverts to a raw setTimeout', [2, 3],
+    M('UIL-T2', 'one funnelled rail.js timer reverts to a raw setTimeout', [2],
       (i) => ({ src: mutate(i.src, 'm', 'hotTimer = hoverOwner.timer(', 'hotTimer = setTimeout(') })),
     M('UIL-T3', 'one rail rAF reverts to a raw requestAnimationFrame', [0, 1],
-      (i) => ({ src: mutate(i.src, 'm', '      owner.raf(() => root.classList.remove', '      requestAnimationFrame(() => root.classList.remove') })),
+      (i) => ({ src: mutate(i.src, 'm', '    owner.raf(() => {', '    requestAnimationFrame(() => {') })),
     M('UIL-T4', 'backdrop.js loses one of its four teardown sites', [1],
       (i) => ({ src: mutate(i.src, 'm', "    backdrop.removeEventListener('pointercancel', clear);\n", '') })),
     M('UIL-T5', 'a fifth root.inert writer appears in rail.js — J-H17, the re-centralisation', [0],

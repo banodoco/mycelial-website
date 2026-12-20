@@ -84,10 +84,20 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   transition: none;
   --control-d: calc(44 * var(--ui-unit, 1px));
   --brand-width: 15rem;
-  width: calc(var(--control-d) + (var(--brand-width) - var(--control-d)) * (1 - var(--brand-away)));
+  width: var(--control-d);
   min-width: var(--control-d);
   height: var(--control-d);
   gap: 0;
+}
+/* Hit extension over the wordmark scales on the compositor instead of animating
+   the link's layout width every frame during camera flight. */
+.ui .logo::before {
+  left: var(--control-d);
+  top: 50%;
+  width: calc(var(--brand-width) - var(--control-d));
+  height: max(var(--control-d), 44px);
+  transform-origin: left center;
+  transform: translateY(-50%) scaleX(calc(1 - var(--brand-away)));
 }
 .ui .logo .wordmark-window {
   position: absolute;
@@ -131,8 +141,25 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   inset: calc(-7.43 * var(--ui-unit, 1px)) auto auto calc(-8.25 * var(--ui-unit, 1px));
 }
 .ui .logo:hover .wordmark { color: var(--gold-bright); }
-.ui .logo:focus-visible { outline: 1px solid var(--gold-bright); outline-offset: 12px; }
-.ui .logo:focus-visible::after { display: none; }
+.ui .logo:focus-visible { outline: none; }
+.ui .logo:is(.logo, .logo-away):focus-visible::after {
+  display: block;
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--brand-width);
+  height: var(--control-d);
+  transform: none;
+  outline: 1px solid var(--gold-bright);
+  outline-offset: 12px;
+  border-radius: 0;
+  pointer-events: none;
+}
+.ui .logo.logo-compact:focus-visible::after,
+.ui .logo.logo-away:not([style*="--logo-away-u"]):focus-visible::after {
+  width: var(--control-d);
+}
 /* Preserve the original mission wording, with the scale and italic rhythm
    of the supplied identity boards. The 3D organism remains the hero art. */
 .ui .hero {
@@ -874,8 +901,8 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
   /* Names sit beside their branch marks; rail.js retains sole ownership
      of their arrival/hover opacity on touch devices. */
-  .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child .j-rail-name,
-  .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
+  .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name,
+  .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
     /* Keep the longest label inside the edge on 320px screens. */
     left: calc(50% + clamp(14px, 50vw - 146px, var(--item-d) / 2 + 7px));
     top: 50% !important;
@@ -964,8 +991,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   inherits: true;
   initial-value: 1;
 }
-.j-rail,
-.j-rail:not(.j-rail-column) {
+.j-rail {
   --nav-readiness: 1;
   transition: opacity var(--rail-opacity-duration, .45s) ease, --nav-readiness 1.6s ease-in-out;
 }
@@ -979,7 +1005,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 .j-rail.is-loading .j-rail-item,
 .j-rail.is-loading .j-rail-menu { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
-  .j-rail, .j-rail:not(.j-rail-column) { transition: none; }
+  .j-rail { transition: none; }
 }
 
 /* Static links keep their solid underline. In the journey, paintChapterLinks
@@ -1246,21 +1272,10 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
 }
 
-/* Only unavailable controls stay hidden. Animate the muted strokes during
-   the opening fade until the score's meter takes over. */
+/* Only unavailable controls stay hidden. */
 .sound-toggle:disabled { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
-  .sound-toggle:not([data-action]) svg path {
-    transform-origin: 50% 50%;
-    animation: opening-wave .64s ease-in-out infinite alternate;
-  }
-  .sound-toggle svg path:nth-child(even) { animation-delay: -.42s; }
-  .sound-toggle svg path:nth-child(3n) { animation-delay: -.8s; }
-  @keyframes opening-wave {
-    from { transform: scaleY(.38); }
-    to { transform: scaleY(.91); }
-  }
 }
 /* The ground shadow shares the hero light's continuous arrival and
    departure, including a reversed flight between Purpose and Intro. */
@@ -1296,10 +1311,10 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 /* On touch, :hover can outlive a tap. Leave the selected state and
    keyboard focus in charge of brightness and scale. */
 @media (hover: none), (pointer: coarse) {
-  .j-rail:not(.j-rail-column) .j-rail-slot .j-rail-item:hover:not(:focus-visible) {
+  .j-rail .j-rail-slot .j-rail-item:hover:not(:focus-visible) {
     --glyph-hot: 0;
   }
-  .j-rail:not(.j-rail-column) .j-rail-slot:is(.now, .active)
+  .j-rail .j-rail-slot:is(.now, .active)
     .j-rail-item:hover:not(:focus-visible) .j-rail-mark {
     transform: scale(var(--glyph-scale, 1));
   }
@@ -1325,12 +1340,12 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   background: radial-gradient(ellipse closest-side, #090501c9 20%, transparent);
 }
 .j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
-.j-rail:not(.j-rail-column) .j-rail-menu.j-rail-menu {
+.j-rail .j-rail-menu.j-rail-menu {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
-.j-rail:not(.j-rail-column) .j-rail-menu .j-sym-menu { width: 29px; height: 29px; }
+.j-rail .j-rail-menu .j-sym-menu { width: 29px; height: 29px; }
 
 /* Keep the portrait line breaks stable throughout the entrance. */
 @media (orientation: portrait) and (max-width: 900px) {
@@ -1395,6 +1410,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   pointer-events: none;
   filter: drop-shadow(0 1px 3px #090501) drop-shadow(0 0 6px #090501);
 }
+.sound-toggle:not(.playing) svg path { opacity: .42; }
+.sound-toggle:not(.playing) .mute-slash { opacity: .78; }
 .sound-toggle::before {
   content: 'Listen';
   position: absolute;
@@ -1414,6 +1431,8 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
 @media (hover: hover) and (pointer: fine) {
   .sound-toggle svg { transition: scale .25s; }
   .sound-toggle:hover svg { scale: 1.08; }
+  .sound-toggle:not(.playing):hover svg path { opacity: .74; }
+  .sound-toggle:not(.playing):hover .mute-slash { opacity: .92; }
   .sound-toggle:hover::before { opacity: 1; pointer-events: auto; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1460,7 +1479,7 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     #0d0703d9 min(88%, 50% + 23rem), #0d07032e);
 }
 .j-ownership-open :is(.j-block, .j-hotzones, .j-hotspots),
-.j-ownership-open .j-rail :is(.j-rail-list, .j-rail-arc, .j-rail-purpose-tree) { display: none; }
+.j-ownership-open .j-rail :is(.j-rail-list, .j-rail-purpose-tree) { display: none; }
 .j-ownership-open :is(.sound-toggle, .ui, .j-rail) { z-index: 8; }
 .j-ownership-open .j-menu-scrim { z-index: 9; }
 .j-ownership-open .j-menu { z-index: 10; }

@@ -70,8 +70,10 @@ test('desktop sound stays opposite the menu through playback and section changes
   assert.ok(Math.abs(900 - box.y - box.height - menu.y) < .1);
   assert.equal(box.x, menu.x);
   const stroke = selector => page.locator(selector).first().evaluate(path => getComputedStyle(path).stroke);
+  const opacity = selector => page.locator(selector).first().evaluate(path => Number(getComputedStyle(path).opacity));
   const gold = await stroke('.sound-toggle svg path');
   assert.equal(await stroke('.j-rail-menu .j-sym-menu path'), gold);
+  assert.ok(await opacity('.sound-toggle svg path') < 0.6, 'muted bars are dimmed');
   const wave = await button.locator('svg').boundingBox();
   const bars = await page.locator('.j-rail-menu svg').boundingBox();
   assert.equal(wave.x + wave.width / 2, bars.x + bars.width / 2);
@@ -83,10 +85,13 @@ test('desktop sound stays opposite the menu through playback and section changes
   await button.click();
   await page.waitForSelector('.sound-toggle.playing');
   assert.equal(await stroke('.sound-toggle svg path'), gold);
+  assert.equal(await opacity('.sound-toggle svg path'), 1, 'playing bars are full opacity');
   await page.locator('.j-rail').evaluate(el => { el.dataset.layout = 'chapter'; });
   assert.deepEqual(await button.boundingBox(), box);
   await button.click();
+  await page.mouse.move(2, 2);
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.ok(await opacity('.sound-toggle svg path') < 0.6, 'muted bars dim again');
   assert.deepEqual(await button.boundingBox(), box);
 });
 
@@ -99,6 +104,7 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     const logos = [];
     page.on('request', r => { if (r.url().includes('mycelial-mark-')) logos.push(r.url()); });
     await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
       window.starts = 0;
       window.AudioContext = class extends AudioContext {
         constructor(...args) { super(...args); window.starts++; }
@@ -124,13 +130,17 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     assert.deepEqual(opening[0], opening[1]);
     assert.deepEqual(opening[0], opening[2]);
     const wave = sound.locator('path').nth(2);
-    const before = await wave.evaluate(el => getComputedStyle(el).transform);
-    await page.waitForFunction(([el, start]) => getComputedStyle(el).transform !== start,
-      [await wave.elementHandle(), before], { timeout: 3000 });
+    assert.equal(await wave.evaluate(el => el.getAnimations().length), 0, 'muted bars stay still before module load');
+    assert.ok(await wave.evaluate(el => Number(getComputedStyle(el).opacity)) < 0.6, 'muted bars stay dim before module load');
     assert.equal(await page.evaluate(() => window.starts), 0);
+    assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
     await sound.tap();
     assert.equal(await sound.getAttribute('aria-busy'), 'true');
-    if (cancel) await sound.tap();
+    assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
+    if (cancel) {
+      await sound.tap();
+      assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
+    }
     await page.evaluate(async () => {
       const { attachSoundscape } = await import('/journey/audio/soundscape.js');
       attachSoundscape(document.querySelector('.sound-toggle'));
@@ -139,10 +149,12 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     assert.equal(await sound.getAttribute('aria-busy'), null);
     assert.equal(await sound.getAttribute('aria-pressed'), String(!cancel));
     assert.equal(await page.evaluate(() => window.starts), 1);
-    assert.equal(await page.evaluate(() => localStorage.getItem('mycelial.sound')), cancel ? 'off' : 'on');
+    assert.equal(await page.evaluate(() => localStorage.getItem('mycelial.sound')), null);
+    assert.equal(await page.evaluate(() => navigator.audioSession.type), cancel ? 'auto' : 'playback');
     if (!cancel) {
       await sound.tap();
       assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
     }
     await page.close();
   }
@@ -261,4 +273,46 @@ test('Intro lighting travels with the camera and keeps its value on reversal', a
     assert.equal(result.end, 1);
     await page.close();
   }
+});
+
+test('pre-module pagehide with hidden=false defers playback session reclaim until pageshow', async t => {
+  const browser = await chromium.launch({ executablePath,
+    args: ['--autoplay-policy=document-user-activation-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 682 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
+    window.contexts = [];
+    window.AudioContext = class extends AudioContext {
+      constructor(...args) { super(...args); window.contexts.push(this); }
+    };
+  });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const sound = page.locator('.sound-toggle');
+  await sound.tap();
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  });
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
+  await page.evaluate(async () => {
+    const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+    attachSoundscape(document.querySelector('.sound-toggle'));
+  });
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto',
+    'must not reclaim playback before pageshow while hiddenByLifecycle is true');
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+  assert.equal(await sound.evaluate(el => el.classList.contains('playing')), false);
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await page.waitForSelector('.sound-toggle.playing');
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
+  assert.equal(await sound.getAttribute('aria-pressed'), 'true');
 });

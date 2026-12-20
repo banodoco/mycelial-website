@@ -342,86 +342,6 @@ const GLYPH_COLOURS = Object.freeze({
   past: Object.freeze({ rgb: [232, 200, 142], alpha: 0.72 }),
   active: Object.freeze({ rgb: [246, 208, 126], alpha: 1 }),
 });
-/* The arc the marks inhabit. 180deg is the half moon itself, and it is the
-   number the whole geometry is derived from: the pitch, the radius and the
-   fact that the extreme marks land on the button's own x are all consequences
-   of it. */
-const ARC = 180;
-const STEP = ARC / (N - 1);
-
-/** The signed offset of the slot `k` places past the current one: 0, +-1,
- *  +-2 ... so the manifest's order reads as "two before, two after" along the
- *  arc — top to bottom — rather than as a one-way queue. */
-function signedRing(k) { return k > N / 2 ? k - N : k; }
-
-/* ---- the radius, derived from the tile, the manifest and the arc -----------
-   Neighbours on the moon are `2 rad sin(STEP/2)` apart, so the radius that
-   keeps a given amount of air between two tiles falls straight out of the
-   chapter count and the arc. AIR is generous on purpose — the marks should
-   read as arranged on a curve, not as a chain of touching boxes.
-
-   A HALF MOON IS A LOOSER PACKING THAN A RING, and the radius says so: five
-   marks over 180deg sit at a 45deg pitch where five over 360deg sat at 72deg,
-   so the same 74px chord now asks for 96.70px instead of 62.95. The moon is
-   the bigger drawing vertically and the SMALLER one horizontally — it reaches
-   `rad + TILE/2` = 120.7px into the frame where the ring reached its own
-   120.7 PLUS the 46.93px it had to step in to get it, which is the whole of
-   why this one can stay at the wall.
-
-   RAD_MIN is the same geometric floor as before: `HUB/2 + GAP + TILE/2` = 58
-   is the smallest circle on which the apex mark is not sitting on the button.
-   At n = 5 the AIR formula asks for 96.70 and wins.
-
-   RAD_MAX is a real ceiling now rather than a formality. The moon's HEIGHT is
-   `2 rad + TILE`, so 120 caps it at 288px — past six chapters the arc would be
-   taller than a small laptop's flank and the component falls back to the
-   column it already knows how to be (n = 6 asks 119.7 and just fits; n = 7
-   asks 142.9 and does not). The ring fell back at eleven; a half moon spends
-   its circle twice as fast, and that is the honest cost of the shape. */
-const TILE = 48;
-const AIR = 26;
-const HUB = 56;           // the button's box — site.css `--cl-hub`
-const GAP = 6;            // hub box to apex box, at the floor
-const RAD_MIN = HUB / 2 + GAP + TILE / 2;
-const RAD_MAX = 120;      // past this the moon is taller than the flank: fall back
-const RAD = Math.max(RAD_MIN, (TILE + AIR) / (2 * Math.sin(Math.PI / 180 * STEP / 2)));
-
-/** A slot's x RELATIVE TO THE HUB (the moon's centre). `-rad` is the apex and
- *  0 — the button's own x — is the most either tip ever reaches. */
-function ringX(k) {
-  return -RAD * Math.cos(signedRing(k) * STEP * Math.PI / 180);
-}
-
-/* ---- THE EDGE — and why the half moon simply does not have this problem ----
-   The ring this replaces could not fit: its rightmost marks sat `0.809 * rad`
-   = 51px right of the button and carried 24px of tile, so the open control
-   needed 75px to the right of the hub where an edge-hugging button has 30. No
-   radius fixed it and no squashing fixed it, so `d9da652` bought the room by
-   STEPPING THE WHOLE CONTROL IN off the wall by 46.93px as it opened.
-
-   Hannah: "It should stay in the side on hover." The step is exactly what that
-   forbids, and the half moon does not need it. Every inhabited angle has
-   `cos(ang) >= 0`, so every mark's x is `<= 0` relative to the hub, and the
-   two extreme marks — straight above and straight below — sit at the hub's own
-   x. The open control's rightmost tile edge is therefore `HUB/2`... no:
-   `TILE/2` = 24px right of the hub centre, against the closed button's own
-   28px half-box. THE OPEN CONTROL IS NARROWER THAN THE CLOSED BUTTON, so it
-   fits inside the footprint it already had, at any radius, for any manifest.
-
-   What that deletes, rather than manages: `--cl-shift` and every rule that
-   carried it; `.j-rail-menu::before`, the pad that existed only to answer for
-   the footprint the stepping button vacated; and the ~47px lurch that opened
-   and closed every interaction. The button is now motionless in every state,
-   which is also the strongest possible form of `48b7795`'s guarantee — a
-   press cannot be lost by a control that never moves. (The `pointerdown`
-   opening stays regardless: it is the right behaviour for a menu button and it
-   costs nothing.) */
-
-/** A slot's y RELATIVE TO THE HUB. Negative is up the frame, matching the
- *  `translate(…, t·rad·sin(ae))` the stylesheet places the mark with. */
-function ringY(k) {
-  return RAD * Math.sin(signedRing(k) * STEP * Math.PI / 180);
-}
 
 /* ---- WHICH SIDE OF ITS OWN MARK EACH NAME PILL SITS ON — 2026-08-14 --------
    "See the buttons that are at the top and bottom — they show to the left.
@@ -505,17 +425,6 @@ function chapterName(id) {
   return (CONTENT.chapters[id] || {}).nav || id;
 }
 
-/** The reticle: four corner brackets that lock in clockwise around the current
- *  symbol. Lifted wholesale from the hero's `.co .ck` treatment (hero.css) —
- *  same four elements, same clockwise delays, same overshoot — because "this
- *  is the one you are on" and "this is the label you are pointing at" are the
- *  same statement and should not have two drawings. */
-function reticle() {
-  const wrap = el('i', 'j-rail-ret');
-  wrap.setAttribute('aria-hidden', 'true');
-  for (const c of ['tl', 'tr', 'br', 'bl']) wrap.appendChild(el('b', `j-rck ${c}`));
-  return wrap;
-}
 
 export function createRail({ onNav, ready = true } = {}) {
   let navigationReady = ready;
@@ -581,6 +490,26 @@ export function createRail({ onNav, ready = true } = {}) {
     purposeVarsWritten.set(name, value);
     root.style.setProperty(name, value);
   };
+  const elVarsWritten = new WeakMap();
+  const memoVar = (el, name, value) => {
+    let vars = elVarsWritten.get(el);
+    if (!vars) elVarsWritten.set(el, vars = new Map());
+    if (vars.get(name) === value) return;
+    vars.set(name, value);
+    el.style.setProperty(name, value);
+  };
+  let ringLastOpacity = null;
+  let wrapClassOn = null;
+  let followingClassOn = null;
+  let ownershipActiveOn = null;
+  let manifestoActiveOn = null;
+  let purposeVisibleOn = null;
+  let purposeGatherOn = null;
+  let purposeChildSelOn = null;
+  let purposeTravelOn = null;
+  let purposeArrivingOn = null;
+  let lastLabelStage = null;
+  let branchDotOn = null;
   // Keep the early-painted rail honest: no queued gestures before the scene
   // can navigate. Capture also guards synthetic activation of disabled links.
   for (const type of ['click', 'pointerdown', 'keydown']) {
@@ -613,19 +542,8 @@ export function createRail({ onNav, ready = true } = {}) {
   root.dataset.layout = 'mission';
   root.dataset.handoff = RAIL_HANDOFF.JOURNEY;
   root.classList.add('j-rail-handoff-journey');
-  // The fan geometry: every slot's position is (--i - --cur) tiles from the
-  // anchor, so the whole choreography lives in the stylesheet and JS only
-  // states where the visitor is.
-  root.style.setProperty('--n', String(CHAPTERS.length));
-  // ...and the HALF MOON's geometry is the same statement in polar form. The
-  // radius is derived from the chapter count and the 180deg arc (see RAD), so a
-  // sixth chapter widens the moon rather than crowding it, and only a manifest
-  // big enough to make the arc taller than the flank falls back to the column
-  // the component already knows how to be. At the shipped tile and air that is
-  // seven chapters.
-  root.style.setProperty('--cl-rad', RAD.toFixed(2) + 'px');
-  if (RAD > RAD_MAX) root.classList.add('j-rail-column');
-  const isColumn = root.classList.contains('j-rail-column');
+  // No retired right-rail / half-moon state: the centred horizontal row is the
+  // sole navigator geometry.
 
   const inner = el('div', 'j-rail-inner');
   root.appendChild(inner);
@@ -640,44 +558,6 @@ export function createRail({ onNav, ready = true } = {}) {
   activeRing.setAttribute('aria-hidden', 'true');
   list.appendChild(activeRing);
 
-  /* ---- THE MOON ITSELF, and it DRAWS -----------------------------------
-     "It's just like the half moon kind of forms around it."
-
-     The ring this replaces stated its geometry with a `border-radius: 50%`
-     div that faded and scaled up — a circle that ARRIVED. A half moon can do
-     better than arrive, because this site already has a vocabulary for a line
-     coming into being: `lead-draw`, the hero callouts' leaders and the menu
-     mark's own filaments, a stroke revealed by walking its dash offset to
-     zero. So the moon is a real arc, and it draws itself.
-
-     TWO ARMS, BOTH STARTING AT THE APEX. The upper arm runs from the apex to
-     straight-above and the lower one from the apex to straight-below, so the
-     drawing front leaves the current section in both directions at once and
-     the moon closes around the button symmetrically. That is the whole
-     sentence — "the half moon forms around it, with the current one
-     highlighted on the left side" — stated as geometry rather than as a fade.
-
-     `pathLength="100"` normalises both arms, exactly as the hero's leaders do,
-     so the dash geometry in site.css is a percentage and cannot go stale
-     behind a radius change. The marks ride the same clock: each one arrives as
-     the front passes its own angle (site.css, THE FORMATION). */
-  const R = RAD;
-  const arc = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  arc.setAttribute('class', 'j-rail-arc');
-  arc.setAttribute('aria-hidden', 'true');
-  arc.setAttribute('focusable', 'false');
-  arc.setAttribute('viewBox', `${-R - 1} ${-R - 1} ${2 * (R + 1)} ${2 * (R + 1)}`);
-  for (const [cls, d] of [
-    ['up', `M ${-R} 0 A ${R} ${R} 0 0 1 0 ${-R}`],
-    ['dn', `M ${-R} 0 A ${R} ${R} 0 0 0 0 ${R}`],
-  ]) {
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('class', `j-rail-arc-${cls}`);
-    p.setAttribute('d', d);
-    p.setAttribute('pathLength', '100');
-    arc.appendChild(p);
-  }
-  inner.appendChild(arc);
 
   const slots = [];      // { id, li, item } — one per ROW entry, in row order
   const links = {};      // chapterId -> <a> — every chapter WITH a row item
@@ -748,7 +628,6 @@ export function createRail({ onNav, ready = true } = {}) {
 
     const mark = el('span', 'j-rail-mark');
     mark.appendChild(buildSymbol(r.id));
-    mark.appendChild(reticle());
     item.appendChild(mark);
     // Name from content (see chapterName above for who owns it and why).
     // No overrides: content/content.js is the sole owner of the visible
@@ -818,7 +697,6 @@ export function createRail({ onNav, ready = true } = {}) {
   ownershipLink.setAttribute('aria-label', 'Ownership');
   const ownershipMark = el('span', 'j-rail-mark');
   ownershipMark.appendChild(buildSymbol('owned'));
-  ownershipMark.appendChild(reticle());
   ownershipLink.appendChild(ownershipMark);
   const ownershipName = el('span', 'j-rail-name', 'Ownership');
   ownershipLink.appendChild(ownershipName);
@@ -843,7 +721,6 @@ export function createRail({ onNav, ready = true } = {}) {
   manifestoItem.setAttribute('aria-label', 'Open Manifesto');
   const manifestoMark = el('span', 'j-rail-mark');
   manifestoMark.appendChild(buildSymbol('manifesto'));
-  manifestoMark.appendChild(reticle());
   manifestoItem.appendChild(manifestoMark);
   const manifestoName = el('span', 'j-rail-name', 'Manifesto');
   manifestoItem.appendChild(manifestoName);
@@ -864,7 +741,9 @@ export function createRail({ onNav, ready = true } = {}) {
   ];
   // Initialize before this subtree enters the DOM: no legacy opacity:1 frame.
   function ownPhoneNames() {
-    for (const { name, fade } of purposeNames) {
+    for (const entry of purposeNames) {
+      const { name, fade } = entry;
+      entry.lastOp = null;
       fade.reset();
       if (phonePurposeLabels.matches) {
         name.style.setProperty('opacity', '0', 'important');
@@ -1319,7 +1198,7 @@ export function createRail({ onNav, ready = true } = {}) {
 
   // The whole control opens the ring — but only the list does on the column
   // fallback, whose button still slides. See EXPANSION above.
-  const hotZone = isColumn ? list : inner;
+  const hotZone = inner;
   // Entering the CONTROL (not just the hot zone — on the column the two
   // differ) marks the pointer as on it, and seeds `lastPt`: the dwell can
   // open the fan without a single further pointermove, and syncAt needs a
@@ -1787,7 +1666,7 @@ export function createRail({ onNav, ready = true } = {}) {
        the change cannot pop: it is continuous in the same coordinate
        every other painted quantity here rides. Written for EVERY tier;
        only the hero-copy GATE below stays desktop-only. */
-    root.style.setProperty('--nav-content-u', (1 - u).toFixed(4));
+    purposeVar('--nav-content-u', (1 - u).toFixed(4));
     /* The phone tier keeps its own hero-copy timing (copy-arrival treats
        `null` as "the rail is not gating here") — see DEFECT-01 #2 for why
        stepping this gate on a resize crossing latched the hero copy over
@@ -1837,18 +1716,7 @@ export function createRail({ onNav, ready = true } = {}) {
      into the apex and the outgoing one lifts away above it — the same
      direction of travel as the scroll that caused it, so the instrument agrees
      with the hand that moved it. Going back runs it the other way. */
-  const angleOf = CHAPTERS.map(() => 0);
-  let curIndex = 0;
-  let prevCur = null;
   let turnTimer = 0;
-  /* IS THE MOON HOME? Not `!expanded()` — that is already true on the first
-     frame of a fold, with every mark still out on the arc and still owed its
-     unwrapped angle to travel back along. This is the stricter statement:
-     folded, AND the fold has finished, so `--u` is 0 and nothing the angle
-     controls is on screen. See the block above writeAngles. */
-  let atRest = true;
-  let wasOpen = false;
-  let restTimer = 0;
   /* The fold's own length: the tips-in cascade (2 * `--cl-cascade`) plus one
      mark's travel (`--cl-travel`) is 0.66s, and this is that with a frame of
      margin. Deliberately a constant rather than a `transitionend` listener —
@@ -1857,146 +1725,15 @@ export function createRail({ onNav, ready = true } = {}) {
      property finish". */
   const FOLD_HOME_MS = 700;
 
-  /* THE TURN NEEDS AN UNWRAPPED ANGLE; THE FORMATION NEEDS A CANONICAL ONE
-     (2026-08-14 — Hannah: "when I'm down at the bottom sections, the intro
-     animation feels weird and overlapping, like things go to the wrong place
-     to start. When I'm at the top it's effectively perfect").
-
-     Both are true at once because `--ae` is `--u * --ang`, and the two states
-     move DIFFERENT variables:
-
-       · a TURN happens with the moon open. `--u` is pinned at 1 and `--ang`
-         transitions from its old value to its new one. The unwrapped number
-         is what carries the direction rule — four marks one pitch, one mark
-         four, all the same way round behind the frame's edge. It must stay.
-       · a FORMATION happens with the moon home. `--ang` is fixed and `--u`
-         runs 0 -> 1, so the mark sweeps from angle ZERO to whatever number is
-         stored. It walks the WHOLE of it.
-
-     So a stored angle of -405deg renders identically to -45deg at rest and is
-     a mark spiralling one and an eighth turns on the way out. The angles
-     accumulate one pitch per chapter change, which is why this was invisible
-     at the top and got monotonically worse going down. Measured on the live
-     page, riding down section by section and then opening the moon — the five
-     `--ang-to` values, and how many of them sweep more than the moon's own
-     90deg half-width:
-
-       mission  0 / 45 / 90 / -90 / -45           0 marks the long way
-       inspire  -45 / 0 / 45 / -270 / -90         1
-       connect  -90 / -45 / 0 / -315 / -270       2
-       owned    -270 / -90 / -45 / -360 / -315    3
-       final    -315 / -270 / -90 / -405 / -360   4
-
-     — against an on-screen path of up to 3.63x the straight-line distance to
-     the mark's own resting point, and lit marks passing within 0.2px of each
-     other mid-formation. That is exactly "things go to the wrong place to
-     start", and exactly "at the top it's effectively perfect".
-
-     THE DELETED RE-CANONICALISATION WAS LOAD-BEARING. The half-moon pass
-     removed the cluster's `foldedSync` on the reasoning that "the angle is
-     never pinned: it is multiplied by `--u`, so at rest it is simply not in
-     the picture, and it is already correct when `--u` leaves zero". The first
-     half is right and the second does not follow — multiplying by `--u` does
-     not take the angle out of the picture, it makes the formation TRAVERSE
-     it. The cluster pinned folded slots to 0 and therefore had to spend the
-     accumulated turn on the fold; this shape does not pin, and therefore has
-     to spend it too, just for a different reason.
-
-     WHEN THE MOON IS HOME THE ANGLE IS A FACT, NOT AN ANIMATION. `atRest`
-     below is "folded AND the fold has finished" — not merely "not expanded",
-     which is also true for the whole 0.66s of a fold with every mark still on
-     screen and still needing its unwrapped value to get home. While it holds,
-     the angle is written canonically and with the transition switched off for
-     the frame (`j-rail-recentre`), because there is nothing on screen for a
-     460ms interpolation to show and a visitor who opens the moon mid-way
-     through one would catch the angle between two values. */
-  function writeAngles(cur) {
-    curIndex = cur;
-    const n = CHAPTERS.length;
+  function syncSelection() {
     const live = expanded();
-    /* Which way the moon turns for THIS change, in signed steps. Advancing a
-       chapter (dir < 0) lifts every mark towards the top tip. On the very
-       first write there is no previous chapter and nothing is on screen yet,
-       so the angles are simply stated (`dir === 0` takes the plain shortest
-       representative, which from a standing start is the value itself). */
-    const dir = prevCur === null ? 0 : -signedRing(((cur - prevCur) % n + n) % n);
-    prevCur = cur;
-    if (atRest) root.classList.add('j-rail-recentre');
-    slots.forEach((s, i) => {
-      const k = ((i - cur) % n + n) % n;
-      const to = signedRing(k) * STEP;
-      if (atRest) {
-        // Home: state the angle. There is no motion here to be continuous
-        // with, and the next formation starts from exactly this number.
-        angleOf[i] = to;
-      } else {
-        let d = (to - angleOf[i]) % 360;
-        if (dir < 0) { if (d > 0) d -= 360; }
-        else if (dir > 0) { if (d < 0) d += 360; }
-        else if (d > 180) d -= 360;
-        else if (d <= -180) d += 360;
-        angleOf[i] += d;
-      }
-      s.li.style.setProperty('--ang-to', angleOf[i].toFixed(2) + 'deg');
+    for (const s of slots) {
       // A direct jump can interrupt a progress-followed edge handoff. Its
-      // authored turn owns the slot from here, so retire that local offset.
+      // authored move owns the slot from here, so retire that local offset.
       s.li.classList.remove('j-rail-recycle');
       s.li.style.setProperty('--rail-recycle-y', '0px');
-      s.li.style.setProperty('--ring', String(k));
-      // Distance along the ring from the current item, for the stagger: the
-      // pair either side of the slot emerges first, the pair beyond it next.
-      s.li.style.setProperty('--step', String(Math.abs(signedRing(k))));
-      // The half moon hung each name off a SIDE of its mark (PILL_SIDE) and
-      // restated that side with the angle. The centred row seats every name
-      // BELOW its own circle, so the pill-side classes are retired — and must
-      // not be re-toggled here: the old side-fan label rules key on them at
-      // higher specificity than the row's, and a slot carrying one had its
-      // label silently hidden (measured 2026-08-26: Equip and Connect lost
-      // their Intro-chapter labels to exactly this).
-      s.li.classList.remove('j-pill-up', 'j-pill-dn');
-    });
-    if (atRest) {
-      // Land the new values with the transition still off, then give it back
-      // on the next frame — so the angle is simply true from here, and the
-      // formation that opens next starts where it means to.
-      void root.offsetWidth;
-      owner.raf(() => root.classList.remove('j-rail-recentre'));
     }
-
-    /* THE NAMES SIT OUT THE TURN. A pill names the mark it hangs off, and for
-       the length of a rotation no mark is anywhere in particular — every one
-       of them is mid-flight around the circle, and a label tracking a glyph
-       across the face of the ring is reading out a position rather than
-       naming a thing. So the pills are simply out while the ring turns.
-       What this is NOT (measured 2026-08-12, and worth recording because the
-       first build claimed the opposite): Chrome does re-hit-test :hover when
-       the layout moves under a stationary pointer. Held still on slot 1
-       through connect -> owned, the pill went out and came back reading a
-       stale CONNECT — carried round to the far side of the ring, 80px from
-       the pointer, while the mark that had arrived under the cursor showed
-       nothing. See THE POINTER'S OWN TRUTH above for the measurement that
-       corrects the 2026-08-12 record. The suppression is therefore covering a
-       real fault and not merely the transit: it holds the labels off for the
-       whole turn, and `syncAt()` re-resolves which mark the pointer is on at
-       the moment they are allowed back. The 500ms is sized to outlast the
-       460ms angle transition and nothing more. */
     if (live) {
-      /* THE ROW'S NAMES DO NOT SIT OUT THE TURN (2026-08-27; owner: the
-         bookend labels "just JUMP in" on nav clicks while scroll is
-         elegant). The moon added `j-rail-turn` here, whose rule blanks
-         every name with `transition: none` for the turn plus this 500ms —
-         honest for a ring where mid-turn nothing is anywhere in
-         particular, and MEASURED as the exact suppressor of the row's one
-         label envelope on the click path: the flip landed while the class
-         was up, computed transition-property `none`, and the label
-         stepped 0 -> 0.62 in a single frame in both directions. The row's
-         marks never leave their seats, so a name never stops being true
-         and the class is simply not applied any more; the 0.25s opacity
-         ease that already serves the scroll path now serves clicks, which
-         is the "one owner, one envelope, reached by every route" ask.
-         The pointer re-resolution KEEPS its beat: the row's state still
-         changes under a parked cursor on arrival, so syncAt() still runs
-         when the move has settled. */
       clearTimeout(turnTimer);
       turnTimer = owner.timer(() => {
         // The marks have finished changing state; the pointer has not.
@@ -2205,8 +1942,8 @@ export function createRail({ onNav, ready = true } = {}) {
           : (phase < 0.5 ? first - outside : last + outside);
       }
     }
-    activeRing.style.setProperty('--active-x', `${ringX.toFixed(3)}px`);
-    activeRing.style.setProperty('--ring-d', `${at.d.toFixed(2)}px`);
+    memoVar(activeRing, '--active-x', `${ringX.toFixed(3)}px`);
+    memoVar(activeRing, '--ring-d', `${at.d.toFixed(2)}px`);
     /* The node is CHROME, and chrome arrives with the detachment (owner,
        fifth pass): embedded in the hero the instrument is scenery and
        marks nothing, so the node's presence rides dockingU — the same
@@ -2225,10 +1962,18 @@ export function createRail({ onNav, ready = true } = {}) {
     for (let i = 0; i < ROW_N; i++) {
       underMark = Math.min(underMark, clearOfMark(Math.abs(ringX - L.centres[i]), L.ringDia[i] / 2));
     }
-    activeRing.style.opacity = (ringOpacity * dockingU * underMark).toFixed(6);
-    root.style.setProperty('--nav-position', horizontalPosition.toFixed(4));
-    root.classList.toggle('j-rail-wrap-progress', !!wrap);
-    root.style.setProperty(
+    const ringOp = (ringOpacity * dockingU * underMark).toFixed(6);
+    if (ringOp !== ringLastOpacity) {
+      ringLastOpacity = ringOp;
+      activeRing.style.opacity = ringOp;
+    }
+    purposeVar('--nav-position', horizontalPosition.toFixed(4));
+    const wrapOn = !!wrap;
+    if (wrapOn !== wrapClassOn) {
+      wrapClassOn = wrapOn;
+      root.classList.toggle('j-rail-wrap-progress', wrapOn);
+    }
+    purposeVar(
       '--wrap-core-label-u',
       (wrap ? railWrapCoreLabelPresence(wrap) : 1).toFixed(5),
     );
@@ -2265,12 +2010,12 @@ export function createRail({ onNav, ready = true } = {}) {
       // small enough that the mark reads as a lit node, not a button.
       const scale = 1 + 0.05 * proximity;
       const glow = 0.02 + 0.26 * proximity;
-      s.li.style.setProperty('--glyph-r', rgb[0].toFixed(2));
-      s.li.style.setProperty('--glyph-g', rgb[1].toFixed(2));
-      s.li.style.setProperty('--glyph-b', rgb[2].toFixed(2));
-      s.li.style.setProperty('--glyph-alpha', alpha.toFixed(3));
-      s.li.style.setProperty('--glyph-scale', scale.toFixed(4));
-      s.li.style.setProperty('--glyph-glow', glow.toFixed(3));
+      memoVar(s.li, '--glyph-r', rgb[0].toFixed(2));
+      memoVar(s.li, '--glyph-g', rgb[1].toFixed(2));
+      memoVar(s.li, '--glyph-b', rgb[2].toFixed(2));
+      memoVar(s.li, '--glyph-alpha', alpha.toFixed(3));
+      memoVar(s.li, '--glyph-scale', scale.toFixed(4));
+      memoVar(s.li, '--glyph-glow', glow.toFixed(3));
 
       if (i < ROW_N - 1) {
         // The connector runs between THIS circle's edge and the next one's.
@@ -2281,7 +2026,7 @@ export function createRail({ onNav, ready = true } = {}) {
         const a = L.centres[i] + L.ringDia[i] / 2 + L.connectorAir;
         const b = L.centres[i + 1] - L.ringDia[i + 1] / 2 - L.connectorAir;
         const fill = Math.max(0, Math.min(b - a, ringX - a));
-        s.li.style.setProperty('--connector-fill', `${fill.toFixed(3)}px`);
+        memoVar(s.li, '--connector-fill', `${fill.toFixed(3)}px`);
       }
     });
   }
@@ -2291,10 +2036,6 @@ export function createRail({ onNav, ready = true } = {}) {
    *  with p. Direct nav flights retain writeAngles()'s authored timed turn. */
   function followCoordinate(pos) {
     const nearestStep = Math.round(pos);
-    const nearest = ((nearestStep % N) + N) % N;
-    curIndex = nearest;
-    prevCur = nearest;
-    root.style.setProperty('--cur', pos.toFixed(4));
     /* THE MOON'S PER-SLOT FOLLOW WRITES ARE RETIRED (2026-08-26, owner:
        "when I scroll between sections the labels disappear"). This loop
        used to restate every slot's angle, its edge-fade opacity and the
@@ -2307,11 +2048,7 @@ export function createRail({ onNav, ready = true } = {}) {
        it. The row's own follow paint is paintHorizontalProgress(), which
        update() has already run this frame; nothing per-slot is left for
        the follower to say. */
-    for (const slot of slots) {
-      slot.li.classList.remove('j-pill-up', 'j-pill-dn', 'j-rail-recycle');
-    }
     const between = Math.abs(pos - nearestStep) > 0.002;
-    root.classList.toggle('j-rail-between', between);
     if (between !== wasBetweenRests) {
       wasBetweenRests = between;
       if (between) clearTimeout(turnTimer);
@@ -2657,16 +2394,20 @@ export function createRail({ onNav, ready = true } = {}) {
       channel + (ownershipTarget.rgb[channelIndex] - channel) * ownershipU);
     const ownershipAlpha = ownershipBase.alpha
       + (ownershipTarget.alpha - ownershipBase.alpha) * ownershipU;
-    ownershipSlot.style.setProperty('--glyph-r', ownershipRgb[0].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-g', ownershipRgb[1].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-b', ownershipRgb[2].toFixed(2));
-    ownershipSlot.style.setProperty('--glyph-alpha', ownershipAlpha.toFixed(3));
-    ownershipSlot.style.setProperty('--glyph-scale', (1 + 0.05 * ownershipU).toFixed(4));
-    ownershipSlot.style.setProperty('--glyph-glow', (0.02 + 0.26 * ownershipU).toFixed(3));
-    ownershipSlot.classList.toggle(
-      'active',
-      selectedChapterId === 'owned' && ownershipU >= 0.9999,
-    );
+    memoVar(ownershipSlot, '--glyph-r', ownershipRgb[0].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-g', ownershipRgb[1].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-b', ownershipRgb[2].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-alpha', ownershipAlpha.toFixed(3));
+    memoVar(ownershipSlot, '--glyph-scale', (1 + 0.05 * ownershipU).toFixed(4));
+    memoVar(ownershipSlot, '--glyph-glow', (0.02 + 0.26 * ownershipU).toFixed(3));
+    const ownActive = selectedChapterId === 'owned' && ownershipU >= 0.9999;
+    if (ownActive !== ownershipActiveOn) {
+      ownershipActiveOn = ownActive;
+      ownershipSlot.classList.toggle(
+        'active',
+        selectedChapterId === 'owned' && ownershipU >= 0.9999,
+      );
+    }
     // The Manifesto lights as the dot arrives, not on the opening beat.
     // On the way home it dims as the dot leaves it, on the same clock.
     const manifestoLit = returnDot
@@ -2674,33 +2415,60 @@ export function createRail({ onNav, ready = true } = {}) {
       : manifestoU * manifestoArrive;
     litPainted = manifestoLit;
     const manifestoTo = GLYPH_COLOURS.active;
-    manifestoSlot.style.setProperty('--glyph-r', (manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-g', (manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-b', (manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit).toFixed(2));
-    manifestoSlot.style.setProperty('--glyph-alpha', (manifestoBase.alpha + (manifestoTo.alpha - manifestoBase.alpha) * manifestoLit).toFixed(3));
-    manifestoSlot.style.setProperty('--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(4));
-    manifestoSlot.style.setProperty('--glyph-glow', (0.02 + 0.26 * manifestoLit).toFixed(3));
-    manifestoSlot.classList.toggle('active', manifestoLit >= 0.9999);
+    memoVar(manifestoSlot, '--glyph-r', (manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-g', (manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-b', (manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-alpha', (manifestoBase.alpha + (manifestoTo.alpha - manifestoBase.alpha) * manifestoLit).toFixed(3));
+    memoVar(manifestoSlot, '--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(4));
+    memoVar(manifestoSlot, '--glyph-glow', (0.02 + 0.26 * manifestoLit).toFixed(3));
+    const manActive = manifestoLit >= 0.9999;
+    if (manActive !== manifestoActiveOn) {
+      manifestoActiveOn = manActive;
+      manifestoSlot.classList.toggle('active', manActive);
+    }
     const labelStage = railPurposeLabelStage({ tree: treeU, ownership: gatherU });
     const labelFade = labelStage === 'leaving'
       ? Math.max(0, Math.min(1, 1 - treeU / PURPOSE_LABEL_TOP_AT))
       : 1;
 
-    root.classList.toggle('j-rail-purpose-visible', treeU > 0.001);
-    root.classList.toggle('j-rail-purpose-gathering', gatherU > 0.001);
+    const purposeVis = treeU > 0.001;
+    if (purposeVis !== purposeVisibleOn) {
+      purposeVisibleOn = purposeVis;
+      root.classList.toggle('j-rail-purpose-visible', purposeVis);
+    }
+    const purposeGather = gatherU > 0.001;
+    if (purposeGather !== purposeGatherOn) {
+      purposeGatherOn = purposeGather;
+      root.classList.toggle('j-rail-purpose-gathering', gatherU > 0.001);
+    }
     // A child selection owns label silence immediately, even if a quick
     // click interrupts Purpose before its geometric gather stage begins.
-    root.classList.toggle('j-rail-purpose-child-selected', manifestoOpen || selectedChapterId === 'owned');
-    root.classList.toggle('j-rail-purpose-travelling', (!!ticket && cameraPhase < 0.9999) || crossing);
+    const childSel = manifestoOpen || selectedChapterId === 'owned';
+    if (childSel !== purposeChildSelOn) {
+      purposeChildSelOn = childSel;
+      root.classList.toggle('j-rail-purpose-child-selected', childSel);
+    }
+    const purposeTravel = (!!ticket && cameraPhase < 0.9999) || crossing;
+    if (purposeTravel !== purposeTravelOn) {
+      purposeTravelOn = purposeTravel;
+      root.classList.toggle('j-rail-purpose-travelling', purposeTravel);
+    }
     /* A stationary pointer can cross a moving icon during a direct arrival.
        Do not let that incidental :hover expose Purpose's above-seat labels
        before the camera has actually landed. */
-    root.classList.toggle(
-      'j-rail-purpose-arriving',
-      !!ticket && selectedChapterId === 'final',
-    );
-    for (const stage of ['below', 'leaving', 'above', 'gathering']) {
-      root.classList.toggle(`j-rail-purpose-labels-${stage}`, labelStage === stage);
+    const purposeArriving = !!ticket && selectedChapterId === 'final';
+    if (purposeArriving !== purposeArrivingOn) {
+      purposeArrivingOn = purposeArriving;
+      root.classList.toggle(
+        'j-rail-purpose-arriving',
+        !!ticket && selectedChapterId === 'final',
+      );
+    }
+    if (labelStage !== lastLabelStage) {
+      lastLabelStage = labelStage;
+      for (const stage of ['below', 'leaving', 'above', 'gathering']) {
+        root.classList.toggle(`j-rail-purpose-labels-${stage}`, labelStage === stage);
+      }
     }
     purposeVar('--purpose-label-fade', labelFade.toFixed(5));
     // Child labels emerge with the last half of the tree's camera-paced arrival.
@@ -2758,8 +2526,8 @@ export function createRail({ onNav, ready = true } = {}) {
       const k = Math.max(0, Math.min(1, (Math.hypot(c.x, c.y) - ringR * 0.6) / (ringR * 1.4)));
       return (k * k * (3 - 2 * k)).toFixed(5);
     };
-    root.style.setProperty('--purpose-ownership-reveal', childReveal(ownershipAt));
-    root.style.setProperty('--purpose-manifesto-reveal', childReveal(manifestoAt));
+    purposeVar('--purpose-ownership-reveal', childReveal(ownershipAt));
+    purposeVar('--purpose-manifesto-reveal', childReveal(manifestoAt));
     if (phonePurposeLabels.matches) {
       const now = performance.now();
       const travelling = (!!ticket && cameraPhase < .9999) || crossing;
@@ -2774,7 +2542,11 @@ export function createRail({ onNav, ready = true } = {}) {
           show: geometryReady && reveal >= .9999 && (purposeRest || asked),
           concealed: treeU <= .001 || childU <= .001 || reveal <= .001,
         });
-        entry.name.style.setProperty('opacity', opacity.toFixed(5), 'important');
+        const opStr = opacity.toFixed(5);
+        if (entry.lastOp !== opStr) {
+          entry.lastOp = opStr;
+          entry.name.style.setProperty('opacity', opStr, 'important');
+        }
       }
     }
 
@@ -2784,13 +2556,16 @@ export function createRail({ onNav, ready = true } = {}) {
       || ownershipU > 0.001 || branchDot;
     // the row's own node yields to the branch dot (as it does to Ownership's
     // through the handoff classes), so exactly one point is ever travelling
-    root.classList.toggle('j-rail-branch-dot', branchDot);
-    root.style.setProperty(
+    if (branchDot !== branchDotOn) {
+      branchDotOn = branchDot;
+      root.classList.toggle('j-rail-branch-dot', branchDot);
+    }
+    purposeVar(
       '--purpose-indicator-opacity',
       (dedicatedIndicator ? treeU * indicatorVisibility : 0).toFixed(5),
     );
-    root.style.setProperty('--purpose-indicator-x', `${indicatorX.toFixed(3)}px`);
-    root.style.setProperty('--purpose-indicator-y', `${indicatorY.toFixed(3)}px`);
+    purposeVar('--purpose-indicator-x', `${indicatorX.toFixed(3)}px`);
+    purposeVar('--purpose-indicator-y', `${indicatorY.toFixed(3)}px`);
 
     slots.forEach((slot, index) => {
       const gatherX = railGatherX({
@@ -2798,11 +2573,18 @@ export function createRail({ onNav, ready = true } = {}) {
         width: L.width,
         phase: horizontalGatherU,
       });
-      slot.li.style.setProperty('--purpose-gather-x', `${(gatherX + groupShift).toFixed(3)}px`);
+      const gatherXVal = `${(gatherX + groupShift).toFixed(3)}px`;
+      if (slot.lastGatherX !== gatherXVal) {
+        slot.lastGatherX = gatherXVal;
+        slot.li.style.setProperty('--purpose-gather-x', gatherXVal);
+      }
       const gatheredAway = slot.id !== 'final' && gatherU >= 0.9999;
-      slot.li.style.visibility = gatheredAway ? 'hidden' : '';
-      slot.item.inert = gatheredAway;
-      slot.item.setAttribute('aria-hidden', String(gatheredAway));
+      if (slot.lastGatheredAway !== gatheredAway) {
+        slot.lastGatheredAway = gatheredAway;
+        slot.li.style.visibility = gatheredAway ? 'hidden' : '';
+        slot.item.inert = gatheredAway;
+        slot.item.setAttribute('aria-hidden', String(gatheredAway));
+      }
     });
   }
 
@@ -2937,35 +2719,16 @@ export function createRail({ onNav, ready = true } = {}) {
     const jumpStarted = cameraStateDisagree && !wasCameraStateDisagree;
     wasCameraStateDisagree = cameraStateDisagree;
     const following = pinnedRevealed && Date.now() >= followReadyAt
-      && (!cameraStateDisagree || (!!railWrap && !isColumn));
-    root.classList.toggle('j-rail-following', following);
-    let wroteJumpAngles = false;
-    if (jumpStarted && !(railWrap && !isColumn)) {
-      const target = CHAPTERS.findIndex(c => c.id === chapterAt(railP).id);
-      root.classList.remove('j-rail-between');
-      wasBetweenRests = false;
-      root.style.setProperty('--cur', String(target));
-      writeAngles(target);
-      wroteJumpAngles = true;
+      && (!cameraStateDisagree || !!railWrap);
+    if (following !== followingClassOn) {
+      followingClassOn = following;
+      root.classList.toggle('j-rail-following', following);
     }
-
-    /* THE MOON GOING HOME IS THE MOMENT TO RESTATE ITS ANGLES. Watched here,
-       per frame, off `expanded()` itself rather than hooked onto each of the
-       ways it can close — the dwell, a pointerleave, a touch collapse,
-       Escape, focus leaving the control — because `expanded()` is already the
-       one authority on the question and a new listener per path is a new path
-       to miss. Opening again before the fold has finished cancels it: those
-       marks never went home, so their angles are still the ones they are
-       travelling on. */
-    const openNow = expanded();
-    if (openNow !== wasOpen) {
-      wasOpen = openNow;
-      clearTimeout(restTimer);
-      if (openNow) atRest = false;
-      else restTimer = owner.timer(() => {
-        atRest = true;
-        writeAngles(curIndex);   // canonical, and with no transition to show
-      }, FOLD_HOME_MS);
+    let wroteJumpAngles = false;
+    if (jumpStarted && !railWrap) {
+      wasBetweenRests = false;
+      syncSelection();
+      wroteJumpAngles = true;
     }
 
     /* TWO COORDINATES, TWO KINDS OF STATE — THE CONTRACT (2026-08-26,
@@ -3030,19 +2793,13 @@ export function createRail({ onNav, ready = true } = {}) {
     }
     if (visNow !== nowId) {
       nowId = visNow;
-      const cur = CHAPTERS.findIndex(c => c.id === nowId);
-      // The fan is anchored on the current slot: --cur positions every other
-      // slot relative to it, --d is each slot's distance for the stagger.
-      if (!following) root.style.setProperty('--cur', String(cur));
-      slots.forEach((s, i) => {
+      for (const s of slots) {
         s.li.classList.toggle('now', s.id === nowId);
-        s.li.style.setProperty('--d', String(Math.abs(i - cur)));
-      });
-      // ...and the same move stated as a rotation, for the cluster geometry.
-      if (!following && !wroteJumpAngles) writeAngles(cur);
+      }
+      if (!following && !wroteJumpAngles) syncSelection();
     }
     if (following) {
-      if (railWrap && !isColumn) followWrapProgress(railWrap);
+      if (railWrap) followWrapProgress(railWrap);
       else followProgress(p);
     }
     // The visual current mark — ring, halo, gold word — arrives with the

@@ -2997,7 +2997,7 @@ check('T6 [static] DEF-C05-01 — every capability member body is `this`-free, s
   // extractor actually needs: each file declares the factory this suite is
   // about to read out of it.
   assert.deepEqual(
-    A(Object.keys(CHAPTER_FACTORY).map((id) => readChapter(id).includes(`export function${id === 'final' ? '*' : ''} ${CHAPTER_FACTORY[id]}(`))),
+    A(Object.keys(CHAPTER_FACTORY).map((id) => readChapter(id).includes(`export function${id === 'owned' || id === 'final' ? '*' : ''} ${CHAPTER_FACTORY[id]}(`))),
     [true, true, true, true, true],
     'and all five reads returned a module declaring its own factory, not an empty string');
 

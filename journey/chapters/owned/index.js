@@ -70,19 +70,18 @@ const CROWN_ZONE_R = 0.25;
 
 const smooth01 = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
 
-export function createOwned(sceneApi, content) {
+export function* createOwned(sceneApi, content) {
   const group = new THREE.Group();
   group.name = 'journey-owned';
   group.visible = false;
-  sceneApi.scene.add(group);
 
   /* ---- the real leg, sampled from the director ---- */
   const leg = buildLeg();
+  yield;
 
   /* ---- substrate + portrait field ---- */
   const substrate = buildSubstrate({ leg, palette: PAL, exposure: EXPOSURE_LINES });
-  group.add(substrate.group);
-
+  yield;
   const contributors = (content && content.contributors) || [];
   // ROOT-NETWORK RESTAGE: sixteen, not forty-eight. The reference asks for
   // "roughly 14-16 PORTRAIT FACES ... with clear dark breathing room between
@@ -90,19 +89,21 @@ export function createOwned(sceneApi, content) {
   // ambient filler nodes that used to pad the glide are gone with them — the
   // glide is populated by the root network itself now, which is what it is
   // for. See portraits.js REST_SITES for the authored arc.
+  let castListener = null;
   const portraits = buildPortraitField({
     leg, contributors, substrate, palette: PAL,
     nodeCount: contributors.length, exposure: EXPOSURE_PLANES,
     // The opt-out is also a startup/perf contract: do not fetch or bake photo
     // atlases that this field is explicitly required never to display.
     photosEnabled: PHOTOS,
+    onCastCommit: (ids) => { if (castListener) castListener(ids); },
   });
-  group.add(portraits.group);
+  yield;
   // Report C: hand the substrate each face's real attachment points so the
   // mesh can work out which of its filaments belong to whom. Build-time, once
   // — see substrate.assignOwners for how ownership is derived.
   substrate.assignOwners(portraits.nodes.map(n => ({ pos: n.pos, anchors: n.anchors })));
-  // SHIP STATE (2026-08-16, revised the same day): the field ships PHOTOS —
+  yield;
   // each contributor's own avatar, as published by Banodoco on its own front
   // page (assets/contributor-portraits/manifest.js has the provenance).
   //
@@ -186,8 +187,10 @@ export function createOwned(sceneApi, content) {
   }
   const frontLines = new THREE.LineSegments(frontGeo, frontMat);
   frontLines.frustumCulled = false;
-  group.add(frontLines);
-
+  // Attach every child and parent `group` only after all heavy units finish,
+  // so yields between build steps never expose partial Owned geometry.
+  group.add(substrate.group, portraits.group, frontLines);
+  sceneApi.scene.add(group);
   // ---- bake recording site (2026-08-17) ------------------------------
   // Substrate and portraits are baked ATOMICALLY. assignOwners wrote the
   // web's aOwner attribute (substrate.geometries.web) AFTER buildPortraitField
@@ -1165,6 +1168,8 @@ export function createOwned(sceneApi, content) {
     get portraitMode() { return portraits.mode; },
     /** OW-4.4: consent-gated rendering (per-node, in code). */
     setConsentEnforced(on) { portraits.setConsentEnforced(on); },
+    /** Notify the label-policy owner when a cast commit publishes. */
+    setCastListener(fn) { castListener = typeof fn === 'function' ? fn : null; },
     /** QA: which routable nodes frame at the rest pose. */
     restVisible() { return portraits.restVisible(); },
   };

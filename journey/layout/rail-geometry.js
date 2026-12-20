@@ -292,94 +292,97 @@ export const railDock = createRailDock();
 export function createRailExclusion({ root }) {
   let latest = null;
   let revision = 0;
+  let cachedW = -1;
+  let cachedH = -1;
+  let cachedRow = null;
+  let cachedBand = null;
+  let ringEl = null;
+
+  function rowFor(w, h) {
+    if (cachedW !== w || cachedH !== h || !cachedRow) {
+      cachedW = w;
+      cachedH = h;
+      cachedRow = rowLayout(w, h);
+      cachedBand = bandOf(w, h);
+    }
+    return { row: cachedRow, band: cachedBand };
+  }
+
+  /** Does the navigator paint in chapter layout? Pure inline/class checks —
+   *  zero getComputedStyle or getBoundingClientRect calls per frame. */
+  function isPainting() {
+    if (!root || root.dataset?.layout !== 'chapter') return false;
+    if (root.style?.visibility === 'hidden' || root.style?.display === 'none') return false;
+    if (root.classList && !root.classList.contains('on') && !root.matches?.(':focus-within')) {
+      return false;
+    }
+    const doc = globalThis.document;
+    if (doc?.getElementById?.('__capture_hide__')) return false;
+    if (doc?.body?.classList?.contains('j-ownership-open')) return false;
+    return true;
+  }
 
   /** THE ONE WRITE SITE for the exclusion slot.
    *
-   *  WRITE -> MEASURE -> PUBLISH. The caller has just written the rail's
-   *  layout for this frame; this reads it back once and freezes the answer.
-   *  Every consumer downstream reads the frozen answer, so no two of them can
-   *  disagree about where the navigator was on the same frame, and none of
-   *  them touches rail DOM during frame drive. */
+   *  Derived arithmetically from rowLayout() and the root's inline custom
+   *  properties (--nav-content-u, --purpose-rail-lift, --active-x) so
+   *  refreshing right after rail.update() never forces a layout flush. */
   function refresh() {
     revision += 1;
-    /* The halo is measured only when there is a silhouette for it to grow,
-     * which is also the only case any caller can use it in. Measuring it
-     * unconditionally would put a layout read on the frame where the
-     * navigator is not reserving space at all. */
-    const rect = measure();
+    const vp = visibleSize();
+    const w = vp.width;
+    const h = vp.top + vp.height;
+    if (!isPainting()) {
+      latest = Object.freeze({
+        revision,
+        viewport: Object.freeze({ w, h }),
+        rect: null,
+        halo: null,
+      });
+      return latest;
+    }
+    const { row, band } = rowFor(w, h);
+    const contentU = parseFloat(root.style?.getPropertyValue?.('--nav-content-u')) || 0;
+    const purposeLiftPx = parseFloat(root.style?.getPropertyValue?.('--purpose-rail-lift')) || 0;
+    const contentMax = band.phone ? 1.15 : band.tablet ? 1.22 : 1.28;
+    const innerH = globalThis.innerHeight || h;
+    const centreFromBottom = h - row.centreY;
+    const navHeroLift = band.phone ? 0 : Math.max(0, 0.135 * innerH - centreFromBottom);
+    const scale = 1 + (contentMax - 1) * contentU;
+    const cy = row.centreY - navHeroLift * contentU - purposeLiftPx;
+    const halfW = (row.width * scale) / 2;
+    const halfH = (row.major * scale) / 2;
+    const rect = Object.freeze({
+      left: w / 2 - halfW,
+      right: w / 2 + halfW,
+      top: cy - halfH,
+      bottom: cy + halfH,
+    });
+    let halo = null;
+    if (!ringEl || !ringEl.isConnected) {
+      ringEl = root.querySelector?.('.j-rail-active-ring') || null;
+    }
+    if (ringEl) {
+      const rawX = ringEl.style?.getPropertyValue?.('--active-x');
+      const activeX = rawX ? parseFloat(rawX) : 22;
+      if (Number.isFinite(activeX)) {
+        const rx = w / 2 + (activeX - row.width / 2) * scale;
+        const rHalf = 2.5 * journeyScale(w, h) * scale;
+        halo = Object.freeze({
+          left: rx - rHalf - RAIL_ACTIVE_HALO_PX,
+          right: rx + rHalf + RAIL_ACTIVE_HALO_PX,
+          top: cy - rHalf - RAIL_ACTIVE_HALO_PX,
+          bottom: cy + rHalf + RAIL_ACTIVE_HALO_PX,
+        });
+      }
+    }
     latest = Object.freeze({
       revision,
-      viewport: Object.freeze({ w: visibleSize().width, h: visibleSize().top + visibleSize().height }),
+      viewport: Object.freeze({ w, h }),
       rect,
-      halo: rect ? measureHalo() : null,
+      halo,
     });
     return latest;
-  }
-
-  /** Does this element put ink on the screen at all? A box is not a
-   *  silhouette: `display:none`, `visibility:hidden` and a transparent opacity
-   *  each leave the layout rectangle exactly where it was and paint nothing
-   *  into it. ONE predicate, asked of every level of the navigator, because a
-   *  hidden ancestor hides its descendants' ink and not their boxes. */
-  function paints(el) {
-    const cs = getComputedStyle(el);
-    return cs.display !== 'none' && cs.visibility !== 'hidden'
-      && Number(cs.opacity || 1) > 0.01;
-  }
-
-  /** The union of what the navigator actually paints, or null when it is not
-   *  in chapter layout at all — or is not painting. Mission's under-copy
-   *  layout is intentionally not reserved.
-   *
-   *  WHY THE ROOT AND THE LIST ARE ASKED THE SLOTS' OWN QUESTION (defect-03,
-   *  2026-08-24). The slot union has always tested paintedness; the list's own
-   *  rectangle was pushed in unconditionally, and the root was never consulted.
-   *  So a navigator hidden WHOLE — `.j-rail{visibility:hidden}`, which is both
-   *  what tools/capture.py writes before every shutter and what the mobile
-   *  sheet writes while it covers the rail — went on reserving its rectangle
-   *  wherever the list happened to have a box of its own, and stopped
-   *  reserving it wherever the list's box was 0x0. Measured at the Owned rest:
-   *  on the desktop strip the list is 304x70, so the exclusion survived the
-   *  hide and the mask kept deleting the face under the dock; in the phone's
-   *  transformed fan the list is 52x0, so it did not. That is one mask
-   *  disagreeing with itself per aspect — and, through capture.py, ten goldens
-   *  that could not see a face the live page was eating (or vice versa).
-   *  An unpainted navigator covers nothing, at every aspect. */
-  function measure() {
-    if (!root || root.dataset.layout !== 'chapter' || !paints(root)) return null;
-    const list = root.querySelector('.j-rail-list');
-    if (!list || !paints(list)) return null;
-    const r = list.getBoundingClientRect();
-    /* The responsive column/fan uses transformed, out-of-flow slots, so the
-       list itself legitimately has a 0x0 box. Union the painted slots instead
-       of treating that box as proof that the navigator is absent. */
-    const painted = [...list.querySelectorAll('.j-rail-slot')].flatMap((el) => {
-      const b = el.getBoundingClientRect();
-      return b.width && b.height && paints(el) ? [b] : [];
-    });
-    if (r.width && r.height) painted.push(r);
-    if (!painted.length) return null;
-    return Object.freeze({
-      left: Math.min(...painted.map(b => b.left)),
-      right: Math.max(...painted.map(b => b.right)),
-      top: Math.min(...painted.map(b => b.top)),
-      bottom: Math.max(...painted.map(b => b.bottom)),
-    });
-  }
-
-  /** The active marker's box, already grown by the shadow it paints outside
-   *  it. Null when the marker is absent or unpainted. */
-  function measureHalo() {
-    const ring = root.querySelector('.j-rail-active-ring');
-    if (!ring) return null;
-    const a = ring.getBoundingClientRect();
-    if (!(a.width && a.height)) return null;
-    return Object.freeze({
-      left: a.left - RAIL_ACTIVE_HALO_PX,
-      right: a.right + RAIL_ACTIVE_HALO_PX,
-      top: a.top - RAIL_ACTIVE_HALO_PX,
-      bottom: a.bottom + RAIL_ACTIVE_HALO_PX,
-    });
   }
 
   /** The snapshot last published, or null before the first repaint. */
@@ -414,26 +417,32 @@ let landingFrame = null;
 
 /** The preboot rail is already in the HTML when the spore worker starts.
  * Measure its painted circle, including ancestor scale and Safari's resolved
- * viewport units. Cache the shared result so the worker and scene use one
- * anchor without measuring layout on every growth frame. */
+ * viewport units. Cache the shared result keyed on live vs preboot rail and
+ * layout state so the worker and scene use one anchor and invalidate on swap. */
 export function mobileLandingY(width, height) {
+  const doc = globalThis.document;
+  const liveRail = doc?.querySelector?.('.j-rail:not(.j-rail-preboot)') || null;
+  const rail = liveRail || doc?.querySelector?.('.j-rail') || null;
+  const railKind = liveRail ? 'live' : rail ? 'preboot' : 'none';
+  const railLayout = rail?.getAttribute?.('data-layout') || '';
   const viewport = globalThis.visualViewport;
-  const key = `${width}/${height}/${viewport?.width}/${viewport?.height}`;
-  if (landingFrame?.key === key) return landingFrame.y;
-  const mark = globalThis.document?.querySelector?.('.j-rail [data-chapter="equip"] .j-rail-mark');
+  const key = `${width}/${height}/${viewport?.width}/${viewport?.height}/${railKind}/${railLayout}`;
+  if (landingFrame?.key === key && landingFrame.rail === rail) return landingFrame.y;
+  const row = rowLayout(width, height);
+  const mark = rail?.querySelector?.('[data-chapter="equip"] .j-rail-mark')
+    || doc?.querySelector?.('.j-rail [data-chapter="equip"] .j-rail-mark');
   if (mark && typeof getComputedStyle === 'function') {
     const rect = mark.getBoundingClientRect();
     const boxHeight = parseFloat(getComputedStyle(mark).height);
-    const circleHeight = parseFloat(getComputedStyle(mark, '::after').height);
-    if (rect.height > 0 && boxHeight > 0 && circleHeight > 0) {
+    if (rect.height > 0 && boxHeight > 0 && row.majorRingD > 0) {
       const scale = rect.height / boxHeight;
-      const y = rect.top + rect.height / 2 - circleHeight * scale / 2 - 10;
-      landingFrame = { key, y };
+      const y = rect.top + rect.height / 2 - row.majorRingD * scale / 2 - 10;
+      landingFrame = { key, rail, y };
       return y;
     }
   }
   // Non-DOM callers and a missing shell retain a deterministic fallback.
-  // Do not cache it: the real preboot geometry can become available later.
-  const row = rowLayout(width, height);
+  // Invalidate any stale cache and do not cache the fallback.
+  landingFrame = null;
   return Math.min(row.centreY, height * .865) - row.majorRingD / 2 - 10;
 }

@@ -85,8 +85,8 @@ import { visibleViewport, visibleSize } from '../visible-viewport.js';
        and with it the driver-side objects, but the JS-side graph is reclaimed
        only by dropping every reference to `scene` — which the public API,
        held by main.js, is precisely what prevents.
-     · The composer's three render targets and the TAA history (the pass owns
-       `dispose()`; nothing calls it).
+     · SceneComposer.dispose() owns all three frame targets and the passes,
+       including TAA history. There is still no scene-wide teardown caller.
      · A caller. `sceneApi` is handed to the journey layer, which holds it for
        the page's life; there is no generation counter and no revocation, so a
        disposed scene would stay reachable and still be driven — the same
@@ -207,41 +207,33 @@ const {
 // gill lines crawl across the pixel grid as the mushroom sways.
 const _cssSize = renderer.getSize(new THREE.Vector2());
 const _dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
-  // 4x; measured, 8x buys no further smoothness here and costs twice the fill
-  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, samples: 4 }));
+const sceneTarget = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
+  { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 });
+class SceneComposer extends EffectComposer {
+  dispose() {
+    sceneTarget.dispose();
+    for (const pass of this.passes) pass.dispose();
+    super.dispose();
+  }
+}
+// EffectComposer clones this target. Both sides of the post chain are
+// single-sample and depthless, regardless of TAA or grade swap parity.
+const composer = new SceneComposer(renderer, new THREE.WebGLRenderTarget(
+  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, depthBuffer: false }));
 // A supplied target makes EffectComposer assume its dimensions are logical
 // CSS pixels. This target is already in physical drawing-buffer pixels, so
 // normalize the composer's logical size before adding any passes; otherwise it
 // multiplies the TAA history by DPR a second time until the first resize.
 composer.setSize(_cssSize.width, _cssSize.height);
-/* ONE MULTISAMPLED TARGET, NOT TWO (2026-11-11 — mobile stability: "the
-   site shuts down after I click around a bunch", iPhone). EffectComposer
-   makes its second ping-pong buffer by clone(), so renderTarget2 inherited
-   samples: 4 and a 4x depth buffer: at a phone's 2x DPR that is ~60 MB of
-   GPU memory (4x RGBA16F colour + 4x depth) for a buffer that only ever
-   receives full-screen passes, where every sample of a pixel is the same
-   value and the resolve returns it unchanged. Only the scene draw needs
-   the samples. It landed in rt2 on alternate frames because this pipeline
-   swaps an odd number of times per frame (TAA, grade, output), so the
-   read buffer flipped every frame; `pinSceneTarget` below swaps back after
-   each composed frame, so the scene always draws into rt1 — which is also
-   what the warm-up and compile helpers that bind `composer.readBuffer`
-   (journey/boot/hero-gpu.js, journey.js warm queue) always assumed. */
-{
-  const single = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
-    { type: THREE.HalfFloatType, depthBuffer: false });
-  composer.renderTarget2.dispose();
-  composer.renderTarget2 = single;
-  // the constructor starts with readBuffer = rt2; the scene must draw into
-  // the multisampled one from the very first frame (and the boot warm-ups)
-  composer.readBuffer = composer.renderTarget1;
-  composer.writeBuffer = single;
+class SceneRenderPass extends RenderPass {
+  render(renderer, writeBuffer, readBuffer) {
+    super.render(renderer, writeBuffer, sceneTarget);
+    // WebGLRenderer resolves MSAA at the end of render(). Seed the current
+    // post buffer for bloom's in-place additive blend, without another 4x draw.
+    if (!this.renderToScreen) composer.copyPass.render(renderer, readBuffer, sceneTarget);
+  }
 }
-const pinSceneTarget = () => {
-  if (composer.readBuffer !== composer.renderTarget1) composer.swapBuffers();
-};
-composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new SceneRenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(_cssSize.width, _cssSize.height), 0.56, 0.45, 0.1);
 composer.addPass(bloom);
 // Keep first construction identical to syncRenderSizes(): the bloom spread is
@@ -301,23 +293,32 @@ class TemporalAccumulatePass extends Pass {
         uniform sampler2D tDiffuse; uniform sampler2D tHistory; uniform float uW;
         uniform vec2 uTexel; uniform float uGuard;
         varying vec2 vUv;
+        // Even mix(cur, NaN, 0) can poison every subsequent history frame.
+        bool nonFinite(vec4 v) { return any(isnan(v)) || any(isinf(v)); }
         float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
         void main() {
           vec4 cur = texture2D(tDiffuse, vUv);
           vec4 hist = texture2D(tHistory, vUv);
-          if (uGuard < 0.5) { gl_FragColor = mix(cur, hist, uW); return; }
-          vec3 lo = cur.rgb, hi = cur.rgb;
-          for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-              vec3 s = texture2D(tDiffuse, vUv + uTexel * vec2(float(x), float(y))).rgb;
-              lo = min(lo, s); hi = max(hi, s);
+          if (nonFinite(hist)) hist = cur;
+          vec4 result;
+          if (uGuard < 0.5) {
+            result = mix(cur, hist, uW);
+          } else {
+            vec3 lo = cur.rgb, hi = cur.rgb;
+            for (int y = -1; y <= 1; y++) {
+              for (int x = -1; x <= 1; x++) {
+                vec4 s = texture2D(tDiffuse, vUv + uTexel * vec2(float(x), float(y)));
+                if (nonFinite(s)) continue;
+                lo = min(lo, s.rgb); hi = max(hi, s.rgb);
+              }
             }
+            vec3 h = clamp(hist.rgb, lo, hi);
+            float lc = luma(cur.rgb), lh = luma(h);
+            float jump = abs(lc - lh) / max(max(lc, lh), 0.02);
+            float w = uW * (1.0 - smoothstep(0.45, 0.9, jump));
+            result = vec4(mix(cur.rgb, h, w), mix(cur.a, hist.a, w));
           }
-          vec3 h = clamp(hist.rgb, lo, hi);
-          float lc = luma(cur.rgb), lh = luma(h);
-          float jump = abs(lc - lh) / max(max(lc, lh), 0.02);
-          float w = uW * (1.0 - smoothstep(0.45, 0.9, jump));
-          gl_FragColor = vec4(mix(cur.rgb, h, w), mix(cur.a, hist.a, w));
+          gl_FragColor = nonFinite(result) ? vec4(0.0, 0.0, 0.0, 1.0) : result;
         }`,
       depthTest: false, depthWrite: false,
     });
@@ -350,7 +351,12 @@ class TemporalAccumulatePass extends Pass {
     this.blendMat.uniforms.uTexel.value.set(1 / width, 1 / height);
     this.validHistory = false; // stale-size history would smear a resize
   }
-  dispose() { this.history.dispose(); this.quad.dispose(); }
+  dispose() {
+    this.history.dispose();
+    this.blendMat.dispose();
+    this.copyMat.dispose();
+    this.quad.dispose();
+  }
 }
 // below this history share the pass is skipped outright (taaFrame)
 const TAA_MIN_WEIGHT = 0.02;
@@ -360,11 +366,11 @@ const taaPass = new TemporalAccumulatePass(_dbSize.width, _dbSize.height);
 if (NOTAA) taaPass.enabled = false;
 composer.addPass(taaPass);
 composer.addPass(new OutputPass());
-// The composer sized its first target and handed every pass CSS size x
-// ratio, unrounded (1090.5 rows at 727 x 1.5); the drawing buffer is
-// floored. The scene's targets take the renderer's integer size, as every
-// later resize already gives them.
+// CSS size times DPR can be fractional (727 x 1.5 = 1090.5 rows).
+// Match the renderer's integer drawing buffer before the first frame.
+sceneTarget.setSize(_dbSize.width, _dbSize.height);
 composer.renderTarget1.setSize(_dbSize.width, _dbSize.height);
+composer.renderTarget2.setSize(_dbSize.width, _dbSize.height);
 taaPass.setSize(_dbSize.width, _dbSize.height);
 
 // Halton(2,3) offsets: a low-discrepancy walk over the pixel, so even a short
@@ -702,9 +708,11 @@ function injectDraw(mat, navPocket = false) {
         'transformed += uGroundAdosDelta * aGroundAdosW;\n' +
         '{ float dp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);\n' +
         '  float head = smoothstep(0.0, 0.012, dp - aDraw);\n' +
-        '  float tip = smoothstep(0.03, 0.0, abs(dp - aDraw)) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
-        '  vDraw = head + tip * 1.7;\n' +
-        (navPocket ? `  vDraw *= smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);\n` : '') +
+        '  float tip = (1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw))) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
+        (navPocket
+          ? `  float entry = smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);\n` +
+            '  vDraw = head * entry + tip * 1.7 * mix(0.65, 1.0, entry);\n'
+          : '  vDraw = head + tip * 1.7;\n') +
         '  vPulse = pulseAt((modelMatrix * vec4(transformed, 1.0)).xyz); }');
     const pocketDecl = navPocket
       ? '\nuniform vec4 uGroundNavPocketPx;\nuniform float uGroundNavPocketAmount;'
@@ -754,6 +762,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       uPulseP: pulseP,
       ...welcomeUniforms,
       uGroundAdosDelta: groundAdosDelta,
+      uGroundEntryLead: groundEntryLead,
       fogNear: { value: FOG_NEAR },
       fogFar: { value: FOG_FAR },
     },
@@ -770,6 +779,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       varying float vBlur;
       uniform float time;
       uniform vec3 uGroundAdosDelta;
+      uniform float uGroundEntryLead;
       #ifdef SPORE_PLUME
         ${SPORE_WAVE_GLSL}
       #else
@@ -802,6 +812,11 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
         // stays the same while the flicker goes away.
         float sz = psize * vTw * (300.0 / -mv.z) * (1.0 + 1.35 * vBlur);
         #ifdef GROUND_MOTES
+          float gEntry = smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);
+          float gDp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);
+          float gHead = smoothstep(0.0, 0.012, gDp - aDraw);
+          float gTip = (1.0 - smoothstep(0.0, 0.03, abs(gDp - aDraw))) * smoothstep(0.0, 0.01, gDp) * (1.0 - step(0.999, gDp));
+          vDraw = gHead * gEntry + gTip * 1.7 * mix(0.65, 1.0, gEntry);
           // At the soil crossing, let the nearest junctions fall out of
           // focus before their sprites fill the frame or hit the near plane.
           float ground = smoothstep(0.18, 1.45, vFogDepth);
@@ -993,7 +1008,7 @@ const ctx = {
   rand, randRange, gauss, heat, pushC,
   makePoints, makeLines, makeDenseLines,
   drawU, drawWin,
-  capUnderPt, groundY, breeze,
+  capUnderPt, capUnderY, groundY, breeze,
   // cap form language the spore system's braid modes are authored against:
   // the organism's OWN functions — the journey's anatomy.js mirror exists
   // for chapter geometry, but spore behaviour reads the one truth here.
@@ -1053,15 +1068,17 @@ function capTopPt(u, a) { // u in [0,1] from apex to rim
   const x = Math.cos(a) * r - 0.15 * (1 - uc * uc); // apex nudged off-center
   return new THREE.Vector3(x, y, Math.sin(a) * r);
 }
+function capUnderY(u, a) { // scalar underside height — capUnderPt(...).y with no Vector3
+  const edge = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2);
+  return CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
+       + rimYoff(a) * Math.pow(u, 1.6) + marginDroop(u, a)
+       - 0.11 * edge // the margin has thickness
+       - 0.36 * Math.exp(-Math.pow(u / 0.22, 2)); // rounded throat into the stem
+}
 function capUnderPt(u, a) { // gill skirt underside — shallow, so the cap keeps its flesh
   const r = Math.max(u * rimRad(a), 0.2);
-  const edge = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2);
-  const y = CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
-          + rimYoff(a) * Math.pow(u, 1.6) + marginDroop(u, a)
-          - 0.11 * edge // the margin has thickness
-          - 0.36 * Math.exp(-Math.pow(u / 0.22, 2)); // rounded throat into the stem
   const x = Math.cos(a) * r - 0.075 * (1 - u * u);
-  return new THREE.Vector3(x, y, Math.sin(a) * r);
+  return new THREE.Vector3(x, capUnderY(u, a), Math.sin(a) * r);
 }
 
 // form-language consts for the extracted spore system (see the ctx note)
@@ -1098,7 +1115,7 @@ function bodyColor(a, u, stem = false) {
 // The same radial key drives both the ink and the opaque tissue beneath it.
 // A transparent depth-writing shell still hides the rising stalk, so unbuilt
 // fragments must be discarded, rather than just faded to black.
-function capGrowthKey(x, z) {
+function capGrowthKey(x, _y, z) {
   const a = Math.atan2(z, x + 0.075);
   const radial = Math.hypot(x + 0.075, z) / rimRad(a);
   const t = Math.min(1, Math.max(0, radial));
@@ -1131,25 +1148,51 @@ function capGrowthKey(x, z) {
    and where the rim's own sweep begins) to meet at the front. Every sector still closes at the apex together (the
    key is monotonic in depth at every angle). Ink and opaque shell read
    this one key, so the body never runs ahead of its strokes. */
-// the back of the cap, opposite the hero camera, in these strokes' own
-// frame (measured: keying from 1.65 + PI started the sweep at the front)
-const CAP_START_AZ = 1.65;
-/** 0 at the back of the cap (CAP_START_AZ) .. 1 at the front. */
-const capRound = (x, z) => Math.abs(angWrap(Math.atan2(z, x + 0.075) - CAP_START_AZ)) / Math.PI;
-// The margin is nearly constant in radius. A radial key makes its whole
-// depth mask pop in together. Sweep it with the ink, leaving room for the
-// shader's 0.012 inset even where the two fronts meet.
-const rimKey = (x, z) => 0.985 * capRound(x, z);
-function capInKey(x, z) {
+// Experimental cap growth choreography (clockwise rim -> left-to-right dome):
+// CAP_START_AZ is the EXACT extreme screen-left edge of the cap rim under the
+// desktop Mission camera — the azimuth whose projected ndcX is smallest — so
+// the sweep opens on the silhouette's own leftmost point instead of inside the
+// front-left. Solved numerically over rimRad(a) through the real frame
+// (panX/target -1.65/-1.65 + the hero truck, camY 2.78, camZ 11.2, fov 38,
+// tilt -0.14 / lean -0.03): min ndcX -0.0176 at 185.02 deg, and the minimum's
+// own skirt inside the 96-segment rim (3.75 deg) costs under 0.5 px there.
+// Sweeping clockwise (decreasing azimuth) it crosses the front 140 -> 50 deg,
+// wraps the right edge (~23 deg), runs behind (347 -> 207 deg) and returns to
+// this edge to launch the dome wave.
+const CAP_START_AZ = 3.2292;
+const CAP_TAU = Math.PI * 2;
+// Perspective-exact screen-right unit axis in mushroom local XZ (desktop Hero)
+const CAP_RIGHT_X = 0.9781;
+const CAP_RIGHT_Z = 0.2083;
+const CAP_SPAN_MIN = -2.69;
+const CAP_SPAN_MAX = 2.19;
+/** 0 at CAP_START_AZ (the extreme screen-left rim edge) .. 1 after a full clockwise 360° sweep. */
+const capRound = (x, _y, z) => {
+  const d = (CAP_START_AZ - Math.atan2(z, x + 0.075)) % CAP_TAU;
+  return (d < 0 ? d + CAP_TAU : d) / CAP_TAU;
+};
+// The margin is nearly constant in radius. Sweep it with the ink, leaving room
+// for the shader's 0.012 inset so the opaque margin wall never leads the rim.
+const rimKey = (x, y, z) => 0.985 * capRound(x, y, z);
+// Directional left-to-right dome fly-across: catches the rim's back-left
+// arrival and sweeps across the cap along screen-right with multi-harmonic
+// organic fingers and gentle dome-height curl. Invariant to the shell's y
+// inset so the opaque dome body and bright strokes stay in exact lockstep.
+function capInKey(x, _y, z) {
+  const s = x * CAP_RIGHT_X + z * CAP_RIGHT_Z;
+  const u = Math.max(0, Math.min(1, (s - CAP_SPAN_MIN) / (CAP_SPAN_MAX - CAP_SPAN_MIN)));
+  const w = -x * CAP_RIGHT_Z + z * CAP_RIGHT_X;
   const a = Math.atan2(z, x + 0.075);
-  const r = Math.hypot(x + 0.075, z) / rimRad(a);
-  const depth = r <= 1 ? 1 - r : 0.02 + Math.min(0.06, (r - 1) * 1.5);
-  const round = capRound(x, z);
-  const tide = 0.5 + 0.3 * Math.sin(2 * a + 0.6) + 0.2 * Math.sin(5 * a - 1.3);
-  const start = 0.24 * round + 0.06 * tide;
-  return Math.min(0.985, start + (0.95 - start) * Math.min(1, depth));
+  const rNorm = Math.hypot(x + 0.075, z) / rimRad(a);
+  const crown = Math.max(0, 1 - rNorm * rNorm);
+  const env = u > 0 && u < 1 ? Math.pow(Math.sin(Math.PI * u), 0.75) : 0;
+  const finger = 0.055 * Math.sin(1.45 * w + 2.1 * u + 0.7)
+               + 0.032 * Math.sin(2.90 * w - 1.7 * u - 1.2)
+               + 0.016 * Math.sin(5.20 * w + 3.4 * u + 2.4);
+  const curl = 0.035 * crown;
+  return Math.max(0, Math.min(0.985, 0.985 * (u + (finger + curl) * env)));
 }
-function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
+function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
   const pos = mesh.geometry.attributes.position;
   const keys = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
@@ -1157,19 +1200,20 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey) {
     keys[i] = keyAt(x, pos.getY(i), z);
   }
   mesh.geometry.setAttribute('aBodyGrowth', new THREE.BufferAttribute(keys, 1));
+  const lid = maxY !== null;
   mesh.material.onBeforeCompile = shader => {
     shader.uniforms.uBodyProgress = drawU;
     shader.uniforms.uBodyWindow = { value: new THREE.Vector2(start, end) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBodyGrowth; varying float vBodyGrowth;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBodyGrowth = aBodyGrowth;');
+      .replace('#include <common>', `#include <common>\nattribute float aBodyGrowth; varying float vBodyGrowth;${lid ? ' varying float vBodyY;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBodyGrowth = aBodyGrowth;${lid ? ' vBodyY = position.y;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBodyProgress; uniform vec2 uBodyWindow; varying float vBodyGrowth;')
+      .replace('#include <common>', `#include <common>\nuniform float uBodyProgress; uniform vec2 uBodyWindow; varying float vBodyGrowth;${lid ? ' varying float vBodyY;' : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float grown = clamp((uBodyProgress - uBodyWindow.x) / (uBodyWindow.y - uBodyWindow.x), 0.0, 1.0);
-        if (vBodyGrowth > grown - 0.012) discard;`);
+        if (vBodyGrowth > grown - 0.012${lid ? ` || (uBodyProgress < 1.0 && vBodyY > ${maxY.toFixed(4)})` : ''}) discard;`);
   };
-  mesh.material.customProgramCacheKey = () => 'cap-body-growth-v1';
+  mesh.material.customProgramCacheKey = () => lid ? 'cap-body-growth-v1-lidded' : 'cap-body-growth-v1';
   return mesh;
 }
 // ---- opaque shells: a shaded body beneath the luminous surface ----
@@ -1616,7 +1660,7 @@ ctx.stemKey = stemKey;
     stemGroup.add(growCapBody(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       vertexColors: true, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
-    })), ...GROWTH.stem, stemKey));
+    })), ...GROWTH.stem, stemKey, shoot ? null : capThroat.y));
   }
   const lp = [], lc = [], lt = [], pp = [], pc = [], ps = [];
   const RINGS = 46, SEGS = 34;
@@ -2399,10 +2443,12 @@ const animationLifecycle = createAnimationLifecycle({
       const settle = THREE.MathUtils.smoothstep(progress, GROWTH.gills[0] - .010, GROWTH.stem[1] + .012);
       shoot.set(height, spread, THREE.MathUtils.smoothstep(progress, .025, .08), settle);
     }
-    heroSpores.syncCamera(camera, _steadyProj, elapsed);
-    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed);
+    const groundStart = GROWTH.ground[0] * intro;
+    const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
+    heroSpores.syncCamera(camera, _steadyProj, elapsed - groundStart, groundSpan);
+    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed - groundStart, groundSpan);
   },
-  render: () => { composer.render(); pinSceneTarget(); },
+  render: () => composer.render(),
   viewSize: visibleSize,
 });
 const { animators, addAnimator } = animationLifecycle;
@@ -2549,12 +2595,18 @@ const introApi = setupIntro(ctx);
 let updateLandingRoots = null;
 if (macroEntry && deferIntro) {
   let filaments;
-  updateLandingRoots = seconds => {
-    if (seconds >= 1.52) {
+  const MAX_LANDING_DIST = 45;
+  updateLandingRoots = (seconds, groundSpan) => {
+    const span = Number.isFinite(groundSpan) && groundSpan > 0
+      ? groundSpan
+      : Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
+    const u = Math.max(0, seconds) / span;
+    if (u >= .50) {
       if (filaments) {
         filaments.removeFromParent();
         filaments.geometry.dispose();
         filaments.material.dispose();
+        filaments = null;
       }
       updateLandingRoots = null;
       return;
@@ -2576,22 +2628,42 @@ if (macroEntry && deferIntro) {
       const windowMs = lastArrival + 100;
       const birth = [];
       for (const {path, side, light, arrival} of paths) {
+        let chain = -1;
         for (let i = 0; i < path.length; i++) {
           const [x, y] = path[i];
+          if (!Number.isFinite(x) || !Number.isFinite(y)) { chain = -1; continue; }
           ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * (y - origin) * unit * aspect, 0)
             .applyMatrix4(unproject).sub(camera.position);
-          // During an interrupted entrance the view may already be turning
-          // toward the sky. Discard the temporary trace at the horizon.
-          if (ray.y >= -1e-6) { updateLandingRoots = null; return; }
-          const point = ray.multiplyScalar((foot.y - camera.position.y) / ray.y).add(camera.position);
+          // During an interrupted entrance or low pitch, skip invalid,
+          // skyward, or unbounded horizon rays per vertex and break the
+          // segment chain rather than aborting the entire trace.
+          if (!Number.isFinite(ray.x) || !Number.isFinite(ray.y) || !Number.isFinite(ray.z)
+              || ray.y >= -1e-4) {
+            chain = -1;
+            continue;
+          }
+          const t = (foot.y - camera.position.y) / ray.y;
+          if (!Number.isFinite(t) || t <= 0) { chain = -1; continue; }
+          const px = camera.position.x + ray.x * t;
+          const py = foot.y;
+          const pz = camera.position.z + ray.z * t;
+          if (!Number.isFinite(px) || !Number.isFinite(pz)
+              || Math.hypot(px - foot.x, pz - foot.z) > MAX_LANDING_DIST) {
+            chain = -1;
+            continue;
+          }
           const index = positions.length / 3;
-          positions.push(point.x, point.y, point.z);
+          positions.push(px, py, pz);
           birth.push(arrival[i] / windowMs);
-          const heat = light * (1 - i / (path.length - 1));
-          colors.push(heat, heat * .48, heat * .14);
-          if (i) indices.push(index - 1, index);
+          const level = light * (1 - i / (path.length - 1));
+          heat(level, tmpC);
+          const fade = Math.min(1, level * 3);
+          colors.push(tmpC.r * fade, tmpC.g * fade, tmpC.b * fade);
+          if (chain !== -1) indices.push(chain, index);
+          chain = index;
         }
       }
+      if (!indices.length) { updateLandingRoots = null; return; }
       filaments = makeLines(positions, colors, 0);
       filaments.name = 'landing-filaments';
       filaments.geometry.setIndex(indices);
@@ -2599,7 +2671,7 @@ if (macroEntry && deferIntro) {
       drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
       scene.add(filaments);
     }
-    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(seconds, .24, 1.52));
+    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .065, .50));
   };
 }
 // Gills open outward from the stalk; the dome then rises inward from the
@@ -2616,8 +2688,8 @@ for (const object of mushroom.children) {
   const draw = object.geometry.attributes.aDraw;
   if (!draw) continue;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    draw.setX(i, way === 'round' ? rimKey(x, z) : way === 'in' ? capInKey(x, z) : capGrowthKey(x, z));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    draw.setX(i, way === 'round' ? rimKey(x, y, z) : way === 'in' ? capInKey(x, y, z) : capGrowthKey(x, y, z));
   }
   draw.needsUpdate = true;
 }
@@ -2674,6 +2746,7 @@ animationLifecycle.start();
 const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
+    sceneTarget.setSize(db.width, db.height);
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
     taaPass.setSize(db.width, db.height);
@@ -2942,6 +3015,7 @@ const sceneApi = {
   rendererName,
   /** The THREE.EffectComposer (render pass + bloom + output) — render through this, not `renderer`. */
   composer,
+  sceneTarget,
   /** The OrbitControls instance attached to `camera`. */
   controls,
   /** Project a WORLD point to NDC through the camera's projection with the TAA
@@ -3066,7 +3140,7 @@ const sceneApi = {
    *  it at the size already in force, which the vendored render target treats
    *  as a no-op apart from the flag (it disposes only when a dimension
    *  actually changes). Deliberately narrower than `viewport.sync()`, which
-   *  reaches the same flag by reallocating three render targets. */
+   *  also resizes the scene, post and bloom targets. */
   invalidateFrameHistory() {
     const db = renderer.getDrawingBufferSize(_taaDb);
     taaPass.setSize(db.width, db.height);

@@ -64,7 +64,7 @@ const CARD_DRAG_FADE_MS = 320;
  */
 export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
   sheetQuery, rail, selection, focusReturn, popover, announce, place: placeCard,
-  onClose, isDetailOpen }) {
+  invalidatePlacement = () => {}, onClose, isDetailOpen }) {
   const { card, grip: cardGrip, close: cardClose, body: cardBody } = shell;
 
   /** Ask layout for a placement against whichever node the box belongs to.
@@ -358,9 +358,16 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
     // Only a PINNED card can be a sheet: the transient tier is hover-and-focus
     // only and never reached on a coarse pointer (see cardTarget), so a sheet
     // form for it would be an unreachable state.
-    card.classList.toggle('sheet', pinned && sheetQuery.matches);
+    const wasSheet = card.classList.contains('sheet');
+    const nextSheet = pinned && sheetQuery.matches;
+    card.classList.toggle('sheet', nextSheet);
     card.classList.remove('dragging');
-    if (fresh) card.style.transform = '';
+    if (fresh) {
+      card.style.transform = '';
+      invalidatePlacement();
+    } else if (wasSheet !== nextSheet) {
+      invalidatePlacement();
+    }
     if (fresh && cardBody.scrollTop) cardBody.scrollTop = 0;
     card.hidden = false;
     card.inert = false;
@@ -660,7 +667,9 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
         // line simply takes the reveal away. The next hover on the wider side
         // brings it back.
         if (!cardPinned) { if (sheetQuery.matches) hideCard(); return; }
+        const wasSheet = card.classList.contains('sheet');
         card.classList.toggle('sheet', sheetQuery.matches);
+        if (wasSheet !== sheetQuery.matches) invalidatePlacement();
         // The anchored form writes its placement as an INLINE transform, which
         // outranks `.j-card.sheet { transform: none }`. Re-forming into a sheet
         // therefore has to hand the transform back, or the sheet arrives

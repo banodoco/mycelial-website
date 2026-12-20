@@ -193,7 +193,7 @@ export const PRELUDE_THREAD = _qs.get('prelude'); // string | null
 export const NOWARM = _qs.has('nowarm') && _qs.get('nowarm') !== '0'; // boolean
 
 /** ?warmprofile=conservative|normal — force the warm queue's profile
- *  instead of its device gate (navigator.deviceMemory <= 8, four or fewer
+ *  instead of its device gate (navigator.deviceMemory <= 4, four or fewer
  *  cores, or a slow unit choose 'conservative'). Read by: journey/journey.js,
  *  which reports the choice and its reason in journey.warmReport().profile.
  *  QA/field diagnosis. Any other value, or none, leaves the gate's choice. */

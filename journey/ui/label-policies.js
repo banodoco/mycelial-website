@@ -154,5 +154,27 @@ export function createLabelPolicies({ hotspots, chapters }) {
       if (!pending) return;
       resolveLabelPolicies();
     },
+    /** Refresh already-resolved nodes when a chapter commits a new cast.
+     *  Updates only the affected hotspot labels and aria-labels on publication
+     *  without polling per frame. */
+    refresh(chapterId, ids) {
+      const ch = chapters[chapterId];
+      const vis = ch && ch.visibility;
+      if (!vis || typeof vis.labelPolicy !== 'function') return;
+      const wanted = ids ? new Set(ids) : null;
+      for (const h of hotspots) {
+        if (h.chapter !== chapterId || !h.policyDone) continue;
+        if (wanted && !wanted.has(h.id)) continue;
+        const plan = resolveHotspotLabelPolicy(h, vis.labelPolicy(h.id));
+        if (!plan) continue;
+        if (plan.rename !== null && h.label !== plan.rename) {
+          h.label = plan.rename;
+          if (h.labelEl) h.labelEl.textContent = plan.rename;
+        }
+        if (h.btn.getAttribute('aria-label') !== h.label) {
+          h.btn.setAttribute('aria-label', h.label);
+        }
+      }
+    },
   };
 }

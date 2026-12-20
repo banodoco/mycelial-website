@@ -37,7 +37,7 @@ const fieldPresenceAt = e => 1 - smoother((e - 0.05) / 0.45);
  * value is stepped by journey.js inside the journey animator; this module owns
  * no timer, renderer, or animation loop.
  */
-export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onReturn = null, onNavigate = null, scroll = null, field = null } = {}) {
+export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onReturn = null, onNavigate = null, scroll = null, field = null, anchorPose = null } = {}) {
   const root = document.createElement('section');
   root.className = 'j-manifesto';
   root.style.setProperty('--stagger', `${WORD_STAGGER_SECONDS}s`);
@@ -415,6 +415,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     return { position: { ...pose.position }, target: { ...pose.target }, forward: view.f, up: view.U, fov: pose.fov };
   }
   function apply(value, frameSeconds = 0) {
+    if (field?.isPreparing) return;
     const descending = direction < 0 && glide;
     const climb = manifestoPose(from, value * CAMERA_SECONDS, camera.aspect);
     let pose = climb;
@@ -854,7 +855,10 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     followParagraph();
     updateReadingEdges();
     panel.focus({ preventScroll: true });
-    if (reduceMotion.matches) { u = 1; apply(1); }
+    if (reduceMotion.matches) {
+      u = 1;
+      if (!field?.isPreparing) apply(1);
+    }
   }
   const landingOf = (land) => land ? { ...from, position: land.position, target: land.target, fov: land.fov, roll: land.roll || 0,
     fogNear: land.fogNear ?? from.fogNear, fogFar: land.fogFar ?? from.fogFar } : { ...from };
@@ -897,6 +901,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     note?.close();
     paintChapterLinks(false);
     if (!active) { if (onFinish) onFinish(); return; }
+    if (field?.isPreparing) {
+      finish = onFinish;
+      landing = null;
+      exit();
+      return;
+    }
     if (direction < 0) { retarget(onFinish, { land }); return; }
     finish = onFinish;
     // the real ring is back from the Return's first frame
@@ -972,6 +982,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   }
   function update(dt) {
     if (!active || !from) return;
+    if (field?.isPreparing) {
+      if (direction < 0) { landing = null; exit(); return; }
+      lastWall = null;
+      field.advancePrepare?.();
+      if (field.isPreparing) return;
+    }
     let frameSeconds = 0;
     // The normal director still composes before this hook each frame. Reapply
     // the branch pose even while paused so the branch remains the sole camera
@@ -1029,9 +1045,13 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
    *  true once nothing is left. Safe to call repeatedly and to abandon:
    *  begin() finishes whatever is missing, exactly as without it. */
   let fitWarmKey = '';
-  function prewarm({ budgetMs = 8 } = {}) {
+  function prewarm({ budgetMs = 8, anchor = null, useAnchor = false } = {}) {
     if (active || reduceMotion.matches) return true;
-    const from = capture();
+    const resolvedAnchor = anchor || (useAnchor && typeof anchorPose === 'function' ? anchorPose() : null);
+    const from = resolvedAnchor
+      ? { ...capture(), position: resolvedAnchor.position.clone(), target: resolvedAnchor.target.clone(),
+          fov: resolvedAnchor.fov, roll: resolvedAnchor.roll || 0, fogNear: resolvedAnchor.fogNear, fogFar: resolvedAnchor.fogFar }
+      : capture();
     from.fieldCenter = mobileFieldCenter(field?.seats, from.target);
     // colony.js publishes itself under this registered symbol (AERIAL_COLONY)
     const colony = globalThis[Symbol.for('mycelial.manifesto.aerialColony')];

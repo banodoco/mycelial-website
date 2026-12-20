@@ -120,6 +120,29 @@ export function* createFinal(sceneApi) {
   // frame nothing per-frame.
   const canopy = createFinalCanopy(bedUniforms, ring.seats);
   group.add(canopy.group, ring.group, terrain.group, sky.group);
+  // Collect one representative object per distinct lazy `onBeforeCompile`
+  // program across Final's clones (`clones-materials.js`) and Manifesto's
+  // aerial colony (`colony.js`) so boot/entry warmup compiles all of them
+  // without walking all ~350 objects in `final.group`.
+  const warmPrograms = [];
+  {
+    const seenKeys = new Set();
+    for (const root of [ring.group, aerial.group]) {
+      root.traverse((o) => {
+        if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite) || !o.material) return;
+        for (const m of [].concat(o.material)) {
+          if (!m || typeof m.customProgramCacheKey !== 'function') continue;
+          const ck = m.customProgramCacheKey();
+          const hasHook = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
+          if (!hasHook && !ck) continue;
+          const k = `${m.type}:${ck}:${!!m.fog}:${!!m.vertexColors}:${!!m.map}:${!!m.transparent}`;
+          if (seenKeys.has(k)) continue;
+          seenKeys.add(k);
+          warmPrograms.push(o);
+        }
+      });
+    }
+  }
 
   /* ---- bake recording site (2026-08-17) -------------------------------
      Final is baked ATOMICALLY. Every cross-module write is final here:
@@ -1732,8 +1755,17 @@ export function* createFinal(sceneApi) {
        landing frame, so a descent onto the hero sank through a fully lit
        fairy ring that then vanished on touchdown. The baseline now fades with
        the descent instead; a Return to Purpose keeps it at 1. */
+    get isPreparing() { return !!aerial.isPreparing; },
+    advancePrepare() { return aerial.advancePrepare ? aerial.advancePrepare() : true; },
     setManifesto(progress, seconds = 0, from = null, aspect = 1.6, seats = 1, stay = 1, retreat = false, seatRetreat = 0) {
-      if (from) aerial.prepare(from, aspect);
+      if (from) {
+        if (!aerial.prepare(from, aspect, { budgetMs: 8 })) return;
+      }
+      if (progress === null && aerial.isPreparing) {
+        aerial.cancelPrepare?.();
+        return;
+      }
+      if (aerial.isPreparing && !aerial.advancePrepare?.()) return;
       const mobile = window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
       const base = manifesto ? manifesto.amount : (group.visible ? uniforms.uAmount.value : 0);
       const held = base * stay;
@@ -2007,6 +2039,7 @@ export function* createFinal(sceneApi) {
     trigger(name) { if (name === 'ctaPulse' || name === 'ringPulse') fireCta(); },
     /** QA introspection */
     counts: { ...ring.counts, ...terrain.counts, ...sky.counts, ...canopy.counts },
+    warmPrograms,
     /** QA: every fruiting body's seat ({x, z, gy, s, reveal, tier}) — the
      *  arrival-pacing measurements (18-one-species.md §12/§13) read the
      *  reveal ladder here instead of recovering each threshold by inverting

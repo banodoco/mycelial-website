@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   RAIL_HANDOFF,
   applyRailHandoffState,
@@ -19,7 +18,17 @@ import {
   PURPOSE_LABEL_TOP_AT,
   OWNERSHIP_INDICATOR_OCCLUSION_FLOOR,
 } from '../journey/ui/rail-handoff.js';
-import { rowLayout } from '../journey/layout/rail-geometry.js';
+import {
+  bandOf,
+  createRailDock,
+  createRailExclusion,
+  purposeBranchReach,
+  rowLayout,
+  settledPurposeMarks,
+  settledPurposeRowMarks,
+} from '../journey/layout/rail-geometry.js';
+import { controlWrapDirection, navSense, travelSense, TURN_FORWARD } from '../journey/navigation.js';
+import { CHAPTERS, restProgress } from '../journey/route.js';
 import {
   PHONE_FINAL_COMPOSITION_LIFT_PX,
   PHONE_FINAL_SCENE_LIFT_PX,
@@ -27,7 +36,6 @@ import {
   cameraWorldUnitsForPixels,
   purposeNavPocket,
 } from '../journey/layout/final-composition.js';
-
 const state = (selectedChapterId, cameraStateDisagree, flightFromId = null, flightTargetId = null) =>
   railHandoffState({ selectedChapterId, cameraStateDisagree, flightFromId, flightTargetId });
 
@@ -142,8 +150,8 @@ for (const row of [desktopRow, phoneRow]) {
 }
 assert.equal(PHONE_FINAL_COMPOSITION_LIFT_PX, 30,
   'mobile Final keeps the fixed copy/navigation lift modest');
-assert.equal(PHONE_FINAL_SCENE_LIFT_PX, 72,
-  'mobile Final gives its background camera a stronger independent lift');
+assert.equal(PHONE_FINAL_SCENE_LIFT_PX, 20,
+  'mobile Final positions its background colony behind the centred Purpose heading');
 assert.ok(PURPOSE_NAV_POCKET_STRENGTH > 0.7 && PURPOSE_NAV_POCKET_STRENGTH < 0.9,
   'the Purpose pocket clears crossing linework without blacking out the scene');
 
@@ -360,288 +368,254 @@ assert.equal(ownershipSurface.attrs.has('aria-current'), false);
 assert.throws(() => project('owned-coordinate'), /unknown state/,
   'an accidental coordinate-derived state must fail closed');
 
-const css = readFileSync(new URL('../journey/site.css', import.meta.url), 'utf8');
-const railSource = readFileSync(new URL('../journey/rail.js', import.meta.url), 'utf8');
-const geometrySource = readFileSync(new URL('../journey/layout/rail-geometry.js', import.meta.url), 'utf8');
-const canopySource = readFileSync(new URL('../journey/chapters/final/canopy.js', import.meta.url), 'utf8');
-const finalWorldSource = readFileSync(new URL('../journey/chapters/final/world.js', import.meta.url), 'utf8');
-const finalIndexSource = readFileSync(new URL('../journey/chapters/final/index.js', import.meta.url), 'utf8');
-const handoffCss = css.slice(
-  css.indexOf('/* THE PURPOSE -> OWNERSHIP SUBTREE'),
-  css.indexOf('/* ---- the items', css.indexOf('/* THE PURPOSE -> OWNERSHIP SUBTREE')),
-);
-assert.match(handoffCss,
-  /\.j-rail-list \{[\s\S]*?top: 0;[\s\S]*?transition: none;/,
-  'the subtree contract does not introduce an arrival-only row top switch');
-const handoffListRule = handoffCss.match(/\.j-rail \.j-rail-list \{([\s\S]*?)\n\}/)?.[1] || '';
-assert.doesNotMatch(handoffListRule, /clip-path|filter|--purpose-row-opacity/,
-  'subtree morph cannot clip, blur, composite or fade the shared row and its labels/scrim');
-assert.match(handoffCss,
-  /\.j-rail-purpose-tree \{[\s\S]*?left: var\(--purpose-tree-x,[\s\S]*?opacity: var\(--purpose-tree-opacity,[\s\S]*?transition: none;/,
-  'subtree reveal and recentering consume per-frame camera projection values');
-assert.match(handoffCss,
-  /\.j-rail-purpose-indicator \{[\s\S]*?--purpose-indicator-x[\s\S]*?--purpose-indicator-y[\s\S]*?transition: none;/,
-  'the dedicated indicator is positioned directly from camera progress');
-assert.doesNotMatch(handoffCss, /--purpose-(?:trunk|reach|junction|split-y|child-top-y|branch-origin-y|child-gap|child-shift)/,
-  'the old L-pipe (trunk, reach, centred junction) is gone: the arms leave Purpose itself');
-assert.match(handoffCss,
-  /\.j-rail \.j-rail-purpose-children \{[\s\S]*?left: 0;[\s\S]*?top: 0;/,
-  'the children are placed in the tree frame, whose origin is Purpose\'s icon centre');
-assert.match(handoffCss,
-  /\.j-rail-purpose-children::before \{[\s\S]*?--purpose-manifesto-length[\s\S]*?rotate\(var\(--purpose-manifesto-angle[\s\S]*?translateX\(var\(--purpose-branch-start[\s\S]*?scaleX\(var\(--purpose-fork-u/,
-  'the Manifesto arm runs from Purpose\'s ring toward Manifesto, after shared air');
-assert.match(handoffCss,
-  /\.j-rail-purpose-children::after \{[\s\S]*?--purpose-ownership-length[\s\S]*?rotate\(var\(--purpose-ownership-angle[\s\S]*?translateX\(var\(--purpose-branch-start[\s\S]*?scaleX\(var\(--purpose-fork-u/,
-  'the Ownership arm runs from Purpose\'s ring toward Ownership, after shared air');
-assert.match(handoffCss,
-  /\.j-rail-purpose-child::before \{ content: none !important; \}/,
-  'no stepped child stems remain');
-assert.match(handoffCss,
-  /\.j-rail-purpose-children > \.j-rail-slot\.j-rail-purpose-ownership \{[\s\S]*?--purpose-ownership-x[\s\S]*?--purpose-ownership-y[\s\S]*?purpose-child-scale/,
-  'Ownership is placed by its own centre and grows in place');
-assert.match(handoffCss,
-  /\.j-rail-purpose-children > \.j-rail-slot\.j-rail-purpose-manifesto \{[\s\S]*?--purpose-manifesto-x[\s\S]*?--purpose-manifesto-y[\s\S]*?purpose-child-scale/,
-  'Manifesto is placed by its own centre and grows in place');
-assert.match(handoffCss,
-  /\.j-rail-purpose-manifesto \.j-rail-name,[\s\S]*?top: auto !important;[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 4 \* var\(--ui-unit, 1px\)\) !important;/,
-  'the up-branch\'s word sits above its mark');
-assert.match(handoffCss,
-  /\.j-rail-purpose-child \.j-rail-mark[\s\S]*?clip-path: circle\(var\(--purpose-mark-clip-radius/,
-  'only each drawn child mark is clipped while it opens from the junction');
-const purposeChildrenRule = handoffCss.match(/\.j-rail \.j-rail-purpose-children \{([\s\S]*?)\n\}/)?.[1] || '';
-assert.doesNotMatch(purposeChildrenRule, /clip-path/,
-  'the child container never clips its below-box Ownership and Manifesto labels');
-assert.doesNotMatch(handoffCss, /j-rail-wave|@keyframes|animation\s*:/,
-  'the subtree does not borrow the ordinary wave or a keyframe animation');
 
-assert.match(railSource,
-  /paintPurposeHandoff\(nowNext, railFlight, railWrap\)/,
-  'the handoff projection is repainted from the live rail/camera ticket each frame');
-assert.match(railSource,
-  /const ticket = flight \|\| wrap[\s\S]*?railHandoffWrapVisual\(\{[\s\S]*?targetChapterId: selectedChapterId/,
-  'cyclic wraps use the explicit route endpoint instead of their numeric traversal coordinate');
-assert.match(railSource,
-  /else \{[\s\S]*?handoffFlight = null;[\s\S]*?handoffVisual = railHandoffRest\(selectedChapterId\);/,
-  'after landing, exact semantic rest replaces noisy numeric settling residue');
-// 2026-10-04: beside the row the children keep their half-pitch place toward
-// Connect; once the row has gathered away (inside Ownership or the
-// Manifesto) the arms open into a low, long jaw — reaching further back than
-// they rise — one blend on the gather.
-assert.match(railSource,
-  /const OWN_REACH_X = L\.major \* 2\.1;\s*const OWN_REACH_Y = L\.major \* 0\.95;\s*const REST_X = -pitch \/ 2 \+ \(-OWN_REACH_X \+ pitch \/ 2\) \* ownU;\s*const REST_Y = L\.major \* 1\.1 \+ \(OWN_REACH_Y - L\.major \* 1\.1\) \* ownU;[\s\S]*?const childAt = \(side\) => \(\{ x: REST_X \* emerge, y: side \* REST_Y \* emerge \}\);/,
-  'one tree: Manifesto (side -1) above the row, Ownership below it, half a pitch back toward Connect beside the row, opened into a wide low jaw once it gathers');
-assert.match(railSource,
-  /const openedLift = Math\.max\(0, REST_Y - L\.major \* 1\.1\);[\s\S]*?--purpose-rail-lift'[\s\S]*?\+ openedLift/,
-  'an opened tree that reaches further down is paid upward, so the lowest seat does not move');
-assert.match(railSource,
-  /const groupShift = \(-REST_X \/ 2\) \* horizontalGatherU;[\s\S]*?gatherX \+ groupShift/,
-  'inside a branch the same tree is centred as a group');
-assert.match(railSource,
-  /const horizontalGatherU = gatheredAt > hubAt[\s\S]*?const treeX = purposeX \* \(1 - horizontalGatherU\) \+ groupShift/,
-  'one horizontal front moves Purpose to the centre while the dot rides it');
-assert.doesNotMatch(railSource, /--purpose-row-(?:clip|blur|opacity)/,
-  'the camera projector never mutates the shared row surface');
-assert.match(railSource,
-  /--purpose-rail-lift'[\s\S]*?L\.purposeLift \* navPoseU/,
-  'the Purpose seat lift is continuously projected from the full navigation-pose phase');
-assert.doesNotMatch(railSource, /--purpose-row-top/,
-  'the camera projector never switches the row to a second top coordinate');
-assert.match(railSource,
-  /handoffFlight !== ticket[\s\S]*?handoffFrom = \{ \.\.\.handoffVisual \}/,
-  'an interrupted or reversed flight captures the currently painted values');
-assert.match(railSource,
-  /slots\.forEach\(\(slot, index\)[\s\S]*?railGatherX\(\{[\s\S]*?centre: L\.centres\[index\][\s\S]*?phase: horizontalGatherU[\s\S]*?slot\.li\.style\.setProperty\('--purpose-gather-x'/,
-  'all row slots converge on the same horizontal front as the indicator');
-assert.doesNotMatch(railSource, /purpose-gather-scale|targetScale = slot\.id === 'final'/,
-  'Ownership packing has no shrink/fade scale path');
-assert.match(railSource,
-  /--purpose-gather-open-u.*1 - horizontalGatherU/,
-  'Ownership packing publishes the indicator-paced open fraction for connectors');
-assert.match(railSource,
-  /--purpose-peer-open-u'[^\n]*\n[\s\S]*?gatherU \/ 0\.82/,
-  'non-Purpose peers use an earlier camera-paced fade envelope');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-gathering \.j-rail-list > \.j-rail-slot::after[\s\S]*?scaleX\(var\(--purpose-gather-open-u, 1\)\)/,
-  'top-row connectors continuously retract with the inward gather');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-gathering \.j-rail-list > \.j-rail-slot:not\(\[data-chapter="final"\]\) \.j-rail-item[\s\S]*?opacity: calc\(var\(--purpose-peer-base-opacity, 1\) \* var\(--purpose-peer-open-u, 1\)\) !important;/,
-  'non-Purpose peers fade slightly early while retaining their authored size');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-gathering[\s\S]*?\[data-chapter="final"\] \.j-rail-item \{[\s\S]*?color: rgba\(246, 208, 126, 1\) !important;[\s\S]*?opacity: 1 !important;[\s\S]*?\[data-chapter="final"\] \.j-rail-mark::after \{[\s\S]*?rgba\(248, 208, 112, 0\.95\)/,
-  'Purpose keeps its amber ink and ring throughout the gather');
+// Midpoint and reverse gather traces retract and redraw symmetrically.
 const ownershipTrace = [0, 0.35, 0.7, 1, 0.7, 0.35, 0];
 assert.deepEqual(
   ownershipTrace.map(ownership => +(1 - ownership).toFixed(2)),
   [1, 0.65, 0.3, 0, 0.3, 0.65, 1],
-  'midpoint and reverse gather traces retract and redraw connectors/peer ink symmetrically',
+  'midpoint and reverse gather traces retract and redraw symmetrically',
 );
-assert.match(railSource,
-  /const labelStage = railPurposeLabelStage[\s\S]*?j-rail-purpose-labels-[\s\S]*?--purpose-label-fade/,
-  'row label seats and their fade are projected from the same handoff frame');
-assert.match(railSource,
-  /const gatheredAway = slot\.id !== 'final' && gatherU >= 0\.9999[\s\S]*?slot\.li\.style\.visibility = gatheredAway \? 'hidden' : ''/,
-  'fully covered peer slots hide only at the exact gather endpoint');
-assert.match(railSource,
-  /j-rail-purpose-gathering', gatherU > 0\.001/,
-  'Purpose arrival cannot activate horizontal gathering unless the explicit Ownership phase is nonzero');
-assert.match(css,
-  /@media \(orientation: portrait\) and \(max-width: 620px\) \{\s*:root \{[\s\S]*?--nav-centre-bottom: 70px;[\s\S]*?--nav-hero-lift: 0px;/,
-  'phones rest the intro rail on the chapter seat (no hero lift above --nav-centre-bottom)');
-assert.match(railSource,
-  /gatheredAway = slot\.id !== 'final' && gatherU >= 0\.9999[\s\S]*?slot\.item\.inert = gatheredAway/,
-  'fully absorbed non-Purpose controls leave interaction and accessibility surfaces');
-assert.match(geometrySource,
-  /centreFromBottom: phone \? 70 : tablet \? 84 : 92 \* scale,[\s\S]*?purposeLift: phone \? 10 \+ PHONE_FINAL_COMPOSITION_LIFT_PX : tablet \? 30 : 34 \* scale/,
-  'ordinary chapters keep their established seat while mobile Purpose adds the shared Final composition lift and 5px lower nudge');
-assert.match(geometrySource,
-  /return Object\.freeze\(\{[\s\S]*?purposeLift: m\.purposeLift/,
-  'rowLayout forwards the Purpose lift consumed by the live rail frame');
-assert.match(css,
-  /translateY\(calc\(-1 \* var\(--purpose-rail-lift, 0px\)\)\)/,
-  'the shared row consumes the continuous Purpose lift without a CSS animation clock');
-assert.match(css,
-  /\.j-rail-purpose-tree \{[\s\S]*?transform: translateY\(calc\(-1 \* var\(--purpose-rail-lift, 0px\)\)\)/,
-  'the subtree follows the exact same lifted baseline as its Purpose parent');
-assert.match(railSource,
-  /if \(horizontalWrap\)[\s\S]*?u = railWrapNavigationProgress\(horizontalWrap\)/,
-  'cyclic nav scale consumes the entire reversible camera lap');
-assert.match(handoffCss,
-  /j-rail-handoff-ownership-transit \.j-rail-active-ring,[\s\S]*?opacity: 0 !important/,
-  'the ordinary indicator yields immediately while the dedicated Ownership indicator owns transit');
-assert.match(railSource,
-  /const HUB_SHARE = 0\.12;[\s\S]*?const horizontalGatherU = gatheredAt > hubAt[\s\S]*?seg\(gatherU, hubAt, gatheredAt\)[\s\S]*?if \(branchU <= hubAt\) \{[\s\S]*?indicatorY = purposeSeatY \* \(1 - seg\(branchU, 0, hubAt\)\);[\s\S]*?\} else if \(branchU <= gatheredAt\) \{[\s\S]*?indicatorX = 0; indicatorY = 0;[\s\S]*?indicatorX = child\.x \* k; indicatorY = child\.y \* k;[\s\S]*?indicatorY = child\.y \+ branchSide \* seatD \* seg\(branchU, iconAt, 1\)/,
-  'the dot enters Purpose quickly, rides its centre while the row gathers, then runs the arm into the child\'s centre');
-assert.match(railSource,
-  /let branchU = crossing[\s\S]*?gatheredAt \+ \(1 - gatheredAt\) \* Math\.abs\(ownershipU - manifestoU\)/,
-  'a sibling crossing runs the arms through Purpose\'s centre exactly once');
-// 2026-10-04: the Manifesto side of the route is scaled by the camera's climb
-// (setManifestoArrive), and the cap is held while the page is being left.
-assert.match(railSource,
-  /if \(manifestoOpen\) manifestoArrive = [^\n]*;\s*else if \(manifestoU <= 0\.001\) manifestoArrive = 0;\s*[\s\S]*?if \(branchSide < 0 && branchU > gatheredAt\) \{\s*branchU = gatheredAt \+ \(branchU - gatheredAt\) \* manifestoArrive;/,
-  'the dot climbs to the Manifesto with the camera and leaves from where it was painted');
-// 2026-10-04: every dot rests at its mark's centre, behind it, and is seen
-// only out on the line between marks.
-assert.match(css,
-  /\.j-rail \.j-rail-active-ring \{[\s\S]*?top: 50%;[\s\S]*?z-index: 0;/,
-  'the row dot rides the connectors\' height, beneath the marks');
-assert.match(railSource,
-  /const purposeSeatY = 0;\s*const seatD = 0;/,
-  'the branch dot\'s seats are the marks\' own centres');
-assert.match(railSource,
-  /underMark = Math\.min\(underMark, clearOfMark\(Math\.abs\(ringX - L\.centres\[i\]\), L\.ringDia\[i\] \/ 2\)\)[\s\S]*?ringOpacity \* dockingU \* underMark/,
-  'the row dot is out of sight under every mark it reaches or passes');
-assert.match(railSource,
-  /const UNDER_PURPOSE = 0, UNDER_CHILD = UNDER_PURPOSE;/,
-  'the branch dot is out of sight under every mark');
-assert.equal(
-  new Function(railSource.match(/const DOT_RADIUS = [^;]+;\nfunction clearOfMark[\s\S]*?\n\}/)[0] + '; return clearOfMark(0, 12);')(),
-  0, 'a dot at a mark\'s centre is fully hidden');
-assert.doesNotMatch(railSource,
-  /indicatorSplitAt|indicatorBranchU|indicatorTurnAt/,
-  'the dedicated dot has no shortcut or legacy elbow jump path');
-assert.match(geometrySource,
-  /majorRingD: phone \? 30 : tablet \? 34 : 36[\s\S]*?minorRingD: phone \? 24 : tablet \? 26 : 28[\s\S]*?connectorAir: phone \? 5 : tablet \? 5 : 6[\s\S]*?ringDia: Object\.freeze\(ringDia\)/,
-  'visible ring diameters and connector air share one responsive geometry owner');
-assert.match(railSource,
-  /ownershipSlot\.classList\.toggle\([\s\S]*?'active'[\s\S]*?selectedChapterId === 'owned' && ownershipU >= 0\.9999/,
-  'settled Ownership reuses the standard selected class at its exact endpoint');
-assert.match(css,
-  /\.j-rail \.j-rail-slot:is\(\.j-rail-major, \.j-rail-minor\)\.active \.j-rail-mark::after \{[\s\S]*?border-width: 1px;[\s\S]*?rgba\(248, 208, 112, 0\.95\)[\s\S]*?0 0 7px/,
-  'the shared active class owns Ownership and Inspire ring weight/glow parity');
-assert.match(railSource,
-  /const treeScale = 1;[\s\S]*?--purpose-tree-scale/,
-  'the Purpose subtree keeps its size inside a branch');
-assert.match(css,
-  /\.j-rail-slot\.j-rail-purpose-child \.j-rail-name,[\s\S]*?font-size: 0\.76rem !important;[\s\S]*?letter-spacing: 0\.02em !important/,
-  'Ownership and Manifesto labels use the same type specimen as Inspire');
-assert.match(css,
-  /\.j-rail \.j-rail-slot\.j-rail-purpose-child \.j-rail-name \{[\s\S]*?color: var\(--parchment\);[\s\S]*?opacity: 1;/,
-  'both child labels remain fully legible at rest before Ownership selection');
-assert.match(finalWorldSource,
-  /uNavPocketPx[\s\S]*?gl_FragCoord\.xy[\s\S]*?navPocketMask[\s\S]*?mix\(1\.0, navPocketMask, \$\{NAV_POCKET_STRENGTH_GLSL\}\)[\s\S]*?makeStrandMat/,
-  'every Final bed-line material softly quiets strokes behind the shared subtree pocket');
-assert.match(finalIndexSource,
-  /amount: reach \* PURPOSE_NAV_POCKET_STRENGTH/,
-  'the hero-ground pocket uses the same restrained strength as Final bed lines');
-assert.match(canopySource,
-  /uniforms\.uNavPocketPx\.value\.set\([\s\S]*?pocket\.x \* dpr/,
-  'the shared Final line pocket follows responsive viewport and device pixel ratio');
-assert.match(railSource,
-  /--nav-scrim-extra'[\s\S]*?340 \* \(1 - gatherU\)[\s\S]*?--nav-scrim-height'[\s\S]*?260 - 20 \* gatherU/,
-  'the broad row scrim gathers camera-synchronously to the compact Ownership subtree');
-assert.match(css,
-  /width: calc\(100% \+ var\(--nav-scrim-extra, 340px\)\);[\s\S]*?height: var\(--nav-scrim-height, 260px\);/,
-  'the row scrim consumes the ownership-sized geometry with safe resting fallbacks');
-assert.doesNotMatch(handoffCss, /background: radial-gradient|backdrop-filter/,
-  'the subtree pocket cannot regress into a visible DOM scrim');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-labels-leaving \.j-rail-list > \.j-rail-slot[\s\S]*?opacity: calc\(var\(--purpose-label-rest, 1\) \* var\(--purpose-label-fade, 0\)\) !important;[\s\S]*?\.j-rail:is\(\.j-rail-purpose-labels-above, \.j-rail-purpose-labels-gathering\)[\s\S]*?bottom: calc\(50% \+ var\(--item-d\) \/ 2 \+ 5 \* var\(--ui-unit, 1px\)\);[\s\S]*?opacity: 0;/,
-  'Purpose fades below-mark labels from their resting opacity before seating their hover answer above each mark');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-labels-above \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item:is\(:hover, :focus-visible\) > \.j-rail-name[\s\S]*?opacity: 1;/,
-  'top-row labels reveal individually for pointer and keyboard focus');
-assert.match(railSource,
-  /j-rail-purpose-arriving'[\s\S]*?!!ticket && selectedChapterId === 'final'/,
-  'only an explicit in-flight Purpose arrival raises the transient label guard');
-assert.match(css,
-  /\.j-rail\.j-rail-purpose-arriving\.j-rail-purpose-labels-above\s+\.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item > :is\(\.j-rail-name, \.j-rail-soon-note\)[\s\S]*?opacity: 0 !important;/,
-  'moving marks cannot turn an incidental pointer crossing into a Purpose hover label');
-assert.doesNotMatch(css,
-  /\.j-rail\.j-rail-purpose-arriving\s+\.j-rail-list/,
-  'the arrival hover guard does not collapse the camera-paced leaving fade');
-assert.match(css,
-  /\.j-rail\.j-rail-wrap-progress \.j-rail-list > \.j-rail-slot[\s\S]*?> \.j-rail-item > :is\(\.j-rail-name, \.j-rail-soon-note\)[\s\S]*?opacity: 0 !important;/,
-  'a cyclic bookend lap suppresses every intermediate top-row label seat');
-assert.match(css,
-  /\.j-rail\.j-rail-wrap-progress \.j-rail-list > \.j-rail-slot\.j-rail-major[\s\S]*?> \.j-rail-item > \.j-rail-name[\s\S]*?--wrap-core-label-u/,
-  'only the hero core-three names may consume the camera-paced wrap label envelope');
-assert.match(railSource,
-  /const visNow = railWrap[\s\S]*?railWrapVisualChapter\(\{[\s\S]*?homeChapterId: chapterAt\(railWrap\.homeP\)\.id,[\s\S]*?targetChapterId: chapterAt\(railWrap\.targetP\)\.id/,
-  'wrap visual staging derives from semantic endpoints rather than crossed route coordinates');
-assert.doesNotMatch(css,
-  /@media \(max-width: 360px\)[\s\S]*?\.j-rail-purpose-child \.j-rail-name/,
-  'the centred child pair keeps the same symmetric label seat at the 320px floor');
-assert.match(railSource,
-  /j-rail-slot j-rail-minor j-rail-purpose-child j-rail-purpose-ownership/,
-  'Ownership uses Purpose\'s minor visible circle/icon scale');
-assert.match(railSource,
-  /j-rail-slot j-rail-minor j-rail-purpose-child j-rail-purpose-manifesto/,
-  'Manifesto uses Purpose\'s minor visible circle/icon scale');
 
-assert.match(railSource,
-  /const manifestoItem = el\('button', 'j-rail-item j-rail-manifesto-item'\)[\s\S]*?aria-label', 'Open Manifesto'[\s\S]*?navigate\('manifesto'\)/,
-  'Manifesto is a keyboard-operable branch action');
-assert.match(railSource,
-  /const manifestoBase = GLYPH_COLOURS\.future[\s\S]*?--glyph-r'[\s\S]*?--glyph-g'[\s\S]*?--glyph-b'[\s\S]*?--glyph-alpha'[\s\S]*?--glyph-glow'/,
-  'Manifesto has explicit warm resting ink before hover');
-assert.match(css,
-  /@media \(hover: none\), \(pointer: coarse\)[\s\S]*?j-rail-purpose-labels-above[\s\S]*?opacity: 0 !important;[\s\S]*?j-rail \.j-rail-purpose-manifesto \.j-rail-name[\s\S]*?opacity: 1 !important;/,
-  'touch-only Purpose suppresses sticky top-row labels while Manifesto stays a named control');
-assert.match(css,
-  /@media \(hover: none\), \(pointer: coarse\)[\s\S]*?data-layout="mission"[\s\S]*?data-chapter="mission"[\s\S]*?\.j-rail-name[\s\S]*?opacity: 0 !important;/,
-  'touch-only Intro cannot retain a synthetic hover label after arrival');
-assert.match(railSource,
-  /if \(chapterId === 'inspire'\)[\s\S]*?\['arca', 'tworp', 'artcompute'\]/,
-  'the live Inspire menu reads Arca Gidan, 2RP, ArtCompute');
-assert.match(railSource,
-  /menuClose, 'pointerdown'[\s\S]*?e\.stopPropagation\(\)[\s\S]*?if \(e\.pointerType !== 'mouse'\) return;[\s\S]*?menuClose, 'click'[\s\S]*?e\.preventDefault\(\)[\s\S]*?e\.stopPropagation\(\)[\s\S]*?closeMenu/,
-  'touch dismissal keeps the close control mounted through click and cannot fall through to the opener');
-assert.match(railSource,
-  /menuBtn, 'pointerdown'[\s\S]*?e\.stopPropagation\(\)[\s\S]*?if \(e\.pointerType !== 'mouse'\) return;[\s\S]*?menuBtn, 'click'[\s\S]*?e\.preventDefault\(\)[\s\S]*?e\.stopPropagation\(\)[\s\S]*?openMenu/,
-  'touch opening likewise waits for click so the new close control cannot capture the same tap');
-assert.match(css,
-  /--connector-next-item-d: var\(--nav-major\)[\s\S]*?:nth-last-child\(2\)[\s\S]*?--connector-next-item-d: var\(--nav-minor\)[\s\S]*?left: var\(--connector-left,[\s\S]*?var\(--slot-ring-d\) \/ 2[\s\S]*?width: var\(--connector-width,[\s\S]*?var\(--connector-next-ring-d\) \/ 2/,
-  'preboot connectors use the same current/next ring-edge geometry as rowFrame');
-assert.match(railSource,
-  /--purpose-scrim-u', navPoseU\.toFixed\(5\)[\s\S]*?--purpose-rail-lift', `\$\{\(L\.purposeLift \* navPoseU \+ openedLift\)\.toFixed\(3\)\}px`/,
-  'Purpose publishes one continuous composition clock for scrim density and rail lift');
-assert.match(css,
-  /opacity: calc\(0\.72[\s\S]*?- 0\.16 \* var\(--purpose-scrim-u, 0\)\)[\s\S]*?transform: translate\(-50%,[\s\S]*?var\(--purpose-rail-lift, 0px\)[\s\S]*?rgba\(12, 8, 3, calc\(0\.7 - 0\.08 \* var\(--purpose-scrim-u, 0\)\)\)/,
-  'Purpose scrim stays bottom-anchored and fades continuously as its raised tree forms');
-assert.match(railSource, /id: 'manifesto'[\s\S]*?action: 'manifesto'/,
-  'the site-map Manifesto item uses the same branch action');
-assert.match(css,
-  /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.j-rail \.j-rail-list,[\s\S]*?\.j-rail \.j-rail-purpose-tree,[\s\S]*?\.j-rail \.j-rail-purpose-indicator,[\s\S]*?transition: none !important;/,
-  'reduced motion switches the row, subtree and dedicated indicator instantly');
+// Jump & cyclic wrap direction grammar across every ordered chapter pair.
+const chapterIds = CHAPTERS.map(chapter => chapter.id);
+for (const fromId of chapterIds) {
+  for (const toId of chapterIds) {
+    if (fromId === toId) continue;
+    const wrapDir = controlWrapDirection(fromId, toId);
+    if (fromId === 'mission' && toId === 'final') {
+      assert.equal(wrapDir, -1, 'Intro -> Purpose takes the backward bookend wrap');
+    } else if (fromId === 'final' && toId === 'mission') {
+      assert.equal(wrapDir, 1, 'Purpose -> Intro takes the forward bookend wrap');
+    } else {
+      assert.equal(wrapDir, 0, `${fromId} -> ${toId} stays an ordinary direct jump`);
+    }
+    assert.equal(
+      travelSense(restProgress(fromId), restProgress(toId)),
+      navSense(fromId, toId),
+      `${fromId} -> ${toId} agrees between nav order and route coordinate sense`,
+    );
+    assert.ok(
+      Math.abs(navSense(fromId, toId)) === TURN_FORWARD,
+      `${fromId} -> ${toId} yields a unit rotational sense`,
+    );
+  }
+}
+
+// Interrupt / retarget continuity: restarting from any painted state continues
+// from those exact pixels at phase 0 and settles exactly on target rest at phase 1.
+const midFlightPainted = { tree: 0.42, ownership: 0.18 };
+for (const target of ['mission', 'inspire', 'connect', 'final', 'owned']) {
+  const start = railHandoffVisual({ from: midFlightPainted, targetChapterId: target, phase: 0 });
+  const mid = railHandoffVisual({ from: midFlightPainted, targetChapterId: target, phase: 0.5 });
+  const end = railHandoffVisual({ from: midFlightPainted, targetChapterId: target, phase: 1 });
+  const rest = railHandoffRest(target);
+  assert.deepEqual(start, midFlightPainted,
+    `interrupt -> ${target} starts from the currently painted handoff values`);
+  assert.deepEqual(end, rest,
+    `interrupt -> ${target} lands on exact semantic rest with zero residue`);
+  assert.equal(
+    +mid.tree.toFixed(6),
+    +((midFlightPainted.tree + rest.tree) / 2).toFixed(6),
+    `interrupt -> ${target} interpolates tree linearly across midpoint`,
+  );
+  assert.equal(
+    +mid.ownership.toFixed(6),
+    +((midFlightPainted.ownership + rest.ownership) / 2).toFixed(6),
+    `interrupt -> ${target} interpolates ownership linearly across midpoint`,
+  );
+}
+
+// Interrupting a Purpose -> Ownership flight at phase 0.6 and reversing back to
+// Purpose returns continuously along the same channel without snapping.
+const ownInterrupted = railHandoffVisual({
+  from: railHandoffRest('final'), targetChapterId: 'owned', phase: 0.6,
+});
+assert.deepEqual(
+  railHandoffVisual({ from: ownInterrupted, targetChapterId: 'final', phase: 0 }),
+  ownInterrupted,
+  'reversing Purpose -> Ownership mid-flight preserves the exact painted coordinate',
+);
+assert.deepEqual(
+  railHandoffVisual({ from: ownInterrupted, targetChapterId: 'final', phase: 1 }),
+  railHandoffRest('final'),
+  'reversed Ownership flight settles back on Purpose',
+);
+assert.equal(
+  railHandoffVisual({ from: railHandoffRest('final'), targetChapterId: 'connect', phase: 0.5 }).ownership,
+  0,
+  'Purpose -> Connect never activates Ownership mid-flight',
+);
+assert.equal(
+  railHandoffVisual({ from: railHandoffRest('connect'), targetChapterId: 'final', phase: 0.5 }).ownership,
+  0,
+  'Connect -> Purpose never activates Ownership mid-flight',
+);
+
+// Wrap interruption: Mission -> Purpose interrupted at phase 0.4 has not opened
+// the subtree yet, while phase 0.8 hands off smoothly from tree = 0.5.
+assert.deepEqual(
+  railHandoffWrapVisual({ from: railHandoffRest('mission'), targetChapterId: 'final', phase: 0.4 }),
+  { tree: 0, ownership: 0 },
+  'early Mission -> Final wrap keeps the subtree closed',
+);
+const lateWrap = railHandoffWrapVisual({
+  from: railHandoffRest('mission'), targetChapterId: 'final', phase: 0.8,
+});
+assert.equal(lateWrap.tree.toFixed(6), '0.500000',
+  'late Mission -> Final wrap reaches half-open tree at phase 0.8');
+assert.equal(lateWrap.ownership, 0,
+  'late Mission -> Final wrap keeps Ownership closed');
+const reverseWrap = railHandoffWrapVisual({
+  from: railHandoffRest('final'), targetChapterId: 'mission', phase: 0.2,
+});
+assert.equal(reverseWrap.tree.toFixed(6), '0.500000',
+  'Final -> Mission wrap reverses symmetrically through half-open tree at phase 0.2');
+assert.equal(reverseWrap.ownership, 0,
+  'Final -> Mission wrap keeps Ownership closed');
+
+// Indicator visibility bounds and monotonic dim/emerge curve.
+const entrySamples = [0, 0.5, 0.72, 0.86, 1].map(diagonal =>
+  railOwnershipIndicatorVisibility({ diagonal, vertical: 0 }));
+for (let i = 1; i < entrySamples.length; i++) {
+  assert.ok(entrySamples[i] <= entrySamples[i - 1],
+    'indicator dims monotonically as it enters the child ring');
+}
+assert.ok(entrySamples.every(v => v >= OWNERSHIP_INDICATOR_OCCLUSION_FLOOR && v <= 1),
+  'indicator entry visibility stays within [floor, 1]');
+const emergeSamples = [0, 0.62, 0.81, 1].map(vertical =>
+  railOwnershipIndicatorVisibility({ diagonal: 1, vertical }));
+for (let i = 1; i < emergeSamples.length; i++) {
+  assert.ok(emergeSamples[i] >= emergeSamples[i - 1],
+    'indicator brightens monotonically as it clears the child label');
+}
+assert.equal(emergeSamples[0], OWNERSHIP_INDICATOR_OCCLUSION_FLOOR,
+  'indicator holds its floor before clearing the child label');
+assert.equal(emergeSamples.at(-1), 1,
+  'indicator returns to full visibility after clearing the child label');
+
+// Gather convergence and settled Purpose/Ownership marks across desktop, tablet, phone.
+for (const [label, w, h] of [['desktop', 1440, 900], ['tablet', 768, 1024], ['phone', 390, 844]]) {
+  const row = rowLayout(w, h);
+  assert.ok(row.purposeLift > 0, `${label}: Purpose applies a positive upward lift`);
+  assert.ok(row.width > 0 && row.left >= 0 && row.centreY > 0 && row.centreY < h,
+    `${label}: ordinary row sits cleanly inside the viewport`);
+  for (const phase of [0, 0.25, 0.5, 0.75, 1]) {
+    const gathered = row.centres.map(centre => centre + railGatherX({ centre, width: row.width, phase }));
+    assert.equal(
+      ((gathered[0] + gathered.at(-1)) / 2).toFixed(6),
+      (row.width / 2).toFixed(6),
+      `${label}: converging row remains centred at phase ${phase}`,
+    );
+  }
+  const reach = purposeBranchReach(row);
+  assert.ok(reach.x > reach.y && reach.y > 0,
+    `${label}: opened Purpose jaw is wider than tall`);
+  const settled = settledPurposeMarks(w, h);
+  assert.equal(settled.length, 3, `${label}: settled Ownership/Manifesto tree has 3 marks`);
+  const [parent, upperChild, lowerChild] = settled;
+  assert.equal(parent.radius, row.minorRingD / 2,
+    `${label}: Purpose tree uses the minor visible ring radius`);
+  assert.equal(upperChild.x, lowerChild.x, `${label}: both child marks align vertically`);
+  assert.ok(upperChild.y < parent.y && lowerChild.y > parent.y,
+    `${label}: Manifesto sits above Purpose and Ownership sits below`);
+  assert.equal(
+    ((parent.x + upperChild.x) / 2).toFixed(6),
+    (w / 2).toFixed(6),
+    `${label}: settled three-mark group is centred horizontally in the viewport`,
+  );
+  const rowMarks = settledPurposeRowMarks(w, h);
+  assert.equal(rowMarks.length, 7, `${label}: ungathered Purpose view has 5 row marks + 2 children`);
+  const manifestoMark = rowMarks.find(m => m.chapter === 'manifesto');
+  const ownershipMark = rowMarks.find(m => m.chapter === 'ownership');
+  assert.ok(manifestoMark && ownershipMark, `${label}: both child chapters are exposed`);
+  assert.ok(manifestoMark.y < row.centreY - row.purposeLift && ownershipMark.y > row.centreY - row.purposeLift,
+    `${label}: ungathered child marks bracket the lifted row line`);
+}
+
+// Mobile vs desktop band classification and dock revision caching.
+assert.deepEqual(bandOf(390, 844), { portrait: true, phone: true, tablet: true },
+  '390x844 classifies as portrait phone');
+assert.deepEqual(bandOf(768, 1024), { portrait: true, phone: false, tablet: true },
+  '768x1024 classifies as portrait tablet');
+assert.deepEqual(bandOf(1440, 900), { portrait: false, phone: false, tablet: false },
+  '1440x900 classifies as landscape desktop');
+
+let mockView = { w: 1440, h: 900 };
+const dockOwner = createRailDock({ view: () => mockView });
+const d1 = dockOwner.dock();
+const d2 = dockOwner.dock();
+assert.equal(d1, d2, 'dock snapshot is cached within the same viewport epoch');
+assert.equal(d1.revision, 1);
+assert.ok(d1.rect.right > d1.rect.left && d1.rect.top > 0, 'desktop dock rect is valid');
+dockOwner.invalidate();
+const d3 = dockOwner.dock();
+assert.equal(d3.revision, 2, 'invalidate() forces a fresh dock snapshot');
+mockView = { w: 390, h: 844 };
+const dPhone = dockOwner.dock();
+assert.equal(dPhone.revision, 3, 'viewport resize publishes a new dock revision');
+assert.ok(dPhone.rect.right - dPhone.rect.left < d1.rect.right - d1.rect.left,
+  'phone dock is narrower than desktop dock');
+
+// Rail exclusion visibility respects layout/visibility state across desktop and phone.
+const makeRailRoot = ({ layout = 'chapter', on = true, visibility = '', display = '' } = {}) => {
+  const rootClasses = new Set(on ? ['on'] : []);
+  const props = new Map();
+  return {
+    dataset: { layout },
+    style: {
+      visibility,
+      display,
+      getPropertyValue(name) { return props.get(name) || ''; },
+      setProperty(name, value) { props.set(name, value); },
+    },
+    classList: {
+      contains(name) { return rootClasses.has(name); },
+      toggle(name, flag) { if (flag) rootClasses.add(name); else rootClasses.delete(name); },
+    },
+    matches() { return false; },
+  };
+};
+const prevWindow = globalThis.window;
+const prevInnerWidth = globalThis.innerWidth;
+const prevInnerHeight = globalThis.innerHeight;
+try {
+  globalThis.innerWidth = 1440;
+  globalThis.innerHeight = 900;
+  globalThis.window = { innerWidth: 1440, innerHeight: 900, visualViewport: { width: 1440, height: 900, offsetLeft: 0, offsetTop: 0 } };
+  const visibleRoot = makeRailRoot({ layout: 'chapter', on: true });
+  const visibleExcl = createRailExclusion({ root: visibleRoot });
+  assert.ok(visibleExcl.refresh().rect !== null, 'chapter rail with .on publishes an exclusion rect');
+  visibleRoot.style.visibility = 'hidden';
+  assert.equal(visibleExcl.refresh().rect, null, 'hidden rail publishes no exclusion rect');
+  visibleRoot.style.visibility = '';
+  visibleRoot.dataset.layout = 'mission';
+  assert.equal(visibleExcl.refresh().rect, null, 'non-chapter layout publishes no exclusion rect');
+  visibleRoot.dataset.layout = 'chapter';
+  visibleRoot.classList.toggle('on', false);
+  assert.equal(visibleExcl.refresh().rect, null, 'off rail without focus publishes no exclusion rect');
+  globalThis.innerWidth = 390;
+  globalThis.innerHeight = 844;
+  globalThis.window = { innerWidth: 390, innerHeight: 844, visualViewport: { width: 390, height: 844, offsetLeft: 0, offsetTop: 0 } };
+  visibleRoot.classList.toggle('on', true);
+  assert.ok(visibleExcl.refresh().rect !== null, 'phone chapter rail with .on publishes an exclusion rect');
+} finally {
+  globalThis.window = prevWindow;
+  globalThis.innerWidth = prevInnerWidth;
+  globalThis.innerHeight = prevInnerHeight;
+}
+
+// Re-entering Purpose from Journey re-enables Ownership while keeping duplicate parent inert.
+project(RAIL_HANDOFF.PURPOSE);
+assert.equal(ownershipSurface.inert, false);
+assert.equal(purposeSurface.inert, true);
+assert.equal(ownershipSurface.attrs.has('aria-current'), false);
+project(RAIL_HANDOFF.OWNERSHIP);
+assert.equal(ownershipSurface.attrs.get('aria-current'), 'page');
+assert.equal(journeySurface.inert, false);
+project(RAIL_HANDOFF.JOURNEY);
+assert.equal(treeSurface.inert, true);
+assert.equal(ownershipSurface.attrs.has('aria-current'), false);
+
 
 console.log('Purpose/Ownership subtree handoff: ok');

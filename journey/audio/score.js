@@ -688,7 +688,12 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     slew(wind.gain, 0.092 * windLevel * clamp(0.65 * Math.abs(turn) + 0.7 * Math.abs(approach) + Math.abs(climb)), 0.13);
   }
   function volume(v, t = ctx.currentTime, s = 0.18) {
-    master.gain.setTargetAtTime(v, t, s);
+    master.gain.cancelScheduledValues(t);
+    if (s <= 0) {
+      master.gain.setValueAtTime(v, t);
+      master.gain.value = v;
+    }
+    else master.gain.setTargetAtTime(v, t, s);
   }
   function ground() { network(readingBus(), ctx.currentTime); }
   return { schedule, listen, touch, cue, grow, bloom, shimmer, arrive, ground, word, endReading, volume, output: master };

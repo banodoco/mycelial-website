@@ -33,7 +33,7 @@ test('the sky wind fades while the camera continues to rise', () => {
   assert.ok(windEnvelope(2) < 0.015);
 });
 
-test('the first visit is silent and explicit choices survive reloads', async t => {
+test('fresh loads always start muted regardless of storage and never start on background input', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -54,25 +54,24 @@ test('the first visit is silent and explicit choices survive reloads', async t =
     ` });
     await page.waitForSelector('button:enabled');
   }
-  const stored = () => page.evaluate(() => localStorage.getItem('mycelial.sound'));
   await visit();
   await page.mouse.click(180, 130);
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.evaluate(() => window.starts), 0);
-  assert.equal(await stored(), null);
   assert.equal(await button.getAttribute('data-action'), 'Enable sound');
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
   await button.click();
   await page.waitForSelector('button.playing');
-  assert.equal(await stored(), 'on');
-  await visit();
-  await page.waitForSelector('button.playing');
-  assert.equal(await page.evaluate(() => window.starts), 1);
-  await button.click();
-  assert.equal(await stored(), 'off');
+  assert.equal(await button.getAttribute('data-action'), 'Mute sound');
+  assert.equal(await page.evaluate(() => localStorage.getItem('mycelial.sound')), null);
+  // Even if legacy storage contains 'on', a reload always begins muted.
+  await page.evaluate(() => localStorage.setItem('mycelial.sound', 'on'));
   await visit();
   await page.mouse.click(180, 130);
   assert.equal(await page.evaluate(() => window.starts), 0);
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await button.evaluate(el => el.classList.contains('waiting')), false);
+  // Works when localStorage throws.
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage disabled'); } });
   });
@@ -82,7 +81,7 @@ test('the first visit is silent and explicit choices survive reloads', async t =
   await page.waitForSelector('button.playing');
 });
 
-test('saved sound plays before the menu, title and sound button fade in together', async t => {
+test('menu, title and sound button fade in together on entry', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -90,21 +89,17 @@ test('saved sound plays before the menu, title and sound button fade in together
   await page.goto(new URL('/flags.js', base).href);
   for (const path of ['hero.css', 'journey/site.css', 'mycelial.css'])
     await page.addStyleTag({ url: new URL(path, base).href });
-  // Hold the real opening elements at the entry barrier without waiting for
-  // a GPU or a particular network speed to produce a slow first frame.
   await page.evaluate(async () => {
     const { attachSoundscape } = await import('/journey/audio/soundscape.js');
     const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
     const sound = doc.querySelector('.sound-toggle');
     document.body.classList.add('hero-entry-pending');
     document.body.replaceChildren(sound, doc.querySelector('h1'), doc.querySelector('.j-rail-preboot'));
-    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(sound);
   });
   const button = page.locator('.sound-toggle');
-  await page.waitForSelector('.sound-toggle.playing', { state: 'attached' });
   assert.equal(await button.isVisible(), false);
-  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
   const fades = await page.evaluate(async () => {
     document.body.classList.remove('hero-entry-pending');
     return Promise.all(['.sound-toggle', 'h1 .hl', '.j-rail-preboot'].map(async selector => {
@@ -117,7 +112,7 @@ test('saved sound plays before the menu, title and sound button fade in together
   assert.deepEqual(fades[0], fades[2]);
 });
 
-test('sound follows the live scene and waits for activation when autoplay is blocked', async t => {
+test('sound follows the live scene only after explicit activation and survives pagehide/pageshow', async t => {
   const browser = await chromium.launch({ executablePath,
     args: ['--enable-unsafe-swiftshader', '--autoplay-policy=document-user-activation-required'] });
   t.after(() => browser.close());
@@ -125,7 +120,6 @@ test('sound follows the live scene and waits for activation when autoplay is blo
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
-    if (localStorage.getItem('mycelial.sound') === null) localStorage.setItem('mycelial.sound', 'on');
     window.contexts = [];
     window.AudioContext = class extends AudioContext {
       constructor(...args) { super(...args); window.contexts.push(this); }
@@ -141,9 +135,12 @@ test('sound follows the live scene and waits for activation when autoplay is blo
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   const toggle = page.getByRole('button', { name: 'Soundscape' });
   await page.waitForFunction(() => window.journey, null, { timeout: 90000 });
-  assert.equal(await toggle.getAttribute('data-action'), 'Play sound');
+  assert.equal(await toggle.getAttribute('data-action'), 'Enable sound');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
-  assert.deepEqual(await page.evaluate(() => window.contexts.map(c => [c.state, !!c.filters])), [['suspended', false]]);
+  assert.equal(await page.evaluate(() => window.contexts.length), 0);
+  // Background click must NOT start audio.
+  await page.mouse.click(15, 150);
+  assert.equal(await page.evaluate(() => window.contexts.length), 0);
   // Unlock between animation frames. A missed stem should never replay
   // if the clock has already reached the gills when audio begins.
   await page.evaluate(() => {
@@ -155,12 +152,12 @@ test('sound follows the live scene and waits for activation when autoplay is blo
     window.sceneApi.soundscape.growth(window.introClock);
     window.introClock.current = 'gills';
   });
-  await page.mouse.click(15, 150);
+  await toggle.click();
   await page.waitForFunction(() => window.contexts[0]?.state === 'running');
+  await page.waitForSelector('.sound-toggle.playing');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(await page.evaluate(() => window.stages), ['gills']);
   await page.evaluate(() => { window.introClock.complete = true; });
-  // Render the live synth with identical seeds. Subtracting the untouched
   // colony isolates the tap. Both stem and cap open the bass harmonics,
   // so compare them directly to measure the cap string ringing down.
   const levels = await page.evaluate(async () => {
@@ -215,6 +212,7 @@ test('sound follows the live scene and waits for activation when autoplay is blo
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
   await page.waitForFunction(() => window.contexts[0].state === 'running');
   assert.equal(await page.evaluate(() => window.contexts.length), 1);
+  await page.evaluate(() => window.sceneApi.setRenderEnabled(false));
 
   await toggle.tap();
   await page.waitForFunction(() => window.contexts[0].state === 'suspended');
@@ -245,18 +243,21 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   const bar = wave.locator('path').nth(2);
   const ink = () => bar.evaluate(el => {
     const style = getComputedStyle(el);
-    return [style.stroke, style.opacity];
+    return [style.stroke, Number(style.opacity)];
   });
-  const mutedInk = await ink();
-  const checkMotion = async () => {
-    const shape = await bar.getAttribute('d');
-    await page.waitForFunction(([el, d]) => el.getAttribute('d') !== d,
-      [await bar.elementHandle(), shape], { timeout: 3500 });
-    assert.deepEqual(await ink(), mutedInk, 'the muted meter keeps a steady stroke colour');
+  const [mutedStroke, mutedOpacity] = await ink();
+  const checkStill = async () => {
+    const before = await bar.getAttribute('d');
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+    assert.equal(await bar.getAttribute('d'), before, 'muted meter stays completely still');
+    assert.equal(await bar.evaluate(el => el.getAnimations().length), 0);
+    const [s, o] = await ink();
+    assert.equal(s, mutedStroke);
+    assert.ok(o < 0.6, `expected dimmed muted icon opacity, got ${o}`);
   };
   assert.ok(await slash.isVisible(), 'muted from first paint');
   assert.equal(await sound.evaluate(el => getComputedStyle(el).webkitTapHighlightColor), 'rgba(0, 0, 0, 0)');
-  await checkMotion();
+  await checkStill();
   const box = await sound.boundingBox();
   const menu = await page.locator('.j-rail-menu').boundingBox();
   const logo = await page.locator('.ui .logo').boundingBox();
@@ -279,12 +280,17 @@ test('a phone tap starts sound beside the menu without moving the journey', asyn
   assert.equal(await page.evaluate(() => window.journey.chapter), 'mission');
   assert.equal(await slash.isVisible(), false);
   assert.equal(await bar.evaluate(el => el.getAnimations().length), 0, 'only the live meter drives playback');
-  assert.deepEqual(await ink(), mutedInk, 'playback keeps the same gold');
+  const [playingStroke, playingOpacity] = await ink();
+  assert.equal(playingStroke, mutedStroke, 'playback keeps the same gold');
+  assert.equal(playingOpacity, 1, 'playing bars are full opacity');
+  const shapeBefore = await bar.getAttribute('d');
+  await page.waitForFunction(([el, d]) => el.getAttribute('d') !== d,
+    [await bar.elementHandle(), shapeBefore], { timeout: 3500 });
   await sound.tap();
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
   assert.equal(await wave.locator('path').count(), 7);
   assert.ok(await slash.isVisible(), 'mute mark returns when playback stops');
-  await checkMotion();
+  await checkStill();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await bar.evaluate(el => el.getAnimations().length), 0);
   assert.ok(await slash.isVisible(), 'muted state is independent of motion');
@@ -298,24 +304,23 @@ test('only explicit play requests the media session and releases it on mute or p
   await page.goto(new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/').href);
   await page.addScriptTag({ type: 'module', content: `
     import { attachSoundscape } from '/journey/audio/soundscape.js';
-    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
     document.body.innerHTML = '<button hidden>Sound</button>';
-    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(document.querySelector('button'));
   ` });
   const button = page.locator('button');
   const session = () => page.evaluate(() => navigator.audioSession.type);
   await button.waitFor();
   await page.touchscreen.tap(200, 200);
-  await page.waitForSelector('button.playing');
   assert.equal(await session(), 'auto');
-  await button.tap();
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
   await button.tap();
   await page.waitForSelector('button.playing');
   assert.equal(await session(), 'playback');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   assert.equal(await session(), 'auto');
-  await page.waitForSelector('button.waiting');
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await button.evaluate(el => el.classList.contains('waiting')), false);
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
   await page.waitForSelector('button.playing');
   assert.equal(await session(), 'playback');
@@ -333,13 +338,12 @@ test('permitted autoplay and the distinct, bounded foreground voices', async t =
   const page = await browser.newPage();
   const url = new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/');
   await page.goto(url.href);
-  // Load without a trusted input or Playwright evaluation activating the page.
   await page.addScriptTag({ type: 'module', content: `
     import { attachSoundscape } from '/journey/audio/soundscape.js';
     document.body.innerHTML = '<button hidden></button>';
-    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(document.querySelector('button'));
   ` });
+  await page.locator('button').click();
   await page.waitForSelector('button.playing');
   const result = await page.evaluate(async () => {
     const { createColony } = await import('/journey/audio/score.js');
@@ -549,7 +553,7 @@ test('the bass holds its pitch as the voice opens and closes over eight bars', a
   }
 });
 
-test('one meter follows the live mix or silent score preview and respects reduced motion', async t => {
+test('one meter follows the live mix while playing, rests still while muted, and respects reduced motion', async t => {
   const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -573,11 +577,13 @@ test('one meter follows the live mix or silent score preview and respects reduce
         return node;
       }
     };
-    localStorage.setItem('mycelial.sound', 'on');
     attachSoundscape(button);
   });
   const button = page.locator('.sound-toggle');
   assert.equal(await button.locator('path').count(), 7);
+  assert.equal(await page.evaluate(() => heights().join()), await page.evaluate(() => still));
+  await button.click();
+  await page.waitForSelector('.sound-toggle.playing');
   await page.waitForFunction(() => heights()[0] >= 4.5);
   // The meter moves during the 26 ms exponential fade-in. Sample after
   // the audio clock has advanced, independent of the display frame rate.
@@ -613,12 +619,10 @@ test('one meter follows the live mix or silent score preview and respects reduce
   await page.waitForFunction(() => heights()[0] >= 4.5);
   await button.click();
   assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => heights().join()), await page.evaluate(() => still), 'muting resets bars immediately');
   await page.waitForFunction(() => output.context.state === 'suspended');
-  const muted = await page.evaluate(() => heights().join());
-  await page.waitForFunction(previous => heights().join() !== previous, muted, { timeout: 2500 });
-  assert.ok(await page.evaluate(() => heights().every(h => h >= 2 && h <= 14)));
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.waitForFunction(() => heights().join() === still);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  assert.equal(await page.evaluate(() => heights().join()), await page.evaluate(() => still), 'muted bars stay still with zero rAF');
 });
 
 test('light cues lead the labels once and skip placements, muted frames and completed routes', async t => {
@@ -637,9 +641,9 @@ test('light cues lead the labels once and skip placements, muted frames and comp
       }
     };
     document.body.innerHTML = '<button hidden></button>';
-    localStorage.setItem('mycelial.sound', 'on');
     window.sound = attachSoundscape(document.querySelector('button'));
   });
+  await page.locator('button').click();
   await page.waitForSelector('button.playing');
   const result = await page.evaluate(() => {
     function played(event) {
@@ -758,4 +762,98 @@ test('the action notes outlast the opening, stay audible through the motor and y
   assert.ok(result.layers[1] > 1.8 * result.layers[0], detail);
   assert.ok(result.vibrato.every(level => level > 0.0003), detail);
   assert.ok(result.tail[0] > 0.001 && result.tail[1] < 0.12 * result.tail[0], detail);
+});
+
+test('state machine handles double-tap cancel, closed context recovery, OS interruption, and stalled tab-return probe', async t => {
+  const browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(new URL('/flags.js', process.env.TEST_URL || 'http://localhost:8137/').href);
+  await page.evaluate(async () => {
+    const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
+    window.contexts = [];
+    window.mode = 'normal';
+    window.pendingResumes = [];
+    const Native = window.AudioContext;
+    window.AudioContext = class extends Native {
+      constructor(...args) {
+        super(...args);
+        this._fakeState = window.mode === 'defer' ? 'suspended' : null;
+        this._freezeTime = null;
+        window.contexts.push(this);
+      }
+      get state() { return this._fakeState ?? super.state; }
+      get currentTime() { return this._freezeTime !== null ? this._freezeTime : super.currentTime; }
+      resume() {
+        if (window.mode === 'defer') {
+          return new Promise(resolve => {
+            window.pendingResumes.push(() => {
+              this._fakeState = null;
+              super.resume().then(resolve, resolve);
+            });
+          });
+        }
+        if (window.mode === 'stall') {
+          this._freezeTime = super.currentTime;
+          return super.resume();
+        }
+        this._freezeTime = null;
+        this._fakeState = null;
+        return super.resume();
+      }
+    };
+    document.body.innerHTML = '<button>Sound</button>';
+    attachSoundscape(document.querySelector('button'));
+  });
+  const button = page.locator('button');
+  // 1. Double-tap while resume is pending: late resume completion must never flip to playing.
+  await page.evaluate(() => { window.mode = 'defer'; });
+  await button.click();
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await button.click(); // cancel while starting
+  await page.evaluate(async () => {
+    while (window.pendingResumes.length) window.pendingResumes.shift()();
+    await new Promise(r => setTimeout(r, 80));
+  });
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
+
+  // 2. Normal play, then closed context -> next click recreates a fresh AudioContext.
+  await page.evaluate(() => { window.mode = 'normal'; });
+  await button.click();
+  await page.waitForSelector('button.playing');
+  await page.evaluate(async () => {
+    await window.contexts[0].close();
+    window.contexts[0].onstatechange?.();
+  });
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await button.click();
+  await page.waitForSelector('button.playing');
+  assert.equal(await page.evaluate(() => window.contexts.length), 2);
+
+  // 3. External OS interruption while visible demotes cleanly to muted.
+  await page.evaluate(() => {
+    const c = window.contexts[1];
+    c._fakeState = 'interrupted';
+    c.onstatechange?.();
+  });
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
+
+  // 4. Stalled tab-return probe: UI stays Muted during probe and demotes after 400ms timeout.
+  await page.evaluate(() => { window.contexts[1]._fakeState = null; });
+  await button.click();
+  await page.waitForSelector('button.playing');
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    window.dispatchEvent(new Event('pagehide')); // coalesced
+    window.mode = 'stall';
+    window.dispatchEvent(new Event('pageshow'));
+    window.dispatchEvent(new Event('pageshow')); // coalesced
+  });
+  assert.equal(await button.getAttribute('aria-pressed'), 'false', 'stays muted during return probe');
+  await page.waitForTimeout(480);
+  assert.equal(await button.getAttribute('aria-pressed'), 'false', 'demotes cleanly after stalled probe');
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
 });

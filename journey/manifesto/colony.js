@@ -514,9 +514,11 @@ ${seatRetirementGLSL}
         // distance along the strand from the end that was there first
         float along = sb >= sa ? aColonyPath.x : 1. - aColonyPath.x;
         float travel = 0.9 + aColonyPath.y * 0.07;
-        // the tip sets out a little before the later body, and reaches it
-        // as that body rises
-        float passed = uColonySeconds - (max(sa, sb) - 0.5 * travel) - along * travel;
+        // depart from the earlier body once it exists, timed so the tip reaches
+        // the later body right as it rises
+        float depart = max(min(sa, sb), max(sa, sb) - travel);
+        float span = max(0.25, max(sa, sb) - depart);
+        float passed = uColonySeconds - depart - along * span;
         float grown = smoothstep(0., 0.2, passed);
         float flash = passed > 0. ? exp(-passed / 1.3) : 0.;
         vColonyLink = grown * (1. + 4. * flash) * min(colonyPresence(uColonyGate, aColonyOwners.xy), colonyPresence(uColonyGate, aColonyOwners.zw));`);
@@ -744,7 +746,8 @@ ${seatRetirementGLSL}
         const first = batch.first, ia = owners[first*2], ib = owners[first*2+1];
         const sa = ia < 0 || j.plan[ia*2] < 0 ? -1e3 : j.plan[ia*2];
         const sb = ib < 0 || j.plan[ib*2] < 0 ? -1e3 : j.plan[ib*2];
-        return Math.max(sa, sb) - .5 * (.9 + paths[first*2+1] * .07);
+        const travel = .9 + paths[first*2+1] * .07;
+        return Math.max(Math.min(sa, sb), Math.max(sa, sb) - travel);
       });
       j.sporeStarts = sporeBatches.map(batch => j.plan[batch.owner*2] + .6*j.plan[batch.owner*2+1]);
       j.groundIndex = new Uint32Array(groundDraw.index.array.length);
@@ -796,7 +799,7 @@ ${seatRetirementGLSL}
   /** The colony's buffers, first-sight uploads included, sent to the GPU
    *  ahead of the flight: one draw of the real scene (so every program
    *  variant matches the frame's) through a camera that sees only the
-   *  colony's layer, into the composer's own buffer (overwritten by the
+   *  colony's layer, into the scene's own buffer (overwritten by the
    *  next frame), scissored to one pixel, with every instance count and
    *  draw range at zero — the bindings upload, nothing is drawn. */
   const WARM_LAYER = 31;
@@ -826,7 +829,7 @@ ${seatRetirementGLSL}
         if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = 0;
         else o.geometry.setDrawRange(0, 0);
       }
-      r.setRenderTarget(sceneApi.composer?.readBuffer || null);
+      r.setRenderTarget(sceneApi.sceneTarget);
       r.autoClear = false;
       r.setScissorTest(true);
       r.setScissor(0, 0, 1, 1);
@@ -855,6 +858,25 @@ ${seatRetirementGLSL}
     }
   }
 
+  let pendingPrepare = null;
+  function applyPrepared(aspect) {
+    // the flight's own frames upload whatever changed from here on
+    warmed = true;
+    plan.set(prepared.plan);
+    applyBatches(groundDraw, prepared.ground);
+    applyBatches(sporeDraw, prepared.spores);
+    tiers.forEach((tier, t) => {
+      const mine = prepared.tiers[t];
+      tier.starts = Float32Array.from(mine, src => plan[src*2]);
+      tier.bodyIds = mine;
+      tier.activeIds.fill(-1);
+      mine.forEach((src, dst) => writeBody(tier, src, dst));
+      uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
+      tier.drawn = -1;
+    });
+    portrait.value = aspect < 0.9 ? 1 : 0;
+  }
+
   const api = {
     group,
     // the placements, for layers that dress the same field (sky.js plumes)
@@ -875,30 +897,66 @@ ${seatRetirementGLSL}
       if (runJob(job, now() + budgetMs)) { job = null; warmed = false; }
       return false;
     },
-    prepare(from, aspect) {
-      purposeMode = false;
-      cullView = !!sceneApi.camera;
+    /** Prepare for a live flight. When `budgetMs` is finite and the flight is
+     *  not yet prewarmed, advance in bounded slices across frames without
+     *  running a second slice in the same frame or mutating the prior view
+     *  before atomic publication. */
+    prepare(from, aspect, { budgetMs = Infinity } = {}) {
       const key = keyOf(from, aspect);
       if (prepared?.key !== key) {
+        if (pendingPrepare?.key === key) {
+          return false;
+        }
+        pendingPrepare = null;
         if (!job || job.key !== key) job = newJob(from, aspect, key);
-        runJob(job, Infinity);
+        const deadline = Number.isFinite(budgetMs) ? now() + Math.max(0, budgetMs) : Infinity;
+        if (!runJob(job, deadline)) {
+          const sliceBudget = Number.isFinite(budgetMs) ? Math.max(4, budgetMs) : 8;
+          pendingPrepare = { key, aspect, budgetMs: sliceBudget, skipOnce: true };
+          return false;
+        }
         job = null;
       }
-      // the flight's own frames upload whatever changed from here on
-      warmed = true;
-      plan.set(prepared.plan);
-      applyBatches(groundDraw, prepared.ground);
-      applyBatches(sporeDraw, prepared.spores);
-      tiers.forEach((tier, t) => {
-        const mine = prepared.tiers[t];
-        tier.starts = Float32Array.from(mine, src => plan[src*2]);
-        tier.bodyIds = mine;
-        tier.activeIds.fill(-1);
-        mine.forEach((src, dst) => writeBody(tier, src, dst));
-        uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
-        tier.drawn = -1;
-      });
-      portrait.value = aspect < 0.9 ? 1 : 0;
+      pendingPrepare = null;
+      purposeMode = false;
+      cullView = !!sceneApi.camera;
+      applyPrepared(aspect);
+      return true;
+    },
+    get isPreparing() {
+      return !!pendingPrepare;
+    },
+    advancePrepare() {
+      if (!pendingPrepare) return true;
+      if (pendingPrepare.skipOnce) {
+        pendingPrepare.skipOnce = false;
+        return false;
+      }
+      if (prepared?.key === pendingPrepare.key) {
+        const { aspect } = pendingPrepare;
+        pendingPrepare = null;
+        purposeMode = false;
+        cullView = !!sceneApi.camera;
+        applyPrepared(aspect);
+        return true;
+      }
+      if (job && job.key === pendingPrepare.key) {
+        if (!runJob(job, now() + pendingPrepare.budgetMs)) {
+          return false;
+        }
+        job = null;
+        const { aspect } = pendingPrepare;
+        pendingPrepare = null;
+        purposeMode = false;
+        cullView = !!sceneApi.camera;
+        applyPrepared(aspect);
+        return true;
+      }
+      pendingPrepare = null;
+      return true;
+    },
+    cancelPrepare() {
+      pendingPrepare = null;
     },
     /** Purpose reuses only its existing background seats, never the extra
      * Manifesto field. Same hero buffers, same materials, visible instances
@@ -946,15 +1004,18 @@ ${seatRetirementGLSL}
       seatGain.value = 1 + originalLight;
     },
     set(progress, near, far, seconds, retreat = false) {
+      if (pendingPrepare && !api.advancePrepare()) {
+        return false;
+      }
       if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);
       retiring.value = retreat ? 1 : 0;
       /* The ring's own seats stand in for Final's ring from the branch's
-         first frame (Final hides its ring lines the moment it opens), so
-         the colony is drawn whenever they are lit — not only once the
-         arrivals' gate opens a second later. Waiting for the gate left the
-         ring dimmed for that second and then switched the copies on at full
-         light: the jolt on pressing Manifesto (2026-10-04). Unarrived
-         bodies cost nothing here — they are past the drawn prefix. */
+        first frame (Final hides its ring lines the moment it opens), so
+        the colony is drawn whenever they are lit — not only once the
+        arrivals' gate opens a second later. Waiting for the gate left the
+        ring dimmed for that second and then switched the copies on at full
+        light: the jolt on pressing Manifesto (2026-10-04). Unarrived
+        bodies cost nothing here — they are past the drawn prefix. */
       group.visible = progress > 0 || seatLight.value > 0.001;
       gate.value = progress;
       clock.value = seconds;

@@ -40,9 +40,9 @@
 //       a texture over WARM_LARGE_BYTES never at the Intro
 //   W15 large textures only next to their chapter, each alone in a slice,
 //       never two within WARM_LARGE_GAP_MS
-//   W16 navigator.deviceMemory <= 8 = the conservative profile (adjacent
-//       only), named in warmReport().profile; ?warmprofile= overrides
-//   W17 a unit over WARM_SLOW_UNIT_MS backs off (>= 1 s, doubling) and turns
+//   W16 navigator.deviceMemory <= 4 or <= 4 cores = the conservative profile
+//       (adjacent only), named in warmReport().profile; 8 GB 8-core stays
+//       normal (Chrome caps deviceMemory at 8); ?warmprofile= overrides
 //       the profile conservative
 //   W18 ?nowarm=1: nothing runs, card media is not queued
 //   W19 drained, the rescan backs off (doubling to WARM_RESCAN_MAX_MS); a
@@ -64,6 +64,8 @@ assert(start > 0 && end > start, 'warm queue slice found');
 const slice = src.slice(start, end);
 assert(/registerRestWarmTask\(\s*\(\) => !!manifestoBranch && !manifestoBranch\.prewarm\(\{ budgetMs: 8 \}\),\s*\{ chapter: 'final', repeat: true \},?\s*\)/.test(slice),
   'W11 the Manifesto task is wired negated (prewarm true = done; queue true = again), at Purpose, repeating');
+assert(/registerRestWarmTask\(\s*\(\) => !!manifestoBranch && !manifestoBranch\.prewarm\(\{ budgetMs: 8, useAnchor: true \}\),\s*\{ chapter: 'connect', repeat: true \},?\s*\)/.test(slice),
+  'W11 direct-entry Manifesto prewarm also runs at Connect using Purpose anchor, repeating');
 const constant = (name) => +slice.match(new RegExp(`const ${name} = ([^;]+);`))[1].replace('1 << 20', String(1 << 20));
 const WARM_DRAW_BYTES = constant('WARM_DRAW_BYTES');
 const WARM_STARVE_MS = constant('WARM_STARVE_MS');
@@ -148,7 +150,12 @@ groups.owned.add(new Obj('owned-hidden', { visible: false, children: [
 // W8: a texture whose image has not arrived (version 0), filled in mid-rest
 const lateImage = tex('owned-late-image', { version: 0, image: null });
 groups.owned.children[0].material.uniforms.uMapP = { value: lateImage };
+// Inspire's scene-parented second root (lipHolder) exposed via extraRoots
+const inspireLip = new Obj('inspire-lip', { visible: false, children: [
+  new Obj('inspire-lip-0', { bytes: 500, visible: false, material: shader(tex('inspire-lip-t0')) }),
+] });
 scene.add(hero);
+scene.add(inspireLip);
 for (const g of Object.values(groups)) scene.add(g);
 const declined = groups.owned.children[1].material.uniforms.uMap.value;
 
@@ -173,7 +180,8 @@ const renderer = {
   // three's projectObject: invisible subtrees skipped, layers tested per object
   render: (s, cam) => {
     assert(!probing, 'W12 the report draws nothing');
-    assert.equal(target && target.w, 1, 'W2 warm draws go to the 1x1 target only');
+    assert.deepEqual([target.w, target.h, target.samples], [1, 1, 4],
+      'W2 warm draws use a 1x1 clone of the MSAA scene target, not the post buffer');
     assert.equal(cam.layers.mask, (1 << 30) >>> 0, 'W2 through the warm layer only');
     const drawn = [];
     const walk = (o) => {
@@ -195,12 +203,19 @@ const camera = {
   clone(recursive) { assert.equal(recursive, false, 'camera cloned without children'); const c = { ...camera, layers: new Layers() }; return c; },
   copy(from, recursive) { assert.equal(recursive, false, 'camera copied without children'); return this; },
 };
+const sceneTarget = {
+  samples: 4,
+  clone() { return { samples: this.samples, setSize(w, h) { this.w = w; this.h = h; } }; },
+};
+const composer = { readBuffer: { samples: 0, clone: sceneTarget.clone } };
 const sceneApi = {
   renderer, scene, camera, rendererName: 'Fake GPU',
   intro: { complete: true },
-  composer: { readBuffer: { clone: () => ({ w: 0, setSize(w) { this.w = w; } }) } },
+  sceneTarget, composer,
 };
-const chapters = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, { group }]));
+const chapters = Object.fromEntries(Object.entries(groups).map(([id, group]) => [
+  id, id === 'inspire' ? { group, extraRoots: [inspireLip] } : { group },
+]));
 const transition = { blend: null, cameraStateDisagree: false };
 let progressId = 'mission';
 const journey = { progress: 0 };
@@ -210,7 +225,7 @@ const cardJobs = [];
 let prewarmCalls = 0, prewarmLeft = 2;
 const manifestoBranch = {
   active: false, returning: false, progress: 0,
-  prewarm({ budgetMs }) { assert.equal(budgetMs, 8); prewarmCalls++; log.push(['prewarm', progressId]); return prewarmLeft-- <= 0; },
+  prewarm({ budgetMs, useAnchor = false }) { assert.equal(budgetMs, 8); prewarmCalls++; log.push(['prewarm', progressId, useAnchor]); return prewarmLeft-- <= 0; },
 };
 const state = {};
 // the device, and the window's input listeners (W13 dispatches to them)
@@ -283,7 +298,7 @@ for (const d of draws) {
 }
 assert(draws.filter((d) => d[1].some((n) => n.startsWith('final-many'))).length <= 8, 'W2 300 small objects are a few batches, not 300 units');
 assert(draws.some((d) => d[1].length === 1 && d[1][0] === 'final-huge'), 'W2 an object over budget is drawn alone');
-for (const g of Object.values(groups)) {
+for (const g of [...Object.values(groups), inspireLip]) {
   assert.equal(g.visible, false, 'W3 group visibility restored');
   g.children.forEach((m) => { assert.equal(m.frustumCulled, true, 'W3 culling restored'); assert.equal(m.layers.mask, 1, 'W3 layers restored'); });
 }
@@ -296,7 +311,7 @@ assert.equal(target, null, 'W3 render target restored');
 // W4 / W9
 const texs = log.filter((e) => e[0] === 'tex').map((e) => e[1]);
 assert.equal(new Set(texs).size, texs.length, 'W4 no texture uploaded twice');
-for (const name of ['owned-arr0', 'owned-arr1', 'owned-uMapH-hover', 'owned-map', 'owned-t1', 'final-t0', 'connect-t1']) {
+for (const name of ['owned-arr0', 'owned-arr1', 'owned-uMapH-hover', 'owned-map', 'owned-t1', 'final-t0', 'connect-t1', 'inspire-lip-t0']) {
   assert(texs.includes(name), `W9 ${name} uploaded`);
 }
 assert.equal(texs.includes('owned-late-image'), false, 'W8 a texture with no image yet is left alone');
@@ -323,13 +338,18 @@ assert.equal(rep.chapters.final.warmed.textures, 3);
 assert(rep.longestUnit && rep.slices > 0 && Array.isArray(rep.log));
 assert.equal(rep.lastSkip, 'nothing missing');
 
-// W6: the Purpose tasks wait for a Purpose rest.
+// W6: the Purpose one-shot task waits for a Purpose rest; W11 direct-entry
+// Manifesto prewarm runs at Connect with useAnchor:true (after Connect +
+// Purpose + Owned GPU units).
 assert.equal(taskRuns, 0, 'W6 chapter task does not run away from its chapter');
-assert.equal(prewarmCalls, 0, 'W11 the Manifesto prewarm only runs at Purpose');
+assert.equal(prewarmCalls, 3, 'W11 direct-entry Manifesto prewarm ran to completion at Connect');
+assert(log.filter((e) => e[0] === 'prewarm').every((e) => e[1] === 'connect' && e[2] === true), 'W11 Connect prewarm uses Purpose anchor');
+assert(log.findIndex((e) => e[0] === 'prewarm') > lastOf('owned'), 'W11 Connect prewarm waits for next stop GPU units');
+prewarmLeft = 2;
 transition.blend = { dur: 3 }; progressId = 'final';
 await advance(2000);
-assert.equal(taskRuns + prewarmCalls, 0, 'W6 not during the flight');
-
+assert.equal(taskRuns, 0, 'W6 not during the flight');
+assert.equal(prewarmCalls, 3, 'W11 not during the flight');
 // W8: built after every scan so far — an object, and the image arriving.
 const lateObj = new Obj('final-late', { bytes: 4000 });
 groups.final.add(lateObj);
@@ -338,10 +358,11 @@ transition.blend = null;
 await advance(5000);
 assert.equal(taskRuns, 1, 'W6 runs once at its chapter rest');
 assert(log.findIndex((e) => e[0] === 'draw' && e[1].includes('final-late')) < log.findIndex((e) => e[0] === 'task'), 'W6 after the chapter\'s own units');
-// W11: prewarm false, false, true: called until done, then not again
-assert.equal(prewarmCalls, 3, 'W11 the queue calls prewarm until it reports done');
+// W11: at Purpose, prewarm runs with live pose (useAnchor:false) until done
+assert.equal(prewarmCalls, 6, 'W11 the queue calls prewarm at Purpose until it reports done');
+assert(log.filter((e) => e[0] === 'prewarm' && e[1] === 'final').every((e) => e[2] === false), 'W11 Purpose prewarm uses live pose');
 await advance(10000);
-assert.equal(prewarmCalls, 3, 'W11 and not after it is done');
+assert.equal(prewarmCalls, 6, 'W11 and not after it is done');
 assert.equal(log.filter((e) => e[0] === 'draw').length, drawsBefore + 1, 'W8 the late object is drawn; nothing already on the GPU redrawn');
 // the image lands mid-rest: picked up at the next rescan, with no flight
 // (RE-PINNED 2026-11, C3: the rescan backs off while nothing turns up, so
@@ -357,7 +378,7 @@ assert(log.some((e) => e[0] === 'tex' && e[1] === 'owned-swapped'), 'W8 a swappe
 // W11 repeat: the next Purpose rest asks prewarm again (a pose may have changed)
 prewarmLeft = 0;
 transition.blend = { dur: 3 }; await advance(1000); transition.blend = null; await advance(5000);
-assert.equal(prewarmCalls, 4, 'W11 asked again at the next Purpose rest, once, as it is already done');
+assert.equal(prewarmCalls, 7, 'W11 asked again at the next Purpose rest, once, as it is already done');
 assert.equal(taskRuns, 1, 'one-shot tasks do not repeat');
 rep = report();
 assert.deepEqual(rep.chapters.owned.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W12 owned lacks nothing');
@@ -403,7 +424,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
     },
   };
   const api = { renderer: r2, scene: world, camera, rendererName: 'Fake GPU', intro: { complete: true },
-    composer: { readBuffer: { clone: () => ({ w: 0, setSize(w) { this.w = w; } }) } } };
+    sceneTarget, composer };
   const tr = { blend: null, cameraStateDisagree: false };
   const qq = factory(api, Object.fromEntries(Object.entries(gs).map(([id, group]) => [id, { group }])), tr,
     { active: false, returning: false, progress: 0, prewarm: () => true }, { progress: 0 }, () => ({ id: S.here }),
@@ -423,13 +444,15 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
 }
 
 // W13 THE START GATE: nothing in the first WARM_START_MS of the first rest
-// after the intro; and any input within WARM_INPUT_QUIET_MS waits.
+// after the intro; active input within WARM_INPUT_QUIET_MS waits, while
+// passive pointermove does NOT starve the warm queue.
 {
   const S = scenario();
+  assert.equal(S.listeners.pointermove, undefined, 'W13 pointermove is not attached as an input-quiet resetter');
   await advance(WARM_START_MS - 600);
   S.input('wheel');                 // the visitor scrolls
   await advance(400);
-  assert.equal(S.log.length, 0, 'W13 nothing before WARM_START_MS, nor within 500 ms of input');
+  assert.equal(S.log.length, 0, 'W13 nothing before WARM_START_MS, nor within 500 ms of active input');
   await advance(1500);
   assert(S.log.length > 0, 'W13 then it starts');
   assert.equal(S.report().started, true);
@@ -479,16 +502,40 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   assert(S.walks > t1, 'W19 a rest after a flight rescans without waiting out the back-off');
 }
 
-// W16 THE DEVICE GATE: deviceMemory <= 8 is the conservative profile:
-// adjacent chapters only, however long the rest.
+// W16 THE DEVICE GATE: deviceMemory <= 4 or <= 4 cores selects the
+// conservative profile (adjacent chapters only); Chrome's 8 GB cap with >4
+// cores stays on normal so desktop Chrome is not permanently throttled.
 {
-  const S = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 8 } });
-  assert.deepEqual([S.report().profile.name, S.report().profile.why], ['conservative', 'deviceMemory 8'], 'W16 the profile and its reason are in warmReport()');
+  const S8 = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 8 } });
+  assert.deepEqual([S8.report().profile.name, S8.report().profile.why], ['normal', 'default'], 'W16 Chrome deviceMemory 8 with 8 cores stays normal');
+  const S = scenario({ nav: { deviceMemory: 4, hardwareConcurrency: 8 } });
+  assert.deepEqual([S.report().profile.name, S.report().profile.why], ['conservative', 'deviceMemory 4'], 'W16 deviceMemory <= 4 selects conservative');
   await advance(150000);
   assert(S.touched('inspire'), 'W16 the neighbour is warmed');
   for (const id of ['equip', 'connect', 'final', 'owned']) assert.equal(S.touched(id), false, `W16 conservative: ${id} never from the Intro`);
-  const forced = scenario({ nav: { deviceMemory: 4 }, profileFlag: 'normal' });
-  assert.equal(forced.report().profile.name, 'normal', 'W16 ?warmprofile=normal overrides the gate');
+  const S4c = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 4 } });
+  assert.deepEqual([S4c.report().profile.name, S4c.report().profile.why], ['conservative', '4 cores'], 'W16 <= 4 cores selects conservative');
+  const forcedNormal = scenario({ nav: { deviceMemory: 4 }, profileFlag: 'normal' });
+  assert.equal(forcedNormal.report().profile.name, 'normal', 'W16 ?warmprofile=normal overrides the gate');
+  const forcedCons = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 8 }, profileFlag: 'conservative' });
+  assert.equal(forcedCons.report().profile.name, 'conservative', 'W16 ?warmprofile=conservative overrides the gate');
+}
+// Visibility guard: document.hidden pauses warming and reports 'hidden'
+{
+  const savedDoc = globalThis.document;
+  globalThis.document = { hidden: true };
+  try {
+    const S = scenario({ here: 'connect' });
+    await advance(10000);
+    assert.equal(S.log.length, 0, 'visibility guard: nothing warms while document.hidden');
+    assert.equal(S.report().lastSkip, 'hidden', 'visibility guard: warmReport names hidden');
+    globalThis.document.hidden = false;
+    await advance(10000);
+    assert(S.log.length > 0, 'visibility guard: warming resumes once visible');
+  } finally {
+    if (savedDoc === undefined) delete globalThis.document;
+    else globalThis.document = savedDoc;
+  }
 }
 
 // W17 A SLOW UNIT backs the queue off exponentially and turns it conservative.

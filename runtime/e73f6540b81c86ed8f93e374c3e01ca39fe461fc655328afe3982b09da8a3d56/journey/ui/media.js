@@ -1,0 +1,1 @@
+export function mediaQuery(query){return typeof matchMedia==="function"?matchMedia(query):{matches:false,addEventListener(){},removeEventListener(){}}}export const REDUCE_MOTION="(prefers-reduced-motion: reduce)";

@@ -175,6 +175,56 @@ function setVar(el, name, value) {
 
 export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
   const copyBounds = new Map();
+  const blockBoundsCache = new WeakMap();
+  const chipSizes = new WeakMap();
+  const observedChips = new WeakSet();
+  const observedBlocks = new WeakSet();
+  let fontsEpoch = 0;
+  let fontsDirty = false;
+  let lastViewKey = '';
+  const chipObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const box = entry.borderBoxSize?.[0];
+        /* ZERO IS A MEASUREMENT, NOT AN ABSENCE (2026-12). Owned's sixteen
+           `.j-hot.bare` chips are 0x0 boxes pinned on their node's centre by
+           design (site.css: `padding: 0`), so the old `> 0` test rejected
+           every one of them at every observation. The cache then missed on
+           every frame and the per-frame pass fell through to `offsetWidth` —
+           a live read that forces an UpdateLayoutTree sixteen times per
+           flight frame. The only box this cache may NOT trust is a DETACHED
+           node's: it has no layout to report at all, so it stays a miss and
+           the next pass retries. */
+        if (!entry.target.isConnected) { chipSizes.delete(entry.target); continue; }
+        chipSizes.set(entry.target, box
+          ? { w: box.inlineSize, h: box.blockSize }
+          : { w: entry.contentRect.width, h: entry.contentRect.height });
+      }
+    })
+    : null;
+  const blockObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver((entries) => {
+      for (const entry of entries) blockBoundsCache.delete(entry.target);
+    })
+    : null;
+  globalThis.document?.fonts?.ready?.then(() => { fontsDirty = true; });
+
+  function measureBlock(block, viewKey) {
+    if (blockObserver && !observedBlocks.has(block)) {
+      observedBlocks.add(block);
+      blockObserver.observe(block);
+    }
+    const lift = block.style?.getPropertyValue?.('--purpose-copy-lift') || '';
+    const key = `${viewKey}|${fontsEpoch}|${lift}`;
+    const cached = blockBoundsCache.get(block);
+    if (cached && cached.key === key) return cached.bounds;
+    const bounds = copyContentBounds(block.getBoundingClientRect(),
+      globalThis.getComputedStyle?.(block));
+    if (bounds.right > bounds.left || bounds.bottom > bounds.top) {
+      blockBoundsCache.set(block, { key, bounds });
+    }
+    return bounds;
+  }
   /** Hold a hovered chip's anchor still, and glide it home on release.
    *
    *  IT CANNOT DRIFT OUT OF ALIGNMENT WITH A LONG HOVER. The anchor's motion
@@ -232,17 +282,51 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
    *  stylesheet and the webfont have settled, reads short, and a flip computed
    *  from a short width puts the DOT off the frame instead of the label. */
   function measure() {
-    copyBounds.clear();
-    for (const block of Object.values(blocks)) {
-      if (block.style.visibility !== 'visible') continue;
-      copyBounds.set(block, copyContentBounds(block.getBoundingClientRect(),
-        globalThis.getComputedStyle?.(block)));
+    const vp = visibleSize();
+    const { width, height } = vp;
+    const viewKey = `${vp.left},${vp.top},${width}x${height}`;
+    const invalidated = fontsDirty || viewKey !== lastViewKey;
+    if (invalidated) {
+      if (fontsDirty) { fontsDirty = false; fontsEpoch += 1; }
+      lastViewKey = viewKey;
+      for (const block of Object.values(blocks)) blockBoundsCache.delete(block);
+      for (const h of hotspots) chipSizes.delete(h.btn);
     }
-    const { width, height } = visibleSize();
+    copyBounds.clear();
+    /* THE WARM PASS. On the first frame and on every invalidation (fonts
+       settled, viewport moved, a resize, a lift re-fit) every block is read,
+       VISIBLE OR NOT: a `visibility: hidden` copy block still has layout, so
+       its rect is as real as a shown one's — and this is the read half of
+       the frame, before any write. What it buys is the REVEAL itself. ui.js
+       runs `copy.step()` (which flips `visibility: visible` and the child
+       transforms) BEFORE `measure()`, so a live rect read here — and
+       `admits()` has one on its fallback path — lands on dirty style and
+       forces a synchronous layout on the exact frame a chapter's words
+       appear. Warm, that frame answers from cache instead, and the steady
+       state reads only the blocks whose key moved. */
+    for (const block of Object.values(blocks)) {
+      if (block.style.visibility !== 'visible' && !invalidated) continue;
+      const bounds = measureBlock(block, viewKey);
+      if (block.style.visibility === 'visible') copyBounds.set(block, bounds);
+    }
     const tabRadius = 11 * journeyScale(width, height);
     for (const h of hotspots) {
-      h.pillW = h.btn.offsetWidth;
-      h.pillH = h.btn.offsetHeight;
+      if (chipObserver && !observedChips.has(h.btn)) {
+        observedChips.add(h.btn);
+        chipObserver.observe(h.btn);
+      }
+      let sz = chipSizes.get(h.btn);
+      if (!sz) {
+        const w = h.btn.offsetWidth;
+        const hPx = h.btn.offsetHeight;
+        sz = { w, h: hPx };
+        // A connected chip's 0x0 is its real box (`.j-hot.bare`): cache it
+        // like any other size so the read happens once and not every frame.
+        // Only a detached button stays a miss, for the next pass to retry.
+        if (w > 0 || hPx > 0 || h.btn.isConnected) chipSizes.set(h.btn, sz);
+      }
+      h.pillW = sz.w;
+      h.pillH = sz.h;
       h.pinY = h.iconTab ? tabRadius : 11;
     }
   }
@@ -280,8 +364,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     // tab order, so keyboard and pointer agree.
     const cb = blocks[h.chapter];
     if (!masked && cb && cb.style.visibility === 'visible') {
-      const r = copyBounds.get(cb) || copyContentBounds(cb.getBoundingClientRect(),
-        globalThis.getComputedStyle?.(cb));
+      const r = copyBounds.get(cb) || measureBlock(cb, lastViewKey);
       const m = h.sup ? 26 : 8;
       h.sup = sx > r.left - m && sx < r.right + m && sy > r.top - m && sy < r.bottom + m;
       if (h.sup) return false;
@@ -648,7 +731,11 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     }
     for (const h of hotspots) {
       if (!h.placeable) continue;
-      h.btn.style.transform = `translate(${h.pendX}px, ${(h.sy - h.dodgeY).toFixed(1)}px)`;
+      const tr = `translate(${h.pendX}px, ${(h.sy - h.dodgeY).toFixed(1)}px)`;
+      if (h.lastTransform !== tr) {
+        h.lastTransform = tr;
+        h.btn.style.transform = tr;
+      }
       if (h.dodgeY !== h.dodgePrev) {
         h.dodgePrev = h.dodgeY;
         if (h.dodgeY) h.btn.style.setProperty('--j-dot-dy', `${h.dodgeY.toFixed(1)}px`);
@@ -681,11 +768,11 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       // needs to ask "is the pointer on that face?" while the chip is hidden
       // under a pinned card, which is exactly when `hitR` has been zeroed.
       h.padLast = h.hitR;
-      h.hitEl.style.setProperty('--j-hit', `${(h.hitR * 2).toFixed(1)}px`);
+      setVar(h.hitEl, '--j-hit', `${(h.hitR * 2).toFixed(1)}px`);
     }
     for (const h of hotspots) {
       if (h.hitRaw > 0 && h.a > 0.015) continue;
-      if (h.hitR !== 0) { h.hitR = 0; h.hitEl.style.setProperty('--j-hit', '0px'); }
+      if (h.hitR !== 0) { h.hitR = 0; setVar(h.hitEl, '--j-hit', '0px'); }
     }
   }
 
@@ -799,9 +886,20 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       }
       const vis = departureOpacity !== null ? h.a > 0 && !!w : h.a > 0.015;
       if (h.iconTab) paintIconTab(h, departureOpacity !== null);
-      h.btn.style.opacity = h.a;
-      h.btn.style.pointerEvents = departureOpacity !== null ? 'none' : '';
-      h.btn.classList.toggle('vis', vis);
+      const opStr = String(h.a);
+      if (h.lastOp !== opStr) {
+        h.lastOp = opStr;
+        h.btn.style.opacity = h.a;
+      }
+      const pe = departureOpacity !== null ? 'none' : '';
+      if (h.lastPe !== pe) {
+        h.lastPe = pe;
+        h.btn.style.pointerEvents = pe;
+      }
+      if (h.lastVis !== vis) {
+        h.lastVis = vis;
+        h.btn.classList.toggle('vis', vis);
+      }
       // Roving tab order: exactly the hotspots of the chapter at rest, in
       // narrative registration order, are tabbable. Off-chapter, suppressed
       // (behind copy), off-frame, mid-fade or detail-open hotspots all leave.

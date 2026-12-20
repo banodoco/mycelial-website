@@ -1,7 +1,6 @@
 import { claimInput, releaseInput } from '../ownership.js';
 import { createColony } from './score.js';
 
-const preference = 'mycelial.sound';
 const playbackGain = 0.39;
 const panAt = x => Math.min(0.6, Math.max(-0.6, (x / window.innerWidth - 0.5) * 1.2));
 const markerPan = h => Number.isFinite(h.sx) ? panAt(h.sx) : 0;
@@ -31,23 +30,9 @@ export function windEnvelope(seconds) {
   return Math.exp(-Math.max(0, seconds - 0.48) / 0.34);
 }
 
-// Two bars of the site's score rendered offline at playbackGain (seed 8723,
-// beats 5–12). Each group is one sample of the seven bands, scaled to 0–9.
-// The muted meter can follow the music without starting an AudioContext.
-const previewBands = `
-  1454040 1351342 9640022 0140333 0352342 1062023 1462443 1052334
-  6275334 3254024 2774024 2135234 2235133 2235334 2336434 2226235
-  1347046 1237343 8554215 3105025 0015225 0015333 2754345 1344433
-  7353434 2045323 0656334 1256333 1367545 1367444 1868444 1357434
-  1546534 1026134 9534323 5125322 1326233 1026332 1436132 1015232
-  7454430 3123010 1823220 1104430 1304430 1314430 6422110 0003321
-  0116640 1115631 9531412 1202523 0002533 1013532 2755743 1224743
-  1024623 1024622 1644632 1114643 1103642 1003742 1103740 1103730
-`.trim().split(/\s+/);
-const sampleMs = 60000 / 94 / 8; // Eight samples per beat at the score's tempo.
-
-// Read the final mix on a parallel tap. The seven strokes cover the kick,
-// low strings, voice, upper harmonics and fine grain, from left to right.
+// Read the final mix on a parallel tap while playing. The seven strokes cover
+// the kick, low strings, voice, upper harmonics and fine grain, left to right.
+// When muted the bars rest still at their SVG markup heights with zero rAF.
 function soundMeter(button) {
   const paths = [...button.querySelectorAll('svg path')];
   const still = paths.map(p => p.getAttribute('d'));
@@ -56,16 +41,6 @@ function soundMeter(button) {
   const travel = [6, 9, 12, 10, 12, 9, 6];
   const range = [16, 20, 19, 18, 19, 22, 25];
   const levels = new Float32Array(paths.length);
-  // Read the opening wave once before paint() retires its CSS animation.
-  // Begin the meter at those heights instead of collapsing all seven bars.
-  if (button.takeSoundRequest && paths.length === travel.length) {
-    const svg = paths[0].ownerSVGElement;
-    const unit = svg.getBoundingClientRect().height / svg.viewBox.baseVal.height;
-    if (unit > 0) paths.forEach((path, i) => {
-      const height = path.getBoundingClientRect().height / unit;
-      levels[i] = Math.max(0, Math.min(1, (height - 2) / travel[i]));
-    });
-  }
   let connected = null, frame = null;
   let analyser, bins, edgesInBins, lastTime;
 
@@ -76,8 +51,7 @@ function soundMeter(button) {
   }
 
   function draw(time) {
-    analyser?.getFloatFrequencyData(bins);
-    const sample = previewBands[Math.floor(time / sampleMs) % previewBands.length];
+    analyser.getFloatFrequencyData(bins);
     // Ease into each hit and let go more slowly. Cap the elapsed time
     // so one long frame cannot snap a bar across its full range.
     const dt = Math.min(40, Math.max(0, time - lastTime));
@@ -85,8 +59,7 @@ function soundMeter(button) {
     const release = 1 - Math.exp(-dt / 190);
     lastTime = time;
     for (let i = 0; i < paths.length; i++) {
-      const target = analyser ? liveLevel(i) : Number(sample[i]) / 9;
-      const delta = target - levels[i];
+      const delta = liveLevel(i) - levels[i];
       levels[i] += delta * (delta > 0 ? attack : release);
       const half = 1 + Math.round(levels[i] * travel[i] * 2) / 4;
       const d = `M${4 + 4 * i} ${12 - half}v${2 * half}`;
@@ -95,35 +68,37 @@ function soundMeter(button) {
     frame = requestAnimationFrame(draw);
   }
 
-  return (source, animate) => {
-    if (!animate) source = null;
-    if (paths.length !== travel.length || (source === connected && animate === (frame !== null))) return;
-    if (connected) connected.disconnect(analyser);
+  return source => {
+    if (paths.length !== travel.length) return;
+    if (source === connected && (source !== null) === (frame !== null)) return;
+    if (connected) {
+      try { connected.disconnect(analyser); } catch {}
+    }
     connected = source;
     analyser = null;
-    if (!animate) {
-      cancelAnimationFrame(frame);
+    if (!source) {
+      if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       levels.fill(0);
-      paths.forEach((p, i) => p.setAttribute('d', still[i]));
+      paths.forEach((p, i) => {
+        if (p.getAttribute('d') !== still[i]) p.setAttribute('d', still[i]);
+      });
       return;
     }
-    if (source) {
-      const ctx = source.context;
-      analyser = ctx.createAnalyser();
-      analyser.fftSize = ctx.sampleRate > 64000 ? 4096 : 2048;
-      analyser.smoothingTimeConstant = 0;
-      bins = new Float32Array(analyser.frequencyBinCount);
-      edgesInBins = edges.map(hz => Math.min(bins.length, Math.ceil(hz * analyser.fftSize / ctx.sampleRate)));
-      connected.connect(analyser);
-    }
-    // Keep the same animation and bar heights across a mute or unmute.
-    if (frame === null) {
-      lastTime = performance.now();
-      draw(lastTime); // Commit the starting heights in the same frame as the handoff.
-    }
+    const ctx = source.context;
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = ctx.sampleRate > 64000 ? 4096 : 2048;
+    analyser.smoothingTimeConstant = 0;
+    bins = new Float32Array(analyser.frequencyBinCount);
+    edgesInBins = edges.map(hz => Math.min(bins.length, Math.ceil(hz * analyser.fftSize / ctx.sampleRate)));
+    connected.connect(analyser);
+    lastTime = performance.now();
+    draw(lastTime);
   };
 }
+
+const RETURN_PROBE_MS = 400;
+const WATCHDOG_MS = 500;
 
 export function attachSoundscape(button, landingStatus) {
   const Audio = window.AudioContext || window.webkitAudioContext;
@@ -131,30 +106,47 @@ export function attachSoundscape(button, landingStatus) {
   const meter = soundMeter(button);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   reduced.addEventListener('change', paint);
-  // Only an explicit opt-in can start sound. Missing or unavailable storage
-  // leaves this visit silent until the visitor presses the button.
+
+  // Fresh load always starts muted. Only an explicit pre-module tap on the
+  // control carries an initial play request into the transport state machine.
   const request = button.takeSoundRequest?.();
-  let enabled = request?.enabled ?? false;
-  try {
-    if (request) localStorage.setItem(preference, enabled ? 'on' : 'off');
-    else enabled = localStorage.getItem(preference) === 'on';
-  } catch {}
-  let ctx = request?.context;
-  if (ctx) ctx.onstatechange = stateChanged;
-  let score, timer, pauseTimer, previous, pending, mix;
-  let explicitPlay = !!request?.enabled, usingPlayback = false;
+  let state = 'muted'; // 'muted' | 'starting' | 'playing'
+  let opId = 0;
+  let resumeOnReturn = !!(request?.enabled && request.resumeOnReturn);
+  let hiddenByLifecycle = document.hidden || Boolean(request?.hiddenByLifecycle);
+  let probingReturn = false;
+  let usingPlayback = !!(request?.enabled && request.usingPlayback);
+  let ctx = request?.enabled && request.context && request.context.state !== 'closed'
+    ? request.context
+    : null;
+  if (ctx) ctx.onstatechange = onStateChange;
+  let score, timer, pauseTimer, probeTimer, probePoll, watchdogTimer;
+  let previous, pending, mix;
   let sampledAt = -1;
   let liveIntro, heardStage;
   let sky = 0, windStart, windDuration;
-  const audible = () => enabled && score && ctx.state === 'running' && !document.hidden;
+  const audible = () => state === 'playing' && !!score && ctx?.state === 'running' && !document.hidden;
+
+  function clearTimers() {
+    clearInterval(timer);
+    timer = null;
+    clearTimeout(pauseTimer);
+    pauseTimer = null;
+    clearTimeout(probeTimer);
+    probeTimer = null;
+    clearInterval(probePoll);
+    probePoll = null;
+    clearTimeout(watchdogTimer);
+    watchdogTimer = null;
+    probingReturn = false;
+  }
 
   function paint() {
-    const playing = !!audible();
+    const playing = state === 'playing';
     button.setAttribute('aria-pressed', String(playing));
-    button.dataset.action = playing ? 'Mute sound' : enabled ? 'Play sound' : 'Enable sound';
-    button.classList.toggle('waiting', enabled && !playing);
+    button.dataset.action = playing ? 'Mute sound' : 'Enable sound';
     button.classList.toggle('playing', playing);
-    meter(playing ? score.output : null, !reduced.matches && !document.hidden && !button.hidden);
+    meter(playing && !reduced.matches && !document.hidden && !button.hidden ? score?.output ?? null : null);
   }
 
   // On iOS, Web Audio in the default session can run silently with the
@@ -173,77 +165,195 @@ export function attachSoundscape(button, landingStatus) {
     } catch { /* The host may not allow changing the audio session. */ }
   }
 
-  function pause() {
-    playbackSession(false);
-    clearInterval(timer);
-    timer = null;
-    clearTimeout(pauseTimer);
-    pending = previous = mix = null;
-    sampledAt = -1;
-    if (!score) return;
-    if (sky) score.endReading();
-    score.volume(0, ctx.currentTime, 0.018);
-    const suspend = () => ctx.suspend().catch(() => {});
-    if (document.hidden) suspend();
-    else pauseTimer = setTimeout(suspend, 145);
+  function ensureContext() {
+    if (ctx && ctx.state === 'closed') {
+      ctx.onstatechange = null;
+      ctx = null;
+      score = null;
+      meter(null);
+    }
+    if (!ctx) {
+      ctx = new Audio();
+      ctx.onstatechange = onStateChange;
+    } else if (ctx.onstatechange !== onStateChange) {
+      ctx.onstatechange = onStateChange;
+    }
+    return ctx;
   }
 
   function failed() {
+    opId++;
+    clearTimers();
+    resumeOnReturn = false;
+    state = 'muted';
     playbackSession(false);
-    meter(null, false);
-    enabled = false;
-    clearInterval(timer);
+    meter(null);
     releaseInput(button);
     button.hidden = true;
-    ctx?.close().catch(() => {});
-  }
-
-  function stateChanged() {
-    if (enabled && !document.hidden && ctx.state === 'running' && !timer) {
-      try {
-        // Only the room and grain are seeded per visit. Resuming a muted
-        // or backgrounded page keeps its existing voices and clock.
-        score ??= createColony(ctx, Math.floor(Math.random() * 2 ** 32));
-        score.volume(playbackGain, ctx.currentTime, 0.026);
-        // Audio can start between slow WebGL frames. Read the growth clock
-        // now and give the output fade a short lead over the first strike.
-        if (liveIntro && !liveIntro.complete) growth(liveIntro, 0.035);
-        const schedule = () => score.schedule(ctx.currentTime + 1.6);
-        schedule();
-        timer = setInterval(schedule, 500);
-      } catch { failed(); }
+    if (ctx) {
+      ctx.onstatechange = null;
+      ctx.close().catch(() => {});
+      ctx = null;
     }
-    paint();
+    score = null;
   }
 
-  // Try autoplay without building the synth or running a scheduler while
-  // the browser is waiting for activation. Resume on the gesture itself.
-  function start(gesture = false) {
-    if (!enabled || document.hidden) return;
-    clearTimeout(pauseTimer);
-    if (explicitPlay) playbackSession(true);
+  function silenceScore(hard = false) {
+    if (!score || !ctx || ctx.state === 'closed') return;
+    if (sky) score.endReading();
+    score.volume(0, ctx.currentTime, hard ? 0 : 0.018);
+  }
+
+  function demoteMuted(expectedId, suspendCtx = true, targetCtx = ctx) {
+    if (expectedId !== opId) return;
+    opId++;
+    clearTimers();
+    resumeOnReturn = false;
+    state = 'muted';
+    playbackSession(false);
+    pending = previous = mix = null;
+    sampledAt = -1;
+    paint();
+    silenceScore(true);
+    if (suspendCtx && targetCtx && targetCtx.state !== 'closed' && targetCtx.state !== 'suspended') {
+      targetCtx.suspend().catch(() => {});
+    }
+  }
+
+  function enterPlaying(id) {
+    if (id !== opId || state !== 'starting' || document.hidden || !ctx || ctx.state !== 'running') return;
+    clearTimers();
     try {
-      if (!ctx) {
-        ctx = new Audio();
-        ctx.onstatechange = stateChanged;
-      }
-      if (ctx.state !== 'running' && (gesture || score)) {
-        ctx.resume().then(stateChanged, () => {
-          if (ctx.state !== 'running') playbackSession(false);
-          paint();
-        });
-      }
-      stateChanged();
+      // Only the room and grain are seeded per visit. Resuming a muted
+      // or backgrounded page keeps its existing voices and clock.
+      score ??= createColony(ctx, Math.floor(Math.random() * 2 ** 32));
+      score.volume(playbackGain, ctx.currentTime, 0.026);
+      state = 'playing';
+      // Audio can start between slow WebGL frames. Read the growth clock
+      // now and give the output fade a short lead over the first strike.
+      if (liveIntro && !liveIntro.complete) growth(liveIntro, 0.035);
+      const schedule = () => {
+        if (id !== opId || state !== 'playing' || !ctx || ctx.state !== 'running') return;
+        score.schedule(ctx.currentTime + 1.6);
+      };
+      schedule();
+      timer = setInterval(schedule, 500);
+      paint();
+      // Zombie watchdog: if the audio clock fails to advance while running,
+      // demote cleanly to muted so the UI never claims silent playback.
+      const watchBase = ctx.currentTime;
+      watchdogTimer = setTimeout(() => {
+        if (id !== opId || state !== 'playing') return;
+        if (!ctx || ctx.state !== 'running' || ctx.currentTime <= watchBase + 1e-4) {
+          demoteMuted(id);
+        }
+      }, WATCHDOG_MS);
     } catch { failed(); }
   }
 
-  function gesture(event) {
-    if (!event.isTrusted || button.contains(event.target) || !enabled || audible()) return;
-    if (event.type === 'keydown' && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
-    if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
-    start(true);
+  function onStateChange(event) {
+    const sourceCtx = event?.target || ctx;
+    if (!sourceCtx || sourceCtx !== ctx) return;
+    if (state === 'muted') {
+      if (sourceCtx.state === 'running') {
+        silenceScore(true);
+        sourceCtx.suspend().catch(() => {});
+      }
+      return;
+    }
+    if (state === 'playing' && ctx.state !== 'running') {
+      demoteMuted(opId, false);
+    } else if (state === 'starting' && !probingReturn && !document.hidden && ctx.state === 'running') {
+      enterPlaying(opId);
+    }
   }
 
+  function start({ fromReturn = false } = {}) {
+    if (document.hidden) return;
+    const id = ++opId;
+    clearTimers();
+    resumeOnReturn = false;
+    state = 'starting';
+    probingReturn = fromReturn;
+    paint();
+    playbackSession(true);
+    try {
+      const activeCtx = ensureContext();
+      if (fromReturn) {
+        const baseTime = activeCtx.currentTime;
+        const waitClock = () => {
+          if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
+            if ((activeCtx !== ctx || state === 'muted' || document.hidden) && activeCtx.state === 'running') {
+              if (ctx === activeCtx) silenceScore(true);
+              activeCtx.suspend().catch(() => {});
+            }
+            return;
+          }
+          if (activeCtx.state !== 'running') {
+            demoteMuted(id, true, activeCtx);
+            return;
+          }
+          if (activeCtx.currentTime > baseTime + 1e-4) {
+            enterPlaying(id);
+            return;
+          }
+          clearInterval(probePoll);
+          probePoll = setInterval(() => {
+            if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
+              clearInterval(probePoll);
+              probePoll = null;
+              return;
+            }
+            if (activeCtx.state !== 'running') {
+              demoteMuted(id, true, activeCtx);
+            } else if (activeCtx.currentTime > baseTime + 1e-4) {
+              enterPlaying(id);
+            }
+          }, 20);
+        };
+        probeTimer = setTimeout(() => demoteMuted(id, true, activeCtx), RETURN_PROBE_MS);
+        if (activeCtx.state === 'running') {
+          waitClock();
+        } else {
+          activeCtx.resume().then(waitClock, () => demoteMuted(id, true, activeCtx));
+        }
+      } else if (activeCtx.state === 'running') {
+        enterPlaying(id);
+      } else {
+        activeCtx.resume().then(() => {
+          if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
+            if ((activeCtx !== ctx || state === 'muted' || document.hidden) && activeCtx.state === 'running') {
+              if (ctx === activeCtx) silenceScore(true);
+              activeCtx.suspend().catch(() => {});
+            }
+            return;
+          }
+          if (activeCtx.state === 'running') enterPlaying(id);
+          else demoteMuted(id, true, activeCtx);
+        }, () => demoteMuted(id, true, activeCtx));
+      }
+    } catch { failed(); }
+  }
+
+  function suspendNow({ keepReturn = false, immediate = false } = {}) {
+    const id = ++opId;
+    clearTimers();
+    resumeOnReturn = keepReturn;
+    state = 'muted';
+    playbackSession(false);
+    pending = previous = mix = null;
+    sampledAt = -1;
+    paint();
+    if (!ctx || ctx.state === 'closed') return;
+    silenceScore(immediate || document.hidden);
+    const targetCtx = ctx;
+    const doSuspend = () => {
+      if (id !== opId || targetCtx !== ctx || targetCtx.state === 'closed') return;
+      targetCtx.suspend().catch(() => {});
+    };
+    if (immediate || document.hidden) doSuspend();
+    else pauseTimer = setTimeout(doSuspend, 145);
+  }
   function cue(event) {
     if (!event.isTrusted || !audible()) return;
     const target = event.target.closest?.(controls);
@@ -261,31 +371,54 @@ export function attachSoundscape(button, landingStatus) {
   }
 
   button.addEventListener('click', () => {
-    enabled = !audible();
-    explicitPlay = enabled;
-    try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}
-    if (enabled) start(true);
-    else pause();
-    paint();
+    if (state === 'muted') start({ fromReturn: false });
+    else suspendNow({ keepReturn: false, immediate: state === 'starting' });
   });
-  for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'])
-    document.addEventListener(type, gesture, true);
   for (const type of ['pointerover', 'focusin', 'click'])
     document.addEventListener(type, cue, true);
-  const hide = () => { meter(null, false); pause(); };
-  const restore = () => enabled ? start() : paint();
-  document.addEventListener('visibilitychange', () => document.hidden ? hide() : restore());
-  window.addEventListener('pagehide', hide);
-  window.addEventListener('pageshow', restore);
+
+  function handleHide() {
+    if (hiddenByLifecycle) return;
+    hiddenByLifecycle = true;
+    const wasActive = state !== 'muted';
+    suspendNow({ keepReturn: wasActive || resumeOnReturn, immediate: true });
+  }
+  function handleShow() {
+    if (document.hidden) return;
+    hiddenByLifecycle = false;
+    if (state !== 'muted') return;
+    if (resumeOnReturn) {
+      resumeOnReturn = false;
+      start({ fromReturn: true });
+    } else {
+      paint();
+    }
+  }
+  document.addEventListener('visibilitychange', () => document.hidden ? handleHide() : handleShow());
+  window.addEventListener('pagehide', handleHide);
+  window.addEventListener('pageshow', handleShow);
+
   // The intro and journey capture touchmove and can cancel the native click.
   // Leave contacts that start on this button with the browser.
   claimInput(button);
   button.hidden = false;
   button.disabled = false;
   paint();
-  start(explicitPlay);
-
-  // The prelude can arrive before the first scene frame. Sample its worker
+  if (request?.enabled) {
+    if (hiddenByLifecycle || document.hidden) {
+      hiddenByLifecycle = true;
+      resumeOnReturn = true;
+      playbackSession(false);
+      if (ctx && ctx.state !== 'closed' && ctx.state !== 'suspended') {
+        ctx.suspend().catch(() => {});
+      }
+    } else if (request.resumeOnReturn) {
+      resumeOnReturn = false;
+      start({ fromReturn: true });
+    } else {
+      start({ fromReturn: false });
+    }
+  }
   // mirror only until impact. Never replay a landing after a late unlock.
   const preludeDeadline = performance.now() + 30000;
   let fell = false;
@@ -381,7 +514,7 @@ export function attachSoundscape(button, landingStatus) {
   // A field mushroom can claim a provisional floor hit later in the same
   // pointerup. Only play the final contact, alongside its first painted wave.
   function contact(kind, x, body) {
-    if (enabled && ctx && !document.hidden) pending = { kind, x, body };
+    if (audible()) pending = { kind, x, body };
   }
 
   function update(frame, groundY) {

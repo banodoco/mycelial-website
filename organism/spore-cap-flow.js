@@ -1,6 +1,10 @@
 // The cap is a solid obstacle to its own shed. Work in its moving local
 // frame, steering air along the lower gill envelope before contact.
-export function createCapFlow(capUnderPt, rimRad) {
+export function createCapFlow(capUnderPt, rimRad, capUnderY) {
+  // Scalar underside height: prefer the caller's allocation-free `capUnderY`,
+  // falling back to reading `.y` off capUnderPt (the vector form) for any
+  // caller that only has the Vector3-returning mirror.
+  const underY = capUnderY || ((u, a) => capUnderPt(u, a).y);
   function surface(x, z) {
     let u = 0, a = 0;
     for (let j = 0; j < 4; j++) {
@@ -8,7 +12,7 @@ export function createCapFlow(capUnderPt, rimRad) {
       a = Math.atan2(z, qx); u = Math.hypot(qx, z) / rimRad(a);
     }
     if (u >= 1 || u <= .09) return null;
-    return capUnderPt(u, a).y - .056;
+    return underY(u, a) - .056;
   }
   function topHeight(x, z) {
     let u = 0, a = 0;
@@ -37,31 +41,39 @@ export function createCapFlow(capUnderPt, rimRad) {
   function advance(from, to, dt) {
     if (dt <= 0 || from.y < 2.2 || from.y > 4.5
       || from.x * from.x + from.z * from.z > 8.5) return;
-    const currentH = surface(from.x, from.z), candidateH = surface(to.x, to.z);
-    if (currentH === null && candidateH !== null && to.y > candidateH - .06
-      && to.y < topHeight(to.x, to.z)) {
-      // An exterior rising mote may approach the rolled rim sideways.
-      // Keep its vertical travel outside instead of entering the cap edge.
-      // Leave a tiny clearance for the Float32 world-position roundtrip;
-      // holding exactly at the rim can classify the next frame as inside.
-      const r = Math.hypot(from.x, from.z), margin = r < .3 ? -.003 : .003;
-      to.x = from.x + from.x / r * margin;
-      to.z = from.z + from.z / r * margin;
-      return true;
+    const currentH = surface(from.x, from.z);
+    // The candidate solve is read only on the two branches below. When the
+    // probe already sits inside the cap's footprint (currentH !== null — the
+    // common case) `to` is never asked for a surface or a top height unless
+    // it is near the upper shell, so those solves stay deferred.
+    let candidateH = null;
+    if (currentH === null) {
+      candidateH = surface(to.x, to.z);
+      if (candidateH === null) return;
+      if (to.y > candidateH - .06 && to.y < topHeight(to.x, to.z)) {
+        // An exterior rising mote may approach the rolled rim sideways.
+        // Keep its vertical travel outside instead of entering the cap edge.
+        // Leave a tiny clearance for the Float32 world-position roundtrip;
+        // holding exactly at the rim can classify the next frame as inside.
+        const r = Math.hypot(from.x, from.z), margin = r < .3 ? -.003 : .003;
+        to.x = from.x + from.x / r * margin;
+        to.z = from.z + from.z / r * margin;
+        return true;
+      }
     }
-    const h = currentH ?? candidateH;
-    if (h === null) return;
     const top = topHeight(from.x, from.z);
     if (from.y >= top - .003) {
       // Exterior air may also approach the curved upper shell at the rim.
       // Limit its entering velocity; keep genuinely above-cap travel intact.
       const nextTop = topHeight(to.x, to.z);
+      if (candidateH === null) candidateH = surface(to.x, to.z);
       if (candidateH !== null && to.y < nextTop) {
         to.y = from.y + Math.max(to.y - from.y, nextTop - top + .003);
         return true;
       }
       return;
     }
+    const h = currentH !== null ? currentH : candidateH;
     const clearance = h - from.y;
     if (clearance >= .28) return;
     const hx = surface(from.x + .005, from.z), hz = surface(from.x, from.z + .005);

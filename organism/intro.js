@@ -40,9 +40,9 @@ export const GROWTH = Object.freeze({
   // so its front arc drew as a bright line hanging below the underside.
   // It now begins as the gills arrive (their 'out' front reaches the rim
   // at ~0.557) and closes a beat later.
-  rim: [0.560, 0.660],
-  dome: [0.610, 0.820],
-  spores: [0.650, 1.000],
+  rim: [0.555, 0.675],
+  dome: [0.662, 0.842],
+  spores: [0.780, 1.000],
 });
 
 export function setupIntro(ctx) {
@@ -87,14 +87,16 @@ export function setupIntro(ctx) {
        non-finite progress parks the shell at the base instead — the shells
        are an occlusion detail, not the picture. */
     const _clipP = Number.isFinite(p) ? p : 0;
-    const [s0, s1] = GROWTH.stem;
     // Only the longer, legacy stipe has a buried extension that must
     // wait for the dome. Keep the solid core and strokes in step.
     const closed = THREE.MathUtils.smoothstep(_clipP, GROWTH.dome[1] - 0.10, GROWTH.dome[1]);
     const open = THREE.MathUtils.smoothstep(_clipP, GROWTH.gills[0], GROWTH.gills[1]);
     const lid = stemJoinY + (shoulderY - stemJoinY) * open + (finalY - shoulderY) * closed;
     if (finalY > stemJoinY) for (const limit of stemLids) limit.value = lid;
-    _shellFade(_stemShells, Math.min(1, Math.max(0, (p - s0) / (s1 - s0 + 0.02))));
+    // The stalk core is opaque from the first frame: it is the stipe's own
+    // body, not a fading occluder. Every stem shell (shootPoint macro path
+    // and the legacy growCapBody + T1.1 lid) stays transparent:false.
+    _shellFade(_stemShells, 1);
     // the cap's body is solid by the time the rim closes over it
     const g0 = GROWTH.gills[0];
     _shellFade(_capShells, Math.min(1, Math.max(0, (p - g0) / 0.12)));
@@ -176,9 +178,9 @@ export function setupIntro(ctx) {
       // under the cap, outward from the throat; the ring round the edge;
       // then the dome, inward from that ring to the crown
       [gills, G.gills[0], G.gills[1]], [gillCore, 0.390, 0.580],
-      [rim, G.rim[0], G.rim[1]], [rimPts, 0.580, 0.680],
-      [capMesh, G.dome[0], G.dome[1]], [overlay, 0.635, 0.845], [overlayPts, 0.655, 0.860],
-      [capBeads, 0.625, 0.850],
+      [rim, G.rim[0], G.rim[1]], [rimPts, G.rim[0] + 0.015, G.rim[1] + 0.015],
+      [capMesh, G.dome[0], G.dome[1]], [overlay, G.dome[0] + 0.018, G.dome[1] + 0.020], [overlayPts, G.dome[0] + 0.030, G.dome[1] + 0.030],
+      [capBeads, G.dome[0] + 0.012, G.dome[1] + 0.022],
       // the air: motes while it grows, then the shed — the longest single
       // window, still settling as everything else finishes
       [motes, 0.200, 0.550], [spores, G.spores[0], G.spores[1]],

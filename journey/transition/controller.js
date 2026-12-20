@@ -35,7 +35,7 @@
  *     law, the fog and grade endpoints. It reads the scene and computes; it
  *     no longer owns a byte of the state it starts. It calls beginFlight()
  *     and beginBlend() here.
- *   * paintHeroFurniture() — the DOM write, and `heroShown`, the painter's
+ *   * paintHeroFurniture() — the DOM and field write, and `heroShown`, the painter's
  *     own memo of what it last put up. This file owns WHEN the furniture
  *     moves and to WHAT value; the page owns the elements.
  *   * scroll.retire() at applyFrame's steering site. The retirement of the
@@ -47,7 +47,6 @@
 
 import { createCameraBlendStepper } from '../camera-blend.js';
 import { snapChapterLandings } from '../chapter-entry.js';
-import { createHeroFieldGate } from '../hero-field.js';
 import { COPY_JUMP_LEAD, COPY_JUMP_TAIL_S, COPY_IN_K } from '../constants.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -91,12 +90,12 @@ export function createTransitionController({
      camera starts travelling there. Most visual layers have their own blend
      contract for that disagreement; the rail only needs to preserve the
      visibility it had at departure until the camera and progress agree
-     again. This flag starts before placeAt() because that function renders
-     two synchronous destination-progress frames before camBlend exists. */
+     again. This flag also covers Manifesto's two placement frames, which
+     have a rail ticket but no camera blend. */
   let cameraStateDisagree = false;
   // A wrap parks p at its destination before the four-second lap begins, so
-  // p cannot tell the rail where that visible move is. This small ticket is
-  // created before placeAt's synchronous frames and follows the camera clock.
+  // p cannot tell the rail where that visible move is. The ticket follows
+  // the camera clock from the first publication.
   let railWrap = null;          // { dir, homeP, targetP, phase } while a wrap flies
   // Ordinary clicks have the same destination-progress disagreement. Carry
   // their visible origin and destination separately so the horizontal rail
@@ -105,10 +104,8 @@ export function createTransitionController({
 
   let heroEntry = null;   // { t, lead, dur } while a jump is flying INTO the hero
   let heroGate = 1;       // the eased arrival term; 1 = the hero is ours to show
-  /* ...and the arrival term's own two-pass placement window, the counterpart
-     of heroExit's `holdSnaps` (see clearHeroTerms). Non-zero only across the
-     placeAt passes of a jump that OVERTOOK a lap; a real placement never
-     arms it, so deep links, ?capture= and QA scrollTo still snap. */
+  /* Preserve a partial lap arrival through a replacement's launch or both
+     Manifesto placement passes. A real placement never arms this hold. */
   let heroGateHold = 0;
   /* ...AND A DEPARTURE TERM TO MATCH (2026-08-16 — Hannah, the up-wrap:
      "there's a similar flash when I scroll UP from the top section [to] the
@@ -344,33 +341,9 @@ export function createTransitionController({
     }
   }
 
-  /* ---------------------------------------------------------------- *
-   * THE HERO FURNITURE'S TWO TERMS. The values are here; the DOM write
-   * is journey.js's paintHeroFurniture, injected as `paintHero`.
-   *
-   * ...AND THE HERO'S SECOND SURFACE (2026-09-01 — Hannah, the entry's
-   * spores: "when I move out of the first section ... those entry dots
-   * disappear, and when I move back into it they should reappear"). The
-   * adopted spore field is the hero's, not the scene's, and it now leaves
-   * and returns on THE SAME PAINTED SCALAR as the furniture rather than
-   * on a second envelope built to look like it. Everything the two terms
-   * below were fought into shape for — the up-wrap flash, the arrival
-   * that waits out the lap, the reversal that continues from the painted
-   * value — therefore reaches the field with no clause of its own.
-   *
-   * The gate is DRIVEN FROM stepHeroEntry, one frame behind the painter,
-   * because journey/journey.js belongs to another lane this round. The
-   * single-line insertion that retires the debt is written out in the
-   * header of journey/hero-field.js; read that before touching this.
-   * ---------------------------------------------------------------- */
-  const heroField = createHeroFieldGate(sceneApi);
-
-  /** Arm the DEPARTURE term (see heroExit above). Called from directJumpTo
-   *  BEFORE placeAt — its two dt = 0 passes used to ship the snap, so arming
-   *  afterwards is one placement too late. A wrap also publishes one more
-   *  synthetic dt = 0 frame after armHeroEntry (journey.js, after the blend is
-   *  installed); reserve a third hold for that frame. Any later real
-   *  placement still spends the next zero-delta step and snaps. */
+  /** Retire the furniture from its painted value. Allow two placement
+   *  passes and, for a wrap, an arm frame. A direct blend narrows this
+   *  window to its single launch publication in beginBlend. */
   function armHeroExit(wrap) {
     if (heroShownNow() <= 0.05) return;
     // Ordinary departures follow the same presented camera phase as copy.
@@ -385,16 +358,9 @@ export function createTransitionController({
     };
   }
 
-  /** Arm the arrival term for a jump. Called for EVERY jump: a jump to
-   *  anywhere else has no hero arrival to time, so it simply clears the term
-   *  (invisibly — presence is 0 at the destination the same tick).
-   *
-   *  The repaint is not optional. placeAt() has ALREADY run two dt = 0
-   *  applyFrame passes by the time directJumpTo can call us, so the furniture
-   *  is sitting at full opacity right now; leaving the correction to the next
-   *  animator frame ships one rendered frame of exactly the flash this exists
-   *  to remove. Same reasoning, same shape, as ui.js's armCopyEntry. */
-  function armHeroEntry(chapterId, blendDur) {
+  /** A live launch paints through its phase-zero frame. Landing a rewound
+   *  lap arms after placement and needs the correction immediately. */
+  function armHeroEntry(chapterId, blendDur, { deferPaint = false } = {}) {
     if (chapterId !== 'mission') { heroEntry = null; heroGate = 1; }
     else {
       heroExit = null;
@@ -402,9 +368,7 @@ export function createTransitionController({
       heroEntry = { t: 0, lead, dur: blendDur + COPY_JUMP_TAIL_S - lead, play: 1 };
       heroGate = 0;
     }
-    // The departure repaint deliberately paints the UNCHANGED value (the click
-    // frame moves nothing); the arrival repaint still snaps to 0 — see the
-    // "repaint is not optional" note above.
+    if (deferPaint) return;
     paintHero(Math.max(heroPresenceNow() * heroGate,
       heroExit ? heroExit.from : 0));
   }
@@ -451,21 +415,9 @@ export function createTransitionController({
 
   /** One step of the arrival term. */
   function stepHeroEntry(dt) {
-    /* THE FIELD RIDES WHAT THE PAINTER LAST PUT UP. This is the first of
-       the two steppers the paint site calls, so `heroShownNow()` here is
-       still the value composed on the previous applyFrame — the same
-       number, one frame old, and the only reachable form of it while
-       journey.js is another lane's (hero-field.js's header carries the
-       insertion that makes it same-frame). A placement is not a special
-       case: placeAt runs two synchronous dt === 0 passes, so its second
-       pass reads the first pass's paint and the field is at the
-       destination's presence before anything is rendered. */
-    heroField.set(heroShownNow());
     // A placement is not an arrival: a deep link, a ?capture= still or a QA
     // scrollTo must snap, exactly as the copy's entry dies on dt === 0.
-    // ...unless the two passes are a JUMP's own (clearHeroTerms armed the
-    // hold just before placeAt) — the departure term's `holdSnaps` rule,
-    // applied to the arrival term. See clearHeroTerms.
+    // Except for an overtaken lap's launch window (see clearHeroTerms).
     if (dt === 0) {
       // A wrap also publishes its launch pose with dt=0, AFTER arming
       // the arrival. Keep the scrim and spill on the flight clock.
@@ -496,11 +448,8 @@ export function createTransitionController({
    * these; it holds none of the state they set.
    * ---------------------------------------------------------------- */
 
-  /** A jump overtakes a jump: drop the old blend BEFORE placing, so the
-   *  placement's own dt = 0 frames are not stepped by it (the blend runs
-   *  inside applyFrame — see the frame-order block there). The new blend
-   *  starts from where the old one had actually reached, which directJumpTo's
-   *  `pos0` has already captured off the live camera. */
+  /** The caller banked the presented pose. Retire the old tickets without
+   *  handing the camera back between flights. */
   function abandonForJump() {
     camBlend = null;
     railWrap = null;
@@ -537,15 +486,9 @@ export function createTransitionController({
    *  the gate back on COPY_IN_K from wherever the lap had left it, so the
    *  overtake continues from the painted value instead of stepping off it.
    *
-   *  AND IT HAS TO SURVIVE THE JUMP'S OWN PLACEMENT PASSES, which is the
-   *  half that measurement caught: this is called from directJumpTo BEFORE
-   *  placeAt, and placeAt's two dt = 0 applyFrame passes reach
-   *  stepHeroEntry's "a placement is not an arrival" branch — which snapped
-   *  the gate to 1 and put the step straight back. `holdSnaps` is exactly
-   *  the same two-pass window armHeroExit already opens for the departure
-   *  term, for exactly the same reason, so the arrival term is simply given
-   *  the counterpart it never had. A REAL placement (deep link, ?capture=,
-   *  QA scrollTo) arms no hold and still snaps.
+   *  Hold the value across both zero-delta passes of a Manifesto passage.
+   *  A direct replacement only publishes once; beginBlend shortens that
+   *  window so a subsequent real placement still snaps.
    *
    *  EVERY ORDINARY JUMP IS BIT-IDENTICAL: outside a lap the gate is
    *  already 1, nothing is held, and this wrote 1 over 1. */
@@ -556,13 +499,10 @@ export function createTransitionController({
     // retargets. Ceremonial wraps retain their dedicated lap envelope above.
     heroExit = null;
     heroEntry = null;
-    if (heroGate < 1) heroGateHold = 2;   // the jump's own two placeAt passes
-    else heroGate = 1;
+    heroGateHold = heroGate < 1 ? 2 : 0;
   }
 
-  /** The tickets the jump installs BEFORE placeAt runs its two synchronous
-   *  dt = 0 passes: they must see the beginning of the entry, not one
-   *  transient fully-arrived drive(p) state. */
+  /** Raise the camera bracket and install the tickets before placing state. */
   function beginFlight({ railWrap: wrapTicket, railFlight: flightTicket, chapterEntry: entry }) {
     // Destination state is placed synchronously below, so a flight into
     // Mission makes director.owned false before the camera has arrived. The
@@ -575,9 +515,8 @@ export function createTransitionController({
     chapterEntry = entry;
   }
 
-  /** The blend itself, after placeAt has let the director write the
-   *  destination pose (which is what makes the duration and both grade
-   *  endpoints knowable). Taken as authored rather than re-assembled here:
+  /** Commit the priced blend before publishing the direct flight.
+   *  Taken as authored rather than re-assembled here:
    *  the stepper reads twenty-two named fields off it, and a spread would
    *  put this file in the business of knowing which.
    *
@@ -590,6 +529,10 @@ export function createTransitionController({
   function beginBlend(blend) {
     camBlend = blend;
     camBlend.advanced = camBlend.t > 0;
+    // A direct launch has no pre-blend placement passes. Reserve only its
+    // phase-zero tick, never a later QA placement or rewound-home snap.
+    if (heroExit) heroExit.holdSnaps = Math.min(heroExit.holdSnaps, 1);
+    heroGateHold = Math.min(heroGateHold, 1);
   }
 
   /* ---------------------------------------------------------------- *

@@ -110,7 +110,7 @@ function makeNodeStrandMat(baseColor, pulseColor, opts = {}) {
 /* ================================================================== */
 export function buildPortraitField({
   leg, contributors, substrate, palette: P, nodeCount = 48, exposure = 1,
-  photosEnabled = true,
+  photosEnabled = true, onCastCommit = null,
 }) {
   const V3 = THREE.Vector3;
   const V = (x, y, z) => new V3(x, y, z);
@@ -1674,8 +1674,8 @@ export function buildPortraitField({
     // a getter, not the number: recompose() re-measures it — see the note on
     // createPortraitRemix's parameter list
     swapMaxR: () => swapMaxR,
+    onCastCommit,
   });
-
   /* ---------------- state + frame update ---------------- */
   let hoverIdx = -999, selIdx = -999;
   let hoverAmt = 0, selAmt = 0;

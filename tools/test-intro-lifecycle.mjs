@@ -1,9 +1,13 @@
 // Intro lifecycle and behavior contract.
 //
-// The scene-visible choreography is compared frame-for-frame with the pinned
-// shipped implementation. The replacement contract is stricter about scope:
-// acceleration may transform intro-local elapsed time, but must never replace
-// or define the realm-wide performance.now.
+// The scene-visible CHOREOGRAPHY is compared frame-for-frame with the pinned
+// shipped implementation, as are the clamping, draw-key and clip states the
+// local clock must leave alone. The draw-WINDOW table is the one field that
+// pin cannot own: the approved leftmost-edge cap wave re-cut it after
+// RUN_START_SHA, so it is pinned on its own approved values (APPROVED_WINDOWS).
+// The replacement contract is stricter about scope: acceleration may transform
+// intro-local elapsed time, but must never replace or define the realm-wide
+// performance.now.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, '..');
 const THREE_URL = pathToFileURL(join(REPO_ROOT, 'vendor/three/three.module.js')).href;
 const FLAGS_URL = pathToFileURL(join(REPO_ROOT, 'flags.js')).href;
-const RUN_START_SHA = '1eb8f108109be3036d48c61ebfe95f5f17aa8c21';
+const RUN_START_SHA = '742b8b8cfff7e1a64e6f80d81c51e26d86c759c7';
 const STAGE_ROOT = mkdtempSync(join(tmpdir(), 'intro-local-clock-'));
 process.on('exit', () => {
   try { rmSync(STAGE_ROOT, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -218,6 +222,13 @@ function makeScene({ intro = 5.4, deferIntro = false, stemJoinY } = {}) {
     intro,
     deferIntro,
     stemJoinY,
+    stemKey: (x, y, z) => {
+      const th = Math.atan2(z, x);
+      const finger = 0.50 * Math.sin(3 * th + 0.9)
+        + 0.30 * Math.sin(5 * th + 2.1 + 0.9 * Math.hypot(x, z))
+        + 0.20 * Math.sin(11 * th + 4.0);
+      return Math.max(0, Math.min(0.985, y / 3.9 + 0.035 * finger));
+    },
   };
   return {
     ctx,
@@ -234,15 +245,20 @@ function makeScene({ intro = 5.4, deferIntro = false, stemJoinY } = {}) {
 }
 
 function sample(scene) {
-  const clip = scene.stemShells[0].material.clippingPlanes;
+  // The stalk core is opaque from the first frame (T3.4): the stem shells no
+  // longer carry a fade, so the oracle pins the choreography that does move —
+  // the draw front, the cap shells, the stem lid and the animator seat.
+  //
+  // The lid, not `material.clippingPlanes`: the T1.1 stem clip plane retired
+  // in eff175c, so that array is null on every shell and the height the
+  // choreography moves lives in `uClampY`, the uniform every stem drawable
+  // carries. Reading the retired array pinned a constant — it made the two
+  // assertions on it below vacuous rather than wrong.
   return [
     scene.drawU.value,
-    scene.stemShells[0].material.opacity,
-    scene.stemShells[0].material.transparent ? 1 : 0,
-    scene.stemShells[0].visible ? 1 : 0,
     scene.capShells[0].material.opacity,
     scene.capShells[1].material.opacity,
-    clip ? clip[0].constant : null,
+    scene.stemDraw[0].material.uniforms.uClampY.value,
     scene.animators.has('intro-draw') ? 1 : 0,
   ];
 }
@@ -330,11 +346,48 @@ function runScenario(setupIntro, options = {}) {
   }
 }
 
-function assertStaticStateParity(actual, expected, label) {
-  assert.deepEqual(actual.windows, expected.windows, label + ': draw windows');
-  assert.deepEqual(actual.clampY, expected.clampY, label + ': stem clamps');
-  assert.deepEqual(actual.aDraw, expected.aDraw, label + ': draw re-keying');
-  assert.equal(actual.localClipping, expected.localClipping, label + ': clipping');
+/* THE DRAW WINDOWS, PINNED ON THEIR OWN APPROVED VALUES — in the order the
+   oracle samples them (the seven ground children, the three stalk drawables,
+   the eight cap drawables, then the two scene drawables). The shipped baseline
+   at RUN_START_SHA still owns the frame-for-frame trace above and the clamp /
+   draw-key / clip parity below, but it predates the approved leftmost-edge cap
+   wave, so its own window table is the pre-wave one and cannot be the oracle
+   for this one field.
+
+   The bands are the approved ones and the offset windows are ARITHMETIC on
+   them, spelled exactly as organism/intro.js spells it: `0.555 + 0.015` is
+   0.5700000000000001 in doubles and `0.57` is not, and deepStrictEqual
+   compares SameValue — so the pin mirrors the derivation rather than a
+   decimal that looks like it. */
+const APPROVED_BANDS = Object.freeze({
+  rim: [0.555, 0.675],
+  dome: [0.662, 0.842],
+  spores: [0.780, 1.000],
+});
+const { rim: RIM, dome: DOME, spores: SPORES } = APPROVED_BANDS;
+const APPROVED_WINDOWS = [
+  // web, myc, moss points, pools — then roots, ribbon, beads
+  [0.000, 0.640], [0.015, 0.640], [0.040, 0.680], [0.070, 0.680],
+  [0.000, 0.420], [0.015, 0.640], [0.040, 0.680],
+  // strands, then their lattice and sparks just behind the same front
+  [0.050, 0.400], [0.120, 0.420], [0.160, 0.440],
+  // the dome, inward from the ring: mesh, overlay, overlay points
+  [DOME[0], DOME[1]], [DOME[0] + 0.018, DOME[1] + 0.020],
+  [DOME[0] + 0.030, DOME[1] + 0.030],
+  // outward from the throat: gills, then the core under them
+  [0.370, 0.560], [0.390, 0.580],
+  // the rim band and its points, then the beads along the crown
+  [RIM[0], RIM[1]], [RIM[0] + 0.015, RIM[1] + 0.015],
+  [DOME[0] + 0.012, DOME[1] + 0.022],
+  // the air: motes while it grows, then the shed that settles last
+  [0.200, 0.550], [SPORES[0], SPORES[1]],
+];
+
+function assertStaticStateParity(actual, baseline, windows, label) {
+  assert.deepEqual(actual.windows, windows, label + ': draw windows');
+  assert.deepEqual(actual.clampY, baseline.clampY, label + ': stem clamps');
+  assert.deepEqual(actual.aDraw, baseline.aDraw, label + ': draw re-keying');
+  assert.equal(actual.localClipping, baseline.localClipping, label + ': clipping');
   assert.equal(actual.windows.length, 20, label + ': window cardinality');
   assert.equal(actual.clampY.length, 3, label + ': clamp cardinality');
   assert.equal(actual.aDraw.length, 10, label + ': draw-key cardinality');
@@ -374,7 +427,7 @@ const desktopCurrent = runScenario(current.setupIntro);
 const desktopBaseline = runScenario(baseline.setupIntro);
 assertTraceEquivalent(desktopCurrent.trace, desktopBaseline.trace,
   'desktop acceleration preserves the shipped scene trace frame-for-frame');
-assertStaticStateParity(desktopCurrent, desktopBaseline, 'desktop');
+assertStaticStateParity(desktopCurrent, desktopBaseline, APPROVED_WINDOWS, 'desktop');
 assert.equal(desktopCurrent.events[0][1], true, 'desktop acceleration engages');
 assert.ok(new Set(desktopCurrent.trace.map((row) => row[0])).size > 25,
   'desktop trace genuinely traverses the draw');
@@ -387,7 +440,7 @@ const mobileCurrent = runScenario(current.setupIntro, { rampMs: 220 });
 const mobileBaseline = runScenario(baseline.setupIntro, { rampMs: 220 });
 assertTraceEquivalent(mobileCurrent.trace, mobileBaseline.trace,
   'mobile acceleration preserves the shipped scene trace frame-for-frame');
-assertStaticStateParity(mobileCurrent, mobileBaseline, 'mobile');
+assertStaticStateParity(mobileCurrent, mobileBaseline, APPROVED_WINDOWS, 'mobile');
 assertGlobalClockUntouched(mobileCurrent, 'mobile success');
 
 const unacceleratedCurrent = runScenario(current.setupIntro, { accelAtFrame: null });
@@ -538,16 +591,19 @@ const globalWriteRun = runScenario(globalWrite.setupIntro, { frames: 30 });
 assert.ok(globalWriteRun.writes.length > 0,
   'runtime trap rejects a transient or identity-preserving performance.now write');
 
-for (const [label, from, to, field] of [
-  ['window mutant', '[capBeads, 0.625, 0.850]', '[capBeads, 0.626, 0.850]', 'windows'],
-  ['clamp mutant', 'uClampY.value = stemJoinY;', 'uClampY.value = stemJoinY + 0.0000001;', 'clampY'],
-  ['draw-key mutant', 'a.setX(i, key);',
-    'a.setX(i, key + 1e-9);', 'aDraw'],
+for (const [label, from, to, field, expected] of [
+  ['window mutant', '[capBeads, G.dome[0] + 0.012, G.dome[1] + 0.022]',
+    '[capBeads, G.dome[0] + 0.013, G.dome[1] + 0.022]', 'windows', APPROVED_WINDOWS],
+  ['clamp mutant', 'uClampY.value = stemJoinY;', 'uClampY.value = stemJoinY + 0.0000001;',
+    'clampY', desktopBaseline.clampY],
+  ['draw-key mutant', 'stemKey(pos.getX(i), pos.getY(i), pos.getZ(i))',
+    'stemKey(pos.getX(i), pos.getY(i), pos.getZ(i)) + 1e-9', 'aDraw',
+    desktopBaseline.aDraw],
 ]) {
   const mutantSource = mutate(CURRENT_SOURCE, from, to, label);
   const mutant = await loadIntro(mutantSource, label.replace(/ /g, '-'));
   const run = runScenario(mutant.setupIntro);
-  assert.notDeepEqual(run[field], desktopBaseline[field],
+  assert.notDeepEqual(run[field], expected,
     label + ' is rejected by the scene-state oracle');
 }
 
@@ -558,12 +614,12 @@ const loweredJoin = runScenario(current.setupIntro, {
 });
 assert.ok(loweredJoin.scene.stemDraw.every(o => o.material.uniforms.uClampY.value === 3.32),
   'the visible stalk stops at the supplied anatomical join');
-assert.ok(loweredJoin.trace.every(frame => frame[6] === null || frame[6] <= 3.32),
+assert.ok(loweredJoin.trace.every(frame => frame[3] === null || frame[3] <= 3.32),
   'the opaque stalk never grows beyond the supplied anatomical join');
-assert.ok(loweredJoin.trace.some(frame => frame[6] === 3.32),
+assert.ok(loweredJoin.trace.some(frame => frame[3] === 3.32),
   'the rising shell reaches the join');
-// The hero has an extended core inside the dome. Its clip and the luminous
-// fibres must travel together, finishing before the scene is parked.
+// The hero has an extended core inside the dome. Every stem drawable must
+// carry the same rising lid, finishing before the scene is parked.
 {
   const env = makeEnvironment();
   const scene = makeScene({ intro: 3.85, stemJoinY: 3.29 });
@@ -578,14 +634,14 @@ assert.ok(loweredJoin.trace.some(frame => frame[6] === 3.32),
       const p = api.growthProgress;
       const clip = scene.stemShells[0].material.clippingPlanes;
       if (p < .37) assert.equal(lid(), 3.29);
-      if (p >= .56 && p <= .72) assert.ok(Math.abs(lid() - 3.43) < 1e-8);
-      if (p > .72 && p < .82) {
+      if (p >= .56 && p <= .742) assert.ok(Math.abs(lid() - 3.43) < 1e-8);
+      if (p > .742 && p < .842) {
         assert.ok(lid() >= last && lid() - last < .07);
-        assert.equal(clip[0].constant, lid());
+        assert.equal(clip, null, 'the T1.1 stem clip plane is retired');
         assert.ok(scene.stemDraw.every(o => o.material.uniforms.uClampY.value === lid()));
         intermediate = true;
       }
-      if (p >= .82) assert.equal(lid(), 4.15);
+      if (p >= .842) assert.equal(lid(), 4.15);
       last = lid();
     }
     assert.ok(intermediate && api.complete);
