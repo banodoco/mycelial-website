@@ -131,17 +131,48 @@
       const query = new URLSearchParams(location.search);
       if (!Audio || query.has('capture') || query.has('introat')) return;
       let request;
-      function releaseSession() {
+      let hiddenByLifecycle = document.hidden;
+      function releaseSession(target = request) {
         try {
-          if (request?.usingPlayback && navigator.audioSession?.type === 'playback') {
+          if (target?.usingPlayback && navigator.audioSession?.type === 'playback') {
             navigator.audioSession.type = 'auto';
+          }
+          if (target) target.usingPlayback = false;
+        } catch {}
+      }
+      function suspendContext(target = request) {
+        try {
+          if (target?.context && target.context.state !== 'closed' && target.context.state !== 'suspended') {
+            target.context.suspend().catch(() => {});
           }
         } catch {}
       }
+      function handleHide() {
+        if (hiddenByLifecycle) return;
+        hiddenByLifecycle = true;
+        if (!request?.enabled) return;
+        request.resumeOnReturn = true;
+        releaseSession(request);
+        suspendContext(request);
+      }
+      function handleShow() {
+        if (document.hidden) return;
+        hiddenByLifecycle = false;
+      }
+      function handleVisibilityChange() {
+        if (document.hidden) handleHide();
+        else handleShow();
+      }
+      function cleanupLifecycle() {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('pagehide', handleHide);
+        window.removeEventListener('pageshow', handleShow);
+      }
       function toggle() {
         if (request?.enabled) {
-          releaseSession();
-          request.context?.close().catch(() => {});
+          const prev = request;
+          releaseSession(prev);
+          prev.context?.close().catch(() => {});
           request = { enabled: false };
           button.removeAttribute('aria-busy');
         } else {
@@ -155,9 +186,23 @@
           } catch {}
           try {
             const context = new Audio();
-            request = { enabled: true, context, usingPlayback };
-            context.resume().catch(() => {});
-            button.setAttribute('aria-busy', 'true');
+            const current = { enabled: true, context, usingPlayback, resumeOnReturn: false };
+            request = current;
+            if (document.hidden) {
+              hiddenByLifecycle = true;
+              current.resumeOnReturn = true;
+              releaseSession(current);
+              suspendContext(current);
+            } else {
+              context.resume().then(() => {
+                if (request === current && (document.hidden || hiddenByLifecycle)) {
+                  current.resumeOnReturn = true;
+                  releaseSession(current);
+                  suspendContext(current);
+                }
+              }, () => {});
+              button.setAttribute('aria-busy', 'true');
+            }
           } catch {
             if (usingPlayback) {
               try {
@@ -168,8 +213,12 @@
           }
         }
       }
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('pagehide', handleHide);
+      window.addEventListener('pageshow', handleShow);
       button.addEventListener('click', toggle);
       button.takeSoundRequest = () => {
+        cleanupLifecycle();
         button.removeEventListener('click', toggle);
         button.removeAttribute('aria-busy');
         delete button.takeSoundRequest;

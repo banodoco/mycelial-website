@@ -112,13 +112,14 @@ export function attachSoundscape(button, landingStatus) {
   const request = button.takeSoundRequest?.();
   let state = 'muted'; // 'muted' | 'starting' | 'playing'
   let opId = 0;
-  let resumeOnReturn = false;
-  let hiddenByLifecycle = false;
+  let resumeOnReturn = !!(request?.enabled && request.resumeOnReturn);
+  let hiddenByLifecycle = document.hidden;
   let probingReturn = false;
   let usingPlayback = !!(request?.enabled && request.usingPlayback);
   let ctx = request?.enabled && request.context && request.context.state !== 'closed'
     ? request.context
     : null;
+  if (ctx) ctx.onstatechange = onStateChange;
   let score, timer, pauseTimer, probeTimer, probePoll, watchdogTimer;
   let previous, pending, mix;
   let sampledAt = -1;
@@ -197,7 +198,13 @@ export function attachSoundscape(button, landingStatus) {
     score = null;
   }
 
-  function demoteMuted(expectedId, suspendCtx = true) {
+  function silenceScore(hard = false) {
+    if (!score || !ctx || ctx.state === 'closed') return;
+    if (sky) score.endReading();
+    score.volume(0, ctx.currentTime, hard ? 0 : 0.018);
+  }
+
+  function demoteMuted(expectedId, suspendCtx = true, targetCtx = ctx) {
     if (expectedId !== opId) return;
     opId++;
     clearTimers();
@@ -207,12 +214,9 @@ export function attachSoundscape(button, landingStatus) {
     pending = previous = mix = null;
     sampledAt = -1;
     paint();
-    if (score && ctx && ctx.state !== 'closed') {
-      if (sky) score.endReading();
-      score.volume(0, ctx.currentTime, 0.018);
-    }
-    if (suspendCtx && ctx && ctx.state !== 'closed' && ctx.state !== 'suspended') {
-      ctx.suspend().catch(() => {});
+    silenceScore(true);
+    if (suspendCtx && targetCtx && targetCtx.state !== 'closed' && targetCtx.state !== 'suspended') {
+      targetCtx.suspend().catch(() => {});
     }
   }
 
@@ -247,8 +251,16 @@ export function attachSoundscape(button, landingStatus) {
     } catch { failed(); }
   }
 
-  function onStateChange() {
-    if (!ctx) return;
+  function onStateChange(event) {
+    const sourceCtx = event?.target || ctx;
+    if (!sourceCtx || sourceCtx !== ctx) return;
+    if (state === 'muted') {
+      if (sourceCtx.state === 'running') {
+        silenceScore(true);
+        sourceCtx.suspend().catch(() => {});
+      }
+      return;
+    }
     if (state === 'playing' && ctx.state !== 'running') {
       demoteMuted(opId, false);
     } else if (state === 'starting' && !probingReturn && !document.hidden && ctx.state === 'running') {
@@ -266,47 +278,59 @@ export function attachSoundscape(button, landingStatus) {
     paint();
     playbackSession(true);
     try {
-      ensureContext();
+      const activeCtx = ensureContext();
       if (fromReturn) {
-        const baseTime = ctx.currentTime;
+        const baseTime = activeCtx.currentTime;
         const waitClock = () => {
-          if (id !== opId || state !== 'starting' || document.hidden) return;
-          if (!ctx || ctx.state !== 'running') {
-            demoteMuted(id);
+          if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
+            if ((activeCtx !== ctx || state === 'muted' || document.hidden) && activeCtx.state === 'running') {
+              if (ctx === activeCtx) silenceScore(true);
+              activeCtx.suspend().catch(() => {});
+            }
             return;
           }
-          if (ctx.currentTime > baseTime + 1e-4) {
+          if (activeCtx.state !== 'running') {
+            demoteMuted(id, true, activeCtx);
+            return;
+          }
+          if (activeCtx.currentTime > baseTime + 1e-4) {
             enterPlaying(id);
             return;
           }
           clearInterval(probePoll);
           probePoll = setInterval(() => {
-            if (id !== opId || state !== 'starting' || document.hidden) {
+            if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
               clearInterval(probePoll);
               probePoll = null;
               return;
             }
-            if (!ctx || ctx.state !== 'running') {
-              demoteMuted(id);
-            } else if (ctx.currentTime > baseTime + 1e-4) {
+            if (activeCtx.state !== 'running') {
+              demoteMuted(id, true, activeCtx);
+            } else if (activeCtx.currentTime > baseTime + 1e-4) {
               enterPlaying(id);
             }
           }, 20);
         };
-        probeTimer = setTimeout(() => demoteMuted(id), RETURN_PROBE_MS);
-        if (ctx.state === 'running') {
+        probeTimer = setTimeout(() => demoteMuted(id, true, activeCtx), RETURN_PROBE_MS);
+        if (activeCtx.state === 'running') {
           waitClock();
         } else {
-          ctx.resume().then(waitClock, () => demoteMuted(id));
+          activeCtx.resume().then(waitClock, () => demoteMuted(id, true, activeCtx));
         }
-      } else if (ctx.state === 'running') {
+      } else if (activeCtx.state === 'running') {
         enterPlaying(id);
       } else {
-        ctx.resume().then(() => {
-          if (id !== opId || state !== 'starting' || document.hidden) return;
-          if (ctx && ctx.state === 'running') enterPlaying(id);
-          else demoteMuted(id);
-        }, () => demoteMuted(id));
+        activeCtx.resume().then(() => {
+          if (id !== opId || state !== 'starting' || document.hidden || ctx !== activeCtx) {
+            if ((activeCtx !== ctx || state === 'muted' || document.hidden) && activeCtx.state === 'running') {
+              if (ctx === activeCtx) silenceScore(true);
+              activeCtx.suspend().catch(() => {});
+            }
+            return;
+          }
+          if (activeCtx.state === 'running') enterPlaying(id);
+          else demoteMuted(id, true, activeCtx);
+        }, () => demoteMuted(id, true, activeCtx));
       }
     } catch { failed(); }
   }
@@ -321,18 +345,15 @@ export function attachSoundscape(button, landingStatus) {
     sampledAt = -1;
     paint();
     if (!ctx || ctx.state === 'closed') return;
-    if (score) {
-      if (sky) score.endReading();
-      score.volume(0, ctx.currentTime, 0.018);
-    }
+    silenceScore(immediate || document.hidden);
+    const targetCtx = ctx;
     const doSuspend = () => {
-      if (id !== opId || !ctx || ctx.state === 'closed') return;
-      ctx.suspend().catch(() => {});
+      if (id !== opId || targetCtx !== ctx || targetCtx.state === 'closed') return;
+      targetCtx.suspend().catch(() => {});
     };
     if (immediate || document.hidden) doSuspend();
     else pauseTimer = setTimeout(doSuspend, 145);
   }
-
   function cue(event) {
     if (!event.isTrusted || !audible()) return;
     const target = event.target.closest?.(controls);
@@ -383,8 +404,21 @@ export function attachSoundscape(button, landingStatus) {
   button.hidden = false;
   button.disabled = false;
   paint();
-  if (request?.enabled) start({ fromReturn: false });
-  // The prelude can arrive before the first scene frame. Sample its worker
+  if (request?.enabled) {
+    if (document.hidden) {
+      hiddenByLifecycle = true;
+      resumeOnReturn = true;
+      playbackSession(false);
+      if (ctx && ctx.state !== 'closed' && ctx.state !== 'suspended') {
+        ctx.suspend().catch(() => {});
+      }
+    } else if (request.resumeOnReturn) {
+      resumeOnReturn = false;
+      start({ fromReturn: true });
+    } else {
+      start({ fromReturn: false });
+    }
+  }
   // mirror only until impact. Never replay a landing after a late unlock.
   const preludeDeadline = performance.now() + 30000;
   let fell = false;
