@@ -40,9 +40,9 @@ export const GROWTH = Object.freeze({
   // so its front arc drew as a bright line hanging below the underside.
   // It now begins as the gills arrive (their 'out' front reaches the rim
   // at ~0.557) and closes a beat later.
-  rim: [0.560, 0.660],
-  dome: [0.610, 0.820],
-  spores: [0.650, 1.000],
+  rim: [0.555, 0.675],
+  dome: [0.662, 0.842],
+  spores: [0.780, 1.000],
 });
 
 export function setupIntro(ctx) {
@@ -178,9 +178,9 @@ export function setupIntro(ctx) {
       // under the cap, outward from the throat; the ring round the edge;
       // then the dome, inward from that ring to the crown
       [gills, G.gills[0], G.gills[1]], [gillCore, 0.390, 0.580],
-      [rim, G.rim[0], G.rim[1]], [rimPts, 0.580, 0.680],
-      [capMesh, G.dome[0], G.dome[1]], [overlay, 0.635, 0.845], [overlayPts, 0.655, 0.860],
-      [capBeads, 0.625, 0.850],
+      [rim, G.rim[0], G.rim[1]], [rimPts, G.rim[0] + 0.015, G.rim[1] + 0.015],
+      [capMesh, G.dome[0], G.dome[1]], [overlay, G.dome[0] + 0.018, G.dome[1] + 0.020], [overlayPts, G.dome[0] + 0.030, G.dome[1] + 0.030],
+      [capBeads, G.dome[0] + 0.012, G.dome[1] + 0.022],
       // the air: motes while it grows, then the shed — the longest single
       // window, still settling as everything else finishes
       [motes, 0.200, 0.550], [spores, G.spores[0], G.spores[1]],

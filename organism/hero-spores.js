@@ -3108,6 +3108,7 @@ function macroPreload(entry) {
   return {
     mode: 'macro',
     get contact() { return entry.contact; },
+    takeRoots: () => entry.takeRoots?.(),
     boot() { performance.mark('hero-spores-live'); },
     get ownsFrame() { return !entry.released && !entry.gone; },
     preludeLandingStatus: () => entry.status(),

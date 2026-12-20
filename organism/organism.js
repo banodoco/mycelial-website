@@ -1148,23 +1148,49 @@ function capGrowthKey(x, _y, z) {
    and where the rim's own sweep begins) to meet at the front. Every sector still closes at the apex together (the
    key is monotonic in depth at every angle). Ink and opaque shell read
    this one key, so the body never runs ahead of its strokes. */
-// the back of the cap, opposite the hero camera, in these strokes' own
-// frame (measured: keying from 1.65 + PI started the sweep at the front)
-const CAP_START_AZ = 1.65;
-/** 0 at the back of the cap (CAP_START_AZ) .. 1 at the front. */
-const capRound = (x, _y, z) => Math.abs(angWrap(Math.atan2(z, x + 0.075) - CAP_START_AZ)) / Math.PI;
-// The margin is nearly constant in radius. A radial key makes its whole
-// depth mask pop in together. Sweep it with the ink, leaving room for the
-// shader's 0.012 inset even where the two fronts meet.
+// Experimental cap growth choreography (clockwise rim -> left-to-right dome):
+// CAP_START_AZ is the EXACT extreme screen-left edge of the cap rim under the
+// desktop Mission camera — the azimuth whose projected ndcX is smallest — so
+// the sweep opens on the silhouette's own leftmost point instead of inside the
+// front-left. Solved numerically over rimRad(a) through the real frame
+// (panX/target -1.65/-1.65 + the hero truck, camY 2.78, camZ 11.2, fov 38,
+// tilt -0.14 / lean -0.03): min ndcX -0.0176 at 185.02 deg, and the minimum's
+// own skirt inside the 96-segment rim (3.75 deg) costs under 0.5 px there.
+// Sweeping clockwise (decreasing azimuth) it crosses the front 140 -> 50 deg,
+// wraps the right edge (~23 deg), runs behind (347 -> 207 deg) and returns to
+// this edge to launch the dome wave.
+const CAP_START_AZ = 3.2292;
+const CAP_TAU = Math.PI * 2;
+// Perspective-exact screen-right unit axis in mushroom local XZ (desktop Hero)
+const CAP_RIGHT_X = 0.9781;
+const CAP_RIGHT_Z = 0.2083;
+const CAP_SPAN_MIN = -2.69;
+const CAP_SPAN_MAX = 2.19;
+/** 0 at CAP_START_AZ (the extreme screen-left rim edge) .. 1 after a full clockwise 360° sweep. */
+const capRound = (x, _y, z) => {
+  const d = (CAP_START_AZ - Math.atan2(z, x + 0.075)) % CAP_TAU;
+  return (d < 0 ? d + CAP_TAU : d) / CAP_TAU;
+};
+// The margin is nearly constant in radius. Sweep it with the ink, leaving room
+// for the shader's 0.012 inset so the opaque margin wall never leads the rim.
 const rimKey = (x, y, z) => 0.985 * capRound(x, y, z);
-function capInKey(x, y, z) {
+// Directional left-to-right dome fly-across: catches the rim's back-left
+// arrival and sweeps across the cap along screen-right with multi-harmonic
+// organic fingers and gentle dome-height curl. Invariant to the shell's y
+// inset so the opaque dome body and bright strokes stay in exact lockstep.
+function capInKey(x, _y, z) {
+  const s = x * CAP_RIGHT_X + z * CAP_RIGHT_Z;
+  const u = Math.max(0, Math.min(1, (s - CAP_SPAN_MIN) / (CAP_SPAN_MAX - CAP_SPAN_MIN)));
+  const w = -x * CAP_RIGHT_Z + z * CAP_RIGHT_X;
   const a = Math.atan2(z, x + 0.075);
-  const r = Math.hypot(x + 0.075, z) / rimRad(a);
-  const depth = r <= 1 ? 1 - r : 0.02 + Math.min(0.06, (r - 1) * 1.5);
-  const round = capRound(x, y, z);
-  const tide = 0.5 + 0.3 * Math.sin(2 * a + 0.6) + 0.2 * Math.sin(5 * a - 1.3);
-  const start = 0.24 * round + 0.06 * tide;
-  return Math.min(0.985, start + (0.95 - start) * Math.min(1, depth));
+  const rNorm = Math.hypot(x + 0.075, z) / rimRad(a);
+  const crown = Math.max(0, 1 - rNorm * rNorm);
+  const env = u > 0 && u < 1 ? Math.pow(Math.sin(Math.PI * u), 0.75) : 0;
+  const finger = 0.055 * Math.sin(1.45 * w + 2.1 * u + 0.7)
+               + 0.032 * Math.sin(2.90 * w - 1.7 * u - 1.2)
+               + 0.016 * Math.sin(5.20 * w + 3.4 * u + 2.4);
+  const curl = 0.035 * crown;
+  return Math.max(0, Math.min(0.985, 0.985 * (u + (finger + curl) * env)));
 }
 function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
   const pos = mesh.geometry.attributes.position;
@@ -2053,38 +2079,8 @@ ctx.groundGroup = groundGroup;
       }
     }
   }
-  // Shared 3D near-foot roots (same world geometry & birth times projected by
-  // #macro-entry). Appended natively to this existing LineSegments child after
-  // the 14 seeded strands so groundGroup keeps its exact 7 children and
-  // organism/random.js's shared LCG draw order is untouched.
-  const nearFootStartVert = rlp.length / 3;
-  const nearFootArrivals = [];
-  const nearFootData = typeof globalThis.__buildNearFootRoots === 'function'
-    ? globalThis.__buildNearFootRoots()
-    : null;
-  const nearFootLastArrival = nearFootData?.lastArrival || 0;
-  if (nearFootData?.paths?.length) {
-    for (const { points, arrival, light } of nearFootData.paths) {
-      const segCount = points.length - 1;
-      for (let i = 0; i < segCount; i++) {
-        const p0 = points[i], p1 = points[i + 1];
-        rlp.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
-        const f0 = 1 - i / segCount, f1 = 1 - (i + 1) / segCount;
-        const h0 = light * (0.34 + 0.56 * f0);
-        const h1 = light * (0.34 + 0.56 * f1);
-        const fade0 = Math.min(1, 0.30 + 1.15 * f0);
-        const fade1 = Math.min(1, 0.30 + 1.15 * f1);
-        heat(h0, tmpC);
-        rlc.push(tmpC.r * fade0, tmpC.g * fade0, tmpC.b * fade0);
-        heat(h1, tmpC);
-        rlc.push(tmpC.r * fade1, tmpC.g * fade1, tmpC.b * fade1);
-        nearFootArrivals.push(arrival[i], arrival[i + 1]);
-      }
-    }
-  }
-  const rootsLines = makeLines(rlp, rlc, 0.42, true);
-  ctx.nearFootRoots = { object: rootsLines, startVert: nearFootStartVert, arrivals: nearFootArrivals, lastArrival: nearFootLastArrival };
-  groundGroup.add(rootsLines);
+  groundGroup.add(makeLines(rlp, rlc, 0.42, true));
+
   await yieldBuildFrame();
 
   // ---- thick tapered strands: WebGL lines can't vary width, so weight
@@ -2450,6 +2446,7 @@ const animationLifecycle = createAnimationLifecycle({
     const groundStart = GROWTH.ground[0] * intro;
     const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
     heroSpores.syncCamera(camera, _steadyProj, elapsed - groundStart, groundSpan);
+    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed - groundStart, groundSpan);
   },
   render: () => composer.render(),
   viewSize: visibleSize,
@@ -2592,26 +2589,91 @@ registerTrackers(ctx);
 // Returns the intro lifecycle handle exposed on the public API (M5).
 const introApi = setupIntro(ctx);
 
-// Key the shared 3D near-foot root vertices inside groundGroup's existing
-// roots LineSegments child by their exact birth times so they continue from
-// the last painted 2D #macro-entry frame with no disposable middleman mesh.
-function syncNearFootRootDraw(impactAgeMs) {
-  const nf = ctx.nearFootRoots;
-  if (!nf?.arrivals.length) return;
-  const draw = nf.object.geometry.attributes.aDraw;
-  const win = drawWin(nf.object).value;
-  const rootsWindowMs = Math.max(1, (win.y - win.x) * (intro > 0 ? intro : 5.775) * 1000);
-  const useLiveAge = Number.isFinite(impactAgeMs);
-  const scaleFallback = 0.85 / Math.max(1, nf.lastArrival);
-  for (let i = 0; i < nf.arrivals.length; i++) {
-    const key = useLiveAge
-      ? Math.min(0.985, (nf.arrivals[i] - impactAgeMs) / rootsWindowMs)
-      : Math.min(0.985, nf.arrivals[i] * scaleFallback);
-    draw.setX(nf.startVert + i, key);
-  }
-  draw.needsUpdate = true;
+// The first-paint canvases trace their paths before Three is available.
+// Back-project the same bends onto the soil once, using the opening camera.
+// From here on they move, bloom and occlude with the rest of the specimen.
+let updateLandingRoots = null;
+if (macroEntry && deferIntro) {
+  let filaments;
+  const MAX_LANDING_DIST = 45;
+  updateLandingRoots = (seconds, groundSpan) => {
+    const span = Number.isFinite(groundSpan) && groundSpan > 0
+      ? groundSpan
+      : Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
+    const u = Math.max(0, seconds) / span;
+    if (u >= .50) {
+      if (filaments) {
+        filaments.removeFromParent();
+        filaments.geometry.dispose();
+        filaments.material.dispose();
+        filaments = null;
+      }
+      updateLandingRoots = null;
+      return;
+    }
+    if (!filaments) {
+      const traced = heroSpores.takeRoots();
+      if (!traced?.paths.length || !traced.lastArrival) { updateLandingRoots = null; return; }
+      const {paths, rootAge, lastArrival, unit, origin} = traced;
+      const view = new THREE.Matrix4().multiplyMatrices(_steadyProj, camera.matrixWorldInverse);
+      const foot = new THREE.Vector3(0, groundY(0, 0), 0);
+      const centre = foot.clone().applyMatrix4(view);
+      const unproject = view.invert();
+      const ray = new THREE.Vector3();
+      const positions = [], colors = [], indices = [];
+      const {width, height} = visibleSize();
+      const aspect = width / height;
+      // Reuse the normal stroke shader. Its window starts at impact, so
+      // the unfinished tips continue from the last painted canvas frame.
+      const windowMs = lastArrival + 100;
+      const birth = [];
+      for (const {path, side, light, arrival} of paths) {
+        let chain = -1;
+        for (let i = 0; i < path.length; i++) {
+          const [x, y] = path[i];
+          if (!Number.isFinite(x) || !Number.isFinite(y)) { chain = -1; continue; }
+          ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * (y - origin) * unit * aspect, 0)
+            .applyMatrix4(unproject).sub(camera.position);
+          // During an interrupted entrance or low pitch, skip invalid,
+          // skyward, or unbounded horizon rays per vertex and break the
+          // segment chain rather than aborting the entire trace.
+          if (!Number.isFinite(ray.x) || !Number.isFinite(ray.y) || !Number.isFinite(ray.z)
+              || ray.y >= -1e-4) {
+            chain = -1;
+            continue;
+          }
+          const t = (foot.y - camera.position.y) / ray.y;
+          if (!Number.isFinite(t) || t <= 0) { chain = -1; continue; }
+          const px = camera.position.x + ray.x * t;
+          const py = foot.y;
+          const pz = camera.position.z + ray.z * t;
+          if (!Number.isFinite(px) || !Number.isFinite(pz)
+              || Math.hypot(px - foot.x, pz - foot.z) > MAX_LANDING_DIST) {
+            chain = -1;
+            continue;
+          }
+          const index = positions.length / 3;
+          positions.push(px, py, pz);
+          birth.push(arrival[i] / windowMs);
+          const level = light * (1 - i / (path.length - 1));
+          heat(level, tmpC);
+          const fade = Math.min(1, level * 3);
+          colors.push(tmpC.r * fade, tmpC.g * fade, tmpC.b * fade);
+          if (chain !== -1) indices.push(chain, index);
+          chain = index;
+        }
+      }
+      if (!indices.length) { updateLandingRoots = null; return; }
+      filaments = makeLines(positions, colors, 0);
+      filaments.name = 'landing-filaments';
+      filaments.geometry.setIndex(indices);
+      filaments.geometry.attributes.aDraw.array.set(birth);
+      drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
+      scene.add(filaments);
+    }
+    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .065, .50));
+  };
 }
-syncNearFootRootDraw(null);
 // Gills open outward from the stalk; the dome then rises inward from the
 // rim. Starting the dome at its apex would leave a disconnected floating lid.
 // The margin keeps its closing sweep after the radial gills reach the edge.
@@ -2972,13 +3034,6 @@ const sceneApi = {
     // The macro shot already has a living network. Let the wider web
     // emerge around it at the same pace even after a long loading pause.
     groundEntryLead.value = macroEntry ? .6 : Math.max(0, Number(seconds) || 0);
-    if (macroEntry) {
-      const status = globalThis.__macroEntry?.status?.();
-      const ageMs = Number.isFinite(status?.rootAgeMs)
-        ? status.rootAgeMs
-        : Math.max(0, Number(seconds) || 0) * 1000;
-      syncNearFootRootDraw(ageMs);
-    }
   },
   groups: {
     mushroom, stem: stemGroup, sway: swayGroup, ground: groundGroup,

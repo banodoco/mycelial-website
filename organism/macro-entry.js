@@ -1,84 +1,11 @@
 // First paint has no imports or GL dependency. Paint a handful of depth planes
 // once, then let the compositor carry the fall while Three builds the scene.
 (() => {
-  // Shared deterministic 3D near-foot root dataset (world ground coords).
-  // Uses its own local LCG PRNG so organism/random.js's shared hero stream
-  // stays bit-identical, and runs before the early return so ?nointro /
-  // ?capture / reduced-motion still populate the exact same 3D roots.
-  function groundY(x, z) {
-    return 0.02 * Math.sin(x * 1.3 + 2) + 0.03 * Math.sin(z * 0.9 + 5)
-      + 0.02 * Math.sin((x + z) * 0.7) + 0.05 * Math.sin(x * 0.4 + z * 0.5 + 1);
-  }
-  function buildNearFootRoots() {
-    let s = 80051;
-    const r = () => (s = Math.imul(1664525, s) + 1013904223 >>> 0) / 4294967296;
-    const b = () => (r() + r() + r() + r() - 2) * 1.73;
-    const maxR = 2.25;
-    const curves = [];
-    let endMs = 0;
-    function growBranch(x0, z0, heading, reach, order, startMs, spanMs, strength) {
-      const points = [[x0, groundY(x0, z0) + 0.008, z0]];
-      const arrival = [0];
-      const step = order === 0 ? 0.14 : order === 1 ? 0.11 : 0.085;
-      let x = x0, z = z0, ang = heading;
-      for (let d = 0; d < reach; d += step) {
-        ang += (heading - ang) * 0.16 + b() * (0.14 + 0.06 * order);
-        const len = step * (0.76 + r() * 0.48);
-        const nx = x + Math.cos(ang) * len;
-        const nz = z + Math.sin(ang) * len;
-        if (Math.hypot(nx, nz) > maxR) break;
-        const ny = groundY(nx, nz) + 0.008;
-        const prev = points[points.length - 1];
-        arrival.push(arrival[arrival.length - 1] + Math.hypot(nx - prev[0], ny - prev[1], nz - prev[2]));
-        points.push([nx, ny, nz]);
-        x = nx; z = nz;
-      }
-      if (points.length < 4) return;
-      const totalDist = arrival[arrival.length - 1];
-      for (let i = 0; i < points.length; i++) {
-        const u = arrival[i] / totalDist;
-        arrival[i] = startMs + spanMs * (u + 0.035 * Math.sin(u * 2 * Math.PI));
-      }
-      endMs = Math.max(endMs, startMs + spanMs);
-      const startR = Math.hypot(x0, z0);
-      const light = strength * [1, 0.66, 0.44][order] * Math.max(0.22, 1 - startR / (maxR * 1.15));
-      curves.push({ points, arrival, light, order });
-      if (order === 2) return;
-      const forks = order === 0 ? 7 : 3;
-      for (let i = 0; i < forks; i++) {
-        const t = 0.08 + 0.74 * (i + r()) / forks;
-        const forkIdx = Math.max(1, Math.min(points.length - 2, Math.floor(t * (points.length - 1))));
-        const [fx, , fz] = points[forkIdx];
-        const turn = (i % 2 ? -1 : 1) * (0.28 + r() * 0.58);
-        const childReach = reach * (0.22 + r() * 0.30) * (1 - 0.55 * t);
-        const childStart = arrival[forkIdx] + 35 + r() * 85;
-        const childSpan = 120 + childReach * (620 + r() * 340);
-        growBranch(fx, fz, ang * 0.25 + heading * 0.75 + turn, childReach, order + 1, childStart, childSpan, strength);
-      }
-    }
-    const primaries = [
-      [-2.78, 2.08,   45, 1980, 0.96],
-      [ 0.34, 1.92,  130, 1650, 0.94],
-      [-0.22, 2.18,  240, 2240, 0.84],
-      [ 2.52, 1.68,  360, 1720, 0.88],
-      [ 1.38, 1.54,  470, 1580, 0.82],
-      [-1.42, 1.48,  590, 1680, 0.76],
-      [ 1.96, 1.98,  720, 2260, 0.72],
-      [-2.14, 2.12,  850, 2380, 0.74],
-      [ 0.88, 1.80,  960, 2120, 0.70],
-      [-0.84, 1.86, 1080, 2280, 0.68],
-    ];
-    for (const [angle, reach, delay, duration, strength] of primaries) {
-      growBranch(0, 0, angle + (r() - 0.5) * 0.14, reach, 0, delay, duration, strength);
-    }
-    return { paths: curves, lastArrival: endMs };
-  }
-  window.__buildNearFootRoots = buildNearFootRoots;
-
   const query = new URLSearchParams(location.search);
   if (['prelude', 'capture', 'nointro', 'introat', 'rt'].some(key => query.has(key))
       || location.hash.startsWith('#/') || matchMedia('(prefers-reduced-motion: reduce)').matches
       || !Element.prototype.animate) return;
+
   const root = document.createElement('div');
   root.setAttribute('aria-hidden', 'true');
   root.id = 'macro-entry';
@@ -255,8 +182,9 @@
     let landingX = portrait ? .5 : .69;
     let landingY = portrait ? .69 : .5;
     let frozenContact = null;
+    let rootsSnapshot = null;
     let fontsSettled = !document.fonts || document.fonts.status === 'loaded';
-    let observer, projectThreads = null;
+    let observer;
     let released = false, gone = false, armed = false, dismissing = false;
     function snapshotContact(frame) {
       const w = frame?.width > 0 ? frame.width : (innerWidth || 1);
@@ -309,7 +237,6 @@
       for (const zl of zoomLayers) zl.style.transformOrigin = origin;
       site.style.left = originX;
       horizon.style.top = site.style.top = originY;
-      if (projectThreads) projectThreads(frame.width, frame.height, landingX, landingY);
       if (measured && fontsSettled) {
         frozenContact = snapshotContact(frame);
       }
@@ -399,187 +326,128 @@
     play(soil, [{opacity:0}, {opacity:.78}], fall * .44, {delay:fall * .56});
     play(soil, [{opacity:.78}, {opacity:.39}], 1120, {delay:fall,fill:'forwards',easing:'ease-out'});
     const ground = layer(cameraRig, 'width:0;height:0');
+    const threadWidth = portrait ? 124 : 77;
+    // Convert the exact earth profile into filament canvas coordinates.
+    // The topmost threads skim it while the later branches descend.
+    const ratio = (threadWidth / 1660) / (bedWidth / 1280);
+    const surface = x => ridge(x * ratio, 0) / ratio;
+    // The branch clock follows distance along each fibre. A side shoot
+    // starts only once the parent's tip has actually passed its junction.
     ground.className = 'entry-roots';
-    const threads = layer(ground, 'left:0;top:0;width:0;height:0', 1, 1);
+    const w = portrait ? 1240 : 1660;
+    const threads = layer(ground, 'width:' + threadWidth + 'vw;height:auto;transform:translate(-50%,-10%)',
+      w, w * 320 / 1660);
     const pen = threads.getContext('2d');
+    pen.scale(w / 1660, threads.height / 320);
+    pen.translate(830, 32);
+    pen.lineCap = pen.lineJoin = 'round';
+    pen.globalCompositeOperation = 'lighter';
+    pen.beginPath();
+    for (let x = -830; x <= 830; x += 2) pen.lineTo(x, surface(x));
+    pen.lineTo(830,288);
+    pen.lineTo(-830,288);
+    pen.clip();
     // Reuse a single speck of warm light at the growing tips and junctions.
     const ember = document.createElement('canvas');
     ember.width = ember.height = 32;
     glow(ember.getContext('2d'), 16, 16, 16, 1);
-    const nearFoot = buildNearFootRoots();
-    const lastArrival = nearFoot.lastArrival;
-    let projectedPaths = [];
-    let threadsCssW = 1, threadsCssH = 1;
-    let clipRidge = [];
-    let clipBox = { left: 0, top: 0, right: 0, bottom: 0 };
-    // Exact heat() palette shared with organism/random.js.
-    const HEAT_STOPS = [
-      [0.00, 0x42, 0x1c, 0x05],
-      [0.35, 0xb9, 0x6b, 0x1c],
-      [0.65, 0xf5, 0xa6, 0x3c],
-      [0.88, 0xff, 0xdf, 0xae],
-      [1.00, 0xff, 0xf3, 0xe0],
-    ];
-    function heatRgba(t, alpha) {
-      const u = Math.max(0, Math.min(1, t));
-      let i = 0;
-      while (i < HEAT_STOPS.length - 2 && u > HEAT_STOPS[i + 1][0]) i++;
-      const a = HEAT_STOPS[i], b = HEAT_STOPS[i + 1];
-      const f = (u - a[0]) / (b[0] - a[0]);
-      const r = Math.round(a[1] + (b[1] - a[1]) * f);
-      const g = Math.round(a[2] + (b[2] - a[2]) * f);
-      const bl = Math.round(a[3] + (b[3] - a[3]) * f);
-      return `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
-    }
-    // Exact openingView(mode, 0) perspective projection (matches main.js + organism.js).
-    function openingProjector(frameW, frameH, contactY) {
-      const narrow = frameH > frameW && frameW <= 900;
-      const fov = narrow ? (frameW <= 620 ? 64 : 50) : 38;
-      const startZ = narrow ? 5.60 : 4.60;
-      const startY = narrow ? 1.72 : 0.95;
-      const tangent = Math.tan(fov * Math.PI / 360);
-      const distance = Math.hypot(startZ, 0.15);
-      const horizontal = 0.38 * tangent * frameW / frameH;
-      const startX = narrow ? 0 : -horizontal * Math.hypot(distance, startY - 0.031)
-        / (startZ / distance + horizontal * 0.15 / Math.hypot(distance, startY - 0.031));
-      const pitch = Math.atan2(0.031 - startY, distance + startX * 0.15 / distance)
-        + Math.atan((2 * contactY - 1) * tangent);
-      const targetY = startY + Math.tan(pitch) * distance;
-      const ex = 0.15 + startX, ey = startY, ez = startZ;
-      const fx0 = startX - ex, fy0 = targetY - ey, fz0 = -ez;
-      const flen = Math.hypot(fx0, fy0, fz0);
-      const fx = fx0 / flen, fy = fy0 / flen, fz = fz0 / flen;
-      const rlen = Math.hypot(-fz, fx);
-      const rx = -fz / rlen, rz = fx / rlen;
-      const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
-      const f = 1 / tangent, aspect = frameW / frameH;
-      return (x, y, z) => {
-        const dx = x - ex, dy = y - ey, dz = z - ez;
-        const cx = dx * rx + dz * rz;
-        const cy = dx * ux + dy * uy + dz * uz;
-        const cz = dx * fx + dy * fy + dz * fz;
-        const ndcX = (cx * f / aspect) / cz;
-        const ndcY = (cy * f) / cz;
-        return [
-          (1 + ndcX) * 0.5 * frameW,
-          (1 - ndcY) * 0.5 * frameH,
-        ];
-      };
-    }
-    let paintThreads = () => {};
-    let rootAge = 0;
-    projectThreads = function projectSharedThreads(frameW, frameH, anchorX, anchorY) {
-      if (!(frameW > 0 && frameH > 0) || gone) return;
-      const boxLeft = -0.70 * frameW;
-      const boxTop = -0.13 * frameH;
-      const boxW = 1.40 * frameW;
-      const boxH = 0.34 * frameH;
-      threadsCssW = boxW;
-      threadsCssH = boxH;
-      threads.style.left = boxLeft.toFixed(2) + 'px';
-      threads.style.top = boxTop.toFixed(2) + 'px';
-      threads.style.width = boxW.toFixed(2) + 'px';
-      threads.style.height = boxH.toFixed(2) + 'px';
-      const dpr = Math.min(devicePixelRatio || 1, 1.5);
-      const cw = Math.max(1, Math.min(1800, Math.round(boxW * dpr)));
-      const ch = Math.max(1, Math.round(cw * boxH / boxW));
-      if (threads.width !== cw || threads.height !== ch) {
-        threads.width = cw;
-        threads.height = ch;
+    const paths = [];
+    let lastArrival = 0;
+    seed = 80051;
+    function sprout(side, reach, slope, delay, duration, strength) {
+      function growThread(x, y, heading, length, order, start, span) {
+        const path = [[x,y]];
+        const arrival = [0];
+        const step = order === 0 ? 5 : 3.5;
+        let velocity = heading;
+        // A persistent direction produces soft bends, with short, finer
+        // changes of direction at the ends. Stay beneath the same ridge.
+        for (let d = 0; d < length && x < 820 && y < 264; d += step) {
+          velocity += (heading - velocity) * .14 + bell() * (.089 + .038 * order);
+          x += step * (.72 + rand() * .52);
+          const roof = surface(side * x) + 1.6;
+          y += step * velocity;
+          if (y < roof) { y = roof; velocity = .05 + rand() * .16; }
+          const [prevX, prevY] = path[path.length - 1];
+          arrival.push(arrival[arrival.length - 1] + Math.hypot(x - prevX, y - prevY));
+          path.push([x, y]);
+        }
+        if (path.length < 4) return;
+        const distance = arrival[arrival.length - 1];
+        // Vary the speed gently within each shoot, without stopping at forks.
+        for (let i = 0; i < path.length; i++) {
+          const u = arrival[i] / distance;
+          arrival[i] = start + span * (u + .038 * Math.sin(u * 2 * Math.PI));
+        }
+        lastArrival = Math.max(lastArrival, start + span);
+        const ink = pen.createLinearGradient(side * path[0][0], 0, side * x, 0);
+        ink.addColorStop(0, order ? '#ffce80' : '#ffe4ad');
+        ink.addColorStop(.52, '#ef9d4bbd');
+        ink.addColorStop(1, '#e58d3200');
+        const light = strength * [1,.61,.38][order] * (1 - path[0][0] / 830);
+        paths.push({path, side, light, arrival, ink, order});
+        if (order === 2) return;
+        const forks = order ? 3 : 8;
+        for (let i = 0; i < forks; i++) {
+          const t = .06 + .78 * (i + rand()) / forks;
+          const fork = Math.floor(t * (path.length - 1));
+          const [fx,fy] = path[fork];
+          const turn = (i % 2 ? -1 : 1) * (.13 + rand() * .49);
+          const childLength = length * (.14 + rand() * .33) * (1 - t);
+          growThread(fx, fy, heading * .68 + turn, childLength, order + 1,
+            arrival[fork] + 35 + rand() * 85, 95 + childLength * (2.9 + rand() * 1.7));
+        }
       }
-      const sx = cw / boxW;
-      const sy = ch / boxH;
-      pen.setTransform(sx, 0, 0, sy, -boxLeft * sx, -boxTop * sy);
-      pen.lineCap = pen.lineJoin = 'round';
-      pen.globalCompositeOperation = 'lighter';
-      const vwUnit = bedWidth * (innerWidth || frameW) / 128000;
-      // Shift the clip boundary down by half a canvas pixel so anti-aliasing
-      // on the clip edge never leaks faint alpha onto rows centered above the crest.
-      const aaOffset = 0.5 * (boxH / ch);
-      const clipLeft = boxLeft - 2;
-      const clipRight = boxLeft + boxW + 2;
-      clipBox = { left: clipLeft, top: boxTop - 2, right: clipRight, bottom: boxTop + boxH + 2 };
-      clipRidge = [];
-      for (let xPx = clipLeft; xPx < clipRight; xPx += 2) {
-        clipRidge.push([xPx, ridge(xPx / vwUnit, 0) * vwUnit + aaOffset]);
-      }
-      clipRidge.push([clipRight, ridge(clipRight / vwUnit, 0) * vwUnit + aaOffset]);
-      const project = openingProjector(frameW, frameH, anchorY);
-      const footPx = anchorX * frameW;
-      const footPy = anchorY * frameH;
-      projectedPaths = nearFoot.paths.map(({ points, arrival, light, order }) => {
-        const pts = points.map(([x, y, z]) => {
-          const [px, py] = project(x, y, z);
-          return [px - footPx, py - footPy];
-        });
-        const p0 = pts[0], p1 = pts[pts.length - 1];
-        const ink = pen.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);
-        ink.addColorStop(0, heatRgba(Math.min(1, light * 0.96), 1));
-        ink.addColorStop(0.55, heatRgba(light * 0.62, 0.78));
-        ink.addColorStop(1, heatRgba(light * 0.30, 0));
-        return { pts, arrival, light, order, ink };
-      });
-      if (rootAge > 0) paintThreads(rootAge);
-    };
+      growThread(0, surface(0), slope, reach, 0, delay, duration);
+    }
+    sprout(-1, 675, .085, 45, 2020, .94);
+    sprout( 1, 520, .16, 158, 1580, .91);
+    sprout( 1, 780, .056, 305, 2300, .72);
+    sprout(-1, 400, .32, 465, 1670, .8);
+    sprout( 1, 290, .43, 560, 1540, .74);
+    sprout(-1, 250, .55, 688, 1700, .64);
+    sprout(-1, 740, .17, 830, 2460, .59);
+    sprout( 1, 575, .29, 970, 2210, .58);
     play(ground, [{opacity:0}, {opacity:1}], 235, {delay:fall, fill:'backwards'});
     play(ground, [{opacity:1}, {opacity:.78}, {opacity:1}], 3680,
       {delay:fall + 1300, iterations:Infinity, easing:'ease-in-out', fill:'forwards'});
 
-    paintThreads = function paintProjectedThreads(age) {
-      const boxLeft = -0.5 * threadsCssW;
-      const boxTop = -0.13 / 0.34 * threadsCssH;
-      pen.clearRect(boxLeft - 2, boxTop - 2, threadsCssW + 4, threadsCssH + 4);
-      const pxScale = Math.max(0.75, Math.min(1.25, threadsCssW / 1400));
-      pen.save();
-      pen.beginPath();
-      if (clipRidge.length) {
-        pen.moveTo(clipRidge[0][0], clipRidge[0][1]);
-        for (let i = 1; i < clipRidge.length; i++) pen.lineTo(clipRidge[i][0], clipRidge[i][1]);
-        pen.lineTo(clipBox.right, clipBox.bottom);
-        pen.lineTo(clipBox.left, clipBox.bottom);
-        pen.closePath();
-        pen.clip();
-      }
-      for (const { pts, light, arrival, ink, order } of projectedPaths) {
+    function paintThreads(age) {
+      pen.clearRect(-830, -32, 1660, 320);
+      for (const {path, side, light, arrival, ink, order} of paths) {
         if (age <= arrival[0]) continue;
         const intensity = light * smooth((age - arrival[0]) / 95);
         pen.strokeStyle = ink;
         pen.beginPath();
-        pen.moveTo(pts[0][0], pts[0][1]);
+        pen.moveTo(side * path[0][0], path[0][1]);
         let i = 1;
-        for (; i < pts.length && arrival[i] <= age; i++) {
-          const [x, y] = pts[i];
-          pen.lineTo(x, y);
-          if (i % 5 === 3) {
-            pen.globalAlpha = intensity * 0.50 * (1 - i / pts.length) * smooth((age - arrival[i]) / 110);
-            const r = 3.5 * pxScale;
-            pen.drawImage(ember, x - r, y - r, 2 * r, 2 * r);
+        for (; i < path.length && arrival[i] <= age; i++) {
+          const [x,y] = path[i];
+          pen.lineTo(side*x, y);
+          if (i % 7 === 4) {
+            pen.globalAlpha = intensity * .54 * (1 - i / path.length) * smooth((age - arrival[i]) / 110);
+            pen.drawImage(ember, side*x - 4, y - 4, 8, 8);
           }
         }
-        if (i < pts.length) {
-          const t = (age - arrival[i - 1]) / (arrival[i] - arrival[i - 1]);
-          const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
-          const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+        // Interpolate within the last segment, even on high-refresh screens.
+        if (i < path.length) {
+          const t = (age - arrival[i-1]) / (arrival[i] - arrival[i-1]);
+          const [ax,ay] = path[i-1], [bx,by] = path[i];
+          const x = side * (ax + (bx-ax)*t), y = ay + (by-ay)*t;
           pen.lineTo(x, y);
-          pen.globalAlpha = intensity * 0.62 * (1 - (i - 1 + t) / (pts.length - 1));
-          const r = (order ? 3.8 : 7.5) * pxScale;
-          pen.drawImage(ember, x - r, y - r, 2 * r, 2 * r);
+          pen.globalAlpha = intensity * .62 * (1 - (i-1+t) / (path.length-1));
+          const r = order ? 4 : 9;
+          pen.drawImage(ember, x-r, y-r, 2*r, 2*r);
         }
-        pen.globalAlpha = 0.08 * intensity;
-        pen.lineWidth = (order ? 2.8 : 5.2) * pxScale;
+        pen.globalAlpha = .075 * intensity;
+        pen.lineWidth = order ? 3 : 6;
         pen.stroke();
         pen.globalAlpha = intensity;
-        pen.lineWidth = (order === 0 ? 1.55 : order === 1 ? 1.0 : 0.70) * pxScale;
+        pen.lineWidth = order === 0 ? 1.7 : order === 1 ? 1.05 : .72;
         pen.stroke();
       }
-      pen.restore();
-    };
-    {
-      const initFrame = root.getBoundingClientRect();
-      if (initFrame.width > 0 && initFrame.height > 0) {
-        projectThreads(initFrame.width, initFrame.height, landingX, landingY);
-      }
     }
+
     // Trace the same ridge as the soil and roots, once. The clip rises with
     // the earth. Its inverse translation keeps the flight in camera space.
     // Only the growing filaments can now throw light below the surface.
@@ -641,7 +509,7 @@
     const time = () => gone ? finalTime : Math.max(0, clock.currentTime || 0);
     // No work during the flight. Bound a single dropped frame so that a
     // slow shader build can't reveal an entire fan of roots in one paint.
-    let lastSample = 0, rootFrame;
+    let rootAge = 0, lastSample = 0, rootFrame;
     function traceRoots() {
       if (released || gone) return;
       const age = Math.max(0, time() - fall);
@@ -699,7 +567,7 @@
       gone = true;
       for (const anim of layers) anim.cancel();
       layers.length = 0;
-      projectedPaths.length = 0;
+      paths.length = 0;
       root.querySelectorAll('canvas').forEach(canvas => { canvas.width = canvas.height = 0; });
       root.remove();
       stage.style.removeProperty('opacity');
@@ -728,16 +596,36 @@
     document.addEventListener('visibilitychange', visibility);
     visibility();
     const DEFAULT_GROUND_SPAN = .64 * 5.775;
+    function buildRootsSnapshot() {
+      const clonedPaths = Object.freeze(paths.map(({ path, side, light, arrival, order }) => Object.freeze({
+        path: Object.freeze(path.map(pt => Object.freeze([pt[0], pt[1]]))),
+        side,
+        light,
+        arrival: Object.freeze(arrival.slice()),
+        order,
+      })));
+      // Each side spans half of threadWidth (vw) in 830 drawing units.
+      return Object.freeze({
+        paths: clonedPaths,
+        rootAge,
+        lastArrival,
+        unit: threadWidth / (2 * 830 * 100),
+        origin: surface(0),
+      });
+    }
     window.__macroEntry = {
       layout, startupProgress,
       get contact() { return frozenContact || snapshotContact(root.getBoundingClientRect()); },
       get landingY() { return frozenContact ? frozenContact.y : landingY; },
+      takeRoots() {
+        return rootsSnapshot || buildRootsSnapshot();
+      },
       get released() { return released; },
       get gone() { return gone; },
       status() {
         const age = Math.max(0, time() - fall);
         return { firstImpact:time() >= fall, pending:time() < fall, falling:time() < fall,
-          impactAgeSeconds:age / 1000, rootAgeMs:rootAge, firstImpactAt:time() >= fall ? fall / 1000 : -1, released };
+          impactAgeSeconds:age / 1000, firstImpactAt:time() >= fall ? fall / 1000 : -1, released };
       },
       gather() {
         startupProgress();
@@ -757,6 +645,7 @@
       strike() {
         endTrace();
         if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
+        if (!rootsSnapshot) rootsSnapshot = buildRootsSnapshot();
         released = true;
         if (time() < fall) dismiss();
       },
@@ -776,9 +665,10 @@
         const anchorY = frozenContact ? frozenContact.y : landingY;
         site.style.left = (100 * x) + '%';
         horizon.style.top = site.style.top = (100 * y) + '%';
-        // Trade the 2D canvas strokes for their shared 3D twins in groundGroup
-        // before the stalk widens. Drive all post-release fades from the single
-        // GROWTH.ground schedule so 2D soil stays visible until 3D coverage arrives.
+        // Trade the canvas strokes for their projected twins before the
+        // stalk widens. No foreground threads remain across the stem.
+        // Drive all post-release fades from the single GROWTH.ground schedule
+        // so 2D soil stays visible until 3D ground coverage arrives.
         const handoffU = .32 / DEFAULT_GROUND_SPAN;
         if (u < handoffU && rootAge < lastArrival) paintThreads(rootAge + seconds * 1000);
         const sceneMix = smooth(u / handoffU);

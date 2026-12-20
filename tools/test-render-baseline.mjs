@@ -657,7 +657,12 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    Its flags and prepared resources below are exact census updates. */
 /* The Manifesto spiral removes the immediate clone field. The net visibility
    site census is 262 -> 260; no material transparency/depth policy changes. */
-wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 329);
+/* The shared straight-spoke near-foot root dataset is WITHDRAWN: the organic
+   capillary landing network returns to organism/macro-entry.js and
+   organism/organism.js, and its filament material carries one more
+   name-match (`filaments.material.opacity`, organism/organism.js). 329 -> 330;
+   M2/M3/M4 unmoved and no material construction is added (M11/M12/M15 hold). */
+wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 330);
 wave('M2', 'transparent: sites', flag('transparent'), 38);
 wave('M3', 'depthWrite: sites', flag('depthWrite'), 35);
 wave('M4', 'blending: sites', flag('blending'), 36);
@@ -1106,6 +1111,11 @@ const DISPOSE_SITES = [
     "organism/organism.js :: this.blendMat.dispose();",
     "organism/organism.js :: this.copyMat.dispose();",
     "organism/organism.js :: this.quad.dispose();",
+    /* Folded in at this seam with the organic landing network's return: the
+       landing trail's own geometry and material are disposed when the trail
+       is retired, exactly as they were before the shared-root experiment. */
+    "organism/organism.js :: filaments.geometry.dispose();",
+    "organism/organism.js :: filaments.material.dispose();",
   ];
 manifestFloor('M16', 'every recorded dispose() site still exists',
   report.resourceOwners.disposeSites, DISPOSE_SITES);

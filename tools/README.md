@@ -194,6 +194,7 @@ do not retain avoidable slack.
 | Date | Accepted wave | Exact baseline movement |
 |---|---|---|
 | 2026-08-28 | Release visual/navigation fixes | S12 declared uniforms 135 → 136 and S13 bound uniforms 132 → 133: `uNavPocketPx`, Final strand clearance behind the Purpose navigator. M8 `journey/boot/handoff.js` rAF sites x8 → x6: removal of the parallel `intro-depart` opacity polling. X3 source manifest 133 → 135: `journey/layout/final-composition.js` and `journey/navigation-timing.js`. Wave-seam ratchets: M7 recorded teardown sites 5 → 8 (the matchMedia fallback and two spores listener removals), M19 request/cancel ceiling 10 → 7, and M16 recorded disposal sites 7 → 8 (`portraits.js` outgoing strand geometry). |
+| 2026-12-20 | Phase B — the shared straight-spoke near-foot root dataset withdrawn; the organic capillary landing network returns to `organism/macro-entry.js`, `organism/organism.js` and `organism/hero-spores.js` | M1 material flag sites 329 → 330: the returned trail's material carries one more name-match (`organism/organism.js` `filaments.material.opacity`). M2/M3/M4 unmoved and no material construction added, so M11/M12/M15 hold. Wave-seam ratchet: M16 recorded disposal sites 10 → 12 (`organism/organism.js :: filaments.geometry.dispose()` and `filaments.material.dispose()` — the trail's own teardown, which the shared-root experiment had removed). |
 
 ## Shipping
 

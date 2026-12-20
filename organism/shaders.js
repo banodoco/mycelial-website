@@ -38,16 +38,17 @@ export const SPORE_WAVE_GLSL = `
         float dome = uCapShape.z * (1.0 - u * u);
         float gap = length(vec2(max(0.0, r - uCapShape.x), h - clamp(h, 0.0, dome)));
 
-        // Soft pockets of light stretch along the breeze. Neighbours lead
-        // or lag together, with a much smaller phase offset per spore.
+        // Align spore ignition with the dome's left-to-right fly-across arriving
+        // at the right rim, then carry that momentum out along the breeze plume.
+        float sRight = dot(local.xz, vec2(0.9781, 0.2083));
+        float sweep = clamp((sRight + 0.4) / 6.4, 0.0, 1.0);
+        float front = pow(min(gap / 5.0, 1.0), 0.70);
         float across = h - 0.62 * local.x;
         float eddy = 0.55 * sin(3.1 * across + 1.4 * local.z + 0.8 * r)
                    + 0.30 * sin(4.7 * local.z - 1.9 * h + local.x)
                    + 0.15 * sin(7.3 * across - 3.2 * local.z);
-        float front = pow(min(gap / 5.0, 1.0), 0.68);
         float phase = pseed / 6.2831853;
-        float arrival = clamp(0.74 * front + 0.105 * eddy + 0.045 * phase, 0.0, 0.78);
-
+        float arrival = clamp(0.46 * sweep + 0.34 * front + 0.08 * eddy + 0.04 * phase, 0.0, 0.76);
         // A warm leading edge, then a slower return to normal intensity.
         // Even the last cluster settles inside the original growth window.
         float age = progress - arrival;
