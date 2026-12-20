@@ -265,8 +265,11 @@ export function manifestoPose(from, seconds, aspect = 1.6) {
 export const AERIAL_SCALE_MIN = 0.2;
 export const AERIAL_SCALE_MAX = 0.72;
 const CAP_REACH = 2.35;             // anatomy CAP_R: a body's cap radius per unit scale
+/** Existing Purpose seats that live in the batched ring draw (rather than as
+ *  persistent near clones), including any T3 seat jittered past CLONE_DIST. */
+export const isAerialSeat = s => !!s && (s.tier >= 4 || s.batched === true);
 export function aerialPlacements(seats, random, groundY) {
-  const bodies = seats.filter(s => s.tier >= 4).map(s => ({ ...s,
+  const bodies = seats.filter(isAerialSeat).map(s => ({ ...s,
     yaw: random() * Math.PI * 2, tone: 0.38 + random() * 0.30, patch: -1, emits: false }));
   const occupied = [{ x: 0, z: 0, s: 1 }, ...seats];
   // The clearance test only ever needs NEARBY bodies, so occupancy lives in
@@ -352,7 +355,7 @@ export function aerialPlacements(seats, random, groundY) {
     centres.push({ x: cx, z: cz, size });
     patch++;
   }
-  return bodies.slice(0, seats.filter(s => s.tier >= 4).length + AERIAL_BODY_COUNT);
+  return bodies.slice(0, seats.filter(isAerialSeat).length + AERIAL_BODY_COUNT);
 }
 
 // The reveal window is tied to the camera's actual projected frame, not a
@@ -402,7 +405,7 @@ export function aerialRevealJob(bodies, from, aspect, output) {
   const edgeLoad = new Uint16Array(4 * 7);
   function cameraFrames() {
     frames = [];
-    for (let seconds = 2.5 * clockScale; seconds <= CAMERA_SECONDS - clockScale; seconds += 0.25 * clockScale) {
+    for (let seconds = 1.8 * clockScale; seconds <= CAMERA_SECONDS - clockScale; seconds += 0.25 * clockScale) {
       const pose = manifestoPose(from, seconds, aspect);
       const { position: p, target: q } = pose;
       const n = Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z);
@@ -430,13 +433,19 @@ export function aerialRevealJob(bodies, from, aspect, output) {
   }
   function body(i) {
     const b = bodies[i];
-    if (b.tier >= 4) { output[i*2] = -1; output[i*2+1] = 1; return; }
+    if (isAerialSeat(b)) { output[i*2] = -1; output[i*2+1] = 1; return; }
     if (phoneFrames && !phoneFrames.some(frame => aerialBodyInView(b, frame))) {
       output[i*2] = CAMERA_SECONDS + 1; output[i*2+1] = 1; return;
     }
     const hash = Math.sin(b.x*12.9898 + b.z*78.233) * 43758.5453;
     const jitter = hash - Math.floor(hash);
-    const desired = Math.min(25.5, 1.8 + Math.hypot(b.x,b.z)*(phone ? 0.45 : 0.15) + jitter*4.8) * clockScale;
+    const r = Math.hypot(b.x, b.z);
+    // Sweeping mycelial spiral wavefront + subtle patch cohesion so clumps
+    // awaken along curved diagonal arcs rather than concentric bands.
+    const spiral = 0.5 + 0.5 * Math.sin(Math.atan2(b.z, b.x) * 1.5 - r * 0.085 + 0.9);
+    const pHash = b.patch >= 0 ? Math.sin(b.patch * 127.1 + 311.7) * 43758.5453 : hash;
+    const pJit = pHash - Math.floor(pHash);
+    const desired = Math.min(25.0, 1.4 + r * (phone ? 0.44 : 0.14) + spiral * 2.6 + (pJit * 0.55 + jitter * 0.45) * 3.4) * clockScale;
     let best = Infinity, start = desired, chosen = -1;
     for (const f of frames) {
       const x = b.x-f.p.x, y = b.gy+b.s*3.2-f.p.y, z = b.z-f.p.z;
@@ -456,7 +465,7 @@ export function aerialRevealJob(bodies, from, aspect, output) {
     }
     if (chosen >= 0) edgeLoad[chosen]++;
     const duration = (1.3 + jitter*1.5) * clockScale;
-    output[i*2] = Math.min(CAMERA_SECONDS-duration, Math.max(2.5 * clockScale, start + jitter*0.55 * clockScale));
+    output[i*2] = Math.min(CAMERA_SECONDS-duration, Math.max(1.8 * clockScale, start + jitter*0.55 * clockScale));
     output[i*2+1] = duration;
   }
   return {

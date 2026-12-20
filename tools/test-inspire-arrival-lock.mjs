@@ -71,11 +71,18 @@ const placement = fixture();
 placement.step({ chapterId: 'inspire', dt: 0, travelP: targetP });
 assert.equal(placement.ease('inspire'), 1, 'direct placement stays settled');
 // Connect's lead is in wall-clock seconds, not a faster formation envelope.
+// Its input is frame-application's chapter-entry smootherstep (still the
+// quintic — NOT the camera blend's phase), so the shift is spent in that same
+// eased domain: undo it to real seconds, add the lead, re-ease.
+const entryEase = (x) => {
+  const u = Math.min(1, Math.max(0, x));
+  return u * u * u * (u * (u * 6 - 15) + 10);
+};
 assert.equal(connectEntryLightProgress(0), 0, 'waiting entry remains dark');
 assert.equal(connectEntryLightProgress(1), 1, 'entry settles at the same endpoint');
 for (const t of [0.25, 0.9, 1.4, 2.1, 2.5]) {
-  const shifted = connectEntryLightProgress(blendEase(t / CONNECT_ENTRY_DURATION_S));
-  const expected = blendEase(Math.min(1, (t + CONNECT_LIGHT_LEAD_S) / CONNECT_ENTRY_DURATION_S));
+  const shifted = connectEntryLightProgress(entryEase(t / CONNECT_ENTRY_DURATION_S));
+  const expected = entryEase(Math.min(1, (t + CONNECT_LIGHT_LEAD_S) / CONNECT_ENTRY_DURATION_S));
   assert.ok(Math.abs(shifted - expected) < 1e-6, '500 ms lead, existing easing');
 }
 console.log('Chapter arrival timing: ok', JSON.stringify({ intro, reverse, short }));

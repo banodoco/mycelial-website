@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { connectedLineIndex } from './connected-lines.js';
 import { COLONY_RETIREMENT_GLSL } from './retirement.js';
 import { BODY_DISSOLVE_GLSL } from '../lib/body-dissolve.js';
-import { aerialPlacements, aerialRevealJob, manifestoPose, CAMERA_SECONDS } from './pose.js';
+import { aerialPlacements, aerialRevealJob, isAerialSeat, manifestoPose, CAMERA_SECONDS } from './pose.js';
 import { groundY, makeRng } from '../chapters/final/world.js';
 
 // Prepared once with Final. Every instance shares the hero's actual buffers;
@@ -136,7 +136,7 @@ export function* buildAerialColony(sceneApi, seats, time = { value: 0 }) {
   // the ring's own seats: 1 while aloft, easing to 0 through a Return while
   // Final's original ring comes back underneath them (see setSeatLight)
   const seatLight = { value: 1 }, seatRetiring = { value: 0 }, seatRetirementStart = { value: 1 };
-  const seatGain = { value: 1 };
+  const seatGain = { value: 1 }, seatStagger = { value: 0 };
   // Per-body arrival windows in BODY order (the links read them that way);
   // the instanced attributes below are written in ARRIVAL order instead.
   const plan = new Float32Array(bodies.length * 2);
@@ -180,10 +180,22 @@ ${seatRetirementGLSL}
     uniform float uColonyGain;
     uniform float uColonySeatLight;
     uniform float uColonySeatGain;
+    uniform float uColonySeatStagger;
     varying float vColonyLight;
     varying float vColonyFade;
+    float colonySeatArrival(float amount, vec2 foot) {
+      float r = length(foot);
+      float rNorm = clamp((r - 9.0) / 27.0, 0.0, 1.0);
+      float spiral = 0.5 + 0.5 * sin(atan(foot.y, foot.x + 1e-6) * 1.5 - r * 0.14 + 0.9);
+      float jitter = fract(sin(dot(foot, vec2(12.9898, 78.233))) * 43758.5453);
+      float delay = clamp(0.48 * rNorm + 0.22 * spiral + 0.16 * jitter - 0.08, 0.0, 0.74);
+      float span = min(1.0 - delay, 0.22 + 0.06 * jitter);
+      return smoothstep(delay, delay + max(0.08, span), amount);
+    }
     float colonyArrival() {
-      return aColonyReveal.x < 0. ? 1. : smoothstep(aColonyReveal.x, aColonyReveal.x + aColonyReveal.y, uColonySeconds);
+      return aColonyReveal.x < 0.
+        ? mix(1., colonySeatArrival(uColonySeatLight, aColonyPose.xz), uColonySeatStagger)
+        : smoothstep(aColonyReveal.x, aColonyReveal.x + aColonyReveal.y, uColonySeconds);
     }
     mat4 colonyMatrix() {
       float c = cos(aColonyTone.x), s = sin(aColonyTone.x), k = aColonyPose.w * mix(0.88, 1., colonyArrival());
@@ -240,7 +252,7 @@ ${seatRetirementGLSL}
     // light compensation for the thinning (1 for the unthinned opaque bodies)
     const own = { uniforms: { uColonyFrame: { value: frame }, uColonyGate: gate, uColonyRetiring: retiring, uColonyRetirementStart: retirementStart, uColonySeconds: clock, uColonyPortrait: portrait,
       uColonyGain: { value: capIndex ? capIndex.gain : stride }, uColonySeatLight: seatLight, uColonySeatGain: seatGain,
-      uColonySeatRetiring: seatRetiring, uColonySeatRetirementStart: seatRetirementStart } };
+      uColonySeatStagger: seatStagger, uColonySeatRetiring: seatRetiring, uColonySeatRetirementStart: seatRetirementStart } };
     function vertex(shader) {
       return (src.isMeshBasicMaterial ? 'varying vec3 vBodyDissolvePosition;\n' : '') + header + shader
         .replace(/\bmodelViewMatrix\b/g, '(modelViewMatrix * colonyMatrix())')
@@ -252,7 +264,10 @@ ${seatRetirementGLSL}
           vec2 screen = centre.xy / max(0.001, centre.w);
           float quiet = mix(smoothstep(-0.20,0.15,screen.x), smoothstep(0.05,0.4,screen.y), uColonyPortrait);
           // Existing Purpose seats crossfade separately from new arrivals.
-          vColonyFade = aColonyReveal.x < 0. ? colonySeatPresence(uColonySeatLight, aColonyPose.xz) : colonyPresence(uColonyGate, aColonyPose.xz) * colonyArrival();
+          float seatBase = mix(uColonySeatLight, colonySeatArrival(uColonySeatLight, aColonyPose.xz), uColonySeatStagger);
+          float seatRetire = uColonySeatLight > 0.000001
+            ? colonySeatPresence(uColonySeatLight, aColonyPose.xz) / uColonySeatLight : 0.0;
+          vColonyFade = aColonyReveal.x < 0. ? seatBase * seatRetire : colonyPresence(uColonyGate, aColonyPose.xz) * colonyArrival();
           float light = aColonyReveal.x < 0. ? vColonyFade * uColonySeatGain : vColonyFade;
           vColonyLight = uColonyGain * aColonyTone.y * light * mix(0.60,1.,quiet);`)
         .replace('float sz = psize', 'float sz = aColonyPose.w * psize')
@@ -968,7 +983,7 @@ ${seatRetirementGLSL}
         purposeMode = true;
         const ids = [];
         bodies.forEach((b, i) => {
-          if (!(b.tier >= 4)) return;
+          if (!isAerialSeat(b)) return;
           plan[i*2] = b.reveal; plan[i*2+1] = .14;
           ids.push(i);
         });
@@ -982,7 +997,7 @@ ${seatRetirementGLSL}
         }
       }
       group.visible = amount > .001;
-      gate.value = amount; seatLight.value = 0;
+      gate.value = amount; seatLight.value = 0; seatStagger.value = 0;
       clock.value = pull; portrait.value = 1;
       fogNear.value = near; fogFar.value = far;
       updateViewFrustum(); cullBodies(pull);
@@ -993,11 +1008,12 @@ ${seatRetirementGLSL}
     get drawn() { return { near: tiers[0].drawn, far: tiers[1].drawn }; },
     /** QA: the last warm draw (the colony's objects on the GPU after it). */
     get warm() { return { prepared: prepared?.key || null, warmed, report: warmReport }; },
-    setSeatLight(v, retreat = false, originalLight = 0) {
+    setSeatLight(v, retreat = false, originalLight = 0, stagger = false) {
       const next = Math.max(0, Math.min(1, v));
       if (retreat && !seatRetiring.value) seatRetirementStart.value = Math.max(next, seatLight.value);
       seatRetiring.value = Math.max(0, Math.min(1, Number(retreat)));
       seatLight.value = next;
+      seatStagger.value = stagger ? 1 : 0;
       // At coverage t the opaque shell also masks about t of the fading
       // ring. Restore t * originalLight in the tissue, keeping the actual
       // shell coverage and the rest of the field on their existing clocks.

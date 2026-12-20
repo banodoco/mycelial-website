@@ -562,6 +562,28 @@ export function createRail({ onNav, ready = true } = {}) {
   const slots = [];      // { id, li, item } — one per ROW entry, in row order
   const links = {};      // chapterId -> <a> — every chapter WITH a row item
 
+  /* Tactile click engagement: triggers a brief golden lumen pulse and smooth
+     spring-back on the activated nav control. Every cleanup timer is funnelled
+     through its lifecycle owner so repeated presses restart cleanly without
+     stacking or leaking unmanaged timers. */
+  const ENGAGED_CLASS = 'j-rail-engaged';
+  const ENGAGED_MS = 360;
+  const ENGAGED_REDUCED_MS = 220;
+  const engageTimers = new WeakMap();
+  function engageControl(node, timerOwner = itemsOwner) {
+    if (!node) return;
+    clearTimeout(engageTimers.get(node));
+    node.classList.remove(ENGAGED_CLASS);
+    void node.offsetWidth;
+    node.classList.add(ENGAGED_CLASS);
+    const duration = reduceMotion.matches ? ENGAGED_REDUCED_MS : ENGAGED_MS;
+    const id = timerOwner.timer(() => {
+      node.classList.remove(ENGAGED_CLASS);
+      if (engageTimers.get(node) === id) engageTimers.delete(node);
+    }, duration);
+    engageTimers.set(node, id);
+  }
+
   ROW.forEach((r, i) => {
     const li = el('li', 'j-rail-slot');
     li.dataset.chapter = r.id;
@@ -600,6 +622,7 @@ export function createRail({ onNav, ready = true } = {}) {
       // kept for the day ALWAYS_OPEN is retired.)
       itemsOwner.listen(item, 'click', (e) => {
         e.preventDefault();
+        engageControl(item, itemsOwner);
         const viaTouch = mobileRail.matches && touchOpen;
         if (viaTouch) collapseTouch();
         navigate(r.id);
@@ -685,6 +708,7 @@ export function createRail({ onNav, ready = true } = {}) {
   purposeParent.appendChild(el('span', 'j-rail-purpose-label', chapterName('final')));
   itemsOwner.listen(purposeParent, 'click', (e) => {
     e.preventDefault();
+    engageControl(purposeParent, itemsOwner);
     navigate('final');
   });
   purposeTree.appendChild(purposeParent);
@@ -702,6 +726,7 @@ export function createRail({ onNav, ready = true } = {}) {
   ownershipLink.appendChild(ownershipName);
   itemsOwner.listen(ownershipLink, 'click', (e) => {
     e.preventDefault();
+    engageControl(ownershipLink, itemsOwner);
     navigate('owned');
   });
   ownershipSlot.appendChild(ownershipLink);
@@ -726,6 +751,7 @@ export function createRail({ onNav, ready = true } = {}) {
   manifestoItem.appendChild(manifestoName);
   itemsOwner.listen(manifestoItem, 'click', (e) => {
     e.preventDefault();
+    engageControl(manifestoItem, itemsOwner);
     navigate('manifesto');
   });
   manifestoSlot.appendChild(manifestoItem);
@@ -856,6 +882,9 @@ export function createRail({ onNav, ready = true } = {}) {
     a.setAttribute('aria-label', link.label);
     a.title = link.label;
     a.innerHTML = SOCIAL_ICONS[link.label] || '';
+    menuOwner.listen(a, 'click', () => {
+      engageControl(a, menuOwner);
+    });
     li.appendChild(a);
     menuSocial.appendChild(li);
   }
@@ -962,6 +991,7 @@ export function createRail({ onNav, ready = true } = {}) {
     if (section.route) {
       itemsOwner.listen(a, 'click', (e) => {
         e.preventDefault();
+        engageControl(a, itemsOwner);
         closeMenu({ focusBack: false });
         navigate(section.route);
       });
@@ -995,6 +1025,7 @@ export function createRail({ onNav, ready = true } = {}) {
             if (it.internal) link.dataset.chapter = it.internal;
             itemsOwner.listen(link, 'click', (e) => {
               e.preventDefault();
+              engageControl(link, itemsOwner);
               closeMenu({ focusBack: false });
               navigate(destination);
             });
@@ -1456,11 +1487,13 @@ export function createRail({ onNav, ready = true } = {}) {
     e.stopPropagation();
     if (e.pointerType !== 'mouse') return;
     e.preventDefault();
+    if (!menuIsOpen) engageControl(menuBtn, menuOwner);
     openMenu(menuBtn, { keyboard: false });
   });
   menuOwner.listen(menuBtn, 'click', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!menuIsOpen) engageControl(menuBtn, menuOwner);
     openMenu(menuBtn, { keyboard: e.detail === 0 });
   });
 
@@ -1518,12 +1551,16 @@ export function createRail({ onNav, ready = true } = {}) {
     e.stopPropagation();
     if (e.pointerType !== 'mouse') return;
     e.preventDefault();
+    if (menuIsOpen) engageControl(menuClose, menuOwner);
     closeMenu({ focusBack: false });
   });
   menuOwner.listen(menuClose, 'click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (menuIsOpen) closeMenu({ focusBack: e.detail === 0 });
+    if (menuIsOpen) {
+      engageControl(menuClose, menuOwner);
+      closeMenu({ focusBack: e.detail === 0 });
+    }
   });
   // backdrop.js returns a matching uninstall for all four of its listeners.
   // Nothing tears this rail down, so the handle is discarded; its listeners

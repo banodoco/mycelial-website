@@ -22,6 +22,11 @@ const DEPART_SECONDS = 3.2;
 const RETARGET_SECONDS = 2.6;
 // how long the colony's copies of the epilogue's bodies take to rise in
 const SEAT_IN_SECONDS = 3.0;
+// Non-Purpose entries keep final.group hidden until pose.field opens (~1.34 s);
+// delay the background seat cascade until after visibility opens so all ~80
+// seats never snap on mid-ramp, then unfold organically across the spiral.
+const SEAT_STAGGER_DELAY = 1.45;
+const SEAT_STAGGER_SECONDS = 3.35;
 // Let the six coloured accents start to emerge before answering them.
 // The closing links share their colours but keep their own beats.
 const STRAND_DELAY_SECONDS = 0.3;
@@ -1018,7 +1023,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
            read as a crowd appearing. They now rise over the opening of the
            lift, on top of the originals, and only at full light does Final
            retire its own ring under them. */
-        seatLight = smoother(elapsed / SEAT_IN_SECONDS);
+        if (depart) {
+          const lin = Math.max(0, Math.min(1, (elapsed - SEAT_STAGGER_DELAY) / SEAT_STAGGER_SECONDS));
+          seatLight = lin * (0.7 + 0.3 * lin * (3 - 2 * lin));
+        } else {
+          seatLight = smoother(elapsed / SEAT_IN_SECONDS);
+        }
         u = Math.min(1, elapsed / cameraSeconds);
         showTitle(elapsed >= TITLE_SECONDS);
         const count = countDue(readingStarts);

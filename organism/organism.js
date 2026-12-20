@@ -634,6 +634,14 @@ await yieldBuildFrame();
 // fully drawn and the ember term is switched off.
 const drawU = { value: 2 };
 const groundEntryLead = { value: 0 };
+// Gentle causal subsurface pulse across the 2D -> 3D landing handoff.
+// x: radial reach (world units), y: broad Gaussian width, z: crest amp, w: active (0 when settled).
+const landingPulse = { value: new THREE.Vector4(0, 1, 0, 0) };
+let landingPulseSec = -1;
+let landingPulseLastNow = 0;
+const sporeDrawU = { value: 2 };
+let sporeRevealSec = -1;
+let sporeRevealLastNow = 0;
 function drawAttr(geo, n) {
   const a = new Float32Array(n);
   for (let i = 0; i < n; i++) a[i] = i / (n - 1);
@@ -695,11 +703,13 @@ function injectDraw(mat, navPocket = false) {
     if (navPocket) {
       sh.uniforms.uGroundNavPocketPx = groundNavPocketPx;
       sh.uniforms.uGroundNavPocketAmount = groundNavPocketAmount;
+      sh.uniforms.uLandingPulse = landingPulse;
     }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>',
         '#include <common>\n' +
         'uniform float uProg;\nuniform vec2 uWin;\nuniform float uGroundEntryLead;\n' +
+        (navPocket ? 'uniform vec4 uLandingPulse;\n' : '') +
         'uniform vec3 uGroundAdosDelta;\nattribute float aGroundAdosW;\n' +
         'attribute float aDraw;\nvarying float vDraw;\n' +
         PULSE_GLSL + 'varying float vPulse;')
@@ -711,9 +721,22 @@ function injectDraw(mat, navPocket = false) {
         '  float tip = (1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw))) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
         (navPocket
           ? `  float entry = smoothstep(0.0, 3.0, uProg * ${(intro > 0 ? intro : 5.4).toFixed(3)} + uGroundEntryLead);\n` +
-            '  vDraw = head * entry + tip * 1.7 * mix(0.65, 1.0, entry);\n'
-          : '  vDraw = head + tip * 1.7;\n') +
-        '  vPulse = pulseAt((modelMatrix * vec4(transformed, 1.0)).xyz); }');
+            '  float lpW = uLandingPulse.w;\n' +
+            '  float lpR = length(transformed.xz);\n' +
+            '  float lpAng = atan(transformed.z, transformed.x);\n' +
+            '  float lpWr = lpR + 0.32 * sin(lpAng * 3.0 + 0.7 + 0.25 * lpR) + 0.20 * cos(lpAng * 5.0 - 1.1 - 0.18 * lpR);\n' +
+            '  float lpSoft = max(0.55, uLandingPulse.y * 0.62);\n' +
+            '  float lpWake = smoothstep(uLandingPulse.x + lpSoft, uLandingPulse.x - lpSoft, lpWr) * smoothstep(0.0, 0.004, uProg);\n' +
+            '  float lpFront = (lpWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);\n' +
+            '  float lpCrest = exp(-(lpFront * lpFront)) * (0.45 + 0.55 * exp(-lpR * 0.16));\n' +
+            '  float lpCore = exp(-(lpR * lpR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));\n' +
+            '  float baseDraw = head * entry + tip * 1.7 * mix(0.65, 1.0, entry);\n' +
+            '  float burstDraw = lpWake * (0.76 + 0.24 * entry + uLandingPulse.z * (0.38 * lpCrest + 0.22 * lpCore));\n' +
+            '  vDraw = mix(baseDraw, burstDraw, lpW);\n' +
+            '  float lpBoost = lpW * uLandingPulse.z * (0.68 * lpCrest + 0.62 * lpCore);\n' +
+            '  vPulse = pulseAt((modelMatrix * vec4(transformed, 1.0)).xyz) * (1.0 + lpBoost); }'
+          : '  vDraw = head + tip * 1.7;\n' +
+            '  vPulse = pulseAt((modelMatrix * vec4(transformed, 1.0)).xyz); }'));
     const pocketDecl = navPocket
       ? '\nuniform vec4 uGroundNavPocketPx;\nuniform float uGroundNavPocketAmount;'
       : '';
@@ -763,6 +786,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       ...welcomeUniforms,
       uGroundAdosDelta: groundAdosDelta,
       uGroundEntryLead: groundEntryLead,
+      uLandingPulse: landingPulse,
       fogNear: { value: FOG_NEAR },
       fogFar: { value: FOG_FAR },
     },
@@ -780,6 +804,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       uniform float time;
       uniform vec3 uGroundAdosDelta;
       uniform float uGroundEntryLead;
+      uniform vec4 uLandingPulse;
       #ifdef SPORE_PLUME
         ${SPORE_WAVE_GLSL}
       #else
@@ -816,8 +841,20 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
           float gDp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);
           float gHead = smoothstep(0.0, 0.012, gDp - aDraw);
           float gTip = (1.0 - smoothstep(0.0, 0.03, abs(gDp - aDraw))) * smoothstep(0.0, 0.01, gDp) * (1.0 - step(0.999, gDp));
-          vDraw = gHead * gEntry + gTip * 1.7 * mix(0.65, 1.0, gEntry);
-          // At the soil crossing, let the nearest junctions fall out of
+          float gLpW = uLandingPulse.w;
+          float gR = length(placed.xz);
+          float gAng = atan(placed.z, placed.x);
+          float gWr = gR + 0.32 * sin(gAng * 3.0 + 0.7 + 0.25 * gR) + 0.20 * cos(gAng * 5.0 - 1.1 - 0.18 * gR);
+          float gSoft = max(0.55, uLandingPulse.y * 0.62);
+          float gWake = smoothstep(uLandingPulse.x + gSoft, uLandingPulse.x - gSoft, gWr) * smoothstep(0.0, 0.004, uProg);
+          float gFront = (gWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);
+          float gCrest = exp(-(gFront * gFront)) * (0.45 + 0.55 * exp(-gR * 0.16));
+          float gCore = exp(-(gR * gR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));
+          float gBaseDraw = gHead * gEntry + gTip * 1.7 * mix(0.65, 1.0, gEntry);
+          float gBurstDraw = gWake * (0.78 + 0.22 * gEntry + uLandingPulse.z * (0.40 * gCrest + 0.24 * gCore));
+          vDraw = mix(gBaseDraw, gBurstDraw, gLpW);
+          sz *= 1.0 + gLpW * uLandingPulse.z * (0.24 * gCrest + 0.20 * gCore);
+          vTw *= 1.0 + gLpW * uLandingPulse.z * (0.72 * gCrest + 0.66 * gCore);
           // focus before their sprites fill the frame or hit the near plane.
           float ground = smoothstep(0.18, 1.45, vFogDepth);
           vDraw *= ground;
@@ -1768,7 +1805,9 @@ ctx.stemKey = stemKey;
     mat.customProgramCacheKey = () => 'hero-shoot-' + (layer === fibres ? 'fibres' : layer.type);
     mat.onBeforeCompile = shader => {
       shader.uniforms.uShoot = { value: shoot };
-      const grow = 'mat2 section; float light; vec3 shootPos = shootPoint(position, section, light);';
+      if (!layer.isMesh) shader.uniforms.uLandingPulse = landingPulse;
+      const grow = 'mat2 section; float light; vec3 shootPos = shootPoint(position, section, light);'
+        + (layer.isMesh ? '' : '\n{ float lpSy = max(0.0, shootPos.y); float lpSf = (lpSy - uLandingPulse.x * 0.72) / max(0.55, 0.78 + 0.16 * uLandingPulse.x); float lpSw = exp(-(lpSf * lpSf)) * (1.0 - smoothstep(1.6, 3.0, lpSy)); float lpSb = exp(-lpSy * 1.40) * (1.0 - smoothstep(0.9, 4.4, uLandingPulse.x)); light *= 1.0 + uLandingPulse.w * uLandingPulse.z * (0.60 * lpSb + 0.54 * lpSw); }');
       let src = shader.vertexShader;
       if (layer.isMesh) {
         src = src.replace('#include <begin_vertex>', grow + '\nvec3 transformed = shootPos;');
@@ -1793,7 +1832,7 @@ ctx.stemKey = stemKey;
           .replace('position + tang,', 'shootPos + vec3(section * tang.xz, tang.y).xzy,')
           .replace('position + tang2,', 'shootPos + vec3(section * tang2.xz, tang2.y).xzy,');
       }
-      shader.vertexShader = SHOOT_GLSL + src;
+      shader.vertexShader = (!layer.isMesh && !layer.isPoints ? 'uniform vec4 uLandingPulse;\n' : '') + SHOOT_GLSL + src;
     };
   }
 }
@@ -2446,6 +2485,67 @@ const animationLifecycle = createAnimationLifecycle({
     const groundStart = GROWTH.ground[0] * intro;
     const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
     heroSpores.syncCamera(camera, _steadyProj, elapsed - groundStart, groundSpan);
+    if (macroEntry && deferIntro && (introApi.started || landingPulseSec >= 0)) {
+      const nowMs = performance.now();
+      if (landingPulseSec < 0) {
+        if (!introApi.complete) {
+          landingPulseSec = Math.max(0, elapsed - groundStart);
+          landingPulseLastNow = nowMs;
+        }
+      } else if (landingPulseSec < 6.8) {
+        const frameDt = Math.min(0.05, Math.max(0, (nowMs - landingPulseLastNow) / 1000));
+        landingPulseLastNow = nowMs;
+        landingPulseSec = Math.max(landingPulseSec + frameDt, Math.max(0, elapsed - groundStart));
+      }
+      if (landingPulseSec >= 0 && landingPulseSec < 6.8) {
+        if (landingPulseSec < 0.12) {
+          // Brief soft settle beat: keep 3D floor strictly unrevealed until the pulse wakes.
+          landingPulse.value.set(0, 0.60, 0, 1);
+        } else {
+          // Half-speed (~6.2s) unhurried radial crawl from (0, 0) out to r = 13 world units.
+          const sweepT = Math.min(1, (landingPulseSec - 0.12) / 6.20);
+          const glide = 0.55 * (sweepT * sweepT * (3 - 2 * sweepT)) + 0.45 * (1 - Math.pow(1 - sweepT, 1.75));
+          const rPulse = 13.0 * glide;
+          const width = 0.85 + 0.22 * rPulse;
+          const rise = THREE.MathUtils.smoothstep(landingPulseSec, 0.12, 0.45);
+          const decay = 1 - THREE.MathUtils.smoothstep(landingPulseSec, 1.40, 6.20);
+          const amp = 0.88 * rise * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(landingPulseSec, 5.50, 6.65));
+          const active = 1 - THREE.MathUtils.smoothstep(landingPulseSec, 6.10, 6.80);
+          landingPulse.value.set(rPulse, width, amp, active);
+        }
+      } else if (landingPulse.value.w !== 0) {
+        landingPulse.value.set(0, 1, 0, 0);
+      }
+    } else if (landingPulse.value.w !== 0) {
+      landingPulse.value.set(0, 1, 0, 0);
+    }
+    if (intro > 0 && (introApi.started || sporeRevealSec >= 0)) {
+      const sporeSpan = Math.max(.01, (GROWTH.spores[1] - GROWTH.spores[0]) * intro);
+      const sporeDur = sporeSpan * 1.5; // exact 2/3 speed
+      const nowMs = performance.now();
+      if (sporeRevealSec < 0) {
+        if (drawU.value >= 2) {
+          sporeDrawU.value = 2;
+        } else if (drawU.value >= GROWTH.spores[0]) {
+          sporeRevealSec = Math.max(0, (drawU.value - GROWTH.spores[0]) * intro);
+          sporeRevealLastNow = nowMs;
+          const frac = Math.min(1, sporeRevealSec / sporeDur);
+          sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
+        } else {
+          sporeDrawU.value = drawU.value;
+        }
+      } else if (sporeRevealSec < sporeDur) {
+        const frameDt = Math.min(0.05, Math.max(0, (nowMs - sporeRevealLastNow) / 1000));
+        sporeRevealLastNow = nowMs;
+        sporeRevealSec += frameDt;
+        const frac = Math.min(1, sporeRevealSec / sporeDur);
+        sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
+      } else {
+        sporeDrawU.value = 2;
+      }
+    } else {
+      sporeDrawU.value = drawU.value;
+    }
     if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed - groundStart, groundSpan);
   },
   render: () => composer.render(),
@@ -2588,6 +2688,8 @@ registerTrackers(ctx);
 // 'intro-draw' animator lands last in the hero's registration order.
 // Returns the intro lifecycle handle exposed on the public API (M5).
 const introApi = setupIntro(ctx);
+sporeDrawU.value = drawU.value;
+sporePts.material.uniforms.uProg = sporeDrawU;
 
 // The first-paint canvases trace their paths before Three is available.
 // Back-project the same bends onto the soil once, using the opening camera.
@@ -2601,7 +2703,7 @@ if (macroEntry && deferIntro) {
       ? groundSpan
       : Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
     const u = Math.max(0, seconds) / span;
-    if (u >= .50) {
+    if (u >= .26) {
       if (filaments) {
         filaments.removeFromParent();
         filaments.geometry.dispose();
@@ -2671,7 +2773,11 @@ if (macroEntry && deferIntro) {
       drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
       scene.add(filaments);
     }
-    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .065, .50));
+    const sink = THREE.MathUtils.smoothstep(u, 0, .16);
+    filaments.position.y = -.085 * sink;
+    filaments.scale.set(1 - .032 * sink, 1, 1 - .032 * sink);
+    filaments.material.color.setRGB(1, 1 - .42 * sink, 1 - .80 * sink);
+    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .055, .24));
   };
 }
 // Gills open outward from the stalk; the dome then rises inward from the
@@ -3069,6 +3175,7 @@ const sceneApi = {
    *  against the specimen's actual shape rather than guessed constants. */
   consts: { CAP_Y, CAP_R },
   groundY, soundscape,
+  landingPulseSec: () => landingPulseSec,
   /** Ease a highlighted region ('spores' | 'stem' | 'ground') toward on/off; unknown names are ignored. */
   setHighlight: highlights.setHighlight,
   /** Start the touch wave from an arbitrary WORLD point — the same single wave

@@ -1787,7 +1787,9 @@ export function* createFinal(sceneApi) {
       // seats back to the low-detail ring. The existing eased stay also
       // releases this hold continuously when redirected back to Purpose.
       if (seatRetirement > 0 && ringSeatRetirement === 0) ringSeatHold = ringSeatLevel;
-      const normalSeatLevel = progress !== null ? seats : 0;
+      const hadRing = base > 0.01;
+      const seatStagger = progress !== null && (manifesto ? manifesto.stagger : !hadRing);
+      const normalSeatLevel = progress !== null ? (hadRing ? seats : 1) : 0;
       ringSeatLevel = normalSeatLevel + (ringSeatHold - normalSeatLevel) * seatRetirement;
       ringSeatRetirement = seatRetirement;
       ring.setAerial(mobile ? 1 : ringSeatLevel);
@@ -1795,7 +1797,7 @@ export function* createFinal(sceneApi) {
       // Only a visible desktop Purpose ring can lose light behind the new
       // shells. Direct flights from other chapters have no such overlap.
       const originalLight = mobile ? 0 : held * (1 - ringSeatLevel);
-      aerial.setSeatLight(seatAmount, seatRetirement, originalLight);
+      aerial.setSeatLight(seatAmount, seatRetirement, originalLight, seatStagger);
       sky.setPurposeAerial(false);
       sky.setAerialSeatAmount(progress === null ? 0 : seatAmount, seatRetirement);
       aerial.set(progress ?? 0, sceneApi.scene.fog.near, sceneApi.scene.fog.far, seconds, retreat);
@@ -1816,7 +1818,9 @@ export function* createFinal(sceneApi) {
         amount: group.visible ? uniforms.uAmount.value : 0,
         bed: group.visible ? bedUniforms.uAmount.value : 0,
         sky: group.visible ? skyUniforms.uAmount.value : 0,
-        pull: uniforms.uPull.value, raw: uniforms.uPullRaw.value,
+        pull: group.visible ? uniforms.uPull.value : 0,
+        raw: group.visible ? uniforms.uPullRaw.value : 0,
+        stagger: !group.visible || uniforms.uAmount.value <= 0.01,
         shownPull, revealIn, lagging, progress: 0, stay: 1,
       };
       /* THE DESCENT HOLDS WHAT THE CLIMB LIT (2026-10-04 — Hannah: from

@@ -13,7 +13,7 @@ const strands = new Map([
   ['hollow', 0.75], ['vitality', 1.875], ['kinship', 1.25], ['imagination', 3],
 ]);
 
-export function createColony(ctx, seed = 8723, variation = Math.random) {
+export function createColony(ctx, seed = 8723, variation = Math.random, waitForPulse = false) {
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -67,10 +67,20 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   const room = gain(ceiling);
   // Keep the membrane hits and electrical impulses close to the listener.
   // Only a little of each reaches the long room shared by the singing caps.
-  const bed = gain(room, 1);
+  // Keep the two sends distinct: drums stay close and strings fill the room.
+  // The world sounds bypass both gates, including the pullback wind.
+  const gates = [];
+  function songBus(out) {
+    if (!waitForPulse) return out;
+    const warmth = filter(out, 'lowpass', 440, -3);
+    const gate = gain(warmth, 0);
+    gates.push({ gate, warmth });
+    return gate;
+  }
+  const bed = gain(songBus(room));
   const close = gain(ceiling);
   close.connect(gain(room, 0.13));
-  const rhythm = gain(close);
+  const rhythm = gain(songBus(close));
   const reflected = gain(ceiling, 0.18);
   const reverb = ctx.createConvolver();
   const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 3), ctx.sampleRate);
@@ -118,8 +128,6 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   // both this floor and the ringing part of the bass, then lets them return.
   const resonance = gain(tissue);
   const contact = gain(resonance);
-  osc(gain(resonance, 0.017), root / 2, now);
-  osc(gain(resonance, 0.008), root, now);
 
   // A rounded impulse that settles quickly onto its pitch.
   function bead(out, hz, t, amp, decay, bend = 1) {
@@ -279,9 +287,10 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   }
 
   const intervals = [2, 1.5, 2.25, 1.25, 1.875, 1.5, 2.5, 2.25];
-  const downbeat = now + 0.14;
+  let downbeat = waitForPulse ? null : now + 0.14;
   let count = 0;
   function schedule(until) {
+    if (downbeat === null) return;
     // Drop missed subdivisions after a long frame without shifting the bar.
     count = Math.max(count, Math.ceil((ctx.currentTime - downbeat) * 4 / beat));
     while (downbeat + count * beat / 4 < until) {
@@ -396,36 +405,134 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     }
   }
 
+  function floor(t) {
+    osc(gain(resonance, 0.017), root / 2, t);
+    osc(gain(resonance, 0.008), root, t);
+    air(brush, t);
+  }
+
+  // Schedule step zero explicitly: the clock may advance while building
+  // the voices. No subdivisions or sustained floor exist before this beat.
+  function beginSong(t, bloom) {
+    if (downbeat !== null) return;
+    downbeat = t;
+    for (const { gate, warmth } of gates) {
+      gate.gain.setTargetAtTime(1, t, bloom ? 0.055 : 0.018);
+      const openHz = ctx.sampleRate / 2;
+      warmth.frequency.setValueAtTime(bloom ? 440 : openHz, t);
+      if (bloom) warmth.frequency.exponentialRampToValueAtTime(openHz, t + 2.5);
+    }
+    floor(t);
+    step(0, t);
+    count = 1;
+    schedule(t + 1.6);
+  }
+
+  let falling, rim, dome;
+  function thread(index, age, t = ctx.currentTime) {
+    const side = (index % 2 ? -1 : 1) * Math.min(0.8, 0.12 + age * 0.38);
+    const out = pan(room, side);
+    const fibre = gain(filter(out, 'bandpass', 880 * vary(0.32), 1.6), 0);
+    curve(fibre.gain, t, 0.28, x => 0.067 * Math.sin(Math.PI * x) ** 2);
+    air(fibre, t, 0.28, variation);
+    bead(out, root * intervals[index % intervals.length] * tune(), t + 0.06, 0.019, 0.46, 1.045);
+  }
+
+  function crawl(t) {
+    const length = 6.2;
+    const earth = gain(room, 0);
+    curve(earth.gain, t, length, x => 0.034 * (1 - Math.exp(-20 * x)) * (1 - x ** 2));
+    osc(earth, root * 0.75, t, length).setPeriodicWave(soft);
+    for (const side of [-1, 1]) {
+      const tip = pan(earth, 0);
+      curve(tip.pan, t, length, x => side * 0.94 * (0.55 * x * x * (3 - 2 * x) + 0.45 * (1 - (1 - x) ** 1.75)));
+      osc(gain(tip, 0.76), root * (side < 0 ? 1.5 : 2) * tune(), t, length).setPeriodicWave(soft);
+      for (let i = 0; i < 8; i++) {
+        const start = t + (i + (side < 0 ? 0.21 : 0.68)) * length / 8;
+        bead(tip, root * intervals[i] * 2 * tune(), start, 0.78, 0.68, 1.025);
+      }
+    }
+  }
+
+  // Follow the painted front even if a chapter press accelerates growth.
+  function sweep(p, t = ctx.currentTime) {
+    if (rim) {
+      const u = clamp((p - 0.555) / 0.12);
+      rim.pan.setTargetAtTime(-0.75 * Math.cos(2 * Math.PI * u), t, 0.012);
+      if (u === 1) rim = null;
+    }
+    if (dome) {
+      const u = clamp((p - 0.662) / 0.18);
+      dome.pan.setTargetAtTime(1.56 * u - 0.78, t, 0.016);
+      if (u === 1) dome = null;
+    }
+  }
+
   let nextGrowth = -1;
-  function grow(stage, t = ctx.currentTime) {
-    if (stage === 'ground') return network(room, t);
+  function grow(stage, t = ctx.currentTime, duration = 5.775) {
+    if (stage === 'ground' || stage === 'land') falling?.gain.setTargetAtTime(0, t, 0.084);
+    if (stage === 'ground') return;
+    if (stage === 'pulse') {
+      beginSong(t, true);
+      bead(room, root / 2, t, 0.113, 2.7, 1.08);
+      open(room, 0.5, t, 0.069, 1.35);
+      crawl(t);
+      return;
+    }
     // Separate attacks if a slow frame delivers multiple growth cues together.
     t = Math.max(t, nextGrowth);
     nextGrowth = t + beat / 16;
-    accent(t);
     if (stage === 'fall') {
-      const out = pan(close, -0.28);
-      out.pan.linearRampToValueAtTime(0, t + 0.7);
-      const env = gain(out, 0);
-      curve(env.gain, t, 0.72, x => 0.026 * Math.sin(Math.PI * x) ** 2);
-      const drop = osc(env, root * 4.5, t, 0.72);
-      drop.frequency.setValueAtTime(root * 4.5, t);
-      drop.frequency.exponentialRampToValueAtTime(root * 3, t + 0.71);
+      const drop = pan(room, -0.32);
+      drop.pan.setValueAtTime(-0.32, t);
+      drop.pan.linearRampToValueAtTime(0, t + 4);
+      falling = gain(drop);
+      const veil = gain(falling, 0);
+      curve(veil.gain, t, 4.6, x => 0.046 * Math.sin(Math.PI * x) ** 0.7);
+      air(filter(veil, 'bandpass', 1750, 1.35), t, 4.6, variation);
+      for (const [i, ratio] of [6, 4.5, 4, 3].entries())
+        open(veil, ratio, t + i * 0.85, 0.42, 1.95, 1.5);
     } else if (stage === 'land') {
-      drum(close, root / 2, t, 0.144);
-      spark(close, root * 3, t + 0.043, 0.054, 0.41);
+      drum(filter(close, 'lowpass', 340), root / 2, t, 0.114);
+      spark(room, root * 3, t + 0.043, 0.031, 0.46, 0.28);
     } else if (stage === 'stem') {
-      // The first stalk pulls a pulse up in octaves, from soil to throat.
-      drum(close, root * 0.75, t, 0.118);
-      pick(close, 1, t, 0.072, beat * 1.4, 0.42);
-      open(close, 2, t + beat / 3, 0.021, beat * 1.94, 1.5);
+      pick(close, 1, t, 0.069, beat * 1.4, 0.42);
+      open(room, 1, t, 0.054, duration * 0.31);
+      open(room, 2, t + 0.36, 0.042, duration * 0.34, 1.5);
     } else if (stage === 'gills') {
-      drum(close, root, t, 0.091);
-      pick(pan(close, 0.19), 3, t + 0.04, 0.048, beat * 1.55);
+      pick(pan(close, 0.13), 3, t, 0.068, beat * 1.4);
+      for (const [i, ratio] of [3, 4, 4.5, 6, 8].entries())
+        open(pan(room, (i % 2 ? -1 : 1) * i * 0.14), ratio, t + i * 0.16, 0.025, 0.56);
+    } else if (stage === 'rim') {
+      rim = pan(room, -0.75);
+      const lap = duration * 0.12;
+      const back = gain(reverb, 0);
+      rim.connect(back);
+      curve(back.gain, t, lap, x => 0.7 * Math.max(0, -Math.sin(2 * Math.PI * x)) ** 2);
+      for (let i = 0; i < 8; i++)
+        spark(rim, root * (i % 2 ? 6 : 4.5), t + i * lap / 8, 0.038, 0.29, 0.18);
+    } else if (stage === 'dome') {
+      dome = pan(room, -0.78);
+      // Leave the low octave to the right-hand root. Voice the crown
+      // above it so its left edge stays clear as the ground widens.
+      const chord = gain(dome, 0);
+      const span = duration * 0.21;
+      curve(chord.gain, t, span, x => 0.033 * Math.sin(Math.PI * x) ** 0.72);
+      for (const ratio of [3, 3.75, 5]) osc(chord, root * ratio * tune(), t, span).setPeriodicWave(soft);
     } else if (stage === 'spores') {
-      open(close, 3, t, 0.029, 1.25, 1.5);
-      for (const [i, ratio] of [4, 4.5, 6, 8].entries())
-        spark(pan(close, (i - 1.5) * 0.37), root * ratio, t + i * beat / 4, 0.039 - i * 0.006, 0.49);
+      const driftTime = duration * 0.22 * 1.5;
+      for (const [i, ratio] of [4, 6, 4.5, 8, 6, 9, 8, 12].entries()) {
+        const out = pan(room, -0.84 + i * 0.24);
+        spark(out, root * ratio * tune(), t + i * driftTime / 8, 0.022 + 0.005 * Math.sin(i * Math.PI / 7), 0.61, 0.16);
+      }
+    } else if (stage === 'depart') {
+      open(room, 1.5, t, 0.047, 1.45);
+      open(room, 2, t + 0.15, 0.029, 1.32);
+      const breath = gain(filter(room, 'bandpass', 1100, 1.2), 0);
+      curve(breath.gain, t, 1.1, x => 0.067 * Math.sin(Math.PI * x) ** 2);
+      air(breath, t, 1.1, variation);
+    } else if (stage === 'settle') {
+      beginSong(t, false);
     }
   }
 
@@ -434,7 +541,8 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   let lastGlint = -1;
   function shimmer(id, position, trail, t = ctx.currentTime) {
     const notes = projects.get(id);
-    if (!notes || t - lastGlint < 0.09) return;
+    if (!notes || (trail && t - lastGlint < 0.09)) return;
+    t = Math.max(t, lastGlint + 0.09);
     lastGlint = t;
     const hz = root * notes[0] * 2 * tune();
     const length = (trail ? 0.48 : 0.27) * vary(0.08);
@@ -462,10 +570,11 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     if (!notes) return;
     // A slow frame can reveal a whole group together.
     t = Math.max(t, nextProject);
-    nextProject = t + beat / 4;
+    const fan = id === 'arca' || id === 'tworp' || id === 'artcompute';
+    nextProject = t + beat / (fan ? 3 : 4);
     accent(t);
     const out = pan(close, position);
-    pick(out, notes[0] * 2, t, 0.057, 0.57, 0.65);
+    pick(out, notes[0] * 2, t, fan ? 0.066 : 0.057, fan ? 0.68 : 0.57, 0.65);
   }
 
   let lastBloom = -1;
@@ -645,6 +754,29 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   }
 
   let hoverAt = -1, pressAt = -1;
+  const seatsByChapter = new Map([
+    ['mission', 1], ['inspire', 1.5], ['equip', 1.25], ['connect', 1.125],
+    ['final', 2], ['owned', 1.875],
+  ]);
+  function engage(id, position, t = ctx.currentTime) {
+    if (t - pressAt < 0.1) return;
+    pressAt = t;
+    // A soft D–A contact, then two glass voices hanging in the colony's
+    // room. Keep the slight beating in Hz independent of the destination.
+    const out = pan(room, position * 0.65);
+    bead(out, root, t, 0.048, 0.32, 1.012);
+    bead(out, root * 1.5, t, 0.031, 0.30, 1.008);
+    const hz = root * (seatsByChapter.get(id) ?? 1.5);
+    for (const [ratio, offset, delay, level, life] of [[3, -0.6, 0.012, 0.026, 1.12], [4, 0.7, 0.044, 0.017, 1.46]]) {
+      const glass = gain(out, 0);
+      curve(glass.gain, t + delay, life, x => level * (1 - Math.exp(-34 * x)) * (1 - x) ** 3);
+      osc(glass, hz * ratio + offset, t + delay, life);
+    }
+    const breath = gain(filter(out, 'bandpass', hz * 4, 1.5), 0);
+    curve(breath.gain, t, 0.72, x => 0.026 * Math.sin(Math.PI * x) ** 2 * (1 - x));
+    air(breath, t, 0.72, variation);
+  }
+
   function cue(press, position, id, t = ctx.currentTime) {
     let degree = 0;
     for (const char of id) degree = (degree + char.charCodeAt(0)) % intervals.length;
@@ -668,7 +800,7 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   const silk = filter(wind, 'bandpass', 720, 1.18);
   air(silk, now);
   const brush = filter(gain(drift, 0.021), 'bandpass', 370, 1.38);
-  air(brush, now);
+  if (!waitForPulse) floor(now);
   // Height is signed (soil -1, cap 0, air 1). Turning, approach and climb
   // are signed independent inputs. Small gain changes, no track switching.
   function listen(height, turn = 0, approach = 0, climb = 0, t = ctx.currentTime, windLevel = 1) {
@@ -684,7 +816,7 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     for (let i = 0; i < 3; i++)
       slew(caps[i].pan, clamp(seats[i] * (1 + 0.25 * lift - 0.3 * under) - 0.2 * turn, -0.96, 0.96), 0.17);
     slew(drift.pan, 0.68 * turn, 0.14);
-    slew(silk.frequency, 800 + 430 * climb + 150 * approach, 0.16);
+    slew(silk.frequency, 800 + 430 * climb + 150 * approach + 440 * Math.max(0, windLevel - 1), 0.16);
     slew(wind.gain, 0.092 * windLevel * clamp(0.65 * Math.abs(turn) + 0.7 * Math.abs(approach) + Math.abs(climb)), 0.13);
   }
   function volume(v, t = ctx.currentTime, s = 0.18) {
@@ -696,5 +828,5 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
     else master.gain.setTargetAtTime(v, t, s);
   }
   function ground() { network(readingBus(), ctx.currentTime); }
-  return { schedule, listen, touch, cue, grow, bloom, shimmer, arrive, ground, word, endReading, volume, output: master };
+  return { schedule, listen, touch, cue, engage, grow, thread, sweep, bloom, shimmer, arrive, ground, word, endReading, volume, output: master };
 }

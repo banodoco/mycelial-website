@@ -36,21 +36,36 @@ export function routePaceP(blend, e, raw = false) {
    ease is exactly how an interrupt's momentum would come to disagree with the
    motion it is supposed to continue.
 
-   The shipped quintic smootherstep, plus an optional opening-slope term that
-   is zero at BOTH ends: f = 0 and f = 1 still evaluate to exactly 0 and 1, so
-   a settled frame stays byte-identical and a blend with no slope is the
-   shipped ease to the last bit. `k` sets how fast that term decays — see THE
-   INTERRUPT'S MOMENTUM in journey.js for why a continuation and a reversal
-   want different decays. */
+   THE FRONT-WEIGHTED CUBIC (2026-12). The base is smootherstep — p^2(3-2p),
+   C2 at both ends — but run on p = 1 - (1-f)^1.35 rather than on f itself.
+   The exponent pulls the move forward: the phase leaves rest with ZERO
+   velocity (e'(0) = 0, so it does NOT snap off the click) yet POSITIVE
+   acceleration (e''(0) = 10.9), so the opening frames BUILD speed instead of
+   the plain quintic's C2-flat start (e'(0) = e''(0) = 0 — the measured click
+   stall). Its rate is strictly unimodal: one rise to a single peak (~1.86 at
+   f ~ 0.33), then one C2 cushion home (e(1) = 1, e'(1) = e''(1) = 0), with
+   no deceleration dip and no backswing — unlike a constant opening slope
+   (slope * f * (1-f)^k), which snaps to velocity at f = 0 and then dips
+   BELOW its own peak before climbing again (the "weird slide" the owner
+   caught). The optional `slope` term remains the interrupt's momentum, still
+   zero at BOTH ends: f = 0 and f = 1 evaluate to exactly 0 and 1, so a
+   settled frame stays exact and a blend with no slope is this base curve to
+   the last bit. `k` sets how fast that term decays — see THE INTERRUPT'S
+   MOMENTUM in journey.js for why a continuation and a reversal want
+   different decays. */
 export function blendEase(f, slope, k) {
-  const s = f * f * f * (f * (f * 6 - 15) + 10);
-  return slope ? s + slope * f * Math.pow(1 - f, k) : s;
+  const q = 1 - f;
+  const p = 1 - Math.pow(q, 1.35);
+  const s = p * p * (3 - 2 * p);
+  return slope ? s + slope * f * Math.pow(q, k) : s;
 }
 
 /** d(blendEase)/df — the ease's own rate, in ease units per unit phase. */
 export function blendEaseRate(f, slope, k) {
-  const r = 30 * f * f * (1 - f) * (1 - f);
-  return slope ? r + slope * Math.pow(1 - f, k - 1) * ((1 - f) - k * f) : r;
+  const q = 1 - f;
+  const p = 1 - Math.pow(q, 1.35);
+  const r = 6 * p * (1 - p) * 1.35 * Math.pow(q, 0.35);
+  return slope ? r + slope * Math.pow(q, k - 1) * (q - k * f) : r;
 }
 
 /* THE LAP HOME KEEPS ITS EXPOSURE (2026-11, owner on Purpose -> Intro: "a
@@ -91,9 +106,11 @@ export function blendPhase(blend, f) {
 
 /** Match the painted phase when another click inherits this flight's turn. */
 export function blendPhaseRate(blend, f) {
-  if (!blend.slowedEquipExit) return blendEaseRate(f);
+  const r = blendEaseRate(f);
+  if (!blend.slowedEquipExit) return r;
   const q = f * (1 - f);
-  return q * q * (30 + 3 * (1 - 2 * f) * (6 - 20 * f) - 20 * q);
+  // Only the equip-shape's own derivative; the base rate is already `r`.
+  return r + q * q * (3 * (1 - 2 * f) * (6 - 20 * f) - 20 * q);
 }
 
 /** Build the frame-critical direct-jump camera compositor once. */

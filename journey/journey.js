@@ -207,15 +207,17 @@ let WRAP_EXTRA_S = 2.8;  // seconds added on top of the ordinary duration law,
    The two decays are one family, f * (1 - f)^k: a CONTINUATION spends the
    inherited rate long-tailed over the leg's first half, a REVERSAL spends it
    short-tailed and is done braking inside the first eighth. Both clamps are
-   measured, not taste. At k = 3 the composite ease stops being monotone above
-   slope 7.5 — past that the camera would sail through its own rest and come
+   measured, not taste — and the base curve is now the front-weighted cubic
+   (camera-blend.js), whose lower, earlier rate peak leaves less headroom than
+   the old quintic: at k = 3 the composite ease stops being monotone above
+   slope ~5.18, past which the camera would sail through its own rest and come
    back — so a continuation is capped below it. A reversal must run a little
    way against its new sense to reverse at all; its clamp is the one that
-   keeps that backswing near 5 deg on the widest arc this grammar forces
+   keeps that backswing a few degrees on the widest arc this grammar forces
    (Inspire <-> Owned, 317 deg) and proportionally less on every shorter one. */
 const CONTINUE_EASE_K = 3;
 const REVERSAL_EASE_K = 8;
-const CONTINUE_SLOPE_MAX = 6;
+const CONTINUE_SLOPE_MAX = 5;
 const REVERSAL_SLOPE_MIN = -0.55;
 
 let WRAP_TURN = 0;       // 0 = the law's sense (each wrap continues its own
