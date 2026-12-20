@@ -3295,6 +3295,7 @@
   prevBtn.onclick = (e) => { e.stopPropagation(); step(-1); };
   nextBtn.onclick = (e) => { e.stopPropagation(); step(1); };
   const chromeBar = count.closest('.chrome');
+  const NAV_NUDGE_SLIDE = 1;
   let navNudgeDelay = null, navNudgeClear = null;
   const cancelNavNudge = () => {
     if (navNudgeDelay) { window.deckCancelLater(navNudgeDelay); navNudgeDelay = null; }
@@ -3303,11 +3304,11 @@
   };
   const scheduleNavNudge = (context) => {
     cancelNavNudge();
-    if (!chromeBar || motionOff || reduced || i !== 2 || !context?.isCurrent() || paused()) return;
-    if (!slides[2]?.hasAttribute('data-settled')) return;
+    if (!chromeBar || motionOff || reduced || i !== NAV_NUDGE_SLIDE || !context?.isCurrent() || paused()) return;
+    if (!slides[NAV_NUDGE_SLIDE]?.hasAttribute('data-settled')) return;
     navNudgeDelay = window.deckLater(() => {
       navNudgeDelay = null;
-      if (motionOff || reduced || i !== 2 || !context.isCurrent() || paused() || !slides[2]?.hasAttribute('data-settled')) return;
+      if (motionOff || reduced || i !== NAV_NUDGE_SLIDE || !context.isCurrent() || paused() || !slides[NAV_NUDGE_SLIDE]?.hasAttribute('data-settled')) return;
       chromeBar.classList.remove('nav-nudge');
       void chromeBar.offsetWidth;
       chromeBar.classList.add('nav-nudge');
@@ -3319,7 +3320,7 @@
   };
   addEventListener('deck-transaction', (event) => {
     const detail = event.detail;
-    if (!detail || detail.reason === 'abort' || !detail.success || i !== 2) {
+    if (!detail || detail.reason === 'abort' || !detail.success || i !== NAV_NUDGE_SLIDE) {
       cancelNavNudge();
       return;
     }
