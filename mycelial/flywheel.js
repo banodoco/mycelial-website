@@ -28,13 +28,17 @@
   const TAU = Math.PI * 2, RAD = Math.PI / 180;
   const communityCount = hosts[0].querySelector('.fw-stat b span');
   // Slide 9 visual legend choreography:
-  // After Slide 9 settles (role orbs, outer rings and copy loaded):
-  //   Stage A: CCW striped community ring draws from Toolmakers (+RING_DELAY, RING_DUR)
-  //   Stage B: Striped headline underline sweeps left-to-right (ringEnd, UNDERLINE_DUR)
-  //   Stage C: Community count-up (18,932 -> 23,932) starts when .fw-stat appears and
+  // Stage A starts as soon as the picture is on screen and still: on a direct jump
+  // that is the settle, and on the 8 -> 9 handoff it is once the morph is done,
+  // which begins the draw about two seconds earlier than waiting for the settle.
+  //   Stage A: CCW striped community ring draws from Toolmakers (RING_DELAY = 0, RING_DUR = 2,400 ms)
+  //   Stage B: Striped headline underline sweeps left-to-right (ringEnd, UNDERLINE_DUR = 1,500 ms)
+  //   Stage C: Community count-up (18,932 -> 23,932) starts when .fw-stat appears or on settle and
   //            finishes exactly COUNT_TAIL_MS (5,000 ms) after Stage B completes.
+  //   After B: the single CCW orbiting light (and its trailing arc) only appears once
+  //            both Stage A's ring and Stage B's underline have finished drawing.
   const COUNT_FROM = 18932, COUNT_TO = 23932;
-  const RING_DELAY = 450, RING_DUR = 1200, UNDERLINE_DUR = 750, COUNT_TAIL_MS = 5000;
+  const RING_DELAY = 0, RING_DUR = 2400, UNDERLINE_DUR = 1500, COUNT_TAIL_MS = 5000, ORBIT_DELAY = 250;
   const COUNT_NOMINAL_MS = RING_DELAY + RING_DUR + UNDERLINE_DUR + COUNT_TAIL_MS + 600;
   const easeCount = (q) => 1 - (1 - q) * (1 - q);
   const s9 = {
@@ -52,6 +56,8 @@
     ringDraw: 1,
     underline: 1,
     done: true,
+    orbitReady: true,
+    orbitStart: null,
   };
   const setCommunityCount = (value) => {
     s9.countVal = clamp(value, COUNT_FROM, COUNT_TO);
@@ -74,6 +80,8 @@
     s9.countAnchorVal = COUNT_TO;
     s9.ringDraw = 1;
     s9.done = true;
+    s9.orbitReady = true;
+    s9.orbitStart = T.motes;
     setCommunityUnderline(1);
     setCommunityCount(COUNT_TO);
   };
@@ -85,6 +93,9 @@
     s9.countAnchorVal = COUNT_FROM;
     s9.ringDraw = 0;
     s9.done = false;
+    s9.orbitReady = false;
+    s9.orbitStart = null;
+    flashes.role.fill(0);
     setCommunityUnderline(0);
     setCommunityCount(COUNT_FROM);
   };
@@ -96,24 +107,38 @@
     if (!s9.active || activeStage !== 0) return;
     if (s9.settledAt === null && hosts[0].hasAttribute('data-settled')) {
       s9.settledAt = clock;
+    }
+    // Stage A starts as soon as the picture is still. On a direct jump that is the
+    // settle; on the 8 -> 9 handoff the morph finishing while the copy is still
+    // loading is enough, so the dashed arc emerges from Toolmakers about two
+    // seconds sooner instead of waiting invisibly for the settle.
+    const ringReady = s9.settledAt !== null || (!unhanding && !morph && m < 0.05 && ta >= T.grp + 0.35);
+    if (s9.ringStart === null && ringReady) {
       s9.ringStart = clock + RING_DELAY;
       s9.ringEnd = s9.ringStart + RING_DUR;
       s9.underlineEnd = s9.ringEnd + UNDERLINE_DUR;
       s9.countEnd = s9.underlineEnd + COUNT_TAIL_MS;
-      if (s9.countStart === null) {
-        s9.countStart = clock;
-        s9.countAnchorAt = clock;
-        s9.countAnchorVal = COUNT_FROM;
-      } else {
+      if (s9.countStart !== null) {
         s9.countAnchorAt = clock;
         s9.countAnchorVal = s9.countVal;
       }
     }
+    // Stage C still begins when .fw-stat reveals or, at the latest, on settle, so
+    // the count-up never runs while the copy is hidden and its tail still lands
+    // COUNT_TAIL_MS after Stage B.
+    if (s9.settledAt !== null && s9.countStart === null) {
+      s9.countStart = clock;
+      s9.countAnchorAt = clock;
+      s9.countAnchorVal = COUNT_FROM;
+    }
     if (s9.ringStart !== null) {
-      s9.ringDraw = easeIO(clamp((clock - s9.ringStart) / RING_DUR));
+      s9.ringDraw = smooth(clamp((clock - s9.ringStart) / RING_DUR));
     }
     if (s9.ringEnd !== null && clock >= s9.ringEnd) {
       setCommunityUnderline(ease(clamp((clock - s9.ringEnd) / UNDERLINE_DUR)));
+      if (s9.underlineEnd !== null && clock >= s9.underlineEnd + ORBIT_DELAY) {
+        s9.orbitReady = true;
+      }
     } else if (s9.underline !== 0) {
       setCommunityUnderline(0);
     }
@@ -629,6 +654,8 @@
       underlineEnd: s9.underlineEnd,
       countStart: s9.countStart,
       countEnd: s9.countEnd,
+      orbitReady: s9.orbitReady,
+      orbitStart: s9.orbitStart,
     }),
   };
   // How far each card has come out (it follows the move from 9; drawing fresh on 10 or 11, it comes last).
@@ -880,14 +907,21 @@
       impacts: flashes.role,
     });
     // One clear light travels ON the same ellipse as the five orb centres.
-    // The pulse event is computed from its exact phase in advance().
-    if (Scope && pa > .003 && ta >= T.motes && !motionOff() && !unhanding) {
-      const angle = Scope.orbitAngle(ta, T.motes);
-      const trail = line(arc(angle - .24, angle, 0));
-      stroke(trail, 0, trail.total, Math.max(1, 1.6 * LW), CORE, .58 * pa);
+    // The pulse event is computed from its exact phase in advance(). It only
+    // appears once both Stage A and Stage B have drawn, and its trailing arc
+    // runs counter-clockwise behind the reversed sweep.
+    if (Scope && pa > .003 && s9.orbitStart !== null && ta >= s9.orbitStart && !motionOff() && !unhanding) {
+      const orbitAge = ta - s9.orbitStart;
+      const orbitAlpha = smooth(clamp(orbitAge / 0.9));
+      const angle = Scope.orbitAngle(ta, s9.orbitStart);
+      const trailSpan = Math.min(.24, TAU * Math.max(0, orbitAge) / Scope.ORBIT_PERIOD);
+      if (trailSpan > .005) {
+        const trail = line(arc(angle + trailSpan, angle, 0));
+        stroke(trail, 0, trail.total, Math.max(1, 1.6 * LW), CORE, .58 * pa * orbitAlpha);
+      }
       const [lx, ly] = ell(angle);
-      halo(lx, ly, 15 * Math.max(.7, k), .82 * pa);
-      dot(lx, ly, 3 * Math.max(.75, k), CORE, pa);
+      halo(lx, ly, 15 * Math.max(.7, k), .82 * pa * orbitAlpha);
+      dot(lx, ly, 3 * Math.max(.75, k), CORE, pa * orbitAlpha);
     }
     // Astrid at the hub: the lens traces from its tips, the mink inside; faint spokes out to the ring.
     const hq = hand ? easeIO(clamp(ta / 1.25)) : 1;
@@ -1242,11 +1276,17 @@
     ta += elapsed;
     // A real orb encounter comes from the phase of the one travelling light.
     // Calculate crossed sectors across frame skips, then decay a pulse over
-    // about 350ms. The reverse handoff never invents new collisions.
+    // about 350ms. The reverse handoff never invents new collisions. The orbit
+    // only arms once Stage B (the underline) has finished, so it never starts
+    // while the ring or the underline is still drawing.
     flashes.role = flashes.role.map(v => Math.max(0, v - elapsed / .35));
     if (Scope && m < .5 && !motionOff() && !unhanding) {
-      for (const index of Scope.orbitHits(before, ta, T.motes))
-        flashes.role[index] = 1;
+      if (s9.orbitStart === null && s9.orbitReady && ta >= T.motes) {
+        s9.orbitStart = ta;
+      } else if (s9.orbitStart !== null) {
+        for (const index of Scope.orbitHits(before, ta, s9.orbitStart))
+          flashes.role[index] = 1;
+      }
     }
     // The morph between slides.
     if (morph) {

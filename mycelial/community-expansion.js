@@ -230,17 +230,18 @@
     g.restore();
   };
 
-  // One complete circuit in nine seconds, five equally spaced encounters.
+  // One counter-clockwise circuit in nine seconds, five equally spaced
+  // encounters back through Knowledge sharers -> Artists, i.e. 0 -> 4 -> 3 -> 2 -> 1.
   // Both geometry and hit events use the same phase, including frame skips.
   const ORBIT_PERIOD = 9;
   const orbitAngle = (time, start = 0) =>
-    -Math.PI / 2 + TAU * Math.max(0, time - start) / ORBIT_PERIOD;
+    -Math.PI / 2 - TAU * Math.max(0, time - start) / ORBIT_PERIOD;
   const orbitHits = (previous, next, start = 0) => {
     if (next < start || next <= previous) return [];
     const found = previous < start ? [0] : [];
     const first = Math.floor((Math.max(previous, start) - start) * ROLES.length / ORBIT_PERIOD) + 1;
     const last = Math.floor((next - start) * ROLES.length / ORBIT_PERIOD);
-    for (let beat = first; beat <= last; beat++) found.push(beat % ROLES.length);
+    for (let beat = first; beat <= last; beat++) found.push((ROLES.length - (beat % ROLES.length)) % ROLES.length);
     return found;
   };
 
