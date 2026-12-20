@@ -111,7 +111,8 @@ export function installVendorResolver() {
  *  again afterwards. baked.js is not aware of it and is not modified. */
 function installDiskFetch() {
   globalThis.fetch = async (url) => {
-    const buf = readFileSync(abs(String(url)));
+    const raw = String(url);
+    const buf = readFileSync(raw.startsWith('file://') ? fileURLToPath(raw) : abs(raw));
     return {
       ok: true,
       async json() { return JSON.parse(buf.toString('utf8')); },
