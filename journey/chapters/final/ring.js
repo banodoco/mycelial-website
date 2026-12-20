@@ -512,7 +512,7 @@ export function* createFinalRing(sceneApi, uniforms) {
     // (which sets how far out its strands leave the stipe's footprint) and
     // the threshold it kindles at, so the ground under it can kindle with it
     if (sceneApi.soundscape && pickable) blooms.push({ body, tier: T, index: seats.length });
-    seats.push({ x: m.x, z: m.z, gy: m.gy, s, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal, tier: T });
+    seats.push({ x: m.x, z: m.z, gy: m.gy, s, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal, tier: T, batched: !asClone });
 
     memberStats.push({
       i: m.i, tier: T, h: m.h, clone: asClone, pickable, bodyId,

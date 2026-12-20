@@ -1,0 +1,884 @@
+{
+  "version": 1,
+  "hash": "d3ba676d5f7ece5ea1e4f52f1ec1addb8a650017c00f51ed69b49fba1d3b4866",
+  "entries": [
+    "main.js",
+    "organism/hero-spores.js",
+    "organism/hero-spores-worker.js",
+    "hero-deco.js"
+  ],
+  "files": [
+    {
+      "path": "assets/contributor-portraits/manifest.js",
+      "sha256": "59d3e0cf7f91ce9d67702aa44fdbb0ad43d9a99fc7b2b9ef8c63750dfc7f33e4"
+    },
+    {
+      "path": "assets/contributor-portraits/pool.js",
+      "sha256": "9fac51b5b3d7b6c3522a53885056967497f5f11cfa60cf1d7047d7cac09ea26b"
+    },
+    {
+      "path": "assets/contributor-portraits/profile-sprite.jpg",
+      "sha256": "0ce6b563c88bbe0e58f2cbddfd6c9edfb40994bac99f61f2294c9ceb293ef5f4"
+    },
+    {
+      "path": "content/connect-nodes.js",
+      "sha256": "36de5b37413c15ecceb90447f97c08c205d525d1cbe8d72ab1b9e79b2f16ac92"
+    },
+    {
+      "path": "content/content.js",
+      "sha256": "98b359a4952a0a3063af5f9f4bc276705ab04f20c42218f75014865a3a6377dc"
+    },
+    {
+      "path": "content/contributors.js",
+      "sha256": "e2422d78abbafab084d7daef38d1a3392a0cc9144cff0c5a6419845b4070c2a7"
+    },
+    {
+      "path": "content/manifesto-concepts.js",
+      "sha256": "e35ce2f79107dc01c4198d610bffd22d26dfe00dfe1f832f2c58b654e2026c60"
+    },
+    {
+      "path": "content/manifesto-links.js",
+      "sha256": "062dd2aa5d370506145391c7901d4f4c9a8746d01763a3a205957fb641126aa7"
+    },
+    {
+      "path": "content/manifesto-verse.js",
+      "sha256": "1f52e9605b9834bfb802db255345276ad613df4fc0b39c1a0b9aa409e5e37a15"
+    },
+    {
+      "path": "flags.js",
+      "sha256": "b8f0fd5d5203f43d4fd6a85428036435e02430da7660ff87f200d18dd871d237"
+    },
+    {
+      "path": "hero-cues.js",
+      "sha256": "1aa50b0d29507b60f91144de62e0ea858dc2b1c49780ea856195b45c675f6ad9"
+    },
+    {
+      "path": "hero-deco.js",
+      "sha256": "45bf7745088e26b37e88c7dc5551dcaa80caefdf9a6cf99d967bd3c1dbf6fba3"
+    },
+    {
+      "path": "inspire-exits.js",
+      "sha256": "75f1071166bbcdf5beba53b5922b8272e5db8b7688623be3d06ed75e152da636"
+    },
+    {
+      "path": "journey/anatomy.js",
+      "sha256": "b12cab25b812e3fe0c66b2f9f2c3c0b54e04da5a9e68c0ad547b4596e5192e4a"
+    },
+    {
+      "path": "journey/audio/score.js",
+      "sha256": "5d2e5b58c223357687fff2ac11ef9b2a353a04c40920294b20b598d8d9ef9148"
+    },
+    {
+      "path": "journey/audio/soundscape.js",
+      "sha256": "4813c233a6f2b932b3a5746cebaaf07d33a75075cd73146c9d7edcba391bf400"
+    },
+    {
+      "path": "journey/backdrop.js",
+      "sha256": "697888c99fc00456accc6a6509f0031f5e6b9ca5a3bcad365df83a173c675843"
+    },
+    {
+      "path": "journey/boot/entry-queue.js",
+      "sha256": "6900b09d72ad8bfa698aae4ea1664c79d7d386c0c89dccea309b43de3cf9ef6b"
+    },
+    {
+      "path": "journey/boot/handoff.js",
+      "sha256": "d8aef5c25752b56addd035b9cb19b873c28c2fe7d4ec0b8419a55c8287d0f914"
+    },
+    {
+      "path": "journey/boot/hero-gpu.js",
+      "sha256": "d073614614ef3378b81bbc28d2f882e0e283adc50281d1f2e9c94fc0b054e894"
+    },
+    {
+      "path": "journey/boot/hero-mode.js",
+      "sha256": "7f71bc0992cc9cd5d00034645b4ad3fb13efd9c211d856d26350114c36571401"
+    },
+    {
+      "path": "journey/boot/rail-entry.js",
+      "sha256": "ff832af2dd19029e080c2c44361bf9e5155b310dacf74a6d8c4a2a855f954945"
+    },
+    {
+      "path": "journey/boot/scene-note.js",
+      "sha256": "30c6cb6baf44f5a1e2ab42dc19ac45a45e724fa59620fb263f80e349583d8d7d"
+    },
+    {
+      "path": "journey/camera-blend.js",
+      "sha256": "5a9249007b162aa552be4c4058da5b758f130d7d73c45e694e9dea4e85e8336e"
+    },
+    {
+      "path": "journey/camera-path.js",
+      "sha256": "92aea5f89072b6e612b0c83a2694748b0f0d960c75f11b44375ee69a8e45a897"
+    },
+    {
+      "path": "journey/camera-roll.js",
+      "sha256": "70181754107b129db954a9cb2192000da370cab4e1269f12597b2cf00e0c5f20"
+    },
+    {
+      "path": "journey/cap-occlusion.js",
+      "sha256": "af78f4cb767aec4faae7ea58a52cc0b98780c9d86cc439e7f7661a0c86d9bbc1"
+    },
+    {
+      "path": "journey/cards/ados.js",
+      "sha256": "5c2d9d3933dd9c31e65840e73624aa2a835dcdfbf8fcc1f669a5e89a424f9d81"
+    },
+    {
+      "path": "journey/cards/agent.js",
+      "sha256": "36fd68dc9622634c238a50e7d4f569e6aa1e823d42d8be9502fdb9a9b772a270"
+    },
+    {
+      "path": "journey/cards/app.js",
+      "sha256": "83fcf94d25341d4e37fa95800dffcb561cbc967f3ca5df4b53c3e0342339f631"
+    },
+    {
+      "path": "journey/cards/arca.js",
+      "sha256": "cbe31fe79580311352ffaf62f74593e4447e9e8fd0d043f3840f4098c39f344d"
+    },
+    {
+      "path": "journey/cards/artcompute.js",
+      "sha256": "9622852a910f10a75dce800f3fe7aca2c18950af4bb228673b17b7bdb54d165e"
+    },
+    {
+      "path": "journey/cards/discord.js",
+      "sha256": "30d5b0339b290076ca61ec4370f88eeca2a9f454367df9b18649c88084c650c4"
+    },
+    {
+      "path": "journey/cards/hivemind.js",
+      "sha256": "8555a6433d17460fe7908d7eaf0e3873f5230425489b25887c928906080c6ae7"
+    },
+    {
+      "path": "journey/cards/icons.js",
+      "sha256": "28dc25df5880c6bbc173f09f607e9d617accf37bfd52b951559245d491252644"
+    },
+    {
+      "path": "journey/cards/index.js",
+      "sha256": "a6b5ce9e73808b8f5512b8b4eee10a87104b8fd56402ec149d5f5691d00259b2"
+    },
+    {
+      "path": "journey/cards/registry.js",
+      "sha256": "b96ad2b18414e7a8fa61832af90549799fc61fe57765f66ed98efe3d03d2aff9"
+    },
+    {
+      "path": "journey/cards/runtime.js",
+      "sha256": "7b7071f8b1ff25079251117d4f140cd2bff47d9714cbc8f17447e8e7ea85847f"
+    },
+    {
+      "path": "journey/cards/tworp.js",
+      "sha256": "f23719a142b425db6addd80cd8b487b709d52e111055d88d95b00211dd746768"
+    },
+    {
+      "path": "journey/chapter-entry.js",
+      "sha256": "f3119fbd9fd102e3765f3934b86e5ebb1889f2f3647a24a341e180e1d2291666"
+    },
+    {
+      "path": "journey/chapter-interactions.js",
+      "sha256": "75370275bf12b784b723187225c9d5ffe2354be17b132b6e31d6a5104dbee1d5"
+    },
+    {
+      "path": "journey/chapter-registry.js",
+      "sha256": "eb29a990a833b59e1bf4da3e1fc2f98525655faeb44515b2bd06a37c88a6c12e"
+    },
+    {
+      "path": "journey/chapters/connect/camera.js",
+      "sha256": "f181a1aff0183b792ff8941fe0784df9ebf913a816855ebfd1dabac3a0a57675"
+    },
+    {
+      "path": "journey/chapters/connect/entry-timing.js",
+      "sha256": "fdf4879bc17090a85fa7d19e4bc6124ea1619a4cc4aa140476aa129071d5d9c5"
+    },
+    {
+      "path": "journey/chapters/connect/index.js",
+      "sha256": "7a5eb5774643d68898dc4151166996d722fdcb713069cb0a649702ba4ff23ea4"
+    },
+    {
+      "path": "journey/chapters/connect/phone-light.js",
+      "sha256": "e96496e3acb3aa331c25be1d1f472f9a5758be36f9cf69aaf8cdc69079415e58"
+    },
+    {
+      "path": "journey/chapters/connect/tendrils-baked.js",
+      "sha256": "65ec7e4e22151a29b5f758758ecf51879a7e2f409baeabc0f58958eff6a57a58"
+    },
+    {
+      "path": "journey/chapters/connect/tendrils-materials.js",
+      "sha256": "289af76565bd87f921f0cf9303de2962b35a396190340c9952f7d3634d8f2ae2"
+    },
+    {
+      "path": "journey/chapters/connect/tendrils.js",
+      "sha256": "3c0352fccb39ee1af765dde36b6b2bb7cc64df5e7fce90332034a7fef64fda42"
+    },
+    {
+      "path": "journey/chapters/equip/camera.js",
+      "sha256": "553ab0c56bd1b5371d712246a317c4a6028b76a8ecb0e7cf6ed6c7461e215eee"
+    },
+    {
+      "path": "journey/chapters/equip/index.js",
+      "sha256": "f7c6df6315a46a0e6f0c2ae06f69a52c609af388c9aaad09cbeb5fc6af3e689c"
+    },
+    {
+      "path": "journey/chapters/final/camera.js",
+      "sha256": "1939c3d48d402ce9d9575735d16a412324de065c7f2f52946cd9c0f7b756c975"
+    },
+    {
+      "path": "journey/chapters/final/canopy-baked.js",
+      "sha256": "831af9e684ada72ad219597cf511b07e18a1faf30128031b8b769b89d4a23d35"
+    },
+    {
+      "path": "journey/chapters/final/canopy-levels.js",
+      "sha256": "42a7ebdb7eef5774358e7065ed0e9ab157e11759ba7abbe2aab0cc8b7aade491"
+    },
+    {
+      "path": "journey/chapters/final/canopy-routes.js",
+      "sha256": "e5ea4f5ed8320e1562854699efc5257047eed7772246e17d4653c46050e39794"
+    },
+    {
+      "path": "journey/chapters/final/canopy.js",
+      "sha256": "8f2f3ce63bbf190bb4414c2520435593c504933f8bd4dbda622ed31ef35d3ccc"
+    },
+    {
+      "path": "journey/chapters/final/capfigure.js",
+      "sha256": "f72f622bce222c7402d48463a60559ba22f50c98909749f9ac51272a658026f7"
+    },
+    {
+      "path": "journey/chapters/final/clones-materials.js",
+      "sha256": "c3d328d11fd0922fb9360ae4b8fec1a868e22b72180e342d90e88110fdf60e08"
+    },
+    {
+      "path": "journey/chapters/final/clones-tap.js",
+      "sha256": "9e91df62a53e6f4f6078d2f501bed4cb815568c930e57076daa871d7b28409a2"
+    },
+    {
+      "path": "journey/chapters/final/clones.js",
+      "sha256": "40eb215e847f67287602ea4cd183f1cfcda6ed41f7f76130ced69eb54471943e"
+    },
+    {
+      "path": "journey/chapters/final/index.js",
+      "sha256": "44091640dabd9bf69b1153de5c6a6947a9e03ec1c02ed2d5fa390e214d31746d"
+    },
+    {
+      "path": "journey/chapters/final/interact.js",
+      "sha256": "19fc3e6035ef2082a08d6effc4eeb1a04080f3c8117e105508db426ed93f960f"
+    },
+    {
+      "path": "journey/chapters/final/ring-baked.js",
+      "sha256": "c12c4ae6488dc86c0355b2108b692e4c58684f72e56942c959549c39dce203a7"
+    },
+    {
+      "path": "journey/chapters/final/ring-primordia.js",
+      "sha256": "215eb50d76ccd4c711056ae310213601af61986d630914bd4bd6eaeb4a2b1588"
+    },
+    {
+      "path": "journey/chapters/final/ring.js",
+      "sha256": "e38f57c1a703802704e10acc64ead2dbc734825bd545085a4d4e7b391a300dbc"
+    },
+    {
+      "path": "journey/chapters/final/shed.js",
+      "sha256": "e76bd6e758a955e6acecaaa0300763cdce8c959bc67699d472dcb4cc364f1b85"
+    },
+    {
+      "path": "journey/chapters/final/sky.js",
+      "sha256": "574c04d52df4c19e32b23af87f6e754cdf2665d8c4838fcfc7398005cbfd5179"
+    },
+    {
+      "path": "journey/chapters/final/species.js",
+      "sha256": "dbb2690682a8a125e68c518c6f321e4ed797cdbf1edc477a93b9e6e5979f6c95"
+    },
+    {
+      "path": "journey/chapters/final/terrain-baked.js",
+      "sha256": "0c4d36d731ca70a5466c7cbe7edd3cce2a8779d23de2dfdd4bae519c42e62b82"
+    },
+    {
+      "path": "journey/chapters/final/terrain-section.js",
+      "sha256": "525d74704cf0ae53adc48269531dd2285a101a2e9ed0384eafb64b351fa93854"
+    },
+    {
+      "path": "journey/chapters/final/terrain-soil.js",
+      "sha256": "87eaf1748524a4c103f0d77ef16bf05b1746a3c270d581ab6d775451ef608d1f"
+    },
+    {
+      "path": "journey/chapters/final/terrain.js",
+      "sha256": "f2e13d363eb83572b364745cc5b63d97bbded3c42fbb496b93160824ba90834d"
+    },
+    {
+      "path": "journey/chapters/final/variation.js",
+      "sha256": "283cf03b76714b61d751f78b346b8d18cca4cf6dda0c8d54ab8eb4c8a29a151c"
+    },
+    {
+      "path": "journey/chapters/final/world.js",
+      "sha256": "9a05b00873ef0ece5da454382abcedeca94f2ced85e2ea39aaa2f7cc83851af1"
+    },
+    {
+      "path": "journey/chapters/hero-body-fog.js",
+      "sha256": "985e5f0c8d2f2b677543f729d0579c93ae9437061bf95c327bd9fbeadb83e5ea"
+    },
+    {
+      "path": "journey/chapters/hero-ground-dim.js",
+      "sha256": "2c70dbe81e41478f402796dbe751d009edfa1b31f420362b9c69a7b1bd52f8bd"
+    },
+    {
+      "path": "journey/chapters/inspire/camera.js",
+      "sha256": "e1ff8188806f511867065a9aa166ca3aa8c6741b039194d39972263147ba3b03"
+    },
+    {
+      "path": "journey/chapters/inspire/index.js",
+      "sha256": "ac2211a728eb239c6577288023e10084d05b17fac4b09802c1fed04dbcb9b104"
+    },
+    {
+      "path": "journey/chapters/owned/camera.js",
+      "sha256": "c0e5f63ffc6374182ccd9815754577ac39efd80774467234da0adcaf74436b33"
+    },
+    {
+      "path": "journey/chapters/owned/index.js",
+      "sha256": "0a557d20f0f4028b09d4aeaee5282fe69d85665c3bf3e60b50d09a76b8e6b413"
+    },
+    {
+      "path": "journey/chapters/owned/leg.js",
+      "sha256": "ae95fbd983ecce94eb8b397da0a96c99834e0538cad050d17277b589f445ab09"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-atlas.js",
+      "sha256": "2184a66cad8cfc3465353248b7f36a6b08f216cfda214b9fce491802726a5cfb"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-deal.js",
+      "sha256": "e756b34ac229cb8edca6ed67c86111bf37da297617e8bcec166e0934280f2d12"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-paint.js",
+      "sha256": "72dcdbb6509e817df30228610e6b24cd972b4247d9bf856cb17dc5360a942520"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-photo-loader.js",
+      "sha256": "d20efb16d275af8851cfa021f3d6ea814432c6a4a202b989ff14434545f38d0b"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-remix.js",
+      "sha256": "ec5c04fa31a295f27fc9d14a0eb74d1b88c1a9791c65d7807799d0f2f5c9484a"
+    },
+    {
+      "path": "journey/chapters/owned/portrait-textures.js",
+      "sha256": "a62007f11ba2fae32a065ec90f3da98ee46b3a0b04395c7f9b4d3956e5d25682"
+    },
+    {
+      "path": "journey/chapters/owned/portraits.js",
+      "sha256": "f02e2b96443a077a324d4762060486670c67f70b8e2f2fd6eb7d90da1904b5d2"
+    },
+    {
+      "path": "journey/chapters/owned/reader-depth.js",
+      "sha256": "352a128ad6e9517419ed108656862b85e9334cb9cf3656e2b21264fef81b8a76"
+    },
+    {
+      "path": "journey/chapters/owned/substrate-baked.js",
+      "sha256": "536ffee04969268a0b1d6aafa8286eb45f36e93b54a12ce2bf4e3161c3f5dfb9"
+    },
+    {
+      "path": "journey/chapters/owned/substrate-ownership.js",
+      "sha256": "1d50ef3729461293bc7f9d2bbd5b21f319af46a72e01cc968d95040ee1da5082"
+    },
+    {
+      "path": "journey/chapters/owned/substrate.js",
+      "sha256": "884e6d987b26b0239caddbbb960e4b4c5a2fe02f4aeb71cdd202a89067ea3052"
+    },
+    {
+      "path": "journey/claim.js",
+      "sha256": "48cdd3607ae12803dc8c3a8d51fc78c66e86a9b3af64f4c16b47563a6a0f3dc5"
+    },
+    {
+      "path": "journey/constants.js",
+      "sha256": "e242ada2b387a2f87237e9a59ebc2c4dc3b57e46b84706add3d99535a17f2ee6"
+    },
+    {
+      "path": "journey/constants/camera.js",
+      "sha256": "095299b1e6105b4b6ef2b13aef593ebc2d17913950ea3a1447ccf7e329e69deb"
+    },
+    {
+      "path": "journey/constants/copy.js",
+      "sha256": "73bb5c8578db1451740a2e467cc35c11844da99810803ca42c7f601144d29d8e"
+    },
+    {
+      "path": "journey/constants/fog.js",
+      "sha256": "b021b914faedbe3f052b7bf5fe9ca01afcb794d1b2d280d9f3197691efc0792f"
+    },
+    {
+      "path": "journey/constants/hero.js",
+      "sha256": "f42d8eac791763597a048db3d5ff60fd340d1488b6453e75093bdf0b7a7c3916"
+    },
+    {
+      "path": "journey/constants/scroll.js",
+      "sha256": "5ca92d2d65b77e8dc264626b336e6c073d9709836b6c47c459ad2f9036317bc8"
+    },
+    {
+      "path": "journey/dial.js",
+      "sha256": "d55e39a60e97c0119d7a72d42fe14fdf658e47dbc0b574c77394952e67d8efab"
+    },
+    {
+      "path": "journey/director.js",
+      "sha256": "795462f143d5030746fe61dd2c622e019d42561fba93803cf28a42dc3f25523a"
+    },
+    {
+      "path": "journey/failure-guard.js",
+      "sha256": "559e3eaa33376ab9a6bbd63b2e5ce42e783b49f304b18a7579c58bd2ee0b9a66"
+    },
+    {
+      "path": "journey/frame-application.js",
+      "sha256": "bcbc0b778fcab53500f0d44ddda4976066f3d214963f8e0d10b2ced37fe9a037"
+    },
+    {
+      "path": "journey/frame/publication.js",
+      "sha256": "29208e260f8a10e38a9f2f6a114fc157d802569f4b7d1abfca4ab405987a3a1e"
+    },
+    {
+      "path": "journey/hero-field.js",
+      "sha256": "125c1d2f4237b7c314034e691b6d59bfcc140d84177518bede876f3ae9d2afb2"
+    },
+    {
+      "path": "journey/journey-owner.js",
+      "sha256": "0f7e7d3f248bfaa059f18f5f848f337e4b052ae5869c692137aa184bd2fba99f"
+    },
+    {
+      "path": "journey/journey.js",
+      "sha256": "f8e2c78c166fd478ca89d3c8aa1b6df05f9ca6dc89ce0e9ae7f3dedefe3c7eec"
+    },
+    {
+      "path": "journey/layout/final-composition.js",
+      "sha256": "43bbc05247583878e87372c5bd87a57776c9ae2bb4a1767bacabda40cedbac9f"
+    },
+    {
+      "path": "journey/layout/purpose-copy-fit.js",
+      "sha256": "10d14550209751427e120640ece37f00443ef828acb1565ec57d721ee6497cc0"
+    },
+    {
+      "path": "journey/layout/rail-geometry.js",
+      "sha256": "a62caa1e67184421a55b88a47c6c009d3b15e031ea238ead0a7f8b3f962e7d7f"
+    },
+    {
+      "path": "journey/lens.js",
+      "sha256": "fcfba658a77e6dd6e176dccb520e207ea0d5eda25ac5df8037b907cd874eff25"
+    },
+    {
+      "path": "journey/lib/baked.js",
+      "sha256": "240bd9a73c466c35dd7b2ecd33d08a134d2b54304ba0441b573f05515f2ea8e1"
+    },
+    {
+      "path": "journey/lib/body-dissolve.js",
+      "sha256": "c57c9c4e4ad86abe160ffe333412dec8ea05f0c411e1cdd782ec8f7f57bc650c"
+    },
+    {
+      "path": "journey/lib/ease.js",
+      "sha256": "2ae9eb5e40108cbc76ac1926fbbc1acc2aa47f107da6ef16797d530d6bd1fb08"
+    },
+    {
+      "path": "journey/lib/helpers.js",
+      "sha256": "ba2dcb50a2b8d957ab550519d91a2cfb642295c4346f7959cac84a5505d10e4a"
+    },
+    {
+      "path": "journey/manifesto/branch.js",
+      "sha256": "1eaa927e6868a168140f29d2d77d8a56b4f8e332f57354ec4630c8889b57f899"
+    },
+    {
+      "path": "journey/manifesto/colony.js",
+      "sha256": "6e0f0b221388e26941b32b6bdae5ce344f9275881bcb865ce762cd0a044e18f8"
+    },
+    {
+      "path": "journey/manifesto/connected-lines.js",
+      "sha256": "43dd46969ae11c802c0fd9be83ccb8ee44317bd9ad25faff65a8eeb85631d0d9"
+    },
+    {
+      "path": "journey/manifesto/entry-flight.js",
+      "sha256": "67a7db8a5d09b6bd1423cd850301577f07afd58b1bd34274ee2546bc9226690c"
+    },
+    {
+      "path": "journey/manifesto/fit.js",
+      "sha256": "5236ebfea4fd06c9e42097ce6b244dc9f0e3842a03faacc42cba28735034fde1"
+    },
+    {
+      "path": "journey/manifesto/glide.js",
+      "sha256": "29a1658c41a79dcd923296df66a2c866eb9ce34094cd7e89bdf4f297c0e82511"
+    },
+    {
+      "path": "journey/manifesto/pose.js",
+      "sha256": "7cbcc4a76b6545d80922762b426db0c01d307b71e114c3f0a8b4094a7d689476"
+    },
+    {
+      "path": "journey/manifesto/retirement.js",
+      "sha256": "81959564933839e45b491b171b1d6c0c720fd4112eb21e5170b72a178897ca03"
+    },
+    {
+      "path": "journey/manifesto/return-flight.js",
+      "sha256": "2f780760697f54b1a0848ee347fac1e538141d5c134dd9dad093e8938caf8998"
+    },
+    {
+      "path": "journey/navigation-timing.js",
+      "sha256": "6a0482f0a5c322465a4b6ec3fe542de011462ac67ee29d2196223334cc50783a"
+    },
+    {
+      "path": "journey/navigation.js",
+      "sha256": "12053a55fed49a5b593ce2680077a7de4fae099079c5622a5fbb59ab0a760905"
+    },
+    {
+      "path": "journey/ownership.js",
+      "sha256": "d17a20c9efc3eb087f22ebce05c5e35b55dcb2dd6508f97d2d481bb2c22d7e26"
+    },
+    {
+      "path": "journey/plume-fade.js",
+      "sha256": "cebcbea5ca23aba77590119842139ca0793faf76432bdc268b940fc31fd49bda"
+    },
+    {
+      "path": "journey/portrait.js",
+      "sha256": "8af79369fb1e34caef60387a050b072f9533ef7de8cbefffa76f10c6755befca"
+    },
+    {
+      "path": "journey/rail.js",
+      "sha256": "34d996035c2944bc54ee79a73665a411284526af8978212def3899a4d308a7fe"
+    },
+    {
+      "path": "journey/road.js",
+      "sha256": "e1ceebb5c995bed43c7a4656f67bf5d96db525a0691095147c94410038d963a0"
+    },
+    {
+      "path": "journey/route.js",
+      "sha256": "21667b36ea2c9214fb348e73d8f53a2df47b720d8fb4f8d70cfe1dce1c529a0b"
+    },
+    {
+      "path": "journey/scroll.js",
+      "sha256": "5e9c29b246f3c9ee26aa7431fa2769a1d827cb4092c4f9ed6f07545de4d2ccad"
+    },
+    {
+      "path": "journey/seams.js",
+      "sha256": "4cf4730bc0858014b36dc6086b03e3c44eff54312aaaa1164407f54170b5fc18"
+    },
+    {
+      "path": "journey/state.js",
+      "sha256": "f74118e4317a297a7a0d80299751f2c4d9a664a3397345abeb142cf55409da42"
+    },
+    {
+      "path": "journey/structure.js",
+      "sha256": "d2ea7898df4bd80e721b7914c242259358f7da629a77e33897bdf8df8d5e3d22"
+    },
+    {
+      "path": "journey/symbols.js",
+      "sha256": "26c6e9550710441ed02014139d9980b9e373fcc465e9d0bffa15067bdc767d47"
+    },
+    {
+      "path": "journey/symbols/data.js",
+      "sha256": "584ad92f507901926aa3590b5ef9d0f24bc6076a6d517587ca85501a5a3e54b0"
+    },
+    {
+      "path": "journey/symbols/render.js",
+      "sha256": "018333b145e2304c71c421e9f947c0f9660769aa964c95f0613f59e19e18e9ff"
+    },
+    {
+      "path": "journey/transition/controller.js",
+      "sha256": "69b89d0733a4ed93c12954aa361166479644954e82934eadf5c648e4f275508b"
+    },
+    {
+      "path": "journey/transport.js",
+      "sha256": "58500769703c8b1ce1e6543292d1e066e68f3df1da69e8453d174b3e53c9a76e"
+    },
+    {
+      "path": "journey/ui.js",
+      "sha256": "ef2fd82b6894086bf68a0fca3d7bbf3f1b9cacf01ed84099eb00189b9e06ef36"
+    },
+    {
+      "path": "journey/ui/arrival-motion.js",
+      "sha256": "f7d6f5bdd2f636e25dd978405c56b37856974051f96b3cdaf92db44168faa056"
+    },
+    {
+      "path": "journey/ui/bands.js",
+      "sha256": "f6198ea165617e00c195c41c5fb7d01cea29f5ace731f2099ea01ad319424c43"
+    },
+    {
+      "path": "journey/ui/card-layout.js",
+      "sha256": "16e9d1ec62e1153d41273743ac7a854448b95325eee99a494197d16197fc0223"
+    },
+    {
+      "path": "journey/ui/card-tier.js",
+      "sha256": "10425a5b1fa21321f72c65dcf512ad021bda3a8e5e5e1602016ade2d54e15eab"
+    },
+    {
+      "path": "journey/ui/copy-arrival.js",
+      "sha256": "1f2ee4e13863e20f2ad5ce1062ec6e5c336abd8124c4b66f1fa2935998385294"
+    },
+    {
+      "path": "journey/ui/dom.js",
+      "sha256": "34dd99c6d7a77c06b7df8d5bcccd9af6bd92a91deff3d71a6b44cd148d45401b"
+    },
+    {
+      "path": "journey/ui/frame-projection.js",
+      "sha256": "709dec78f98c7ca43b472e6c2945b4bf2f4cb9a9dce78bcbbd223987a88e6156"
+    },
+    {
+      "path": "journey/ui/hot-state.js",
+      "sha256": "1d4955dd20b50c7f3058c3a83f6eb58ec3cdcb37bcea3edfbc1e32b6e8e23117"
+    },
+    {
+      "path": "journey/ui/hotspot-frame.js",
+      "sha256": "c7afaa4366c399fecc51c101d1d70a49eed7a1ebd953bc96349c58ca984a872d"
+    },
+    {
+      "path": "journey/ui/hover-zone.js",
+      "sha256": "da7eda8d3a0fdc3a5baa3e6d191fa6aa4e89787158ce6d0d0eb195bd5a978f7d"
+    },
+    {
+      "path": "journey/ui/label-policies.js",
+      "sha256": "d3c9be61d6d86845dbb1bea4d3948d6c18b707d9bebfe8b6cc2cc4aa84ed0330"
+    },
+    {
+      "path": "journey/ui/label-policy.js",
+      "sha256": "837d4e75841ead4bcfe5086d94593ff09b597478430a71f88dbee78cafe83c9f"
+    },
+    {
+      "path": "journey/ui/live-region.js",
+      "sha256": "57dc72882e4402d5d8fb26b7f7429b96ac6eb05fd2661548f1d294fde63a57a6"
+    },
+    {
+      "path": "journey/ui/logo-morph.js",
+      "sha256": "70c768c32f56073cfb9bccfb4369202ae8e552c20b4a0ea5c1449e8a5c9cf415"
+    },
+    {
+      "path": "journey/ui/media.js",
+      "sha256": "32eb4add5b4957cd7e716e8d5cf6447216d056f81738fe6904cbade3bf371ce4"
+    },
+    {
+      "path": "journey/ui/owner.js",
+      "sha256": "e51944cdabb3798d1ccaf6c714cf27f8f49bbd0d26b4d0d043a985ae899696d4"
+    },
+    {
+      "path": "journey/ui/ownership-reader.js",
+      "sha256": "58202662202dce1a685bd091bcb7aef1403250491d3b8f91ae370198258c1922"
+    },
+    {
+      "path": "journey/ui/popover-tier.js",
+      "sha256": "5066f7dc8d8da971f414a07eb30344f6d8db7f42a04365cd0c2cb14d76adc363"
+    },
+    {
+      "path": "journey/ui/purpose-label-fade.js",
+      "sha256": "f8c2466885b7e24ca07c9613a77fc9dbfee89604678843eb7cc3faefa55a53f7"
+    },
+    {
+      "path": "journey/ui/rail-handoff.js",
+      "sha256": "c8a4611bfc502ab4ae87b81fc71d21f2fa42e7743d3d80bb8f56cdbc5ae1e05c"
+    },
+    {
+      "path": "journey/ui/rail-mask.js",
+      "sha256": "5bb7e12e066e0929eac219fdba435bf023bd5bae1d3099025d27172756debc28"
+    },
+    {
+      "path": "journey/ui/selection.js",
+      "sha256": "9eb8aaa20f2195d7db841c39b6b1e110efdc3fd8ac9172ef57f1ef1f6712634f"
+    },
+    {
+      "path": "journey/ui/sheet-gesture.js",
+      "sha256": "02014d985834c33595ba9c4d8d0371829276b4d719197b6e9b1d78f95f6ca767"
+    },
+    {
+      "path": "main.js",
+      "sha256": "7c0eb750187c20676df8a1a65dedfebeec47241ded503fe6e6a8dd8402675de2"
+    },
+    {
+      "path": "manifesto-link-tooltip.js",
+      "sha256": "7367b39c7e1d6ead94073cd3601142903016a944029515927aeadb530059f885"
+    },
+    {
+      "path": "manifesto-note.js",
+      "sha256": "ce408c66bb13df57a9222627c380118ec8493a60cea26d92cc29615c4b2f10b6"
+    },
+    {
+      "path": "organism/animation.js",
+      "sha256": "cebbb15481d0ffa74cf79de1bcdf23f03b7dad80a216291be072f3fae87119ef"
+    },
+    {
+      "path": "organism/furniture.js",
+      "sha256": "eaec5c6c394ccc7f9553405f5602e07cd2633cd40680f3286c99fa7b78aee449"
+    },
+    {
+      "path": "organism/hero-spores-worker.js",
+      "sha256": "7dc95b408d619972febd35a9ffb8e02599a91f9939e9b0c7189e8d9dfa3f8134"
+    },
+    {
+      "path": "organism/hero-spores.js",
+      "sha256": "c898d3b198e8d181fd1ed39c15ac7f28b7d6fd4d69e82e2cd30e3eb4a1e745c7"
+    },
+    {
+      "path": "organism/intro-clock.js",
+      "sha256": "581f544f8573ea563f7611143e9b21f30331ac7a7703d4138a9f81b145ee9b72"
+    },
+    {
+      "path": "organism/intro.js",
+      "sha256": "884267e3e49c050667f86e90c8aefc8c172a8af70057a6695496a173975e2649"
+    },
+    {
+      "path": "organism/network-skeleton.js",
+      "sha256": "8a4da84cb2687b5983913db6dfe496347f546a812fcbb9e2b4100c47093e17b9"
+    },
+    {
+      "path": "organism/organism.js",
+      "sha256": "712f376a2b15097ba6bb2c096660a00aba819872f2f8f0094c8775e4c66bb9c1"
+    },
+    {
+      "path": "organism/performance.js",
+      "sha256": "c39de11b2ce726421d0d2f7438e94ba0f1877de488d372885d607904f4d83a4b"
+    },
+    {
+      "path": "organism/random.js",
+      "sha256": "86323754a944c4aa13abe185557096bd7579a1ace5bb3c20115773d0fc23548a"
+    },
+    {
+      "path": "organism/renderer.js",
+      "sha256": "627262f2115902eb9387864e86e92bbda7aa0759eb5e4b39fbf77da7b5e5f3a7"
+    },
+    {
+      "path": "organism/rest-cadence.js",
+      "sha256": "9d01c6c7f8e7355f3a4b724d98aa0457fcd92106c01e79522f9f8846e398c015"
+    },
+    {
+      "path": "organism/shaders.js",
+      "sha256": "46b07277739e6a92518617a8e17a90fad1beac1dc13b53d24836e16f8f96a446"
+    },
+    {
+      "path": "organism/spore-cap-flow.js",
+      "sha256": "4995e5be4c63acca1fc2539ce416a4cb5c11a7c8c2c2c7572a843420b0f4dbcc"
+    },
+    {
+      "path": "organism/spore-lifetime.js",
+      "sha256": "4d827f4b49c34523f48ae82a3359f36a34e490e75ac7c6c85b56142d80c20bf4"
+    },
+    {
+      "path": "organism/spores.js",
+      "sha256": "14346666509f0589c4b85e831163c76e0926de170ddb456261f5ed5c6aef3f63"
+    },
+    {
+      "path": "ownership/data.js",
+      "sha256": "0e2fad8ced9c4d3ba135eb47d27181c997ab7195576cbb0fcb2634314433004c"
+    },
+    {
+      "path": "ownership/ledger.js",
+      "sha256": "561b35c35500352d86419e8810d4d5f6f8dc605fac0e399465d999454b52acec"
+    },
+    {
+      "path": "ownership/reasons.js",
+      "sha256": "3f8df108f3d2db0b915386a44822a934a05990a55620096726019f5c208366a9"
+    },
+    {
+      "path": "page-error.js",
+      "sha256": "07d66d749b11509a0dc032100e4714c61454566b9673327cf5a593f64c803e94"
+    },
+    {
+      "path": "static/geom/connect.bin",
+      "sha256": "6db6d8cc85f5b2d76e8c8113f0f002a093b26cf40bb295e0ddf8d3c5071fce2b"
+    },
+    {
+      "path": "static/geom/final.bin",
+      "sha256": "ea6d53c4a829d080b65afd378bc6e23688f93264edfe108c52002848bd8f9598"
+    },
+    {
+      "path": "static/geom/inspire.bin",
+      "sha256": "604e3855456819136e7e24dd34021cb6a11f77895fdc2a4cfa8c5641a59e05e9"
+    },
+    {
+      "path": "static/geom/manifest.json",
+      "sha256": "8c1b4adc7a3eda2713502e1dae926fbff82e1367184a6e45711de7c788f8b162"
+    },
+    {
+      "path": "static/geom/owned.bin",
+      "sha256": "9e525bb97ee68e4abdae047cb776e80518b19960ce358ca0e61978c2117fbf96"
+    },
+    {
+      "path": "vendor/three/addons/controls/OrbitControls.js",
+      "sha256": "80efaadea4f8a636a65fb0bd08bfef62f3d93a0bb94e2e7500f23176c5c07f4e"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/EffectComposer.js",
+      "sha256": "d234e578618fa816955ebdc059c049c577e203e650e33cf22bde3f232c29e669"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/MaskPass.js",
+      "sha256": "328cf7db0da5d9be83ffe39d54b01d5ac1fddf108cc98182ddbb056f5c8b537f"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/OutputPass.js",
+      "sha256": "32f879d2179087676631c799857a885586b3cdd13b9731bd3b13f06428bd58b7"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/Pass.js",
+      "sha256": "b3c6128340eaa37e40a6a2f1b738e894c855239417d50959759b34a2b5e89f92"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/RenderPass.js",
+      "sha256": "6c9b8a539ea16e898f65e4760f14937ef9ea94043bd9842c141e0301f41903e8"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/ShaderPass.js",
+      "sha256": "3b28a1ee27e0eb96c0eab137a1f442ccf127a926904eced2d51e125ec44af781"
+    },
+    {
+      "path": "vendor/three/addons/postprocessing/UnrealBloomPass.js",
+      "sha256": "3bd23a1097af75c7002d0ffc21a6c14f45c4dd701dbaf737030dfc61fb7c64d9"
+    },
+    {
+      "path": "vendor/three/addons/shaders/CopyShader.js",
+      "sha256": "4e3346db194db56a596cd074e9bdb39fb5eb52040c333e0d29dc4eb1324d3b1d"
+    },
+    {
+      "path": "vendor/three/addons/shaders/LuminosityHighPassShader.js",
+      "sha256": "9f4866f9abb2d96fd83eec46ba4bf2165b22155a7a37ff425c0f60eba18007cb"
+    },
+    {
+      "path": "vendor/three/addons/shaders/OutputShader.js",
+      "sha256": "4944cecd49c0d4d1520a4d927bde8a590fd43f041ee913252b9451855a01d0f0"
+    },
+    {
+      "path": "vendor/three/three.module.js",
+      "sha256": "5dc239ce4c8be6d04c8e12ba242d6a7f72b293c793b077a0a2448dd19c477f7e"
+    },
+    {
+      "path": "visible-viewport.js",
+      "sha256": "d224e68b87084c83e195d4f3397bd4e65564fb1c22e872ab51067f536edf0c99"
+    },
+    {
+      "path": "_build/shared/VVMME27T.js",
+      "sha256": "e093aea1be628e31c5c5b7c85793541fa4b651661eb5bbf87fb2711f506c146e"
+    },
+    {
+      "path": "_build/shared/7F7L534E.js",
+      "sha256": "25812ac0fa294f9ae9a400a2c2611721f89f8da08aa6d65e3d598c2333419d1e"
+    },
+    {
+      "path": "_build/shared/OHSULVO3.js",
+      "sha256": "4eabb4de8a866908f7fa96b733f9388229dcbf0ac360feb89b242123685a272d"
+    },
+    {
+      "path": "_build/shared/J2SXJ4PN.js",
+      "sha256": "a9fdaaef7f04dc0d55469059f0f7298bd6c7f6ea5d0d7cd5b091fbdcaa52c999"
+    },
+    {
+      "path": "_build/shared/NLSTJJWH.js",
+      "sha256": "b367d4446e5426331dad1866717ba5c093fdbef80292d0951f67209d9e5b1730"
+    },
+    {
+      "path": "_build/shared/Z6GAPPFP.js",
+      "sha256": "8391360e896e12283a2b04245016aa14fc850fd553c2dde0e3f369a873a76091"
+    },
+    {
+      "path": "_build/shared/UBZ3356Q.js",
+      "sha256": "aa5d4c33997ee428417d777bdf83f28afb8f9798dfe78368b366a024f5fd0c13"
+    },
+    {
+      "path": "_build/shared/ONVELB6X.js",
+      "sha256": "3a23ec07ccd650aa2ee91ef274c7ec8fa1207fc24c8f71ee7437ccc0b7d06777"
+    },
+    {
+      "path": "_build/shared/G5PWJTVV.js",
+      "sha256": "547aa405c0de635d6df23c9ad66c96487a16cc73c82168047501d18c4c508b84"
+    },
+    {
+      "path": "_build/shared/CQQO3QVL.js",
+      "sha256": "af2b54cc5b3c7935656c30e9ee149a3caee80d5fc65253381820ffeb6bd006df"
+    },
+    {
+      "path": "_build/shared/CTLBRAMP.js",
+      "sha256": "98c4aa2ff9477b76cd98ed7bdf65b26859fe5b2b205f269cbd0a43532991af5f"
+    },
+    {
+      "path": "_build/shared/IAQHIFEZ.js",
+      "sha256": "fcbeb73446a948dc9cbf1f11568c114059c17d615e0f9512f8bfc8f856cf79e7"
+    }
+  ]
+}

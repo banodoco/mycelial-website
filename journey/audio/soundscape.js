@@ -124,10 +124,13 @@ export function attachSoundscape(button, landingStatus) {
   let previous, pending, mix;
   let sampledAt = -1;
   let liveIntro, heardStage;
+  let preludeTimer, fell = false, landed = false, threadIndex = -1;
+  let waitingForPulse = !!landingStatus, duration;
   let sky = 0, windStart, windDuration;
   const audible = () => state === 'playing' && !!score && ctx?.state === 'running' && !document.hidden;
 
   function clearTimers() {
+    clearTimeout(preludeTimer);
     clearInterval(timer);
     timer = null;
     clearTimeout(pauseTimer);
@@ -226,12 +229,14 @@ export function attachSoundscape(button, landingStatus) {
     try {
       // Only the room and grain are seeded per visit. Resuming a muted
       // or backgrounded page keeps its existing voices and clock.
-      score ??= createColony(ctx, Math.floor(Math.random() * 2 ** 32));
+      score ??= createColony(ctx, Math.floor(Math.random() * 2 ** 32), Math.random, waitingForPulse);
       score.volume(playbackGain, ctx.currentTime, 0.026);
       state = 'playing';
+      if (!waitingForPulse) score.grow('settle');
       // Audio can start between slow WebGL frames. Read the growth clock
       // now and give the output fade a short lead over the first strike.
-      if (liveIntro && !liveIntro.complete) growth(liveIntro, 0.035);
+      if (liveIntro && !liveIntro.complete) growth(liveIntro, undefined, duration, 0.035);
+      else if (landingStatus) followSpore();
       const schedule = () => {
         if (id !== opId || state !== 'playing' || !ctx || ctx.state !== 'running') return;
         score.schedule(ctx.currentTime + 1.6);
@@ -361,6 +366,10 @@ export function attachSoundscape(button, landingStatus) {
     if (event.type === 'pointerover' && (event.pointerType === 'touch' || target.contains(event.relatedTarget))) return;
     if (event.type === 'focusin' && !target.matches(':focus-visible')) return;
     const pan = event.clientX ? panAt(event.clientX) : 0;
+    if (event.type === 'click' && target.matches('.j-rail-item, .j-rail-menu, [data-chapter]:not([data-node]), .callouts a.tag, a[href="#/mission"]')) {
+      score.engage(target.dataset.chapter || target.getAttribute('href')?.slice(2), pan);
+      return;
+    }
     const strand = target.dataset.strand || target.querySelector('[data-strand]')?.dataset.strand;
     if (strand) {
       score.word(strand, true, pan);
@@ -419,33 +428,72 @@ export function attachSoundscape(button, landingStatus) {
       start({ fromReturn: false });
     }
   }
-  // mirror only until impact. Never replay a landing after a late unlock.
-  const preludeDeadline = performance.now() + 30000;
-  let fell = false;
+  // Poll only during playback. Threads use impact age, not a guessed delay
+  // until WebGL is ready. Consume missed onsets rather than catching up.
   function followSpore() {
-    if (!landingStatus || performance.now() > preludeDeadline) return;
-    const state = landingStatus();
-    if (state.firstImpact) {
-      if (audible() && state.impactAgeSeconds < 0.25) score.grow('land');
-      landingStatus = null;
-      return;
-    }
-    if (!fell && state.falling) {
+    if (!landingStatus || !audible()) return;
+    const { firstImpact, falling, impactAgeSeconds: age } = landingStatus();
+    if (firstImpact) {
+      if (!landed && age < 0.25) score.grow('land');
+      landed = true;
+      const index = Math.floor((age - 0.18) / 0.21);
+      if (index > threadIndex) {
+        threadIndex = index;
+        score.thread(index, age);
+      }
+    } else if (!fell && falling) {
       fell = true;
-      if (audible()) score.grow('fall');
+      score.grow('fall');
     }
-    setTimeout(followSpore, 65);
+    if (!firstImpact || age < 12) preludeTimer = setTimeout(followSpore, 32);
   }
-  if (landingStatus) followSpore();
 
-  function growth(intro, lead = 0) {
+  /* Retire the prelude's falling-spore voice, audible or not. It is the one
+     voice whose owner is the descent itself, so the landing, the intro — or a
+     scene that failed to start — must end it. Latched on `fell`, so at most
+     one retire per descent, and safe on a score that was never built. */
+  function retireFall() {
+    if (!fell) return;
+    fell = false;
+    score?.grow?.('ground');
+  }
+
+  function growth(intro, seconds, length, lead = 0) {
     landingStatus = null;
     liveIntro = intro;
-    if (!audible()) return;
-    const stage = intro.growthStage;
+    duration = length;
+    /* The intro now owns the landing, so retire the prelude's fall voice HERE,
+       including while muted: muting before impact and resuming after growth
+       used to replay the old descent over the settled page. */
+    retireFall();
+    // Consume silent crossings too. A resumed score may still own a closed
+    // gate, but it must never replay the missed foot strike.
+    if (waitingForPulse && (intro.complete || seconds >= 0.12)) {
+      waitingForPulse = false;
+      if (audible()) score.grow(!intro.complete && seconds < 0.4 ? 'pulse' : 'settle');
+    }
+    if (intro.complete || !audible()) return;
+    const now = ctx.currentTime + lead;
+    const p = intro.growthProgress;
+    if (p >= 0.555) score.sweep(p, now);
+    const stage = p >= 0.555 && p < 0.78 ? (p < 0.662 ? 'rim' : 'dome') : intro.growthStage;
     if (!stage || stage === heardStage) return;
     heardStage = stage;
-    score.grow(stage, ctx.currentTime + lead);
+    score.grow(stage, now, length);
+  }
+
+  /** The scene's own entry has taken the landing over — or the scene failed to
+   *  start — so no prelude pulse is ever coming. Stop waiting for one, drop
+   *  any fall voice, and let a score already playing settle where it is. A
+   *  failed scene init reaches this from main.js's catch, so `waitingForPulse`
+   *  can never be left stranded on the page. Safe on a soundscape that never
+   *  started (score null, state muted). */
+  function settle() {
+    waitingForPulse = false;
+    clearTimeout(preludeTimer);
+    preludeTimer = null;
+    retireFall();
+    if (state === 'playing' && score) score.grow('settle');
   }
 
   // Light and label are separate moments. Consume each on its visual
@@ -469,6 +517,7 @@ export function attachSoundscape(button, landingStatus) {
       if (dt > 0 && audible()) score.ground();
     }
     if (chapter !== id) {
+      if (chapter === 'mission' && id === 'inspire' && !sky && dt > 0 && audible()) score.grow('depart');
       chapter = id;
       lit.clear();
       revealed.clear();
@@ -480,14 +529,14 @@ export function attachSoundscape(button, landingStatus) {
       // The lip's glow leads the slower formation of its text marker.
       if (id === 'inspire' && !lit.has(h.id) && light > 0.08) {
         lit.add(h.id);
-        if (dt > 0 && audible()) score.shimmer(h.id, markerPan(h), false);
+        if (dt > 0 && audible()) score.shimmer(h.id, markerPan(h) * 1.6, false);
       }
       // A small screen can suppress the label while the actual hub still
       // lights. In that case follow the ember's own reveal.
       const shown = h.ariaShown && h.a >= 0.2;
       if (!shown && (h.placeable || light < 0.78)) continue;
       revealed.add(h.id);
-      if (dt > 0 && audible()) score.arrive(h.id, markerPan(h));
+      if (dt > 0 && audible()) score.arrive(h.id, markerPan(h) * (id === 'inspire' ? 1.6 : 1));
     }
   }
 
@@ -517,7 +566,7 @@ export function attachSoundscape(button, landingStatus) {
     if (audible()) pending = { kind, x, body };
   }
 
-  function update(frame, groundY) {
+  function update(frame, groundY, openingCamera) {
     if (!audible()) return;
     if (pending) {
       const { kind, x, body } = pending;
@@ -525,10 +574,14 @@ export function attachSoundscape(button, landingStatus) {
       pending = null;
     }
     const now = ctx.currentTime;
-    if (!frame || now - sampledAt < 1 / 30) return;
-    const pose = frame.cameraPose;
-    const next = cameraMix(previous, pose, frame.dt > 0 ? now - sampledAt : 0, groundY(pose.x, pose.z));
-    next.wind = 1;
+    if ((!frame && !openingCamera) || now - sampledAt < 1 / 30) return;
+    // The growth camera already moves before the journey publishes a frame.
+    // Snapshot its mutable position, looking down -Z along the pullback.
+    const pose = openingCamera ? { x: openingCamera.x, y: openingCamera.y, z: openingCamera.z,
+      fwdX: 0, fwdZ: -1 } : frame.cameraPose;
+    const dt = openingCamera || frame.dt > 0 ? now - sampledAt : 0;
+    const next = cameraMix(previous, pose, dt, groundY(pose.x, pose.z));
+    next.wind = openingCamera ? 1.65 : chapter === 'inspire' ? 1.32 : 1;
     if (sky) {
       if (windStart == null && Math.abs(next.climb) + Math.abs(next.approach) + Math.abs(next.turn) > 0.08)
         windStart = now;
@@ -546,5 +599,5 @@ export function attachSoundscape(button, landingStatus) {
     mix = next;
     score.listen(mix.height, mix.turn, mix.approach, mix.climb, now, mix.wind);
   }
-  return { contact, update, growth, present, trail, bloom, highlight };
+  return { contact, update, growth, present, trail, bloom, highlight, settle };
 }

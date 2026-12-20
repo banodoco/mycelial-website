@@ -180,7 +180,13 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     border-radius: 50%;
     color: var(--muted);
     cursor: pointer;
-    transition: color 0.3s, border-color 0.3s, background 0.3s;
+    -webkit-tap-highlight-color: transparent;
+    translate: 0 0;
+    scale: 1;
+    transition: color 0.3s, border-color 0.3s, background 0.3s,
+                box-shadow 0.3s,
+                translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .j-menu-x svg {
     display: block;
@@ -238,7 +244,16 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     transition: color 0.3s, background 0.3s;
   }
   .j-menu-mark .j-sym { width: 1.5rem; height: 1.5rem; }
-  .j-menu-mark { flex: 0 0 auto; margin-top: 0; color: rgba(217, 164, 65, 0.66); transition: color 0.3s; }
+  .j-menu-mark {
+    flex: 0 0 auto;
+    margin-top: 0;
+    color: rgba(217, 164, 65, 0.66);
+    translate: 0 0;
+    scale: 1;
+    transition: color 0.3s, filter 0.3s,
+                translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .j-menu-item[data-menu-section="equip"] .j-menu-mark { transform: translateY(5px); }
   .j-menu-item[data-menu-section="connect"] .j-menu-mark { transform: translateY(-1px); }
   .j-menu-item[data-menu-section="final"] .j-menu-mark { transform: translateY(-2px); }
@@ -447,7 +462,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     color: rgba(201, 191, 168, 0.7);
     text-decoration: none;
     border-radius: 50%;
-    transition: color 0.3s, background 0.3s;
+    -webkit-tap-highlight-color: transparent;
+    translate: 0 0;
+    scale: 1;
+    transition: color 0.3s, background 0.3s, box-shadow 0.3s,
+                translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .j-menu-links svg { display: block; width: 0.9375rem; height: 0.9375rem; fill: currentColor; }
   .j-menu-links a[aria-label="X"] svg { width: 0.8125rem; height: 0.8125rem; }
@@ -3438,9 +3458,14 @@ body.j-manifesto-open .j-manifesto {
   border-radius: 50%;
   background: transparent;
   box-shadow: none;
+  translate: 0 0;
+  scale: 1;
   transform: scale(var(--glyph-scale, 1));
   transform-origin: center;
-  transition: none;
+  /* Keep transform instant so frame-stepped --glyph-scale never lags the
+     travelling node; only the orthogonal tactile press/rebound eases here. */
+  transition: translate 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              scale 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* Each circle is a pseudo so its drawn diameter is free of the hit box. */
 .j-rail .j-rail-slot:is(.j-rail-major, .j-rail-minor) .j-rail-mark::after {
@@ -3970,11 +3995,16 @@ body.j-manifesto-open .j-manifesto {
   color: rgba(230, 189, 110, 0.92);
   font: inherit;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   opacity: 1;
   pointer-events: auto !important;
+  translate: 0 0;
+  scale: 1;
   transform: none !important;
   transition: color 0.25s, border-color 0.25s, background 0.25s,
-              box-shadow 0.25s;
+              box-shadow 0.25s,
+              translate 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              scale 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .j-rail .j-rail-menu .j-rail-mark {
   display: flex;
@@ -4034,6 +4064,169 @@ body.j-manifesto-open .j-manifesto {
    and preserves menu/card overlays at their higher committed tiers. */
 .j-copy { z-index: 5; }
 
+/* ========================================================================
+   TACTILE INSTRUMENT SWITCH — crisp physical press-in (:active) and a
+   restrained, damped warm parchment/gold luminous settle (.j-rail-engaged,
+   360 ms) across the horizontal rail, Purpose branch controls, top-right
+   menu button, and site-map panel controls. Individual translate/scale
+   properties compose cleanly with frame-driven --glyph-scale and
+   transform: none !important. Zero outer rings or bouncy overshoot.
+   ======================================================================== */
+@keyframes j-rail-engage-settle {
+  0% {
+    translate: 0 1px;
+    scale: 0.94;
+  }
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@keyframes j-rail-engage-ink {
+  0% { color: var(--parchment); }
+  100% { color: var(--glyph-ink); }
+}
+@keyframes j-rail-engage-flash {
+  0% {
+    filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
+            drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
+            drop-shadow(0 0 15px rgba(240, 184, 78, 0.44));
+  }
+  100% {
+    filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.9))
+            drop-shadow(0 0 5px rgba(
+              var(--glyph-r, 240),
+              var(--glyph-g, 200),
+              var(--glyph-b, 119),
+              var(--glyph-glow, 0.25)
+            ));
+  }
+}
+@keyframes j-rail-menu-flash {
+  0% {
+    color: var(--parchment);
+    filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
+            drop-shadow(0 0 8px rgba(250, 224, 158, 0.86))
+            drop-shadow(0 0 14px rgba(240, 184, 78, 0.4));
+  }
+  100% {
+    color: var(--gold-bright);
+    filter: drop-shadow(0 1px 3px #090501) drop-shadow(0 0 6px #090501);
+  }
+}
+
+/* 1. Instant 60 ms inward press-in on pointerdown / :active */
+.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active {
+  --glyph-hot: 1;
+  color: var(--parchment);
+}
+.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark {
+  translate: 0 1px;
+  scale: 0.94;
+  transition: translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
+              scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark > .j-sym {
+  filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
+          drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
+          drop-shadow(0 0 15px rgba(240, 184, 78, 0.44));
+}
+.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-name {
+  color: var(--parchment);
+  text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9), 0 0 10px rgba(248, 212, 128, 0.42);
+  transition-duration: 60ms;
+}
+
+/* 2. Damped organic settle & warm lumen glow decay on click (.j-rail-engaged) */
+.j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged {
+  animation: j-rail-engage-ink 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark {
+  animation: j-rail-engage-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym {
+  animation: j-rail-engage-flash 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Top-right menu switch: matching inward press-in & warm glow settle */
+.j-rail:not(.is-loading) .j-rail-menu:active {
+  color: var(--parchment);
+  translate: 0 1px;
+  scale: 0.94;
+  transition: color 60ms ease-out, border-color 60ms ease-out,
+              background 60ms ease-out, box-shadow 60ms ease-out,
+              translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
+              scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.j-rail:not(.is-loading) .j-rail-menu:active .j-sym-menu {
+  color: var(--parchment);
+  filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
+          drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
+          drop-shadow(0 0 14px rgba(240, 184, 78, 0.42));
+}
+.j-rail .j-rail-menu.j-rail-engaged {
+  animation: j-rail-engage-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.j-rail .j-rail-menu.j-rail-engaged .j-sym-menu {
+  animation: j-rail-menu-flash 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Site-map panel controls: cohesive inward press & warm glow */
+.j-menu-x:active {
+  color: var(--parchment);
+  border-color: rgba(250, 224, 158, 0.92);
+  background: rgba(240, 190, 90, 0.16);
+  box-shadow: 0 0 16px rgba(240, 190, 90, 0.34);
+  translate: 0 1px;
+  scale: 0.94;
+  transition-duration: 60ms;
+}
+.j-menu-links a:active {
+  color: var(--parchment);
+  background: rgba(240, 190, 90, 0.14);
+  box-shadow: 0 0 14px rgba(240, 190, 90, 0.28);
+  translate: 0 1px;
+  scale: 0.94;
+  transition-duration: 60ms;
+}
+.j-menu-links a.j-rail-engaged {
+  animation: j-rail-engage-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.j-menu-item,
+a.j-menu-row-link,
+.j-menu-owned {
+  -webkit-tap-highlight-color: transparent;
+}
+.j-menu-item:active {
+  color: var(--parchment);
+  background: rgba(240, 190, 90, 0.12);
+  transition-duration: 60ms;
+}
+.j-menu-item:active .j-menu-mark {
+  color: var(--parchment);
+  filter: drop-shadow(0 0 7px rgba(248, 212, 128, 0.78));
+  translate: 0 1px;
+  scale: 0.94;
+  transition-duration: 60ms;
+}
+a.j-menu-row-link .j-menu-pict {
+  translate: 0 0;
+  scale: 1;
+  transition: translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+              scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+a.j-menu-row-link:active,
+.j-menu-owned:active {
+  color: var(--parchment);
+  background: rgba(240, 190, 90, 0.12);
+  transition-duration: 60ms;
+}
+a.j-menu-row-link:active .j-menu-pict {
+  translate: 0 1px;
+  scale: 0.94;
+  transition-duration: 60ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .j-rail,
   .j-rail .j-rail-list,
@@ -4044,7 +4237,39 @@ body.j-manifesto-open .j-manifesto {
   .j-rail .j-rail-name,
   .j-rail .j-rail-soon-note,
   .j-rail .j-rail-under,
-  .j-rail .j-rail-menu { transition: none !important; }
+  .j-rail .j-rail-menu,
+  .j-menu-x,
+  .j-menu-links a,
+  .j-menu-mark,
+  a.j-menu-row-link .j-menu-pict { transition: none !important; }
+
+  /* Instant warm colour & glow confirmation without scale or translate motion */
+  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark,
+  .j-rail:not(.is-loading) .j-rail-menu:active,
+  .j-menu-x:active,
+  .j-menu-links a:active,
+  .j-menu-item:active .j-menu-mark,
+  a.j-menu-row-link:active .j-menu-pict {
+    translate: none !important;
+    scale: none !important;
+  }
+  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged,
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark,
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
+  .j-rail .j-rail-menu.j-rail-engaged,
+  .j-rail .j-rail-menu.j-rail-engaged .j-sym-menu,
+  .j-menu-links a.j-rail-engaged {
+    animation: none !important;
+  }
+  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged,
+  .j-rail:not(.is-loading) .j-rail-menu.j-rail-engaged .j-sym-menu {
+    color: var(--parchment);
+  }
+  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
+  .j-rail:not(.is-loading) .j-rail-menu.j-rail-engaged .j-sym-menu {
+    filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
+            drop-shadow(0 0 8px rgba(250, 224, 158, 0.85));
+  }
 }
 
 /* ============================================================

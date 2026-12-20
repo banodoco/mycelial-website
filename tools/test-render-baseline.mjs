@@ -662,7 +662,14 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    organism/organism.js, and its filament material carries one more
    name-match (`filaments.material.opacity`, organism/organism.js). 329 -> 330;
    M2/M3/M4 unmoved and no material construction is added (M11/M12/M15 hold). */
-wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 330);
+/* M1 330 -> 331 (landing pulse handoff, 2026-12-20). Exactly one added
+   name-match, and it is NOT a material flag: journey/audio/score.js's new
+   `room` ambience voice declares a local stereo-pan scalar in thread()
+   (`const side = (index % 2 ? -1 : 1) * ...`), which the census's
+   `\bside\s*[:=]` pattern counts. Measured per flag: `side` 1 -> 2 in that
+   one file, nothing else moved. M2/M3/M4 unmoved at 38/35/36 and no material
+   construction is added (M11/M12/M15 hold). */
+wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 331);
 wave('M2', 'transparent: sites', flag('transparent'), 38);
 wave('M3', 'depthWrite: sites', flag('depthWrite'), 35);
 wave('M4', 'blending: sites', flag('blending'), 36);

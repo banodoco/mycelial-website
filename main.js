@@ -366,7 +366,7 @@ if (logoLink) {
 // appear with the copy, so a press during loading answers at once, and the
 // handoff gives them the live rail as soon as it exists (hero-cues.js).
 const sound = CAPTURE === null && introAt === null
-  ? attachSoundscape(document.querySelector('.sound-toggle'), skipIntro ? null : () => heroSpores.preludeLandingStatus())
+  ? attachSoundscape(document.querySelector('.sound-toggle'), skipIntro || heroSpores.mode !== 'macro' ? null : () => heroSpores.preludeLandingStatus())
   : null;
 const heroCues = attachHeroCues(document.querySelector('.ui .hero-cues'));
 
@@ -438,6 +438,10 @@ try {
 } catch (err) {
   document.body.classList.remove('scene-preparing');
   console.error('[glowshroom] scene failed to start', err);
+  // The scene's own entry will never publish a prelude pulse now, so release
+  // the soundscape's wait rather than stranding it on a landing that cannot
+  // happen (see journey/audio/soundscape.js settle()).
+  sound?.settle?.();
   note.show(NOTE.sceneFailed);
 }
 
@@ -538,10 +542,16 @@ if (sceneApi) {
   // (organism.js's documented semantics), so boot's real spine inherits this
   // position ahead of everything journey-side.
   sceneApi.addAnimator('journey', () => {});
+  let introSettled = false;
   if (sound) sceneApi.addAnimator('soundscape', () => {
     const intro = sceneApi.intro;
-    if (intro.started && !intro.complete) sound.growth(intro);
-    sound.update(sceneApi.frame?.(), sceneApi.groundY);
+    const growing = intro.started && !intro.complete;
+    if (growing) sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
+    else if (intro.complete && !introSettled) {
+      introSettled = true;
+      sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
+    }
+    sound.update(sceneApi.frame?.(), sceneApi.groundY, growing && sceneApi.releaseIntroCamera ? sceneApi.camera.position : null);
   });
   // A pending grade must never block the growth gate. Install it during
   // preparation if available. Once the stalk is moving, leave a late

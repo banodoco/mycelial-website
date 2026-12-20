@@ -412,7 +412,7 @@
     play(ground, [{opacity:1}, {opacity:.78}, {opacity:1}], 3680,
       {delay:fall + 1300, iterations:Infinity, easing:'ease-in-out', fill:'forwards'});
 
-    function paintThreads(age) {
+    function paintThreads(age, sink = 0) {
       pen.clearRect(-830, -32, 1660, 320);
       for (const {path, side, light, arrival, ink, order} of paths) {
         if (age <= arrival[0]) continue;
@@ -446,12 +446,28 @@
         pen.lineWidth = order === 0 ? 1.7 : order === 1 ? 1.05 : .72;
         pen.stroke();
       }
+      if (sink > .001) {
+        pen.save();
+        pen.globalCompositeOperation = 'source-atop';
+        pen.globalAlpha = Math.min(1, sink) * .64;
+        pen.fillStyle = '#c46212';
+        pen.fillRect(-830, -32, 1660, 320);
+        pen.restore();
+      }
     }
 
     // Trace the same ridge as the soil and roots, once. The clip rises with
     // the earth. Its inverse translation keeps the flight in camera space.
     // Only the growing filaments can now throw light below the surface.
     const toVw = x => (x * bedWidth / 1280).toFixed(4) + 'vw';
+    // Foreshortened warm golden-amber subsurface swell on the soil plane that
+    // breathes smoothly outward from the sunken spore without white blow-out.
+    const soilPulse = layer(cameraRig, 'width:' + (portrait ? 132 : 96) + 'vw;height:' + (portrait ? 46 : 34)
+      + 'vw;left:0;top:' + toVw(ridge(0, 0)) + ';transform:translate(-50%,-50%) scale(.12)'
+      + ';background:radial-gradient(ellipse 26% 28% at 50% 50%,rgba(255,214,126,.46) 0%,rgba(240,154,48,.30) 38%,rgba(204,108,22,.10) 72%,rgba(140,60,8,0) 100%),'
+      + 'radial-gradient(closest-side at 50% 50%,rgba(232,144,44,.32) 0%,rgba(198,106,24,.19) 32%,rgba(148,68,12,.08) 60%,rgba(96,38,6,0) 92%)');
+    soilPulse.style.setProperty('opacity', '0');
+    soilPulse.className = 'entry-soil-pulse';
     const edgePoints = ['-100vw -150vh', '100vw -150vh'];
     for (let x = 640; x >= -640; x -= 8) edgePoints.push(toVw(x) + ' ' + toVw(ridge(x, 0)));
     const above = layer(cameraRig, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
@@ -670,18 +686,31 @@
         // Drive all post-release fades from the single GROWTH.ground schedule
         // so 2D soil stays visible until 3D ground coverage arrives.
         const handoffU = .32 / DEFAULT_GROUND_SPAN;
-        if (u < handoffU && rootAge < lastArrival) paintThreads(rootAge + seconds * 1000);
+        const sink = smooth(u / .16);
+        if (u < handoffU) {
+          paintThreads(Math.min(lastArrival, rootAge + seconds * 1000), sink);
+          threads.style.transform = 'translate(-50%,calc(-10% + ' + (sink * 14).toFixed(2)
+            + 'px)) scale(' + (1 - .032 * sink).toFixed(4) + ',' + (1 - .10 * sink).toFixed(4) + ')';
+        }
         const sceneMix = smooth(u / handoffU);
+        // Beat 2: unhurried, graceful golden-amber pulse breathing outward from (0, 0).
+        const pRaw = Math.max(0, Math.min(1, (u - .020) / .56));
+        const pEase = 1 - Math.pow(1 - pRaw, 1.75);
+        const pulseScale = .12 + 1.24 * pEase;
+        const pulseA = smooth((u - .015) / .085) * (1 - smooth((u - .18) / .38));
+        soilPulse.style.transform = 'translate(-50%,-50%) scale(' + pulseScale.toFixed(4) + ')';
+        soilPulse.style.setProperty('opacity', pulseA.toFixed(4));
         stage.style.setProperty('opacity', String(sceneMix), 'important');
         threads.style.opacity = String(1 - sceneMix);
-        contact.style.opacity = String(1 - sceneMix);
+        const gatherScale = 1 + .08 * smooth((u - .02) / .08);
+        contact.style.transform = 'translateY(' + (sceneMix * 3.5).toFixed(2) + 'px) scale(' + gatherScale.toFixed(4) + ')';
+        contact.style.opacity = String(1 - smooth((u - .02) / (handoffU * 1.25)));
         if (grain) grain.style.opacity = String(.017 + .028 * smooth(u / .487));
         site.style.transform = 'scale(' + scale + ')';
         root.style.opacity = String(1 - smooth(u / .635));
-        site.style.opacity = String(1 - smooth((u - .12) / .38));
+        site.style.opacity = String(1 - smooth((u - .20) / .40));
         bed.style.opacity = String(1 - smooth((u - .15) / .35));
         spark.style.opacity = String(1 - sceneMix);
-        // Project each airborne point P as the new foot plus the camera's
         // depth ratio times (P - original foot). This scales both fleck
         // diameters and separation together, even during a slow frame.
         const dx = (x - scale * anchorX) * 100;

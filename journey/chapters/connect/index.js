@@ -1083,14 +1083,14 @@ export function createConnect(sceneApi) {
     // No phase yet is the click tick (placeAt publishes before the blend
     // exists): the flight is at its start, so the network holds.
     const ph = fr && fr.transitionPhase;
-    const e = ph && ph.e > 0 ? Math.min(1, ph.e) : 0;
-    let lo = 0, hi = 1;   // invert s(f) = f^3 (f (6f - 15) + 10)
-    for (let i = 0; i < 24; i++) {
-      const m = (lo + hi) / 2;
-      if (m * m * m * (m * (m * 6 - 15) + 10) < e) lo = m; else hi = m;
-    }
+    /* The flight's LINEAR fraction, published beside the eased phase (see
+       camera-blend.js railMotion.linear and publication.js). The network
+       dissolve is authored on flight TIME, so it consumes that fraction
+       directly; inverting the eased phase stopped being correct the day the
+       blend's clock became the front-weighted cubic. */
+    const f = ph && ph.linear > 0 ? Math.min(1, ph.linear) : 0;
     const share = Math.min(DISSOLVE_MAX_SHARE, Math.max(DISSOLVE_SHARE, DISSOLVE_MIN_S / blendDurS));
-    const x = lo / share;
+    const x = f / share;
     return x >= 1 ? 0 : 1 - smooth01(x);
   }
   let resolve = 0;                       // written per frame from the camera

@@ -192,8 +192,9 @@ const atAzimuth = degrees => {
   }
   for (let i = 0; i <= 1000; i++) {
     const f = i / 1000;
-    assert.equal(blendEase(f, 0, CONTINUE_EASE_K), f * f * f * (f * (f * 6 - 15) + 10),
-      'with no momentum the ease is the shipped quintic to the last bit');
+    const p = 1 - Math.pow(1 - f, 1.35);
+    assert.equal(blendEase(f, 0, CONTINUE_EASE_K), p * p * (3 - 2 * p),
+      'with no momentum the ease is the front-weighted cubic to the last bit');
   }
   // a continuation never overshoots its rest...
   const minRate = (slope, k) => {
@@ -206,6 +207,27 @@ const atAzimuth = degrees => {
     + 'bound the camera sails past its rest and comes back');
   assert.ok(minRate(CONTINUE_SLOPE_MAX + 2, CONTINUE_EASE_K) < 0,
     'and the clamp must be load-bearing: raising it far enough DOES break monotonicity');
+  // ...and the BASE curve is itself a true unimodal launch (2026-12): it leaves
+  // the click at ZERO velocity but with POSITIVE acceleration, so the opening
+  // frames BUILD speed rather than either a flat C2 start (the measured click
+  // stall) or a constant opening slope (which snaps to velocity at f = 0 and
+  // then dips BELOW its own peak — the "weird slide" the owner caught).
+  const baseRate = (f) => blendEaseRate(f, 0, CONTINUE_EASE_K);
+  assert.equal(baseRate(0), 0, 'the base ease must leave the click with zero velocity — no instant slide');
+  assert.ok(baseRate(1e-3) / 1e-3 > 5,
+    'and with POSITIVE acceleration — the opening frames build speed, they are not flat');
+  let basePeak = -Infinity, basePeakAt = 0;
+  for (let i = 0; i <= 4000; i++) {
+    const r = baseRate(i / 4000);
+    if (r > basePeak) { basePeak = r; basePeakAt = i / 4000; }
+  }
+  assert.ok(basePeak > 1.6 && basePeak < 1.85 && Math.abs(basePeakAt - 0.35) < 0.06,
+    `the base rate must peak once, early (got ${basePeak.toFixed(3)} at f=${basePeakAt.toFixed(3)})`);
+  const peakI = Math.round(basePeakAt * 4000);
+  let unimodal = true;
+  for (let i = 1; i <= peakI; i++) if (baseRate(i / 4000) < baseRate((i - 1) / 4000) - 1e-9) unimodal = false;
+  for (let i = peakI + 1; i <= 4000; i++) if (baseRate(i / 4000) > baseRate((i - 1) / 4000) + 1e-9) unimodal = false;
+  assert.ok(unimodal, 'the base rate must be single-peaked — one rise, one fall, no deceleration dip');
   // ...while a reversal must run a little way against its new sense, bounded.
   const backswing = (slope, k) => {
     let m = 0;
@@ -568,11 +590,13 @@ const makeCopyArrival = (nodes = Object.fromEntries(copyBlocks.map(id => [id, fa
   });
   assert.ok(ticket.phase < phaseBefore,
     'the next frame retraces the same rail phase');
-  assert.ok(Math.abs(contentAfter - contentBefore) < 0.02,
-    'the reversed navigation scale advances continuously, not endpoint-to-endpoint');
+  assert.ok(Math.abs(contentAfter - contentBefore) < 0.03,
+    'the reversed navigation scale advances continuously, not endpoint-to-endpoint — one 0.1 s '
+    + `step of the front-weighted lap moves it by ${Math.abs(contentAfter - contentBefore).toFixed(4)}`);
   assert.ok(copy.ease('mission') >= heroBefore
-      && Math.abs(copy.ease('mission') - heroBefore) < 0.02,
-    'the next reversed frame retraces Intro gradually without a steering-frame jump');
+      && Math.abs(copy.ease('mission') - heroBefore) < 0.05,
+    'the next reversed frame retraces Intro gradually without a steering-frame jump '
+    + `(signed ${(copy.ease('mission') - heroBefore).toFixed(4)})`);
 
   assert.equal(controller.steerWrapTo(0.97), true,
     'reselecting Purpose resumes that same live wrap');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { CONTENT } from '../content/content.js';
-import { manifestoPose, mobileFieldCenter, frameShiftAt, aerialPlacements, planAerialReveals, aerialRevealJob, aerialRevealAt, AERIAL_BODY_COUNT, AERIAL_SCALE_MIN, AERIAL_SCALE_MAX, CAMERA_SECONDS, SPIRAL_START_SECONDS, MOBILE_LIFT_SECONDS, MOBILE_OVERHEAD_TURN, lineSecondsFor, mobileReadingSchedule, revealSecondsFor, WORD_STAGGER_SECONDS, WORD_REVEAL_SECONDS, FIRST_LINE_SECONDS, LINE_BREATH_SECONDS, LINE_SECONDS_PER_WORD, TITLE_SECONDS, MANIFESTO_BEAT_COUNTS, MANIFESTO_HOLDS } from '../journey/manifesto/pose.js';
+import { manifestoPose, mobileFieldCenter, frameShiftAt, isAerialSeat, aerialPlacements, planAerialReveals, aerialRevealJob, aerialRevealAt, AERIAL_BODY_COUNT, AERIAL_SCALE_MIN, AERIAL_SCALE_MAX, CAMERA_SECONDS, SPIRAL_START_SECONDS, MOBILE_LIFT_SECONDS, MOBILE_OVERHEAD_TURN, lineSecondsFor, mobileReadingSchedule, revealSecondsFor, WORD_STAGGER_SECONDS, WORD_REVEAL_SECONDS, FIRST_LINE_SECONDS, LINE_BREATH_SECONDS, LINE_SECONDS_PER_WORD, TITLE_SECONDS, MANIFESTO_BEAT_COUNTS, MANIFESTO_HOLDS } from '../journey/manifesto/pose.js';
 import { manifestoVerse } from '../content/manifesto-verse.js';
 import { createGlide, sampleGlide } from '../journey/manifesto/glide.js';
 
@@ -912,4 +912,46 @@ console.log('Purpose quality: existing far seats only, visible submission, no du
   budgetedColony.set(0.02, 14, 61, 0);
   assert.deepEqual(snapshot(budgetedColony), snapshot(coldColony), 'budgeted prepare finishes identically to cold prepare');
   console.log(`Manifesto prepare cache: ${slices + 1} warm slices, identical to a cold press, no re-upload on re-entry pass.`);
+}
+
+// Orphan T3 batched seat continuity (e.g. body jittered past CLONE_DIST) and
+// organic spiral staggered emergence for non-Purpose Manifesto entry.
+{
+  assert.equal(isAerialSeat({ tier: 3, batched: true }), true, 'batched T3 seat receives an aerial replacement so it never disappears on Manifesto entry');
+  assert.equal(isAerialSeat({ tier: 3, batched: false }), false, 'cloned T3 seat stays in clones.group and is not duplicated');
+  assert.equal(isAerialSeat({ tier: 4 }), true, 'T4 field seat receives an aerial replacement');
+  const layer = colony.group.children.find(o => o.material.uniforms?.uColonySeatStagger).material;
+  const fnSrc = layer.vertexShader.match(/float colonySeatArrival\(float amount, vec2 foot\) \{([\s\S]*?)\n {4}\}/)[1]
+    .replace(/\bfloat\b/g, 'let')
+    .replace(/\blength\(foot\)/g, 'Math.hypot(foot.x, foot.y)')
+    .replace(/\batan\(foot\.y, foot\.x \+ 1e-6\)/g, 'Math.atan2(foot.y, foot.x + 1e-6)')
+    .replace(/\bdot\(foot, vec2\(([^,]+), ([^)]+)\)\)/g, '(foot.x * ($1) + foot.y * ($2))')
+    .replace(/\bfract\(/g, '(v => v - Math.floor(v))(')
+    .replace(/\bsin\(/g, 'Math.sin(')
+    .replace(/\bmin\(/g, 'Math.min(')
+    .replace(/\bmax\(/g, 'Math.max(');
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const seatArrival = new Function('amount', 'foot', 'clamp', 'smoothstep', fnSrc);
+  const midStarts = new Set();
+  for (let x = -30; x <= 30; x += 6) for (let z = -30; z <= 30; z += 6) {
+    if (Math.hypot(x, z) < 9) continue;
+    const foot = { x, y: z };
+    assert.equal(seatArrival(0, foot, clamp, smoothstep), 0, 'staggered seats start completely dark at amount 0');
+    assert.equal(seatArrival(1, foot, clamp, smoothstep), 1, 'every staggered seat completes by amount 1');
+    let prev = 0, crossed = -1;
+    for (let k = 0; k <= 100; k++) {
+      const v = seatArrival(k / 100, foot, clamp, smoothstep);
+      assert.ok(v >= prev - 1e-12 && v <= 1, 'staggered seat emergence is monotone and bounded');
+      if (crossed < 0 && v >= 0.5) crossed = k;
+      prev = v;
+    }
+    midStarts.add(crossed);
+  }
+  assert.ok(midStarts.size > 15, `staggered background seats wake across many distinct beats (${midStarts.size}), not all at once`);
+  colony.setSeatLight(0.4, false, 0, true);
+  assert.equal(layer.uniforms.uColonySeatStagger.value, 1, 'non-Purpose entry enables staggered seat emergence');
+  colony.setSeatLight(0.4, false, 0, false);
+  assert.equal(layer.uniforms.uColonySeatStagger.value, 0, 'Purpose crossfade keeps uniform occlusion-compensated seat handoff');
+  console.log(`Manifesto seat continuity & stagger: batched T3 admitted, ${midStarts.size} distinct spiral wake beats, monotone 0->1 pass.`);
 }
