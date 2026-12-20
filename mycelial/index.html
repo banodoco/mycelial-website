@@ -1140,6 +1140,45 @@
   .fw-host .fw-spreading h1 em { --fw-ink: 224 175 102; } /* the --gild average, as for slide 3's emphasis */
   .fw-host .fw-spreading .fw-stat a { --fw-ink: 240 198 126; }
   .fw-host .fw-spreading .fw-stat b { --fw-ink: 236 197 126; }
+  /* Slide 9 visual legend: give the highlighted community phrase a crisp striped warm-gold underline
+     matched to the inner community ring stroke in community-expansion.js, and slightly open Slide 9's
+     leading so the underline sits clear of descenders and wrapped lines. */
+  html[data-ver="f"] .fw-host:not(.fw-top, .fw-raise) h1 { line-height: 1.15; }
+  .fw-host h1 em.fw-community-stripe {
+    --fw-stripe-dash: 7.5px;
+    --fw-stripe-period: 12.5px;
+    --fw-stripe-h: 2px;
+    --fw-stripe-y: calc(100% - 0.08em);
+    --fw-stripe-vis: clamp(0, var(--fw-underline-p, 1) * 40, 1);
+    padding: 0 0.06em 0.13em 0;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    background-image:
+      var(--gild),
+      repeating-linear-gradient(90deg,
+        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-vis))) 0 var(--fw-stripe-dash),
+        transparent var(--fw-stripe-dash) var(--fw-stripe-period));
+    background-repeat: no-repeat, no-repeat;
+    background-position: 0 0, 0 var(--fw-stripe-y);
+    background-size: 100% 100%, calc((100% - 0.06em) * var(--fw-underline-p, 1)) var(--fw-stripe-h);
+    -webkit-background-clip: text, border-box;
+    background-clip: text, border-box;
+  }
+  .fw-host .fw-spreading h1 em.fw-community-stripe {
+    --fw-stripe-alpha: calc(clamp(0, (var(--fw-reveal-alpha, 0) - 0.38) / 0.52, 1) * var(--fw-stripe-vis));
+    background-image:
+      radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
+        rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px)),
+      repeating-linear-gradient(90deg,
+        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-alpha))) 0 var(--fw-stripe-dash),
+        transparent var(--fw-stripe-dash) var(--fw-stripe-period));
+    background-attachment: fixed, scroll;
+    background-repeat: no-repeat, no-repeat;
+    background-position: 0 0, 0 var(--fw-stripe-y);
+    background-size: 100% 100%, calc((100% - 0.06em) * var(--fw-underline-p, 1)) var(--fw-stripe-h);
+    -webkit-background-clip: text, border-box;
+    background-clip: text, border-box;
+  }
   /* The wheel's words keep a compositing layer of their own for as long as their slide is shown. Everywhere else the
      copy is already transformed (the idle drift) or positioned above its picture; here it was plain in-flow content
      between the wheel's fixed layers below the deck and the cards' fixed layer above it, and iOS WebKit could leave
@@ -1408,6 +1447,7 @@
   @media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 501px) {
     html[data-ver="f"] .fw-host { padding-bottom: 84px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.4rem, 5.6vw, 1.8rem); max-width: 20ch; }
+    .fw-host h1 em.fw-community-stripe { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
     html[data-ver="f"] .fw-raise { justify-content: center; padding: 60px 24px 80px; }
     html[data-ver="f"] .fw-top { padding: 52px 24px 0; }
     html[data-ver="f"] .fw-raise h1 { font-size: clamp(1.25rem, 5.6vw, 1.6rem); max-width: 8.6em; }
@@ -1858,6 +1898,7 @@
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); }
     html[data-ver="f"] .fw-host { padding-bottom: 80px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); max-width: 30em; }
+    .fw-host h1 em.fw-community-stripe { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
     .fw-stat { margin-top: .45rem; font-size: .9rem; line-height: 1.3; }
     html[data-ver="f"] .fw-top { padding-top: 26px; padding-bottom: 0; } /* room for the node over the label */
     html[data-ver="f"] .fw-raise { padding-top: 12px; padding-bottom: 66px; }
@@ -2353,7 +2394,7 @@
     <div class="num">09<span class="act">The community</span></div>
     <div class="split">
       <div>
-        <h1>Astrid launches from a community we’ve spent years cultivating&nbsp;— and is designed to carry <em>its creative momentum far beyond it.</em></h1>
+        <h1>Astrid launches from <em class="fw-community-stripe">a community we’ve spent years cultivating</em>&nbsp;— and is designed to carry its creative momentum far beyond it.</h1>
         <p class="fw-stat"><b aria-label="23,932"><span aria-hidden="true">23,932</span></b> people · Banodoco Discord · <a href="https://discord.gg/NnFxGvx94b" target="_blank" rel="noopener">Join →</a></p>
         <div class="body">Artists, model trainers, workflow builders and toolmakers already collaborate inside Banodoco. Astrid builds from that network, making their creations and shared tools accessible to the wider open-source AI ecosystem — and ultimately to the broader AI and creative worlds.</div>
       </div>
@@ -3305,14 +3346,17 @@
   const slideFragment = () => /^#-?\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : null;
   const storeSlideLocation = () => {
     const number = slideFragment();
+    // The deck's position lives in history.state, never in the address bar: an
+    // integer fragment is a one-way inbound pointer, consumed here so the URL a
+    // reader copies is always clean and sharing it never carries a position. A
+    // foreign anchor (#help) is not ours, so it keeps its own meaning.
     const foreign = location.hash && number === null;
-    // Keep an explicit #1 deep link, but leave the ordinary opening URL clean.
-    const bare = i === 0 && (!location.hash || number > 1);
-    const fragment = foreign ? location.hash : bare ? '' : `#${i + 1}`;
+    const fragment = foreign ? location.hash : '';
     const url = `${location.pathname}${location.search}${fragment}`;
     if (history.state?.deckSlide !== i + 1 || location.hash !== fragment) {
-      // Replacing the current entry keeps arrow navigation out of browser Back
-      // history. replaceState itself emits no hashchange or popstate event.
+      // Replacing the current entry keeps navigation out of browser Back history
+      // and remembers the slide across reloads. replaceState itself emits no
+      // hashchange or popstate event.
       history.replaceState({ ...history.state, deckSlide: i + 1 }, '', url);
     }
   };

@@ -113,9 +113,10 @@ def run(browser, options, phone):
     device = 'portrait' if phone else 'desktop'
 
     def check(n, hash=None):
-        # Slide 1 is the clean opening URL: an ordinary return drops the #1
-        # fragment, while an explicit #1 deep link keeps it (see go()).
-        want = hash if hash is not None else ('' if n == 1 else f'#{n}')
+        # The deck never writes a position fragment: an inbound #N (or a step)
+        # navigates, then is consumed so the URL bar stays clean. history.state
+        # carries the position, so reload and Back/Forward still land on n.
+        want = hash if hash is not None else ''
         state = page.evaluate(STATE)
         assert not errors and not state['errors'], (errors, state)
         assert (state['slide'], state['count'], state['saved']) == (n, 1, n), (n, state)
@@ -127,7 +128,7 @@ def run(browser, options, phone):
     def go(n):
         page.evaluate("n => location.hash = '#' + n", n)
         page.wait_for_function('n => deckNav.to + 1 === n && deckNav.terminal', arg=n)
-        check(n, f'#{n}')
+        check(n, '')
 
     def step(n, direction, buttons=False):
         nonlocal count

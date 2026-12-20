@@ -27,12 +27,136 @@
   const THREAD = '240,200,119', NODE = '255,217,145', CORE = '255,241,214';
   const TAU = Math.PI * 2, RAD = Math.PI / 180;
   const communityCount = hosts[0].querySelector('.fw-stat b span');
-  // Slide 9's head count runs up from an earlier figure to today's as its line is revealed.
-  const COUNT_FROM = 18932, COUNT_TO = 23932, COUNT_MS = 4000;
-  let countStarted = null, countPending = false;
+  // Slide 9 visual legend choreography:
+  // After Slide 9 settles (role orbs, outer rings and copy loaded):
+  //   Stage A: CCW striped community ring draws from Toolmakers (+RING_DELAY, RING_DUR)
+  //   Stage B: Striped headline underline sweeps left-to-right (ringEnd, UNDERLINE_DUR)
+  //   Stage C: Community count-up (18,932 -> 23,932) starts when .fw-stat appears and
+  //            finishes exactly COUNT_TAIL_MS (5,000 ms) after Stage B completes.
+  const COUNT_FROM = 18932, COUNT_TO = 23932;
+  const RING_DELAY = 450, RING_DUR = 1200, UNDERLINE_DUR = 750, COUNT_TAIL_MS = 5000;
+  const COUNT_NOMINAL_MS = RING_DELAY + RING_DUR + UNDERLINE_DUR + COUNT_TAIL_MS + 600;
+  const easeCount = (q) => 1 - (1 - q) * (1 - q);
+  const s9 = {
+    active: false,
+    ctx: null,
+    settledAt: null,
+    ringStart: null,
+    ringEnd: null,
+    underlineEnd: null,
+    countStart: null,
+    countAnchorAt: null,
+    countAnchorVal: COUNT_FROM,
+    countVal: COUNT_TO,
+    countEnd: null,
+    ringDraw: 1,
+    underline: 1,
+    done: true,
+  };
   const setCommunityCount = (value) => {
-    const text = Math.round(value).toLocaleString('en-US');
-    if (communityCount) communityCount.textContent = text;
+    s9.countVal = clamp(value, COUNT_FROM, COUNT_TO);
+    const text = Math.round(s9.countVal).toLocaleString('en-US');
+    if (communityCount && communityCount.textContent !== text) communityCount.textContent = text;
+  };
+  const setCommunityUnderline = (value) => {
+    const v = clamp(value);
+    s9.underline = v;
+    const text = v <= 0 ? '0' : v >= 1 ? '1' : v.toFixed(4);
+    if (hosts[0].style.getPropertyValue('--fw-underline-p') !== text) {
+      hosts[0].style.setProperty('--fw-underline-p', text);
+    }
+  };
+  const snapSlide9Legend = () => {
+    s9.active = false;
+    s9.ctx = null;
+    s9.settledAt = s9.ringStart = s9.ringEnd = s9.underlineEnd = null;
+    s9.countStart = s9.countAnchorAt = s9.countEnd = null;
+    s9.countAnchorVal = COUNT_TO;
+    s9.ringDraw = 1;
+    s9.done = true;
+    setCommunityUnderline(1);
+    setCommunityCount(COUNT_TO);
+  };
+  const armSlide9Legend = (ctx) => {
+    s9.active = true;
+    s9.ctx = ctx;
+    s9.settledAt = s9.ringStart = s9.ringEnd = s9.underlineEnd = null;
+    s9.countStart = s9.countAnchorAt = s9.countEnd = null;
+    s9.countAnchorVal = COUNT_FROM;
+    s9.ringDraw = 0;
+    s9.done = false;
+    setCommunityUnderline(0);
+    setCommunityCount(COUNT_FROM);
+  };
+  const cancelSlide9Legend = () => {
+    s9.active = false;
+    s9.ctx = null;
+  };
+  const stepSlide9Legend = (clock) => {
+    if (!s9.active || activeStage !== 0) return;
+    if (s9.settledAt === null && hosts[0].hasAttribute('data-settled')) {
+      s9.settledAt = clock;
+      s9.ringStart = clock + RING_DELAY;
+      s9.ringEnd = s9.ringStart + RING_DUR;
+      s9.underlineEnd = s9.ringEnd + UNDERLINE_DUR;
+      s9.countEnd = s9.underlineEnd + COUNT_TAIL_MS;
+      if (s9.countStart === null) {
+        s9.countStart = clock;
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = COUNT_FROM;
+      } else {
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = s9.countVal;
+      }
+    }
+    if (s9.ringStart !== null) {
+      s9.ringDraw = easeIO(clamp((clock - s9.ringStart) / RING_DUR));
+    }
+    if (s9.ringEnd !== null && clock >= s9.ringEnd) {
+      setCommunityUnderline(ease(clamp((clock - s9.ringEnd) / UNDERLINE_DUR)));
+    } else if (s9.underline !== 0) {
+      setCommunityUnderline(0);
+    }
+    if (s9.countStart === null) {
+      const copyCol = colOf(hosts[0]);
+      const statEl = hosts[0].querySelector('.fw-stat');
+      let revealingStat = false;
+      if (copyCol && copyCol.classList.contains('fw-spreading')) {
+        const outer = parseFloat(copyCol.style.getPropertyValue('--fw-outer'));
+        if (Number.isFinite(outer) && outer > 0.05) {
+          if (statEl) {
+            const fx = parseFloat(copyCol.style.getPropertyValue('--fw-x'));
+            const fy = parseFloat(copyCol.style.getPropertyValue('--fw-y'));
+            const sr = statEl.getBoundingClientRect();
+            const dist = Number.isFinite(fx) && Number.isFinite(fy)
+              ? Math.hypot((sr.left + sr.right) / 2 - fx, sr.top - fy)
+              : 0;
+            revealingStat = outer >= Math.max(0.05, dist - 24);
+          } else {
+            revealingStat = true;
+          }
+        }
+      }
+      if (revealingStat) {
+        s9.countStart = clock;
+        s9.countAnchorAt = clock;
+        s9.countAnchorVal = COUNT_FROM;
+      }
+    }
+    if (s9.countStart !== null) {
+      if (s9.countEnd !== null) {
+        const span = Math.max(1, s9.countEnd - s9.countAnchorAt);
+        const cp = clamp((clock - s9.countAnchorAt) / span);
+        setCommunityCount(s9.countAnchorVal + (COUNT_TO - s9.countAnchorVal) * easeCount(cp));
+        if (cp >= 1 && s9.ringDraw >= 1 && s9.underline >= 1) {
+          s9.active = false;
+          s9.done = true;
+        }
+      } else {
+        const cp = clamp((clock - s9.countStart) / COUNT_NOMINAL_MS, 0, 0.25);
+        setCommunityCount(COUNT_FROM + (COUNT_TO - COUNT_FROM) * easeCount(cp));
+      }
+    }
   };
 
   // ---- The layer -------------------------------------------------------------------------
@@ -47,14 +171,12 @@
 
   const tag = (cls, html_) => { const el = document.createElement('div'); el.className = `fw-ax ${cls}`; el.innerHTML = html_; root.appendChild(el); return el; };
   const labels = {
-    astrid: tag('fw-core', 'Astrid'),
     artists: tag('fw-who', 'artists'),
     g0: tag('fw-who fw-l', 'model trainers'),
     g1: tag('fw-who fw-l', 'workflow &amp;<br>infrastructure builders'),
     g2: tag('fw-who fw-l', 'toolmakers'),
     inspire: tag('fw-verb', 'inspire'),
     equip: tag('fw-verb', 'equip'),
-    community: tag('fw-scope', 'OUR COMMUNITY'),
     open: tag('fw-scope', 'OPEN-SOURCE ECOSYSTEM'),
     world: tag('fw-scope', 'WIDER CREATIVE WORLD'),
     ...Object.fromEntries((Scope?.ROLES || []).map((name, i) => ['role' + i, tag('fw-role', name)])),
@@ -245,7 +367,7 @@
   // 11 they sit on the halo as icons ('ring': placed on it at their angle, once the halo is measured).
   const WIDE = {
     ring: [[835, 360, 237, 237], [835, 471, 300, 118], [835, 455, 545, 292]], // cx, cy, rx, ry
-    lens: [[835, 367, 112, 176], [835, 471, 30, 48], [835, 455, 30, 48]], // cx, cy, w, h
+    lens: [[835, 360, 92, 144], [835, 471, 30, 48], [835, 455, 30, 48]], // cx, cy, w, h
     artR: [23, 10, 10],
     artists: [ // Seven artistic practices are now WITHIN the same community ring.
       [[650, 236], [724, 266], [639, 311], [717, 345], [640, 385], [717, 424], [650, 479]],
@@ -274,7 +396,7 @@
   // so inspire runs down the right of the ring and equip back up its left.
   const TALL = {
     ring: [[200, 330, 118, 118], [200, 410, 118, 150], [200, 402, 132, 250]],
-    lens: [[200, 334, 60, 94], [200, 410, 16, 26], [200, 402, 16, 26]],
+    lens: [[200, 330, 50, 78], [200, 410, 16, 26], [200, 402, 16, 26]],
     artR: [10, 6, 6],
     artists: [ // A compact portrait rendering, again fully inside the inner wheel.
       [[145, 263], [131, 292], [158, 305], [129, 330], [160, 351], [133, 374], [148, 401]],
@@ -490,10 +612,23 @@
   const k01 = (t0, d) => clamp((ta - t0) / d);
   window.AstridFlywheel = {
     glow: (s) => { const st = stages[s]; return st && { x: st.ring[0], y: st.ring[1], r: 40 * st.k }; },
-    // Read-only fitted ring geometry for real desktop-viewport regression QA.
+    // Read-only fitted ring geometry and Slide 9 legend choreography state for QA.
     scopeGeometry: () => ({
       ring: stages[0]?.ring.slice() || null,
       viewport: scopeViewport && { ...scopeViewport },
+    }),
+    legendState: () => ({
+      active: s9.active,
+      done: s9.done,
+      ringDraw: s9.ringDraw,
+      underline: s9.underline,
+      countVal: Math.round(s9.countVal),
+      settledAt: s9.settledAt,
+      ringStart: s9.ringStart,
+      ringEnd: s9.ringEnd,
+      underlineEnd: s9.underlineEnd,
+      countStart: s9.countStart,
+      countEnd: s9.countEnd,
     }),
   };
   // How far each card has come out (it follows the move from 9; drawing fresh on 10 or 11, it comes last).
@@ -513,7 +648,8 @@
   const unease = (v) => (v < 0.5 ? Math.cbrt(v / 4) : 1 - Math.cbrt(2 * (1 - v)) / 2); // easeIO's inverse
   const flightQ = () => (m >= 1 ? 1 : m <= 0 ? 0 : smooth(clamp(unease(m) / 0.7)));
   const seatCell = () => (tall || short ? 1 : 2);
-  const lensCell = () => (tall ? 1 : Math.max(short ? 1 : 2, Math.round(2.45 * stages[0].k))); // her cell in the lens on 9 (as settleCur's)
+  const minkCell = (kVal) => (tall ? 1 : Math.max(short ? 0.75 : 1, Math.round(1.85 * kVal * 4) / 4));
+  const lensCell = () => minkCell(stages[0].k); // her cell in the lens on 9 (as settleCur's)
   // A card's own openness: whole on 10, an icon on 11 (and on a phone on its side); hovered, focused or tapped, it opens again.
   const iconR = () => (tall ? 23 : short ? 22 : 32);
   const openBase = () => (short ? 0 : m <= 1 ? 1 : 1 - smooth(clamp((m - 1) / 0.8)));
@@ -625,13 +761,19 @@
   const paintMink = (x, y, a, u) => {
     if (a <= 0) return;
     const P2 = M.POSES.profile, w = P2[0].length * u, h = P2.length * u;
-    const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
+    const x0 = Math.round((x - w / 2) * dpr) / dpr, y0 = Math.round((y - h / 2) * dpr) / dpr;
     g.globalAlpha = a;
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      g.fillStyle = M.COLORS[ch];
-      g.fillRect(x0 + i * u, y0 + j * u, u, u);
+    for (let j = 0; j < P2.length; j++) {
+      const py0 = Math.round((y0 + j * u) * dpr) / dpr;
+      const py1 = Math.round((y0 + (j + 1) * u) * dpr) / dpr;
+      for (let i = 0; i < P2[0].length; i++) {
+        const ch = P2[j][i];
+        if (ch === '.') continue;
+        const px0 = Math.round((x0 + i * u) * dpr) / dpr;
+        const px1 = Math.round((x0 + (i + 1) * u) * dpr) / dpr;
+        g.fillStyle = M.COLORS[ch];
+        g.fillRect(px0, py0, px1 - px0, py1 - py0);
+      }
     }
     g.globalAlpha = 1;
   };
@@ -698,21 +840,35 @@
     });
 
     // The ring: two strands traced from the artists' side round both ways; beads on the inner one turn with it.
+    // On slide 9 (pa > 0), crossfade into the warm-gold striped community ring matching the headline legend.
     const qr = ease(k01(T.ring, 1.1));
     if (qr > 0) {
       const a0 = Math.PI + turn();
-      [[0, 1.1, 0.62], [-lane(), 0.7, 0.34]].forEach(([off, w, al]) => {
+      const solidOuter = Scope ? 1 - pa : 1;
+      const solidInner = Scope ? 1 - 0.58 * pa : 1;
+      [[0, 1.1, 0.62 * solidOuter], [-lane(), 0.7, 0.34 * solidInner]].forEach(([off, w, al]) => {
+        if (al <= 0.003) return;
         for (const dir of [1, -1]) {
           const h = line(arc(a0, a0 + dir * Math.PI * qr, 0).map(([x, y]) => [cx + (x - cx) * (rx + off) / rx, cy + (y - cy) * (ry + off) / ry]));
           stroke(h, 0, h.total, w * LW, THREAD, al * (0.85 + 0.25 * boost));
         }
       });
+      if (Scope && pa > 0.003) {
+        const ringP = unhanding ? s9.ringDraw * qr : s9.ringDraw;
+        if (ringP > 0) {
+          Scope.paintCommunityRing(g, cur.ring, {
+            tall, progress: ringP, scale: k, lw: LW,
+            opacity: pa * (unhanding ? smooth(clamp(ta / HAND_END)) : 1),
+            boost,
+          });
+        }
+      }
       halo(cx, cy, Math.max(rx, ry) * 1.15, 0.035 * qr * bright);
       for (let i = 0; i < nb; i += (pa > .6 ? 4 : 1)) {
         const th = (i / nb) * TAU + spin, rel = (((th - a0) % TAU) + TAU) % TAU, reach = Math.min(rel, TAU - rel) / Math.PI;
         if (reach > qr) continue;
         const [x, y] = ell(th, -lane());
-        dot(x, y, 0.9 * Math.max(0.7, k), NODE, (i % 6 === 0 ? 0.7 : 0.32) * bright * (pa > .6 ? .5 : 1));
+        dot(x, y, 0.9 * Math.max(0.7, k), NODE, (i % 6 === 0 ? 0.7 : 0.32) * bright * (pa > .6 ? .42 : 1));
       }
     }
 
@@ -754,7 +910,7 @@
           node(lp[0], lp[1], 0.55, spokes * ql);
         }
       }
-      const u = hq < 0.5 ? hand.core.cell : cell;
+      const u = hand && hq < 1 ? lerp(hand.core.cell, cell, hq) : cell;
       const mx = lerp(hand ? hand.mo.x : M.LENS.x * cell, M.LENS.x * cell, hq), my = lerp(hand ? hand.mo.y : M.LENS.y * cell, M.LENS.y * cell, hq);
       if (fq <= 0.001) { paintMink(lens[0] + mx, lens[1] + my, hand ? 1 : smooth(k01(T.lens + 0.45, 0.5)), u); minkAt = [lens[0] + mx, lens[1] + my]; } // once she's off, she flies above the cards
     }
@@ -867,8 +1023,6 @@
     lastPlacedM = m;
     if (!mChanged || !morph) layoutVersion++;
     const ql = k01(T.labels, 0.6);
-    const lens = cur.lens;
-    put(labels.astrid, lens[0] + M.LENS.x * cell * (1 - clamp(m)), lens[1] - lens[3] / 2 - lerp(22 * k, 13, clamp(m)), 0.5, 0.5); // over the lens, wherever she sits
     put(labels.artists, cur.artistsLabel[0], cur.artistsLabel[1], 0.5, 0.5);
     cur.groups.forEach(([x, y], j) => {
       // All builders are within the community; place their labels underneath.
@@ -886,15 +1040,13 @@
       // readable size. Reserve the actual rows, including wrapped role names.
       if (tall) {
         const height = key => lsz.get(labels[key])[1];
-        const lastRow = Math.max(...roles.map((p, i) => p.y + radius + gap + height('role' + i)));
-        positions.community[1] = Math.max(positions.community[1], lastRow + 5 + height('community') / 2);
         positions.open[1] = Math.min(positions.open[1], roles[0].y - radius - 5 - height('open') / 2);
       }
       roles.forEach((p, i) => {
         if (short && i === 0) put(labels.role0, p.x, p.y - radius - 3, .5, 1);
         else put(labels['role' + i], p.x, p.y + radius + gap, .5, 0);
       });
-      for (const key of ['community', 'open', 'world']) {
+      for (const key of ['open', 'world']) {
         const [width] = lsz.get(labels[key]) || [0, 0];
         const x = clamp(positions[key][0], width / 2 + 12, Math.max(width / 2 + 12, W - width / 2 - 12));
         put(labels[key], x, positions[key][1], 0.5, 0.5);
@@ -903,10 +1055,8 @@
     const pa = nine(), reach = scopeQ();
     for (const key in labels) {
       let opacity;
-      if (key === 'astrid') opacity = smooth(k01(T.lens + 0.6, 0.5)) * lensA();
-      else if (key.startsWith('role')) opacity = pa * smooth(k01(T.grp - .1, .6));
+      if (key.startsWith('role')) opacity = pa * smooth(k01(T.grp - .1, .6));
       else if (['artists', 'g0', 'g1', 'g2', 'inspire', 'equip'].includes(key)) opacity = 0;
-      else if (key === 'community') opacity = smooth(k01(T.labels, .6)) * pa;
       else if (key === 'open') opacity = smooth(clamp((reach - .04) / .74));
       else if (key === 'world') opacity = smooth(clamp((reach - .28) / .72));
       else opacity = ql * pa;
@@ -1036,11 +1186,15 @@
     if (!cx2) return;
     const P2 = M.POSES.profile;
     cx2.clearRect(0, 0, cx2.canvas.width, cx2.canvas.height);
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      cx2.fillStyle = M.COLORS[ch];
-      cx2.fillRect(i * u * d, j * u * d, u * d, u * d);
+    for (let j = 0; j < P2.length; j++) {
+      const y0 = Math.round(j * u * d), y1 = Math.round((j + 1) * u * d);
+      for (let i = 0; i < P2[0].length; i++) {
+        const ch = P2[j][i];
+        if (ch === '.') continue;
+        const x0 = Math.round(i * u * d), x1 = Math.round((i + 1) * u * d);
+        cx2.fillStyle = M.COLORS[ch];
+        cx2.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
   };
   const seatPaint = document.createElement('canvas'); // off the page: the fuller card's seat is painted here
@@ -1141,7 +1295,7 @@
     cur = f < 1e-4 ? stages[a] : mixed(stages[a], stages[b], f);
     // The lens waits for the artists and the groups to go into the circle, then folds into the core.
     if (m > 0 && m < 1) { const q = smooth(clamp((m - 0.3) / 0.7)); cur = { ...cur, lens: stages[0].lens.map((v, i) => lerp(v, stages[1].lens[i], q)) }; }
-    cell = tall ? 1 : Math.max(short ? 1 : 2, Math.round(2.45 * cur.k));
+    cell = minkCell(cur.k);
   };
   // Test the ring's outline, not its bounding box: on 11 the text sits inside
   // the halo. Card bounds are the clipped, scaled rectangles calculated by place().
@@ -1241,32 +1395,7 @@
     raf = 0;
     if (!running || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
     const clock = window.deckNow?.() ?? now;
-    // The stat lives inside Slide 9's copy column; start the count-up when ink arrives at .fw-stat.
-    const copyCol = countPending && colOf(hosts[0]);
-    const statEl = countPending && hosts[0].querySelector('.fw-stat');
-    let revealingStat = false;
-    if (copyCol && copyCol.classList.contains('fw-spreading')) {
-      const outer = parseFloat(copyCol.style.getPropertyValue('--fw-outer'));
-      if (Number.isFinite(outer) && outer > 0.05) {
-        if (statEl) {
-          const fx = parseFloat(copyCol.style.getPropertyValue('--fw-x'));
-          const fy = parseFloat(copyCol.style.getPropertyValue('--fw-y'));
-          const sr = statEl.getBoundingClientRect();
-          const dist = Number.isFinite(fx) && Number.isFinite(fy)
-            ? Math.hypot((sr.left + sr.right) / 2 - fx, sr.top - fy)
-            : 0;
-          revealingStat = outer >= Math.max(0.05, dist - 24);
-        } else {
-          revealingStat = true;
-        }
-      }
-    }
-    if (countPending && activeStage === 0 && (countStarted !== null || revealingStat || hosts[0].hasAttribute('data-settled'))) {
-      if (countStarted === null) countStarted = clock;
-      const progress = clamp((clock - countStarted) / COUNT_MS);
-      setCommunityCount(COUNT_FROM + (COUNT_TO - COUNT_FROM) * ease(progress));
-      if (progress === 1) countPending = false;
-    }
+    stepSlide9Legend(clock);
     const stretch = ctx.from === 7 && ctx.to === 8 && !ctx.direct && !ctx.rest && hand && ta < HAND_END ? FLOWERS_HANDOFF_STRETCH : 1;
     const elapsed = Math.max(0, (clock - (last || clock)) / 1000) / stretch, dt = Math.min(0.05, elapsed);
     last = clock;
@@ -1395,7 +1524,6 @@
     ta -= elapsed;
     flashes.role.fill(0); // 9→8 withdraws role activation before handing off
     spin += dt * 0.08;
-    setOp(labels.astrid, smooth(k01(T.lens + 0.6, 0.5)));
     if (!u.shown && ta <= 0.5) { u.shown = true; reverseCtx.present(flSlide, '', 'dt-await'); }
     if (ta <= 0) { endUnhand(); return false; }
     return true;
@@ -1403,15 +1531,15 @@
   const enter = (ctx) => {
     questions.enter(ctx);
     if (ctx.to === 8) {
-      countStarted = null;
-      countPending = !motionOff() && !ctx.direct && !ctx.rest;
-      setCommunityCount(countPending ? COUNT_FROM : COUNT_TO);
-    } else countPending = false;
+      if (motionOff() || ctx.rest) snapSlide9Legend();
+      else armSlide9Legend(ctx);
+    } else cancelSlide9Legend();
     let resolve;
     const done = new Promise((r) => { resolve = r; });
     operation = { ctx, resolve };
     ctx.defer(() => {
       stop();
+      if (s9.ctx === ctx) cancelSlide9Legend();
       clearFullCards();
       releaseText(ctx);
       if (unhanding) endUnhand('cancelled');
@@ -1468,6 +1596,7 @@
   };
   const exit = (ctx) => {
     reverseCtx = ctx;
+    cancelSlide9Legend();
     let resolve;
     const done = new Promise((r) => { resolve = r; });
     operation = { ctx, resolve };
@@ -1515,6 +1644,7 @@
     entryCtx = ctx;
     if (ctx.to < 8 || ctx.to > 10) {
       activeStage = -1;
+      cancelSlide9Legend();
       if (unhanding) endUnhand();
       else {
         stop();
@@ -1534,6 +1664,9 @@
       buildFulls();
       html.classList.toggle('fw-quiet', target < 2);
       setVisible(true);
+      if (target === 0) snapSlide9Legend();
+    } else if (target === 0 && motionOff()) {
+      snapSlide9Legend();
     }
     if (!layout()) { releaseText(ctx); finishOperation(ctx, 'failed'); return false; }
     stop();
@@ -1549,8 +1682,9 @@
   };
   const restore = (ctx) => {
     cancelHandoffFrame?.();
-    if (ctx.to < 8 || ctx.to > 10) { if (unhanding) endUnhand(); return true; }
+    if (ctx.to < 8 || ctx.to > 10) { cancelSlide9Legend(); if (unhanding) endUnhand(); return true; }
     activeStage = ctx.to - 8; entryCtx = ctx;
+    if (activeStage === 0) snapSlide9Legend();
     if (!layout()) return false;
     begun = true; morph = null; hand = null; m = activeStage;
     ta = Math.max(ta, T.chips + 1);
@@ -1563,7 +1697,7 @@
 
   const syncMotion = () => {
     if (motionOff() && activeStage >= 0) {
-      if (countPending) { countPending = false; setCommunityCount(COUNT_TO); }
+      if (activeStage === 0) snapSlide9Legend();
       if (unhanding) endUnhand();
       stop();
       begun = false;

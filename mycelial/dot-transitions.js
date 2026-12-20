@@ -761,7 +761,7 @@
   const adopt = () => slides.forEach((s) => {
     const num = s.querySelector(':scope > .num'), col = columnOf(s);
     if (!num || !col) return;
-    homes.set(num, s);
+    if (!homes.has(num)) homes.set(num, s); // one home per label; a later adopt keeps the first
     copyContent(col).prepend(num);
   });
   const restore = () => homes.forEach((s, num) => s.insertBefore(num, s.querySelector(':scope > .split')));
@@ -1941,6 +1941,15 @@
       }),
     })),
   }) });
+
+  // Move every label into its copy column now, before the controller boots. This
+  // script runs synchronously after setup() (which sets data-ver) and before
+  // deckBoot(). On a direct or hash load the controller runs the target scene's
+  // enter — and its first layout, which measures this column — before this
+  // scene's own enter reaches adopt(); without this the picture is fitted to a
+  // column that still lacks its label, then jumps when the later fonts
+  // transaction re-lays-out the now-adopted column.
+  if (active()) adopt();
 
   window.deckRegisterNetwork({ enter, resize, finish: finishText, copyRects, geometry });
 })();

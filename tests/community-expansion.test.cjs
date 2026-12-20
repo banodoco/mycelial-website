@@ -67,8 +67,9 @@ test('the live deck includes the renderer before flywheel and retains the 8-11 t
   const flywheel = readFileSync(join(__dirname, '../mycelial/flywheel.js'), 'utf8');
   assert.ok(html.indexOf('src="community-expansion.js"') > 0);
   assert.ok(html.indexOf('src="community-expansion.js"') < html.indexOf('src="flywheel.js"'));
-  assert.match(html, /carry <em>its creative momentum far beyond it/);
+  assert.match(html, /<em class="fw-community-stripe">a community we’ve spent years cultivating<\/em>/);
   assert.match(flywheel, /Scope\.paint\(g, cur\.ring/);
+  assert.match(flywheel, /Scope\.paintCommunityRing\(g, cur\.ring/);
   assert.match(flywheel, /reversingTo8: !!unhanding/);
   assert.match(flywheel, /deckRegisterScene\(\[8, 9, 10\]/);
   assert.match(flywheel, /window\.AstridFlowers\.prepareReturn\(ctx\)/);
@@ -102,11 +103,11 @@ test('all five role-orb centres lie EXACTLY on the inner ellipse', () => {
   }
 });
 
-test('three clear labels and full outer oval fit viewport limits', () => {
+test('two outer labels and full outer oval fit viewport limits', () => {
   const labels = scope.labelPositions([720,370,130,110], false, .8, {
     width: 1440, height: 900, top: 78, bottom: 680,
   });
-  assert.deepEqual(Object.keys(labels).sort(), ['community','open','world']);
+  assert.deepEqual(Object.keys(labels).sort(), ['open','world']);
   const z = scope.geometry([720,370,130,110], false, {
     width:1440,height:900,top:78,bottom:680
   });
@@ -152,4 +153,74 @@ test('wide desktop, phone and landscape rings never cross vertically', () => {
       'outer ring crosses ecosystem ring at ' + view.width + 'x' + view.height);
     assert.ok(z.rx < z.openRx && z.openRx < z.reachRx);
   }
+});
+
+test('inner community ring draws CCW from Toolmakers with fixed dash alignment and restores state', () => {
+  const toolmakersAngle = scope.ROLE_ANGLES[3];
+  assert.equal(scope.ROLES[3], 'Toolmakers');
+  assert.ok(Math.abs(toolmakersAngle - (-Math.PI / 2 + 3 * Math.PI * 2 / 5)) < 1e-12);
+
+  let saves = 0, restores = 0, strokes = 0;
+  const dashes = [], offsets = [], ellipses = [];
+  const g = {
+    save() { saves++; }, restore() { restores++; },
+    beginPath() {},
+    ellipse(cx, cy, rx, ry, rot, start, end, ccw) {
+      ellipses.push({ cx, cy, rx, ry, rot, start, end, ccw });
+    },
+    stroke() { strokes++; },
+    setLineDash(pattern) { dashes.push(pattern.slice()); },
+    set lineDashOffset(v) { this._offset = v; offsets.push(v); },
+    get lineDashOffset() { return this._offset ?? 0; },
+  };
+
+  // progress = 0 draws nothing
+  scope.paintCommunityRing(g, [720, 360, 185, 185], { progress: 0, opacity: 1 });
+  assert.equal(strokes, 0);
+  assert.equal(ellipses.length, 0);
+
+  // progress = 0.5 draws a 180° counter-clockwise arc anchored at Toolmakers
+  scope.paintCommunityRing(g, [720, 360, 185, 185], { progress: 0.5, scale: 0.9, lw: 1, opacity: 1 });
+  assert.equal(saves, restores);
+  assert.equal(strokes, 2); // backing glow + striped primary
+  assert.equal(ellipses.length, 2);
+  const halfDash = dashes.find((d) => d.length === 2);
+  const halfOffset = offsets.find((o) => o !== 0);
+  for (const e of ellipses) {
+    assert.equal(e.ccw, true);
+    assert.ok(Math.abs(e.start - toolmakersAngle) < 1e-12);
+    assert.ok(Math.abs(e.end - (toolmakersAngle - Math.PI)) < 1e-12);
+  }
+  assert.deepEqual(Array.from(dashes.at(-1)), []);
+  assert.equal(g.lineDashOffset, 0);
+
+  // progress = 1 closes the full 360° ellipse CCW with identical dash pattern & offset (no swimming)
+  ellipses.length = 0;
+  const dashIdxBefore = dashes.length;
+  const offIdxBefore = offsets.length;
+  scope.paintCommunityRing(g, [720, 360, 185, 185], { progress: 1, scale: 0.9, lw: 1, opacity: 1 });
+  assert.equal(saves, restores);
+  assert.equal(ellipses.length, 2);
+  for (const e of ellipses) {
+    assert.equal(e.ccw, true);
+    assert.ok(Math.abs(e.start - toolmakersAngle) < 1e-12);
+    assert.ok(Math.abs(e.end - (toolmakersAngle - Math.PI * 2)) < 1e-12);
+  }
+  const fullDash = dashes.slice(dashIdxBefore).find((d) => d.length === 2);
+  const fullOffset = offsets.slice(offIdxBefore).find((o) => o !== 0);
+  assert.deepEqual(Array.from(fullDash), Array.from(halfDash));
+  assert.equal(fullOffset, halfOffset);
+  assert.ok(fullDash[0] > fullDash[1] && fullDash[1] > 0);
+  assert.deepEqual(Array.from(dashes.at(-1)), []);
+  assert.equal(g.lineDashOffset, 0);
+
+  // Positional (g, ring, alpha, progress) form also works cleanly
+  ellipses.length = 0;
+  scope.paintCommunityRing(g, [720, 360, 185, 185], 0.85, 0.25);
+  assert.equal(saves, restores);
+  assert.equal(ellipses.length, 2);
+  assert.equal(ellipses[0].ccw, true);
+  assert.ok(Math.abs(ellipses[0].end - (toolmakersAngle - Math.PI * 0.5)) < 1e-12);
+  assert.deepEqual(Array.from(dashes.at(-1)), []);
+  assert.equal(g.lineDashOffset, 0);
 });
