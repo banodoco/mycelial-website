@@ -118,17 +118,94 @@ test('two outer labels and full outer oval fit viewport limits', () => {
   assert.ok(z.reachRy < 300, 'outer ellipse must avoid copy and count');
 });
 
-test('a single nine-second orbit hits each orb once, including across delayed frames', () => {
+test('a single nine-second orbit hits each orb once going counter-clockwise, including across delayed frames', () => {
   const period = scope.ORBIT_PERIOD, segment = period / 5;
+  const TAU = Math.PI * 2;
+  // Shortest angular distance between two headings, so a beat may be a whole
+  // turn (or more) past its orb and still count as sitting on it.
+  const wrap = (a) => { const r = ((a % TAU) + TAU) % TAU; return Math.min(r, TAU - r); };
   assert.equal(period, 9);
-  assert.equal(scope.orbitAngle(0, 0), -Math.PI/2);
+
+  // Counter-clockwise: the light leaves Artists (-90°) and its angle only falls.
+  assert.equal(scope.orbitAngle(0, 0), -Math.PI / 2);
+  assert.ok(scope.orbitAngle(1, 0) < scope.orbitAngle(0, 0));
+  assert.ok(wrap(scope.orbitAngle(period, 0) - (-Math.PI / 2 - TAU)) < 1e-12);
+  assert.equal(scope.orbitAngle(0.5, 0.5), -Math.PI / 2); // nothing before the start
+  assert.equal(scope.orbitAngle(-1, 0), -Math.PI / 2);
+
+  // Beat n sits exactly on its orb, in the CCW order 0 -> 4 -> 3 -> 2 -> 1 -> 0.
+  const hitOrder = [0, 4, 3, 2, 1, 0];
+  for (let beat = 0; beat < hitOrder.length; beat++) {
+    const t = beat * segment, orb = hitOrder[beat];
+    assert.ok(wrap(scope.orbitAngle(t, 0) - scope.ROLE_ANGLES[orb]) < 1e-9, `beat ${beat} must sit on orb ${orb}`);
+    assert.ok(scope.ROLE_ANGLES.every((_, i) => i !== orb || wrap(scope.orbitAngle(t, 0) - scope.ROLE_ANGLES[i]) < 1e-9));
+    assert.deepEqual(Array.from(scope.orbitHits(t - 1e-6, t + 1e-6, 0)), [orb], `beat ${beat} must fire orb ${orb}`);
+  }
+
+  // Crossed sectors across delayed frames, all still in CCW order.
   assert.deepEqual(Array.from(scope.orbitHits(-.1, 0, 0)), [0]);
-  assert.deepEqual(Array.from(scope.orbitHits(.1, segment+.01, 0)), [1]);
-  assert.deepEqual(Array.from(scope.orbitHits(.1, segment*3+.01, 0)), [1,2,3]);
+  assert.deepEqual(Array.from(scope.orbitHits(.1, segment + .01, 0)), [4]);
+  assert.deepEqual(Array.from(scope.orbitHits(.1, segment * 3 + .01, 0)), [4, 3, 2]);
   assert.deepEqual(Array.from(scope.orbitHits(8.9, 9.01, 0)), [0]);
   assert.deepEqual(Array.from(scope.orbitHits(9.2, 9.3, 0)), []);
-  assert.deepEqual(Array.from(scope.orbitHits(3, 4.9, 2.4)), [1]);
+  // A later start only shifts the phase; the orb reached on a beat is unchanged.
+  assert.deepEqual(Array.from(scope.orbitHits(3, 4.9, 2.4)), [4]);
+  assert.deepEqual(Array.from(scope.orbitHits(2.5, 2.5 + segment + .01, 2.4)), [4]);
   assert.deepEqual(Array.from(scope.orbitHits(4.9, 3, 2.4)), []);
+});
+
+
+test('slide 9 legend starts its ring as soon as the picture is still and gates a reversed CCW orbit dot on Stage B', () => {
+  const fw = readFileSync(join(__dirname, '../mycelial/flywheel.js'), 'utf8');
+
+  // Stage A has no delay, so a direct #9 draws the ring from the settle; Stage B
+  // and the count tail keep their durations.
+  assert.match(fw, /RING_DELAY = 0, RING_DUR = 2400, UNDERLINE_DUR = 1500, COUNT_TAIL_MS = 5000, ORBIT_DELAY = 250/);
+
+  // Orbit readiness is real state: snapped ready after Stage B, unarmed before it.
+  assert.match(fw, /orbitReady: true,\s*\n\s*orbitStart: null,/);
+  assert.match(fw, /s9\.orbitReady = false;\s*\n\s*s9\.orbitStart = null;\s*\n\s*flashes\.role\.fill\(0\);/);
+  assert.match(fw, /s9\.orbitReady = true;\s*\n\s*s9\.orbitStart = T\.motes;/);
+
+  // stepSlide9Legend starts Stage A before the settle (the morph finishing while
+  // the copy is still hidden is enough on the 8 -> 9 handoff), eases it with a
+  // Hermite smoothstep rather than the cubic ease that stalls the first ~500 ms,
+  // keeps the underline sweeping from ringEnd over UNDERLINE_DUR, and only flips
+  // orbitReady a short ORBIT_DELAY breath after Stage B has fully finished (so the
+  // dot fades in gently rather than snapping on the same frame the underline ends).
+  const stepFrom = fw.indexOf('const stepSlide9Legend');
+  assert.ok(stepFrom > 0);
+  const step = fw.slice(stepFrom, stepFrom + 4000);
+  assert.match(step, /const ringReady = s9\.settledAt !== null \|\| \(!unhanding && !morph && m < 0\.05 && ta >= T\.grp \+ 0\.35\);/);
+  assert.match(step, /if \(s9\.ringStart === null && ringReady\) \{\s*\n\s*s9\.ringStart = clock \+ RING_DELAY;/);
+  assert.match(step, /if \(s9\.settledAt !== null && s9\.countStart === null\) \{/);
+  assert.match(step, /s9\.ringDraw = smooth\(clamp\(\(clock - s9\.ringStart\) \/ RING_DUR\)\);/);
+  assert.doesNotMatch(step, /s9\.ringDraw = easeIO\(/);
+
+  assert.match(step, /if \(s9\.ringEnd !== null && clock >= s9\.ringEnd\) \{\s*\n\s*setCommunityUnderline\(ease\(clamp\(\(clock - s9\.ringEnd\) \/ UNDERLINE_DUR\)\)\);\s*\n\s*if \(s9\.underlineEnd !== null && clock >= s9\.underlineEnd \+ ORBIT_DELAY\) \{\s*\n\s*s9\.orbitReady = true;/);
+
+  // advance() arms the dot only after Stage B (plus ORBIT_DELAY), then drives hits
+  // from its own start phase (never from T.motes, which would pop the dot in early).
+  // It must not fire a frame-0 role flash: the dot eases in from opacity 0 instead.
+  const advFrom = fw.indexOf('const advance = ');
+  const adv = fw.slice(advFrom, advFrom + 4000);
+  assert.ok(advFrom > 0);
+  assert.match(adv, /s9\.orbitStart === null && s9\.orbitReady && ta >= T\.motes/);
+  assert.match(adv, /for \(const index of Scope\.orbitHits\(before, ta, s9\.orbitStart\)\)/);
+  assert.doesNotMatch(adv, /Scope\.orbitHits\(before, ta, T\.motes\)/);
+  assert.doesNotMatch(adv, /s9\.orbitStart = ta;\s*\n\s*flashes\.role\[0\] = 1;/);
+
+  // draw() gates the dot on orbitStart and sweeps its trailing arc counter-clockwise.
+  const drawFrom = fw.indexOf('const draw = ');
+  const draw = fw.slice(drawFrom, drawFrom + 16000);
+  assert.ok(drawFrom > 0);
+  assert.match(draw, /s9\.orbitStart !== null && ta >= s9\.orbitStart/);
+  assert.match(draw, /const orbitAlpha = smooth\(clamp\(orbitAge \/ 0\.9\)\)/);
+  assert.match(draw, /Math\.max\(0, orbitAge\) \/ Scope\.ORBIT_PERIOD/);
+  assert.match(draw, /arc\(angle \+ trailSpan, angle, 0\)/);
+
+  // QA state exposes both fields.
+  assert.match(fw, /orbitReady: s9\.orbitReady,\s*\n\s*orbitStart: s9\.orbitStart,/);
 });
 
 
