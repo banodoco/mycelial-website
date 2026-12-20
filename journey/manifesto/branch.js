@@ -415,6 +415,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     return { position: { ...pose.position }, target: { ...pose.target }, forward: view.f, up: view.U, fov: pose.fov };
   }
   function apply(value, frameSeconds = 0) {
+    if (field?.isPreparing) return;
     const descending = direction < 0 && glide;
     const climb = manifestoPose(from, value * CAMERA_SECONDS, camera.aspect);
     let pose = climb;
@@ -900,6 +901,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     note?.close();
     paintChapterLinks(false);
     if (!active) { if (onFinish) onFinish(); return; }
+    if (field?.isPreparing) {
+      finish = onFinish;
+      landing = null;
+      exit();
+      return;
+    }
     if (direction < 0) { retarget(onFinish, { land }); return; }
     finish = onFinish;
     // the real ring is back from the Return's first frame
@@ -975,6 +982,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   }
   function update(dt) {
     if (!active || !from) return;
+    if (field?.isPreparing) {
+      if (direction < 0) { landing = null; exit(); return; }
+      lastWall = null;
+      field.advancePrepare?.();
+      if (field.isPreparing) return;
+    }
     let frameSeconds = 0;
     // The normal director still composes before this hook each frame. Reapply
     // the branch pose even while paused so the branch remains the sole camera

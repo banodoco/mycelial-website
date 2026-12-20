@@ -113,7 +113,7 @@ export function attachSoundscape(button, landingStatus) {
   let state = 'muted'; // 'muted' | 'starting' | 'playing'
   let opId = 0;
   let resumeOnReturn = !!(request?.enabled && request.resumeOnReturn);
-  let hiddenByLifecycle = document.hidden;
+  let hiddenByLifecycle = document.hidden || Boolean(request?.hiddenByLifecycle);
   let probingReturn = false;
   let usingPlayback = !!(request?.enabled && request.usingPlayback);
   let ctx = request?.enabled && request.context && request.context.state !== 'closed'
@@ -405,7 +405,7 @@ export function attachSoundscape(button, landingStatus) {
   button.disabled = false;
   paint();
   if (request?.enabled) {
-    if (document.hidden) {
+    if (hiddenByLifecycle || document.hidden) {
       hiddenByLifecycle = true;
       resumeOnReturn = true;
       playbackSession(false);

@@ -274,3 +274,45 @@ test('Intro lighting travels with the camera and keeps its value on reversal', a
     await page.close();
   }
 });
+
+test('pre-module pagehide with hidden=false defers playback session reclaim until pageshow', async t => {
+  const browser = await chromium.launch({ executablePath,
+    args: ['--autoplay-policy=document-user-activation-required'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 682 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
+    window.contexts = [];
+    window.AudioContext = class extends AudioContext {
+      constructor(...args) { super(...args); window.contexts.push(this); }
+    };
+  });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const sound = page.locator('.sound-toggle');
+  await sound.tap();
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  });
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto');
+  await page.evaluate(async () => {
+    const { attachSoundscape } = await import('/journey/audio/soundscape.js');
+    attachSoundscape(document.querySelector('.sound-toggle'));
+  });
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto',
+    'must not reclaim playback before pageshow while hiddenByLifecycle is true');
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+  assert.equal(await sound.evaluate(el => el.classList.contains('playing')), false);
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await page.waitForSelector('.sound-toggle.playing');
+  assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
+  assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+});

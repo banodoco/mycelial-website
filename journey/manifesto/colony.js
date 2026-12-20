@@ -1007,6 +1007,7 @@ ${seatRetirementGLSL}
       if (pendingPrepare && !api.advancePrepare()) {
         return false;
       }
+      if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);
       retiring.value = retreat ? 1 : 0;
       /* The ring's own seats stand in for Final's ring from the branch's
         first frame (Final hides its ring lines the moment it opens), so

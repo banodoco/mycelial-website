@@ -222,7 +222,7 @@
         button.removeEventListener('click', toggle);
         button.removeAttribute('aria-busy');
         delete button.takeSoundRequest;
-        return request;
+        return request ? { ...request, hiddenByLifecycle } : (hiddenByLifecycle ? { enabled: false, hiddenByLifecycle } : undefined);
       };
       button.disabled = false;
     })();

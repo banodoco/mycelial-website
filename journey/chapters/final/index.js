@@ -1756,11 +1756,15 @@ export function* createFinal(sceneApi) {
        fairy ring that then vanished on touchdown. The baseline now fades with
        the descent instead; a Return to Purpose keeps it at 1. */
     get isPreparing() { return !!aerial.isPreparing; },
+    advancePrepare() { return aerial.advancePrepare ? aerial.advancePrepare() : true; },
     setManifesto(progress, seconds = 0, from = null, aspect = 1.6, seats = 1, stay = 1, retreat = false, seatRetreat = 0) {
       if (from) {
         if (!aerial.prepare(from, aspect, { budgetMs: 8 })) return;
       }
-      if (progress === null) aerial.cancelPrepare?.();
+      if (progress === null && aerial.isPreparing) {
+        aerial.cancelPrepare?.();
+        return;
+      }
       if (aerial.isPreparing && !aerial.advancePrepare?.()) return;
       const mobile = window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
       const base = manifesto ? manifesto.amount : (group.visible ? uniforms.uAmount.value : 0);

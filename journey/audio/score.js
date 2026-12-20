@@ -689,7 +689,10 @@ export function createColony(ctx, seed = 8723, variation = Math.random) {
   }
   function volume(v, t = ctx.currentTime, s = 0.18) {
     master.gain.cancelScheduledValues(t);
-    if (s <= 0) master.gain.setValueAtTime(v, t);
+    if (s <= 0) {
+      master.gain.setValueAtTime(v, t);
+      master.gain.value = v;
+    }
     else master.gain.setTargetAtTime(v, t, s);
   }
   function ground() { network(readingBus(), ctx.currentTime); }
