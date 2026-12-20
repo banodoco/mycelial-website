@@ -410,6 +410,8 @@
     const lastArrival = nearFoot.lastArrival;
     let projectedPaths = [];
     let threadsCssW = 1, threadsCssH = 1;
+    let clipRidge = [];
+    let clipBox = { left: 0, top: 0, right: 0, bottom: 0 };
     // Exact heat() palette shared with organism/random.js.
     const HEAT_STOPS = [
       [0.00, 0x42, 0x1c, 0x05],
@@ -490,6 +492,18 @@
       pen.setTransform(sx, 0, 0, sy, -boxLeft * sx, -boxTop * sy);
       pen.lineCap = pen.lineJoin = 'round';
       pen.globalCompositeOperation = 'lighter';
+      const vwUnit = bedWidth * (innerWidth || frameW) / 128000;
+      // Shift the clip boundary down by half a canvas pixel so anti-aliasing
+      // on the clip edge never leaks faint alpha onto rows centered above the crest.
+      const aaOffset = 0.5 * (boxH / ch);
+      const clipLeft = boxLeft - 2;
+      const clipRight = boxLeft + boxW + 2;
+      clipBox = { left: clipLeft, top: boxTop - 2, right: clipRight, bottom: boxTop + boxH + 2 };
+      clipRidge = [];
+      for (let xPx = clipLeft; xPx < clipRight; xPx += 2) {
+        clipRidge.push([xPx, ridge(xPx / vwUnit, 0) * vwUnit + aaOffset]);
+      }
+      clipRidge.push([clipRight, ridge(clipRight / vwUnit, 0) * vwUnit + aaOffset]);
       const project = openingProjector(frameW, frameH, anchorY);
       const footPx = anchorX * frameW;
       const footPy = anchorY * frameH;
@@ -516,6 +530,16 @@
       const boxTop = -0.13 / 0.34 * threadsCssH;
       pen.clearRect(boxLeft - 2, boxTop - 2, threadsCssW + 4, threadsCssH + 4);
       const pxScale = Math.max(0.75, Math.min(1.25, threadsCssW / 1400));
+      pen.save();
+      pen.beginPath();
+      if (clipRidge.length) {
+        pen.moveTo(clipRidge[0][0], clipRidge[0][1]);
+        for (let i = 1; i < clipRidge.length; i++) pen.lineTo(clipRidge[i][0], clipRidge[i][1]);
+        pen.lineTo(clipBox.right, clipBox.bottom);
+        pen.lineTo(clipBox.left, clipBox.bottom);
+        pen.closePath();
+        pen.clip();
+      }
       for (const { pts, light, arrival, ink, order } of projectedPaths) {
         if (age <= arrival[0]) continue;
         const intensity = light * smooth((age - arrival[0]) / 95);
@@ -548,6 +572,7 @@
         pen.lineWidth = (order === 0 ? 1.55 : order === 1 ? 1.0 : 0.70) * pxScale;
         pen.stroke();
       }
+      pen.restore();
     };
     {
       const initFrame = root.getBoundingClientRect();

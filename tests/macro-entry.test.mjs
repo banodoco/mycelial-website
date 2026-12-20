@@ -64,12 +64,27 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
     const lateWait = entry.gather();
     entry.strike();
     entry.grow(.69, .5, 1, .30);
-    // The undulating surface stays within 12 design pixels of the
-    // contact point. No thread should protrude into the open sky.
+    // Check every thread pixel strictly above the actual soil ridge crest.
     const threads = [...root.querySelectorAll('.entry-roots canvas')];
+    const bedRect = root.querySelector('.entry-soil canvas').getBoundingClientRect();
+    const ridgeAtScreenX = sx => {
+      const bx = ((sx - bedRect.left) / bedRect.width) * 1280 - 640;
+      const ry = 4 + Math.sin(bx / 88) * 7 + Math.sin(bx / 35) * 3 + Math.sin(bx / 13) * 1.4;
+      return bedRect.top + ((ry + 160) / 320) * bedRect.height;
+    };
     const aboveSurface = threads.some(canvas => {
-      const height = Math.floor(canvas.height * .05);
-      return canvas.getContext('2d').getImageData(0, 0, canvas.width, height).data.some(value => value !== 0);
+      const r = canvas.getBoundingClientRect();
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let py = 0; py < canvas.height; py++) {
+        const sy = r.top + ((py + 0.5) / canvas.height) * r.height;
+        for (let px = 0; px < canvas.width; px++) {
+          const idx = (py * canvas.width + px) * 4;
+          if (data[idx + 3] === 0) continue;
+          const sx = r.left + ((px + 0.5) / canvas.width) * r.width;
+          if (sy < ridgeAtScreenX(sx) - 0.5) return true;
+        }
+      }
+      return false;
     });
     const particles = [...root.querySelectorAll('canvas[data-depth]')];
     const start = particles.map(el => el.getBoundingClientRect());
@@ -111,6 +126,96 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   assert.equal(await page.locator('#macro-entry').count(), 0);
+});
+
+test('no lit root pixel protrudes above the soil ridge crest at 1200ms on desktop and phones', async t => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
+  });
+  t.after(() => browser.close());
+  const viewports = [
+    [1440, 900, false, 4750],
+    [390, 844, true, 4950],
+    [430, 932, true, 4950],
+  ];
+  for (const [width, height, isMobile, fall] of viewports) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile, hasTouch: isMobile });
+    await page.addInitScript(() => {
+      const realSetTimeout = window.setTimeout.bind(window);
+      const realRAF = window.requestAnimationFrame.bind(window);
+      window.__traceStart = null;
+      window.__traceStep = null;
+      window.setTimeout = (fn, delay, ...args) => {
+        if (typeof fn === 'function' && fn.name === 'traceRoots') {
+          window.__traceStart = () => fn(...args);
+          return 999001;
+        }
+        return realSetTimeout(fn, delay, ...args);
+      };
+      window.requestAnimationFrame = fn => {
+        if (typeof fn === 'function' && fn.name === 'traceRoots') {
+          window.__traceStep = () => fn(performance.now());
+          return 999002;
+        }
+        return realRAF(fn);
+      };
+    });
+    for (const name of ['main.js', 'hero-spores.js']) {
+      await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    }
+    await page.goto(base);
+    await page.waitForFunction(() => document.body.classList.contains('hero-entry-ready'));
+    const check = await page.evaluate(async fallMs => {
+      await document.fonts.ready;
+      const root = document.querySelector('#macro-entry');
+      const anims = root.getAnimations({ subtree: true });
+      const seek = ms => { for (const a of anims) { a.pause(); a.currentTime = ms; } };
+      seek(fallMs);
+      window.__traceStart?.();
+      for (let ms = fallMs + 64; ms <= fallMs + 1200; ms += 64) {
+        seek(ms);
+        window.__traceStep?.();
+      }
+      seek(fallMs + 1200);
+      window.__traceStep?.();
+      const bed = root.querySelector('.entry-soil canvas');
+      const threads = root.querySelector('.entry-roots canvas');
+      const bedRect = bed.getBoundingClientRect();
+      const tRect = threads.getBoundingClientRect();
+      const ridgeAtScreenX = sx => {
+        const bx = ((sx - bedRect.left) / bedRect.width) * 1280 - 640;
+        const ry = 4 + Math.sin(bx / 88) * 7 + Math.sin(bx / 35) * 3 + Math.sin(bx / 13) * 1.4;
+        return bedRect.top + ((ry + 160) / 320) * bedRect.height;
+      };
+      const data = threads.getContext('2d').getImageData(0, 0, threads.width, threads.height).data;
+      let aboveLit = 0, belowLit = 0, maxAboveAlpha = 0, maxAbovePx = 0;
+      for (let py = 0; py < threads.height; py++) {
+        const sy = tRect.top + ((py + 0.5) / threads.height) * tRect.height;
+        for (let px = 0; px < threads.width; px++) {
+          const a = data[(py * threads.width + px) * 4 + 3];
+          if (a === 0) continue;
+          const sx = tRect.left + ((px + 0.5) / threads.width) * tRect.width;
+          const delta = ridgeAtScreenX(sx) - sy;
+          if (delta > 0.5) {
+            aboveLit++;
+            if (a > maxAboveAlpha) maxAboveAlpha = a;
+            if (delta > maxAbovePx) maxAbovePx = delta;
+          } else {
+            belowLit++;
+          }
+        }
+      }
+      return {
+        rootAgeMs: window.__macroEntry.status().rootAgeMs,
+        aboveLit, belowLit, maxAboveAlpha, maxAbovePx,
+        canvasW: threads.width, canvasH: threads.height,
+      };
+    }, fall);
+    assert.ok(check.rootAgeMs >= 1150, `${width}x${height} rootAgeMs=${check.rootAgeMs}`);
+    assert.ok(check.belowLit > 50, `${width}x${height} expected lit roots below ridge, got ${check.belowLit}`);
+    assert.equal(check.aboveLit, 0, `${width}x${height} lit root pixels above ridge: ${JSON.stringify(check)}`);
+    await page.close();
+  }
 });
 
 test('phone entry stays between the fixed Explore cue and navigation', async t => {

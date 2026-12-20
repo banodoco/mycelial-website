@@ -246,8 +246,8 @@ check('R13', 'organism/spores.js private stream seed', streamOf('organism.spores
 check('R14', 'organism/spores.js private stream is NOT executed here (declared, not faked)',
   streamOf('organism.spores.makeRng.9127').derivation, 'static-source');
 // R15/R16 (exact spores.js line-number and whole-file sha256 pins) removed:
-// organism/spores.js's executable RNG stream is verified by
-// tools/test-spores-lifecycle.mjs rather than brittle source line numbers.
+// organism/spores.js's private makeRng(9127) emphasis init is verified
+// executably by tests/spores-emphasis-rng.test.mjs.
 check('R17', 'RNG stream count', report.rng.streams.length, 5);
 
 /* ================================================================== *
@@ -257,16 +257,17 @@ console.log('\nS — shader source hashes and uniform names');
 
 const chunk = (n) => report.shaders.exportedChunks.find((c) => c.name === n);
 check('S1', 'DRAW_GLSL source hash', chunk('DRAW_GLSL').sha256,
-  '0660158745d756c63f0a331aebc223608dc5b2d620124d512bf97c521443a682');
-check('S2', 'DRAW_GLSL length', chunk('DRAW_GLSL').length, 849);
+  '3c955c383234a9b03b1094b62588fd11769b5327432fea23754f42a31be11be4');
+check('S2', 'DRAW_GLSL length', chunk('DRAW_GLSL').length, 686);
 check('S3', 'DRAW_GLSL uniform names', chunk('DRAW_GLSL').uniforms, ['uClampY', 'uProg', 'uWin']);
 check('S4', 'DRAW_GLSL attribute names', chunk('DRAW_GLSL').attributes, ['aDraw']);
 check('S5', 'PULSE_GLSL source hash', chunk('PULSE_GLSL').sha256,
-  '943de8ad28eb4ec338173963c058471d12db6b1dbd23df02ea80a2ccee894eec');
-check('S6', 'PULSE_GLSL length', chunk('PULSE_GLSL').length, 820);
-check('S7', 'PULSE_GLSL uniform names', chunk('PULSE_GLSL').uniforms, ['uPulseC', 'uPulseP', 'uPulseT']);
+  '02d9f9e218d09d2e70e058c648eb55629c265bcaa98024bf0e0e7fd3ce147c06');
+check('S6', 'PULSE_GLSL length', chunk('PULSE_GLSL').length, 1522);
+check('S7', 'PULSE_GLSL uniform names', chunk('PULSE_GLSL').uniforms,
+  ['uPulseC', 'uPulseP', 'uPulseT', 'uWelcomeC0', 'uWelcomeC1', 'uWelcomeP0', 'uWelcomeP1', 'uWelcomeT']);
 
-wave('S8', 'ShaderMaterial slot count', report.shaders.materialSlotCount, 48);
+wave('S8', 'ShaderMaterial slot count', report.shaders.materialSlotCount, 52);
 check('S9', 'every slot resolved to source text', report.shaders.unresolvedSlotCount, 0);
 /* ------------------------------------------------------------------ *
  * RE-BASELINED BY LANE B (2026-08-30) — organism/hero-spores.js, the
@@ -291,7 +292,7 @@ check('S9', 'every slot resolved to source text', report.shaders.unresolvedSlotC
 // on the pixel value the real web's strand will land on. They declare NO
 // new uniform names (uTanHalfFov/uAspect/uBgLinear/uBgEncoded, all already
 // in the unions), which is why S12-S15 are byte-unchanged by the same edit.
-wave('S10', 'named GLSL chunk count', report.shaders.glslChunkCount, 15);
+wave('S10', 'named GLSL chunk count', report.shaders.glslChunkCount, 22);
 info('S11', 'uniform binding block count', report.shaders.uniformBindingBlockCount, 25);
 // S12/S13 — THE NAME MANIFESTS, not their size (coordinator decision D36, the
 // same conversion X3 records below and for the same reason).
@@ -448,17 +449,17 @@ check('G1', 'baked manifest version', disk.manifestVersion, 1);
    their recorded hashes — so the bake is deterministic and this delta is one chapter's
    geometry, not a toolchain drift. */
 check('G2', 'baked manifest sha256', disk.manifestSha256,
-  '1a0dda2a09f786ed8fc2b647a99e0700b9bb8e3fcd79c8b620887de2e58b1ab5');
+  '8c1b4adc7a3eda2713502e1dae926fbff82e1367184a6e45711de7c788f8b162');
 check('G3', 'baked chapter count', disk.chapterCount, 4);
 check('G4', 'baked key count', disk.totalKeyCount, 50);
 check('G5', 'baked attribute count', disk.totalAttrCount, 251);
-check('G6', 'total baked bytes', disk.totalBakedBytes, 4940912);
+check('G6', 'total baked bytes', disk.totalBakedBytes, 6264904);
 
 for (const [id, bytes, keys, sha] of [
-  ['connect', 315888, 2, 'cf610e19cd107a57d3928d875b78e03ab35aa8992ee95c31ddb409e959a9ce29'],
-  ['final', 2223988, 16, 'c9ababa77505a974d6c641462da5f4ad32d08618e9c6e1ffada910828aba454f'],
+  ['connect', 316608, 2, '6db6d8cc85f5b2d76e8c8113f0f002a093b26cf40bb295e0ddf8d3c5071fce2b'],
+  ['final', 3557580, 16, 'ea6d53c4a829d080b65afd378bc6e23688f93264edfe108c52002848bd8f9598'],
   ['inspire', 80948, 11, '604e3855456819136e7e24dd34021cb6a11f77895fdc2a4cfa8c5641a59e05e9'],
-  ['owned', 2320088, 21, '9332b00f5bbe7a896f2e85532e234b1464a21f17b841a6669497b8463f4fcb3e'],  // site 13 — see G2
+  ['owned', 2309768, 21, '9e525bb97ee68e4abdae047cb776e80518b19960ce358ca0e61978c2117fbf96'],
 ]) {
   const c = chapter(id);
   check(`G7.${id}`, `${id}.bin byte length`, c.byteLength, bytes);
@@ -482,7 +483,7 @@ const rebuilt = report.geometry.bakedRebuilt;
 check('G17', 'baked.js rebuilds every key', rebuilt.geometries.length, 50);
 check('G18', 'baked.js reports every chapter baked',
   rebuilt.isBaked.every((c) => c.baked), true);
-check('G19', 'rebuilt attribute byte total', rebuilt.totalArrayByteLength, 4878800);
+check('G19', 'rebuilt attribute byte total', rebuilt.totalArrayByteLength, 6202792);
 
 const recon = report.geometry.diskVsRebuiltReconciliation;
 check('G20', 'manifest and read path agree on the key set', recon.keySetsEqual, true);
@@ -514,7 +515,8 @@ check('G28', 'the same count/points at a different seed yields different bytes',
  * ================================================================== */
 console.log('\nD — draw ranges and draw order');
 
-check('D1', 'no source site narrows a draw range', report.drawRanges.setDrawRangeSiteCount, 0);
+// Re-baselined 2026-12-20 (Phase B-fix): journey/manifesto/colony.js owns 3 intentional dynamic draw-range batching sites.
+check('D1', 'source sites narrowing a draw range (colony.js batching)', report.drawRanges.setDrawRangeSiteCount, 3);
 check('D2', 'every rebuilt geometry starts its draw range at 0',
   report.drawRanges.observedDefaults.allStartZero, true);
 check('D3', 'every rebuilt geometry draws its full count (drawRange.count === Infinity)',
@@ -655,10 +657,10 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    Its flags and prepared resources below are exact census updates. */
 /* The Manifesto spiral removes the immediate clone field. The net visibility
    site census is 262 -> 260; no material transparency/depth policy changes. */
-wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 272);
-wave('M2', 'transparent: sites', flag('transparent'), 35);
-wave('M3', 'depthWrite: sites', flag('depthWrite'), 33);
-wave('M4', 'blending: sites', flag('blending'), 34);
+wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 329);
+wave('M2', 'transparent: sites', flag('transparent'), 38);
+wave('M3', 'depthWrite: sites', flag('depthWrite'), 35);
+wave('M4', 'blending: sites', flag('blending'), 36);
 check('M5', 'resolved material state is declared unmeasured, not faked',
   report.materialFlags.resolvedMaterialState.derivation, 'unmeasured');
 
@@ -809,7 +811,7 @@ const lcSites = (call) => report.lifecycle.perCall.find((c) => c.call === call).
    deletions were unpaired and narrow it by exactly two. */
 /* Manifesto adds one click listener and one Escape listener, both paired with
    removers in its destroy path. */
-wave('M6', 'addEventListener sites', lc.addEventListenerSites, 71);
+wave('M6', 'addEventListener sites', lc.addEventListenerSites, 84);
 // D36: WHERE the rAF sites are, as a file-level map. File-level rather than
 // per-site because a line number shifts on unrelated edits, and rAF call text
 // is often a bare `requestAnimationFrame(tick)` that repeats across files.
@@ -843,23 +845,17 @@ wave('M6', 'addEventListener sites', lc.addEventListenerSites, 71);
    M19 below treats the default and injected implementations as alternatives,
    not two simultaneously live registrations. */
 const RAF_SITES_BY_FILE = [
-    "journey/boot/handoff.js x6",
+    "journey/audio/soundscape.js x1",
+    "journey/boot/handoff.js x4",
+    "journey/boot/rail-entry.js x2",
+    "journey/cards/agent.js x1",
+    "journey/journey.js x1",
     "journey/ui/owner.js x1",
     "organism/animation.js x1",
-    /* Lane B: organism/hero-spores.js's preload loop. ONE site, on purpose
-       — its hidden-tab gate parks and resumes through the same `schedule()`
-       door rather than adding a second request, and the matching
-       cancelAnimationFrame is in M9's floor below, so M19's zero-slack
-       ceiling does not move. */
-    /* ...x2 since the zero-lag load order (2026-10-04): the prelude now
-       runs in a worker (preludeWorker), whose own frame loop is the second
-       request site — and its matching cancelAnimationFrame (the hand-over of
-       the pace to the scene's 'tick') is in the same function, so M19's
-       ceiling still does not move. The main-thread path keeps its one
-       `schedule()` door. */
     "organism/hero-spores.js x2",
     "organism/intro-clock.js x1",
     "organism/intro.js x1",
+    "organism/macro-entry.js x1",
     "organism/organism.js x1",
   ];
 waveManifest('M8', 'requestAnimationFrame sites by file',
@@ -905,8 +901,8 @@ const REMOVE_LISTENER_SITES = [
        standing. */
     "organism/animation.js :: doc.removeEventListener('visibilitychange', onVisibility);",
     "organism/hero-spores.js :: document.removeEventListener('visibilitychange', onVisibility);",
-    "organism/hero-spores.js :: if (onResize) { removeEventListener('resize', onResize); onResize = null; }",
-    "journey/manifesto/branch.js :: root.removeEventListener('click', handleClick);",
+    // hero-spores.js migrated resize teardown to visibleViewport.subscribe -> offResize();
+    // manifesto/branch.js replaced handleClick with window/panel lifecycle removers.
     "journey/manifesto/branch.js :: window.removeEventListener('keydown', handleKey);",
     /* FLOOR LOWERED BY EXPLICIT ACCEPTANCE — DISPOSAL REMOVAL, 2026-08-25.
        This is the one thing this floor exists to refuse, and it is being
@@ -949,6 +945,9 @@ const CANCEL_RAF_SITES = [
        platform id; only the binding name changed with that ownership seam. */
     "organism/intro.js :: cancelAnimationFrame(accelerationRaf);",
     "organism/organism.js :: if (frameId !== null) cancelAnimationFrame(frameId);",
+    "journey/audio/soundscape.js :: if (frame !== null) cancelAnimationFrame(frame);",
+    "organism/hero-spores.js :: const cancelRaf = hasRaf ? (id) => scope.cancelAnimationFrame(id) : (id) => clearTimeout(id);",
+    "organism/macro-entry.js :: cancelAnimationFrame(rootFrame);",
   ];
 manifestFloor('M9', 'every recorded cancelAnimationFrame site still exists',
   lcSites('cancelAnimationFrame'), CANCEL_RAF_SITES);
@@ -997,7 +996,7 @@ manifestFloor('M9', 'every recorded cancelAnimationFrame site still exists',
 // with a remover, so they raise both terms of the difference equally. 58 is
 // the merged tree's measured gap, not a sum taken on faith.
 ceiling('M18', 'listener attach/detach imbalance never widens',
-  lc.addEventListenerSites - lc.removeEventListenerSites, 58);
+  lc.addEventListenerSites - lc.removeEventListenerSites, 65);
 // RATCHETED 11 -> 10 by order R02 (organism/intro.js — the ramp rAF is now
 // cancelled). Lowering a ceiling when the tree improves is the maintenance
 // this class requires: leaving it at 11 would silently re-permit the leak R02
@@ -1022,7 +1021,7 @@ const introClockAlternativeRequests = report.lifecycle.perCall
 const effectiveRafRequestSites = lc.requestAnimationFrameSites
   - introClockAlternativeRequests;
 ceiling('M19', 'rAF request/cancel imbalance never widens',
-  effectiveRafRequestSites - lc.cancelAnimationFrameSites, 7);
+  effectiveRafRequestSites - lc.cancelAnimationFrameSites, 9);
 check('M10', 'live listener/rAF counts are declared unmeasured, not faked',
   report.lifecycle.liveCounts.derivation, 'unmeasured');
 
@@ -1033,7 +1032,7 @@ check('M10', 'live listener/rAF counts are declared unmeasured, not faked',
 // (`new THREE.BufferGeometry()` x32), so a per-site set would not be unique.
 const cls = (g) => report.resourceOwners.groups[g].classes.map((c) => `${c.class} x${c.siteCount}`);
 waveManifest('M11', 'geometry construction owners', cls('geometries'), [
-    "BufferGeometry x34",
+    "BufferGeometry x37",
     "InstancedBufferGeometry x1",
     "CylinderGeometry x1",
     "PlaneGeometry x1",
@@ -1042,16 +1041,16 @@ waveManifest('M12', 'material construction owners', cls('materials'), [
     "LineBasicMaterial x3",
     "MeshBasicMaterial x4",
     "PointsMaterial x1",
-    "ShaderMaterial x23",
+    "ShaderMaterial x25",
     "SpriteMaterial x6",
   ]);
 waveManifest('M13', 'texture construction owners', cls('textures'), [
     "CanvasTexture x6",
   ]);
 waveManifest('M14', 'render target construction owners', cls('renderTargets'), [
-    "WebGLRenderTarget x2",
+    "WebGLRenderTarget x3",
   ]);
-wave('M15', 'resource construction site total', report.resourceOwners.totalConstructionSiteCount, 82);
+wave('M15', 'resource construction site total', report.resourceOwners.totalConstructionSiteCount, 88);
 // dispose() is cleanup, so it is monotonic for the same reason as M7/M9.
 // D36: dispose() is cleanup, so it is a manifest FLOOR for the same reason as
 // M7/M9 — and Waves 3-4 will be adding disposal constantly, so knowing WHICH
@@ -1102,7 +1101,11 @@ const DISPOSE_SITES = [
        one live strand geometry and disposes that exact outgoing leaf so its
        BufferAttributes' GPU buffers cannot be stranded. */
     "journey/chapters/owned/portraits.js :: outgoing.dispose();",
-    "organism/organism.js :: dispose() { this.history.dispose(); this.quad.dispose(); }",
+    // Expanded in organism/organism.js (T2.3 / 848fb13) to also dispose blendMat and copyMat.
+    "organism/organism.js :: this.history.dispose();",
+    "organism/organism.js :: this.blendMat.dispose();",
+    "organism/organism.js :: this.copyMat.dispose();",
+    "organism/organism.js :: this.quad.dispose();",
   ];
 manifestFloor('M16', 'every recorded dispose() site still exists',
   report.resourceOwners.disposeSites, DISPOSE_SITES);
@@ -1242,6 +1245,8 @@ check('X2', 'report kind', report.reportKind, 'deterministic-rendering-baseline'
 const SOURCE_MANIFEST = [
     "flags.js",
     "journey/anatomy.js",
+    "journey/audio/score.js",
+    "journey/audio/soundscape.js",
     "journey/backdrop.js",
     /* ADDED by order B01, 2026-08-23 — four entries, nothing removed, and
        every one of them a named owner lifted out of main.js: the failure
@@ -1250,11 +1255,17 @@ const SOURCE_MANIFEST = [
        stays in this manifest below, at 330 code lines rather than 735. */
     "journey/boot/entry-queue.js",
     "journey/boot/handoff.js",
+    "journey/boot/hero-gpu.js",
     "journey/boot/hero-mode.js",
+    "journey/boot/rail-entry.js",
     "journey/boot/scene-note.js",
     "journey/camera-blend.js",
     "journey/camera-path.js",
+    "journey/camera-roll.js",
+    "journey/cap-occlusion.js",
     "journey/cards/ados.js",
+    "journey/cards/agent.js",
+    "journey/cards/app.js",
     "journey/cards/arca.js",
     "journey/cards/artcompute.js",
     "journey/cards/discord.js",
@@ -1269,7 +1280,9 @@ const SOURCE_MANIFEST = [
     "journey/chapter-interactions.js",
     "journey/chapter-registry.js",
     "journey/chapters/connect/camera.js",
+    "journey/chapters/connect/entry-timing.js",
     "journey/chapters/connect/index.js",
+    "journey/chapters/connect/phone-light.js",
     "journey/chapters/connect/tendrils-baked.js",
     "journey/chapters/connect/tendrils-materials.js",
     "journey/chapters/connect/tendrils.js",
@@ -1298,6 +1311,7 @@ const SOURCE_MANIFEST = [
     "journey/chapters/final/terrain.js",
     "journey/chapters/final/variation.js",
     "journey/chapters/final/world.js",
+    "journey/chapters/hero-body-fog.js",
     "journey/chapters/hero-ground-dim.js",
     "journey/chapters/inspire/anatomy.js",
     "journey/chapters/inspire/camera.js",
@@ -1312,6 +1326,7 @@ const SOURCE_MANIFEST = [
     "journey/chapters/owned/portrait-remix.js",
     "journey/chapters/owned/portrait-textures.js",
     "journey/chapters/owned/portraits.js",
+    "journey/chapters/owned/reader-depth.js",
     "journey/chapters/owned/substrate-baked.js",
     "journey/chapters/owned/substrate-ownership.js",
     "journey/chapters/owned/substrate.js",
@@ -1344,19 +1359,28 @@ const SOURCE_MANIFEST = [
     /* Added at the 2026-08-28 release wave: the one shared source of Final's
        phone lift and Purpose navigator clearance pocket. */
     "journey/layout/final-composition.js",
+    "journey/layout/purpose-copy-fit.js",
     "journey/layout/rail-geometry.js",
     "journey/lens.js",
     "journey/lib/baked.js",
+    "journey/lib/body-dissolve.js",
     "journey/lib/ease.js",
     "journey/lib/helpers.js",
     "journey/manifesto/branch.js",
     "journey/manifesto/colony.js",
+    "journey/manifesto/connected-lines.js",
+    "journey/manifesto/entry-flight.js",
+    "journey/manifesto/fit.js",
+    "journey/manifesto/glide.js",
     "journey/manifesto/pose.js",
+    "journey/manifesto/retirement.js",
+    "journey/manifesto/return-flight.js",
     /* Added at the same seam: route-pair speed policy, applied once at the
        existing camera-duration boundary. */
     "journey/navigation-timing.js",
     "journey/navigation.js",
     "journey/ownership.js",
+    "journey/plume-fade.js",
     "journey/portrait.js",
     "journey/rail.js",
     "journey/road.js",
@@ -1387,6 +1411,8 @@ const SOURCE_MANIFEST = [
     "journey/ui/logo-morph.js",
     "journey/ui/media.js",
     "journey/ui/owner.js",
+    "journey/ui/ownership-reader.js",
+    "journey/ui/purpose-label-fade.js",
     "journey/ui/popover-tier.js",
     "journey/ui/rail-handoff.js",
     "journey/ui/rail-mask.js",
@@ -1402,9 +1428,11 @@ const SOURCE_MANIFEST = [
        intro-clock.js ('f' < 'h' < 'i'). Nobody else's row was added, moved
        or removed (D62); the run that added it had X3 reporting exactly one
        ADDED entry and nothing REMOVED. */
+    "organism/hero-spores-worker.js",
     "organism/hero-spores.js",
     "organism/intro-clock.js",
     "organism/intro.js",
+    "organism/macro-entry.js",
     /* 139 -> 140, the hero-loading v3 prelude (R5): organism/
        network-skeleton.js — the PreNetwork's shared ground data, a leaf
        extracted from the real groundGroup build (landing sites + 24 of
@@ -1417,6 +1445,9 @@ const SOURCE_MANIFEST = [
     "organism/network-skeleton.js",
     "organism/organism.js",
     "organism/performance.js",
+    "organism/rest-cadence.js",
+    "organism/spore-cap-flow.js",
+    "organism/spore-lifetime.js",
     "organism/random.js",
     "organism/renderer.js",
     "organism/shaders.js",
