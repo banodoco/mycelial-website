@@ -901,8 +901,8 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
   /* Names sit beside their branch marks; rail.js retains sole ownership
      of their arrival/hover opacity on touch devices. */
-  .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child .j-rail-name,
-  .j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
+  .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name,
+  .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
     /* Keep the longest label inside the edge on 320px screens. */
     left: calc(50% + clamp(14px, 50vw - 146px, var(--item-d) / 2 + 7px));
     top: 50% !important;
@@ -991,8 +991,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   inherits: true;
   initial-value: 1;
 }
-.j-rail,
-.j-rail:not(.j-rail-column) {
+.j-rail {
   --nav-readiness: 1;
   transition: opacity var(--rail-opacity-duration, .45s) ease, --nav-readiness 1.6s ease-in-out;
 }
@@ -1006,7 +1005,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 .j-rail.is-loading .j-rail-item,
 .j-rail.is-loading .j-rail-menu { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
-  .j-rail, .j-rail:not(.j-rail-column) { transition: none; }
+  .j-rail { transition: none; }
 }
 
 /* Static links keep their solid underline. In the journey, paintChapterLinks
@@ -1312,10 +1311,10 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 /* On touch, :hover can outlive a tap. Leave the selected state and
    keyboard focus in charge of brightness and scale. */
 @media (hover: none), (pointer: coarse) {
-  .j-rail:not(.j-rail-column) .j-rail-slot .j-rail-item:hover:not(:focus-visible) {
+  .j-rail .j-rail-slot .j-rail-item:hover:not(:focus-visible) {
     --glyph-hot: 0;
   }
-  .j-rail:not(.j-rail-column) .j-rail-slot:is(.now, .active)
+  .j-rail .j-rail-slot:is(.now, .active)
     .j-rail-item:hover:not(:focus-visible) .j-rail-mark {
     transform: scale(var(--glyph-scale, 1));
   }
@@ -1341,12 +1340,12 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   background: radial-gradient(ellipse closest-side, #090501c9 20%, transparent);
 }
 .j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
-.j-rail:not(.j-rail-column) .j-rail-menu.j-rail-menu {
+.j-rail .j-rail-menu.j-rail-menu {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
-.j-rail:not(.j-rail-column) .j-rail-menu .j-sym-menu { width: 29px; height: 29px; }
+.j-rail .j-rail-menu .j-sym-menu { width: 29px; height: 29px; }
 
 /* Keep the portrait line breaks stable throughout the entrance. */
 @media (orientation: portrait) and (max-width: 900px) {
@@ -1480,7 +1479,7 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
     #0d0703d9 min(88%, 50% + 23rem), #0d07032e);
 }
 .j-ownership-open :is(.j-block, .j-hotzones, .j-hotspots),
-.j-ownership-open .j-rail :is(.j-rail-list, .j-rail-arc, .j-rail-purpose-tree) { display: none; }
+.j-ownership-open .j-rail :is(.j-rail-list, .j-rail-purpose-tree) { display: none; }
 .j-ownership-open :is(.sound-toggle, .ui, .j-rail) { z-index: 8; }
 .j-ownership-open .j-menu-scrim { z-index: 9; }
 .j-ownership-open .j-menu { z-index: 10; }

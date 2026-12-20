@@ -13,209 +13,6 @@
 body:not(.free-cam) #stage canvas { cursor: default; }
 body:not(.free-cam) #stage canvas:active { cursor: default; }
 
-  /* ============================================================
-     JOURNEY GREY-BOX (W3-A) — chapter nav, chapter copy, detail
-     cards, hotspot proxies.
-
-     NONE of these elements exist until journey.js boots (after the
-     hero entry choreography); journey/ui.js builds them. So the hero's
-     first paint, TTI and Mission screenshot are untouched by
-     construction, and every rule below is dead CSS until then.
-     Everything starts at opacity 0 and is driven by journey
-     progress — at p = 0 the page is the hero, exactly.
-     ============================================================ */
-
-  /* ============================================================
-     THE RIGHT-SIDE NAVIGATOR (Hannah, 2026-08-09 redux) —
-     journey/rail.js. First built 2026-08-07 on the left flank;
-     the redux moves it to the right, gives the resting state TWO
-     symbols (current section + menu), and folds the old footer's
-     whole job into the menu panel.
-
-     ---- THE LAYOUT DECISION: ANCHORED ON THE CURRENT MARK ----
-
-     The control is a fixed instrument: the current section's mark
-     sits at the vertical centre of the right edge at every chapter,
-     with the menu mark directly below it. Expanding does not move
-     either the visitor's pointer target or the control's home —
-     the OTHER sections' marks fan out from behind the current one
-     to their manifest positions (slot i at (--i - --cur) tiles from
-     the anchor), and the menu mark slides down to hold the foot of
-     the stack. Collapse folds them back in. The geometry is three
-     custom properties (--i per slot, --cur / --n on the root), so
-     the whole choreography is authored here and rail.js only states
-     where the visitor is.
-
-     The detail card also stands on this flank (`.j-card`, right:
-     3.4vw). While a modal detail is open the rail is already inert
-     (rail.js update); `.dim` is the visual half of that statement.
-
-     ---- THE MOTION FAMILY ----
-
-     The gestures are the hero's `.co` callout boot (hero.css), the
-     same family the node popovers took in d1ecc23:
-
-       hero `co-on` / `tag-in`   marks slide out on a per-distance
-                                 delay (--d); a pointed-at name
-                                 arrives from a wider letter-spacing
-                                 exactly as `.co .tag` does.
-       hero `.co .ck`            the current section wears the
-                                 reticle: four corner brackets
-                                 locking in clockwise with the same
-                                 overshoot curve.
-       hero `lead-draw`          the menu mark's filaments draw
-                                 themselves as the rail first
-                                 reveals, and stay drawn.
-
-     Every rule ends at the element's resting style, so the
-     reduced-motion block at the foot of this file switches the
-     transitions off and each state is simply already there.
-     ============================================================ */
-  .j-rail {
-    position: fixed;
-    right: 0;
-    top: 0; bottom: 0;
-    z-index: 4;                 /* over copy + hotspots, under the card */
-    /* Centred by FLEX, not by `top:50%` + `translateY(-50%)`: a transform on
-       an ancestor becomes the containing block for `position: fixed`
-       descendants (the static tier's twin holds its menu panel INSIDE the
-       rail, where the transform version clipped it). Same layout, no trap.
-       It is also a real <nav> landmark, in reach of the hero's BARE `nav {}`
-       rule (hero.css: flex + padding + the `fade-on` entry animation).
-       `animation: none` is the load-bearing reset — fill-mode `both` would
-       pin opacity at the animation's END value and light the rail at the
-       Mission pose, moving the reference frame. */
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 0;
-    animation: none;
-    /* The container is inert to the pointer; only the tiles are live. That is
-       what keeps the resting state honest — two 44px symbols are the only
-       things on the flank that answer a pointer, not a full-height column. */
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.55s ease;
-  }
-  /* `.on` is the first-travel reveal (latched — see rail.js). `:focus-within`
-     overrides it unconditionally: at the Mission pose the rail is dark but NOT
-     inert, so the first Tab brings it up rather than landing on nothing. The
-     captured Mission frame has no focus, so it is unaffected. */
-  .j-rail.on,
-  .j-rail:focus-within { opacity: 1; }
-  /* A modal detail owns the frame — and this same flank. The rail is already
-     inert (rail.js); this is the picture agreeing with the hit model. */
-  .j-rail.on.dim { opacity: 0.1; }
-
-  /* The anchor: a zero-height point at the vertical centre of the right
-     edge. Every slot and the menu mark position themselves off it. */
-  .j-rail-inner {
-    position: relative;
-    width: 52px;
-    height: 0;
-  }
-  /* A local scrim so marks and names stay legible over a bright chapter
-     (Connect's lit ground, Owned's colony). It exists only while the rail is
-     expanded, and it is sized by the same custom properties that place the
-     slots, so it always covers exactly the fanned stack. */
-  .j-rail-inner::before {
-    content: "";
-    position: absolute;
-    right: 0;
-    width: 6rem;
-    /* the 2.4rem overhangs are the FEATHER'S ROOM: the mask fades over a
-       fixed 34px and needs the box to extend past the first and last tile */
-    top: calc(var(--cur, 0) * -44px - 22px - 2.4rem);
-    height: calc(var(--n, 5) * 44px + 52px + 4.8rem);
-    z-index: -1;
-    opacity: 0;
-    /* Quieter than the first build's 0.95/58%: the names carry their own
-       scrim pills now, so this band's only job is the MARKS' legibility over
-       a bright chapter — solid early, then a long falloff, so it reads as
-       the frame darkening at the edge rather than as a docked panel. */
-    background: linear-gradient(to left, rgba(9, 6, 2, 0.82) 22%, rgba(9, 6, 2, 0));
-    /* horizontal falloff is the gradient; vertical falloff is a mask, because
-       a scrim with hard top and bottom edges reads as a PANEL laid over the
-       composition, and this should read as the frame simply getting darker
-       where the rail is. */
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 34px, #000 calc(100% - 34px), transparent);
-    mask-image: linear-gradient(to bottom, transparent, #000 34px, #000 calc(100% - 34px), transparent);
-    transition: opacity 0.35s ease;
-  }
-  /* THE RESTING HALO (Hannah, 2026-08-09: "sometimes the side menu thing is
-     invisible … it's on top of a similarly coloured mushroom"). The two
-     resting marks are gold line-work over a scene made of gold line-work; on
-     the epilogue's lit field the current mark simply vanished. Same recipe as
-     the expanded band above — a gradient falloff with a masked feather, the
-     frame darkening at its edge, NOT a card — but sized to the two resting
-     marks alone and a shade quieter. It fades out as the expanded band fades
-     in, so the darkening simply grows with the fan rather than doubling
-     under it. (The marks additionally carry their own dark rim — see the
-     .j-sym filter below — which is what keeps the glyph itself crisp where
-     even the halo sits on bright ground.) */
-  .j-rail-inner::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    z-index: -1;
-    width: 4.6rem;
-    /* the resting pair: current mark at -22..22, menu mark at 30..74, plus
-       the same 2.4rem feather room the expanded band reserves */
-    top: calc(-22px - 2.4rem);
-    height: calc(96px + 4.8rem);
-    background: linear-gradient(to left, rgba(9, 6, 2, 0.62) 20%, rgba(9, 6, 2, 0));
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 38px, #000 calc(100% - 38px), transparent);
-    mask-image: linear-gradient(to bottom, transparent, #000 38px, #000 calc(100% - 38px), transparent);
-    opacity: 0;
-    transition: opacity 0.35s ease;
-  }
-  .j-rail.on .j-rail-inner::after { opacity: 1; }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-inner::after { opacity: 0; }
-
-  .j-rail-list { display: block; margin: 0; padding: 0; list-style: none; }
-
-  /* THE MOON'S ARC IS OFF BY DEFAULT, and that is a fail-closed rule rather
-     than tidiness. rail.js builds the `<svg class="j-rail-arc">` for every
-     rail, because the element cannot know which geometry the media query will
-     hand it; every rule that gives it a stroke, a size and its dash lives
-     inside the half-moon block, under `(hover: hover)`. Outside that block the
-     two paths are an unstyled inline SVG — `fill: rgb(0,0,0)`, `stroke: none`
-     — and MEASURED at 375x812 with touch emulation on, that is exactly what
-     they painted: a solid black wedge, 52x52, sitting on the column beside the
-     marks. Hidden here, shown by the geometry that owns it. */
-  .j-rail-arc { display: none; }
-
-  /* ---- the fan ----
-     Collapsed, every slot sits AT the anchor, stacked behind the current one
-     (opacity 0, hit area off). Expanded, each slides to (--i - --cur) tiles
-     from the anchor — so the current mark, which is the thing the pointer is
-     on when the fan opens, does not move by a pixel in either direction. */
-  .j-rail-slot {
-    position: absolute;
-    top: -22px; right: 0;
-    opacity: 0;
-    transform: translateY(0);
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-                opacity 0.3s ease;
-    /* the callout boot's cascade, nearest first — distance, not list order */
-    transition-delay: calc(var(--d, 0) * 0.035s);
-  }
-  .j-rail-slot.now { opacity: 1; }
-
-  .j-rail-item {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    /* 44px tall (PL-1.4) and the tiles ABUT when fanned: a pointer travelling
-       from the resting symbol to a neighbour never crosses dead space, so the
-       expansion cannot collapse under a moving cursor. */
-    width: 52px;
-    height: 44px;
-    color: rgba(201, 191, 168, 0.52);
-    text-decoration: none;
-    transition: color 0.3s;
-  }
   a.j-rail-item, .j-rail-menu { pointer-events: none; }
   .j-rail.on a.j-rail-item,
   .j-rail.on .j-rail-menu,
@@ -240,19 +37,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
      no paint rule reads `.j-rail-preboot`, so first paint is byte-identical.  */
   .j-rail-preboot .j-rail-item { pointer-events: auto; }
 
-  .j-rail-mark {
-    position: relative;
-    flex: 0 0 auto;
-    display: block;
-    width: 24px; height: 24px;
-  }
-  /* 24px in a 22-unit box: a shade over 1:1, so a unit of symbol geometry is
-     about a pixel and the smallest authored dot (r 0.6) still rasterises as a
-     dot. See the radius note in journey/symbols.js.
-     The dark rim is the marks carrying their own contrast (the other half of
-     the resting-halo note above): a tight dark halo behind every stroke, so
-     gold line-work stays a drawn glyph even directly over the scene's own
-     gold line-work. */
   .j-sym {
     display: block; width: 24px; height: 24px; overflow: visible;
     filter: drop-shadow(0 0 1px rgba(9, 6, 2, 0.95)) drop-shadow(0 0 3px rgba(9, 6, 2, 0.6));
@@ -273,174 +57,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     pointer-events: none;
   }
 
-  /* ---- the names: revealed per mark, to the LEFT of the stack ----
-     "Hovering an individual symbol reveals the name of that section." The
-     name is a label, not a target (pointer-events none), carried on its own
-     small scrim pill so it stays legible over any chapter without asking the
-     whole flank for a panel. */
-  .j-rail-name {
-    position: absolute;
-    right: 100%;
-    top: 50%;
-    transform: translateY(-50%);
-    margin-right: 0.1rem;
-    padding: 0.34rem 0.7rem;
-    border-radius: 2px;
-    background: rgba(9, 6, 2, 0.85);
-    font-size: 0.6rem;
-    font-weight: 600;
-    letter-spacing: 0.3em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--parchment);
-    pointer-events: none;
-    /* the hero's `tag-in`: wider tracking on the way in, settling as it lands */
-    opacity: 0;
-    transition: opacity 0.24s ease, letter-spacing 0.24s ease;
-  }
-  /* The name reveals on hover or keyboard focus — but only where hover is
-     REAL. A touch tap leaves a STICKY :hover on the tile it pressed
-     (Chrome Android keeps it until another element is tapped), so on a
-     hoverless device this rule would hold the travelled-to tile's label on
-     screen after the fan has collapsed. There the only reveals are the fan
-     (.j-rail-open, the deliberate arming tap) and a keyboard
-     :focus-visible — a hoverless device with a keyboard still names what
-     it focuses (2026-08-19). */
-  @media (hover: hover) {
-    .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-    .j-rail-menu:is(:hover, :focus-visible) .j-rail-name {
-      opacity: 1;
-      letter-spacing: 0.24em;
-    }
-  }
-  @media (hover: none) {
-    .j-rail-item:focus-visible .j-rail-name,
-    .j-rail-menu:focus-visible .j-rail-name {
-      opacity: 1;
-      letter-spacing: 0.24em;
-    }
-  }
-  /* Touch has no hover to reveal names one at a time, so the deliberate tap
-     that opens the fan brings every name with it. */
-  .j-rail-open .j-rail-name { opacity: 1; letter-spacing: 0.24em; }
-
-  /* ---- RESTING: the current mark, lit ---- */
-  .j-rail-slot.now .j-rail-item { color: rgba(228, 182, 102, 0.82); }
-  /* the rim rides under the glow — `filter` replaces, it does not compose */
   .j-rail-slot.now .j-sym {
     filter: drop-shadow(0 0 1px rgba(9, 6, 2, 0.95)) drop-shadow(0 0 3px rgba(9, 6, 2, 0.6))
             drop-shadow(0 0 5px rgba(240, 190, 90, 0.4));
   }
-
-  /* ---- EXPANDED: hover on the section mark, keyboard focus, or the tap ---- */
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-inner::before { opacity: 1; }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot {
-    opacity: 1;
-    transform: translateY(calc((var(--i, 0) - var(--cur, 0)) * 44px));
-  }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-item {
-    color: rgba(201, 191, 168, 0.62);
-  }
-  /* the current section, clearly marked — gold, and wearing the reticle */
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rail-item,
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.now .j-rail-item {
-    color: var(--gold-bright);
-  }
-  /* focus states visually equal hover states (PL-2.2) */
-  .j-rail-item:is(:hover, :focus-visible) { color: var(--parchment); }
-  .j-rail-slot.active .j-rail-item:is(:hover, :focus-visible),
-  .j-rail-slot.now .j-rail-item:is(:hover, :focus-visible) { color: var(--gold-bright); }
-
-  /* the epilogue: a real control with the echo's quieter voice (rail.js,
-     THE EPILOGUE) — dimmer in the fan than its peers, but it answers a
-     hover and a focus exactly as they do, because it takes a click. */
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-echo:not(.now) .j-rail-item {
-    color: rgba(201, 191, 168, 0.42);
-  }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-    .j-rail-echo:not(.now) .j-rail-item:is(:hover, :focus-visible) {
-    color: var(--parchment);
-  }
-
-  /* ---- the reticle: hero.css's `.co .ck`, on the current symbol ---- */
-  /* The brackets frame the drawing without grazing its outer strokes. This
-     stays inside the 48px moon tile and changes no hit or layout geometry. */
-  .j-rail-ret { position: absolute; inset: -7px; display: block; pointer-events: none; }
-  .j-rck {
-    position: absolute;
-    width: 6px; height: 6px;
-    opacity: 0;
-    --rck: rgba(240, 200, 119, 0.85);
-    transition: opacity 0.14s, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .j-rck.tl { top: 0;    left: 0;  border-top: 1px solid var(--rck);    border-left: 1px solid var(--rck);  transform: translate(6px, 6px)   scale(0.4); }
-  .j-rck.tr { top: 0;    right: 0; border-top: 1px solid var(--rck);    border-right: 1px solid var(--rck); transform: translate(-6px, 6px)  scale(0.4); }
-  .j-rck.br { bottom: 0; right: 0; border-bottom: 1px solid var(--rck); border-right: 1px solid var(--rck); transform: translate(-6px, -6px) scale(0.4); }
-  .j-rck.bl { bottom: 0; left: 0;  border-bottom: 1px solid var(--rck); border-left: 1px solid var(--rck);  transform: translate(6px, -6px)  scale(0.4); }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck {
-    opacity: 1;
-    transform: translate(0, 0) scale(1);
-    transition: opacity 0.12s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--d, 0) * 0.035s + 0.1s),
-                transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--d, 0) * 0.035s + 0.1s);
-  }
-  /* …locking in clockwise, tl -> tr -> br -> bl, as the hero's do */
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.tr { transition-delay: calc(var(--d, 0) * 0.035s + 0.15s); }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.br { transition-delay: calc(var(--d, 0) * 0.035s + 0.20s); }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.bl { transition-delay: calc(var(--d, 0) * 0.035s + 0.25s); }
-
-  /* ---- the menu control: the SECOND resting symbol ----
-     Beside the current mark at rest (one tile below, past a hairline), and
-     holding the foot of the stack while the fan is open. A bare glyph, a
-     shade dimmer than the current mark — present, not loud. */
-  .j-rail-menu {
-    position: absolute;
-    top: -22px; right: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 52px;
-    height: 44px;
-    padding: 0;
-    background: none;
-    border: 0;
-    color: rgba(217, 164, 65, 0.6);
-    font: inherit;
-    cursor: pointer;
-    transform: translateY(52px);
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s;
-  }
-  .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-menu {
-    transform: translateY(calc((var(--n, 5) - 1 - var(--cur, 0)) * 44px + 52px));
-  }
-  /* the hairline between the two jobs: sections above, the site's own
-     contents below. It rides the menu mark through both states. */
-  .j-rail-menu::before {
-    content: "";
-    position: absolute;
-    top: -4px;
-    left: 50%;
-    width: 24px;
-    height: 1px;
-    transform: translateX(-50%);
-    background: rgba(217, 164, 65, 0.26);
-  }
-  /* …and the hairline's 8px of breathing room is bridged for the POINTER: a
-     hit pad riding the button, so travelling from the stack (or the resting
-     mark) down past the hairline never crosses dead space — dead space under
-     a moving pointer is a pointerleave, and a pointerleave folds the fan
-     (measured 2026-08-09, the Epilogue report). Pseudo-elements hit-test as
-     part of their element, so this costs no extra node and follows the
-     button through both states. */
-  .j-rail-menu::after {
-    content: "";
-    position: absolute;
-    top: -8px;
-    left: 0;
-    right: 0;
-    height: 8px;
-  }
-  /* Touch browsers can retain :hover after a tap. Keep persistent emphasis
-     tied to keyboard focus and add hover only for a real hover pointer. */
   .j-rail-menu:focus-visible { color: var(--gold-bright); }
   @media (hover: hover) and (pointer: fine) {
     .j-rail-menu:hover { color: var(--gold-bright); }
@@ -2447,84 +2067,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        time), and while it is open the band is a panel over the composition
        rather than a hint beside it — hence the fuller scrim and the tighter
        tracking. Deliberately NOT solved here: the broader mobile layout pass. */
-    .j-rail-inner::before {
-      /* FULLY opaque under the tiles, not merely dark. At 375 the expanded
-         band unavoidably lies across the chapter copy — there is no width
-         left to sit beside it — so it stops pretending to be a scrim and
-         becomes a panel for as long as the visitor holds it open. At 0.96 the
-         copy ghosted through the names; measured, "Learn more" was still
-         legible under CONNECT.
-
-         SIZED TO THE ICON COLUMN (2026-08-10). Hannah: "the black thing that
-         shows over the open menu spreads out far too much to the left — it
-         should just cover the icons." At the inherited 6rem the opaque run
-         reached 73 px from the edge and its feather 96 px — nearly twice the
-         52 px tile column, a black flag flying left of the marks (measured at
-         375x812: opaque to x 302, feather to x 279, tiles at x 323..375).
-         4rem puts the opaque run (68%) at 43.5 px — the tiles' own footprint
-         with the marks at x -38..-14 fully inside — and the feather's end at
-         64 px. The names never needed it: each carries its own 0.85 scrim
-         pill (the desktop mechanism), and the chapter copy behind them is at
-         0.14 while the fan is open (body.j-rail-on below), so the band's only
-         remaining job at phone width is exactly the marks — same as the
-         resting halo it grows out of. The legibility win from 48b7795 stays:
-         the run under the tiles is still #090602, opaque, not merely dark. */
-      width: 4rem;
-      background: linear-gradient(to left, #090602 68%, rgba(9, 6, 2, 0));
-    }
-    .j-rail-name { font-size: 0.58rem; letter-spacing: 0.22em; }
-    .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-    .j-rail-menu:is(:hover, :focus-visible) .j-rail-name,
-    .j-rail-open .j-rail-name { letter-spacing: 0.18em; }
-    .j-copy { transition: opacity 0.28s ease; }
-    body.j-rail-on .j-copy { opacity: 0.14; }
-    .j-hotspots { transition: opacity 0.28s ease; }
-    body.j-rail-on .j-hotspots { opacity: 0.14; }
-  }
-
-  /* MOBILE IS A FIXED FILE, NOT A ROTATING INSTRUMENT. At rest its current
-     mark is the centred section-selector trigger, with the separated Menu
-     control directly beneath it. The former fans out the complete manifest-
-     ordered list; the latter opens the site-map sidebar immediately. The
-     rail's full-height flex container centres the expanded file as one stable
-     object. Progress may update --cur for desktop; coarse layout ignores it. */
-  @media (pointer: coarse), (max-width: 900px) {
-    .j-rail-inner {
-      width: 52px;
-      height: calc(var(--n, 5) * 44px + 52px);
-    }
-    .j-rail-slot {
-      top: calc(50% - 22px);
-      transform: none;
-      transition: top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-                  opacity 0.3s ease;
-    }
-    .j-rail:is(:has(:focus-visible), .j-rail-open) .j-rail-slot {
-      top: calc(var(--i, 0) * 44px);
-      transform: none;
-    }
-    .j-rail-menu {
-      /* Current tile ends at centre + 22px; Menu begins 8px later, with its
-         existing ::before hairline sitting inside that breathing room. */
-      top: calc(50% + 30px);
-      transform: none;
-      opacity: 1;
-      pointer-events: auto !important;
-      transition: top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-                  opacity 0.22s ease, color 0.3s;
-    }
-    .j-rail:is(:has(:focus-visible), .j-rail-open) .j-rail-menu {
-      top: calc(var(--n, 5) * 44px + 8px);
-      transform: none;
-      opacity: 1;
-    }
-    /* Permanent navigation must not claim or grade the composition. The
-       glyph rims provide local contrast without a black edge panel, and the
-       copy/hotspots retain the opacity their journey envelopes authored. */
-    .j-rail-inner::before,
-    .j-rail-inner::after { display: none; }
-    body.j-rail-on .j-copy,
-    body.j-rail-on .j-hotspots { opacity: 1; }
   }
 
   /* ============================================================
@@ -2678,755 +2220,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     .j-block.pos-bottom { bottom: calc(var(--visible-bottom, 0px) + var(--visible-h, 100vh) * 0.06); }
     .j-block.pos-topright, .j-block.pos-topcentre { top: 8vh; top: 8dvh; }
     .j-block.pos-bottomleft { bottom: calc(var(--visible-bottom, 0px) + var(--visible-h, 100vh) * 0.07); }
-    /* the fanned band is taller than a short frame; trim the feather's
-       overhang so the scrim spends its height on the tiles, not the air */
-    .j-rail-inner::before {
-      top: calc(var(--cur, 0) * -44px - 22px - 1.2rem);
-      height: calc(var(--n, 5) * 44px + 52px + 2.4rem);
-    }
   }
 
-  /* ============================================================
-     THE HALF MOON (Hannah, 2026-08-13 later still)
-
-       "Can you switch the right side navigator to be more like
-        this — a half moon. You may have to rethink how the entry
-        animation and how it moves. It should stay in the side on
-        hover. And it should be like a half moon. The entry
-        animation right now is a little bit janky or something — we
-        should have a more elegant version of that. So it's just
-        like the half moon kind of forms around it, with the
-        current one highlighted on the left side. And currently
-        there's like a black background that appears on hover, but
-        it feels really janky and weird … It looks like maybe
-        there's multiple layers of black boxes, like a bigger one
-        and a smaller one … This should be really subtle and should
-        fade in and out nicely — if we even have anything."
-
-     THREE CHANGES, and the first one pays for the second.
-
-     ---- 1. THE SHAPE: A HALF MOON, AND IT STAYS AT THE WALL ----
-     `d9da652` drew the WHOLE circle around the button. A whole
-     circle around a button 2px from the frame does not fit — its
-     right-hand arc is off screen — so that build bought the room
-     by STEPPING THE WHOLE CONTROL IN off the wall by 46.93px on
-     every open and settling it back on every close. "It should
-     stay in the side on hover" is exactly what that forbids.
-
-     Keep the circle and the centre; inhabit only its LEFT HALF.
-     Every angle the marks occupy has `cos(ang) >= 0`, so every x
-     is `<= 0` relative to the hub and the two extreme marks sit at
-     the button's OWN x, straight above and straight below it. The
-     open control's rightmost tile edge is then `TILE/2` = 24px
-     right of the hub against the closed button's own 28px half-box:
-     THE OPEN MOON IS NARROWER THAN THE CLOSED BUTTON. It fits
-     inside the footprint it already had, at any radius, for any
-     manifest, and the control never moves again in any state.
-
-     Deleted with the step, rather than managed: `--cl-shift` and
-     every rule that carried it, and `.j-rail-menu::before`, the pad
-     that existed only to answer for the footprint the stepping
-     button vacated. A press cannot be lost by a control that does
-     not move — which is `48b7795`'s guarantee held structurally
-     rather than defended. (The `pointerdown` opening stays anyway:
-     it is simply the right behaviour for a menu button.)
-
-       the hub    the menu button, 56px, `--cl-edge` off the frame.
-                  The moon's CENTRE, and motionless in every state.
-       the apex   the circle's LEFTMOST point — the tip of the moon,
-                  pointing into the frame. A POSITION, not an item:
-                  whichever chapter is current occupies it. "The
-                  current one highlighted on the left side."
-       the moon   the 180deg arc about the hub, from straight up
-                  through the apex to straight down. Marks sit on it
-                  at a pitch of 180/(n-1) and read top-to-bottom in
-                  manifest order.
-
-         x = -rad * cos(ang)      ang 0 -> -rad, the apex
-         y =  rad * sin(ang)      positive is DOWN
-
-     ---- 2. THE FORMATION: ONE GESTURE, NOT TWO STAGES ----
-     The old entry was serial — the control lurched in off the wall
-     and the current mark walked out to its slot (0.30s), and only
-     THEN did the others begin (a further 0.55s). Two bursts with a
-     pause between them, on top of a sideways lurch: that is the
-     jank, and none of it was rescuable by tuning.
-
-     The moon FORMS instead. `--t` (the radius) and `--u` (the
-     angle) run on ONE clock with ONE duration, so each mark leaves
-     the button on a single curved path that lands on its own point
-     of the arc — and the paths are staggered by DISTANCE ALONG THE
-     ARC (`--step`: 0 for the apex, 1 for its neighbours, 2 for the
-     tips), so the moon opens outward from the current section
-     instead of appearing all at once.
-
-     And the arc DRAWS. `.j-rail-arc` is two real paths, both
-     starting at the apex, walked open by `stroke-dashoffset` — the
-     hero's own `lead-draw` vocabulary, the same one the menu mark's
-     filaments use. The drawing front leaves the current section in
-     both directions and the marks arrive as it reaches them, so
-     "the half moon kind of forms around it" is what the frames
-     actually show rather than a description of a fade.
-
-     One clock, one direction, no pause: `--cl-travel` is a mark's
-     own journey and `--cl-cascade` is what one step of arc distance
-     costs. The whole formation is `travel + 2 * cascade`.
-
-     ---- 3. THE BACKING: ONE SURFACE, OR NONE ----
-     What she was looking at was THREE dark surfaces at once —
-     `.j-rail-inner::before` (a 336px radial at 0.80) and
-     `::after` (a 220px radial at 0.62) both live and SUMMING to
-     0.92 at the core over two different falloffs, plus every name
-     pill's `rgba(9,6,2,0.85)` rectangle with a 2px radius. "A
-     bigger one and a smaller one" is a literal reading of the two
-     radials; "a hard line" is the pill.
-
-     There is now exactly ONE surface on this flank, `::after`, and
-     it is the same surface in both states — it simply GROWS with
-     the control it protects, from the button's own footprint to the
-     moon's, on the formation's clock. `::before` is gone (the ring
-     block's job was to be the second one). The stops are a smooth
-     falloff to zero rather than a flat core and two straight
-     segments, so there is no radius at which the eye finds an edge.
-
-     It is needed: the ride runs from a near-black sky to a lit
-     ground network, and 25-navigation-redux.md §11(4) records the
-     current mark disappearing outright on the epilogue's field. The
-     measurement for THIS treatment is in the same file's half-moon
-     entry — the glyphs' own dark rims (`.j-sym`'s stacked drop
-     shadows) carry the stroke, and the surface only has to calm the
-     field behind them, which is why it can be this quiet.
-
-     The name pills lose their rectangle for the same reason and
-     keep their legibility the same way: a soft elliptical wash that
-     reaches zero at the box edge, so a label has a ground without
-     having a box.
-
-     ---- WHAT IS UNCHANGED ----
-     The 120ms dwell, the `pointerdown` menu, `.at` beating
-     `:hover`, the pointer floor, the reticle, the a11y model, and
-     the COLUMN — this whole block is an override under
-     `(hover: hover)`, that query's own definition negated, so touch
-     keeps the behaviour it has.
-     ============================================================ */
-  @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-  @property --t { syntax: "<number>"; inherits: false; initial-value: 0; }
-  @property --u { syntax: "<number>"; inherits: false; initial-value: 0; }
-
-  @media (hover: hover) {
-    .j-rail:not(.j-rail-column) {
-      --cl-tile: 48px;            /* a section's box — 44px is the floor */
-      --cl-hub: 56px;             /* the button, and it leads the pair */
-      /* THE EDGE HUG, and now it is unconditional. 2px of box puts the
-         button at x 1382..1438 of 1440 and its 28px glyph at 1398..1426,
-         i.e. 14px of air from glyph to frame. Nothing takes it off this
-         mark any more — the open moon is narrower than the closed button. */
-      --cl-edge: 2px;
-      --cl-rad: 96.70px;          /* fallback; rail.js derives and writes it */
-      /* how close a name pill sits to the tile it names, on whichever side of
-         it the pill sits (EVERY NAME SITS ON ITS OWN MARK, below). rail.js
-         knows this number as HUG, and uses it to work out which pills fit
-         beside their marks and which have to leave the row.
-         0.56rem, down from the 0.72 the one-vertical-line rule used. "All the
-         buttons should in general probably hug their current setting a little
-         bit more" is a sentence about EVERY pill, and the apex's distance is
-         the one the row rule alone does not change — so it is changed here.
-         Shot at 0.90 / 0.72 / 0.56 / 0.44 against the reticle the current tile
-         wears, measuring the pill box's edge to the bracket: 20.5 / 18.5 / 16
-         / 14 px. At 0.90 the label reads as floating beside the mark rather
-         than belonging to it; at 0.44 the word is visibly crowding the
-         bracket. 0.56 is the tightest setting that still reads as air. */
-      --cl-hug: 0.56rem;
-      /* the marks' scale while still INSIDE the button. They grow as they
-         come out of it, which is the whole of what "emerge from the button"
-         can mean for a drawing that has no thickness. */
-      --cl-emit: 0.62;
-      /* ONE mark's own journey out of the button and onto its point... */
-      --cl-travel: 0.40s;
-      /* ...and what one step of distance along the arc costs it. The apex
-         goes first, its neighbours a cascade later, the tips a cascade after
-         that, so the moon opens outward from where the visitor is. Shot at
-         0.09 and 0.13 against the same travel: at 0.09 the three beats overlap
-         enough that the tips are already leaving while the neighbours are
-         mid-flight, and the eye reads one bloom rather than an unrolling.
-         0.13 separates them — each pair visibly follows the one in front —
-         and costs 80ms on a formation that still settles inside 0.66s. */
-      --cl-cascade: 0.13s;
-    }
-    /* The anchor is the BUTTON'S CENTRE — the moon's centre, and the point
-       every slot is placed from. It stands `--cl-edge` off the wall and it
-       STAYS THERE: no transform, no transition, nothing to lurch. */
-    .j-rail:not(.j-rail-column) .j-rail-inner {
-      width: 0;
-      margin-right: calc(var(--cl-edge) + var(--cl-hub) / 2);
-    }
-
-    /* ---- the tiles ----
-       48px square, centred on the anchor and moved only by the transform
-       below. Square and 48 rather than 44 because PL-1.4's touch minimum
-       should be a floor a control clears, not one it meets. Points on an arc
-       have air between them by definition, so what the cluster's tiling
-       promise actually protected — an open control must not fold because the
-       pointer crossed a seam — is kept by the pointer floor below. */
-    .j-rail:not(.j-rail-column) .j-rail-item { width: var(--cl-tile); height: var(--cl-tile); }
-    .j-rail:not(.j-rail-column) .j-rail-slot {
-      top: calc(var(--cl-tile) / -2);
-      right: calc(var(--cl-tile) / -2);
-      --ang: var(--ang-to, 0deg);
-      --t: 0;
-      --u: 0;
-      /* THE POLAR POSITION, ABOUT THE HUB. Two scalars ride it:
-
-           --t  THE EMERGENCE scales the RADIUS, 0 (dead centre, inside the
-                button) to full. At rest every mark is inside the control and
-                the resting picture is one button, nothing else.
-           --u  THE UNFURL scales the ANGLE, so 0 leaves every slot at angle
-                0 — at the apex, where the current one stays — and 1 puts
-                each on its own point of the arc.
-
-         Running them on ONE clock is the change: a mark leaves the button
-         and lands on its point along a single curved path, rather than
-         walking out to the apex and then, after a wait, setting off round.
-         The current item's angle is 0, so `-rad*cos(0)` is `-rad` for every
-         value of `--u`: it is the fixed point of the formation and of every
-         chapter change, and it is not special-cased anywhere. */
-      --ae: calc(var(--u) * var(--ang));
-      transform: translate(
-        calc(-1 * var(--t) * var(--cl-rad) * cos(var(--ae))),
-        calc(var(--t) * var(--cl-rad) * sin(var(--ae))));
-      /* `transform` is deliberately NOT in this list: it is a pure function of
-         the registered properties, and transitioning it as well would
-         interpolate a matrix towards a moving target. */
-      transition-property: --ang, --t, --u, opacity;
-      /* THE FOLD is the formation backwards, and it closes from the TIPS IN:
-         `(2 - step)` reverses the cascade, so the far marks retract first and
-         the current one is the last thing to go home — the mirror of the moon
-         opening outward from it. */
-      transition-duration:
-        0.46s, var(--cl-travel), var(--cl-travel), 0.24s;
-      transition-delay:
-        0s,
-        calc((2 - min(var(--step, 0), 2)) * var(--cl-cascade)),
-        calc((2 - min(var(--step, 0), 2)) * var(--cl-cascade)),
-        calc((2 - min(var(--step, 0), 2)) * var(--cl-cascade));
-      /* NEITHER THE TURN NOR THE FORMATION MAY USE THE HOUSE EASE, and the
-         second half of that is this pass's finding. `0.22, 1, 0.36, 1` is an
-         ARRIVAL curve — it spends 90% of the distance in the first quarter of
-         the time — which is right for a thing that should already be there and
-         wrong for a thing that should be seen to happen. Shot at both
-         (candidates F1 and F2): on the house curve the whole moon is
-         effectively formed by 240ms of a 600ms transition and the remaining
-         360ms is a settle nobody can see, which is precisely the "happened at
-         once" reading the cluster pass recorded for the turn. On a real
-         ease-in-out every mark is caught mid-flight in the frames between,
-         and the formation occupies the time it is given.
-         The turn keeps its own slightly softer entry for the same reason it
-         always had one. */
-      transition-timing-function:
-        cubic-bezier(0.42, 0.02, 0.22, 1),
-        cubic-bezier(0.38, 0.04, 0.24, 1),
-        cubic-bezier(0.38, 0.04, 0.24, 1),
-        ease;
-    }
-    /* ---- AT REST THERE IS NO MARK AT ALL ----
-       The column lights its current tile at rest; here every slot is dark and
-       dimensionless inside the button until the control opens. This has to
-       out-weigh `.j-rail-slot.now` (0,2,0) and to LOSE to the open rule below,
-       so it is written at the same weight as that rule and placed before it. */
-    .j-rail:not(.j-rail-column) .j-rail-slot.now { opacity: 0; }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot {
-      --t: 1;
-      --u: 1;
-      opacity: 1;
-      transition-duration:
-        0.46s, var(--cl-travel), var(--cl-travel), 0.26s;
-      /* THE MOON OPENS OUTWARD FROM THE CURRENT SECTION. One delay, shared by
-         the position and the opacity, so a mark fades up exactly as it starts
-         to travel and there is no mark visible anywhere it is not going. */
-      transition-delay:
-        0s,
-        calc(min(var(--step, 0), 2) * var(--cl-cascade)),
-        calc(min(var(--step, 0), 2) * var(--cl-cascade)),
-        calc(min(var(--step, 0), 2) * var(--cl-cascade));
-    }
-    /* Once the intro formation has landed, the rail becomes a scroll
-       instrument: angle and edge visibility are direct functions of journey
-       progress, not a second time-based animation chasing behind the hand. */
-    .j-rail:not(.j-rail-column).j-rail-following .j-rail-slot {
-      opacity: var(--rail-follow-opacity, 1);
-      transition-duration: 0s;
-      transition-delay: 0s;
-    }
-    .j-rail:not(.j-rail-column).j-rail-following
-      .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym {
-      transform: translateY(var(--rail-recycle-y, 0px));
-    }
-    /* RETIRED (2026-08-26, owner: "when I scroll between sections the
-       labels disappear"). This half-moon-era rule blanked every name with
-       an !important whenever the rail sat between two rests — correct for
-       the fan (whose pills hang mid-air during a turn), wrong for the
-       centred row, whose core labels are part of the content and must hold
-       through a scroll. Same FAMILY as the pill-side fault fixed earlier
-       today (a retired geometry's state rule reaching the new DOM), but a
-       different rule — the two are separate faults, not one. */
-    /* ---- RESTATING THE ANGLE IS NOT A MOVE ----
-       rail.js re-canonicalises `--ang-to` while the moon is HOME — folded and
-       finished folding, so `--u` is 0, `--ae` is 0 whatever the angle says,
-       and nothing this property controls is on screen. Without this the
-       restatement would still run the 0.46s `--ang` transition, and a visitor
-       who opened the moon inside that window would catch the angle between
-       two values and see the mark set off for a point it was already leaving.
-       Held for exactly one frame by the class, so the turn keeps its
-       transition in the only state that can show it: open.
-       (`--ang` is first in the duration list; the rest are named too because
-       at rest they are all already at their resting values, so zeroing them
-       for a frame can have no effect — and listing them keeps this rule from
-       silently depending on the order of that list.) */
-    .j-rail:not(.j-rail-column).j-rail-recentre .j-rail-slot {
-      transition-duration: 0s;
-    }
-    /* THE KEYBOARD DOES NOT WAIT FOR THE CASCADE. The first Tab into the rail
-       opens it and lands on a mark that is, for the length of its own delay,
-       still inside the button at opacity 0 — a focus ring on nothing. Focus is
-       not a dwell and has no transit to guard against, so the focused mark is
-       lit from the first frame and travels out already visible. Position is
-       untouched: it still rides the same cascade as its neighbours. */
-    .j-rail:not(.j-rail-column) .j-rail-slot:has(:focus-visible) {
-      opacity: 1;
-      /* …and it has to be lit FAST, not merely undelayed. Zeroing the delay
-         alone still left the mark ramping up a 0.26s fade: measured 50ms after
-         the first Tab, opacity 0.051 at the hub — undelayed and still nothing
-         on screen. The focused mark takes the short fade instead, which puts
-         it at ~0.5 by the time the eye arrives. */
-      transition-duration:
-        0.46s, var(--cl-travel), var(--cl-travel), 0.1s;
-      transition-delay:
-        0s,
-        calc(min(var(--step, 0), 2) * var(--cl-cascade)),
-        calc(min(var(--step, 0), 2) * var(--cl-cascade)),
-        0s;
-    }
-
-    /* ---- the marks grow as they come out of the button ----
-       The mark scales, not the tile: the box stays 48px in every state, so a
-       slot is never a sub-minimum target. `--cl-emit` is the size a mark has
-       while it is still inside the control; it reaches full size as it arrives
-       on the arc, which is the only way a flat drawing can be said to come out
-       of something. It rides the same cascade as the travel it belongs to. */
-    .j-rail:not(.j-rail-column) .j-rail-slot .j-rail-mark {
-      transform: scale(var(--cl-emit));
-      transition: transform var(--cl-travel) cubic-bezier(0.38, 0.04, 0.24, 1)
-                  calc((2 - min(var(--step, 0), 2)) * var(--cl-cascade));
-    }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot .j-rail-mark {
-      transform: scale(1);
-      transition-delay: calc(min(var(--step, 0), 2) * var(--cl-cascade));
-    }
-
-    /* ---- the hub: the moon's centre, and it leads ---- */
-    .j-rail:not(.j-rail-column) .j-rail-menu,
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-menu {
-      top: calc(var(--cl-hub) / -2);
-      right: calc(var(--cl-hub) / -2);
-      width: var(--cl-hub);
-      height: var(--cl-hub);
-      transform: none;
-    }
-    /* The button's box and its glyph both lead the pair: it is one instrument
-       with a control at its centre, not a list with a sixth item. The sections
-       stay at 24px — they are a list, and the thing you press is not.
-       Shot 2026-08-13 at 24 / 26 / 28 / 30px in the real row: at 24 and 26 the
-       list glyph is subordinate to the marks around it, which is backwards for
-       the one thing on this flank a visitor presses; at 30 the bullets coarsen
-       against a page drawn in hairlines. 28 is where the button leads and is
-       still a drawing. */
-    .j-rail:not(.j-rail-column) .j-rail-menu .j-rail-mark,
-    .j-rail:not(.j-rail-column) .j-rail-menu .j-sym { width: 28px; height: 28px; }
-
-    /* THE RETICLE WAITS FOR THE LANDING. It says "this is the one you are on",
-       and a mark still in flight is not on anything yet. The apex mark's own
-       travel is `--cl-travel` with no cascade (it is step 0), so that is
-       exactly how long the brackets hold off: they close on the mark as it
-       arrives, which reads as the mark being CLAIMED rather than dragged. */
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot.active .j-rck {
-      transition-delay: var(--cl-travel);
-    }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot.active .j-rck.tr { transition-delay: calc(var(--cl-travel) + 0.05s); }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot.active .j-rck.br { transition-delay: calc(var(--cl-travel) + 0.10s); }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot.active .j-rck.bl { transition-delay: calc(var(--cl-travel) + 0.15s); }
-
-    /* THE BUTTON'S HAIRLINE AND ITS HIT BRIDGE BOTH HAVE NO JOB LEFT.
-       The hairline separated "sections above" from "the site below" in a
-       column that no longer exists here; the 8px bridge spanned a gap the arc
-       does not have; and the pad `d9da652` made of `::before` answered for a
-       footprint the button vacated when it stepped in — it does not step in
-       any more, so there is nothing to answer for. */
-    .j-rail:not(.j-rail-column) .j-rail-menu::before,
-    .j-rail:not(.j-rail-column) .j-rail-menu::after { display: none; }
-    /* …and the moon paints over the button. The list is authored before the
-       button, so without this the button sits on top of every mark. */
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-slot { z-index: 1; }
-
-    /* ---- THE MOON ITSELF, AND IT DRAWS ----
-       Two real paths (rail.js), both starting at the APEX: one walking up to
-       the top tip, one down to the bottom. `pathLength="100"` normalises them,
-       so `stroke-dasharray: 100` is the whole arm and `stroke-dashoffset: 100`
-       is an arm not yet drawn — the hero's `lead-draw`, which is also how the
-       menu mark's own filaments arrive.
-
-       The front runs `travel + 2 * cascade`, i.e. the whole formation, so it
-       reaches each mark's angle about when the mark does and the moon reads as
-       being drawn around the button rather than as a circle fading up under
-       it. Very faint: it is the thing the marks are arranged on, not a dial.
-
-       Closing, the arms retract the way they came — the delay is what holds
-       the line under the marks until they are back inside the button. */
-    .j-rail:not(.j-rail-column) .j-rail-arc {
-      display: block;
-      position: absolute;
-      right: calc(-1 * (var(--cl-rad) + 1px));
-      top: calc(-1 * (var(--cl-rad) + 1px));
-      width: calc(2 * (var(--cl-rad) + 1px));
-      height: calc(2 * (var(--cl-rad) + 1px));
-      z-index: -1;
-      overflow: visible;
-      pointer-events: none;
-    }
-    .j-rail:not(.j-rail-column) .j-rail-arc path {
-      fill: none;
-      stroke: rgba(217, 164, 65, 0.22);
-      stroke-width: 1;
-      stroke-linecap: round;
-      stroke-dasharray: 100;
-      stroke-dashoffset: 100;
-      transition: stroke-dashoffset var(--cl-travel) cubic-bezier(0.22, 1, 0.36, 1)
-                    calc(2 * var(--cl-cascade));
-    }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-arc path {
-      stroke-dashoffset: 0;
-      transition-duration: calc(var(--cl-travel) + 2 * var(--cl-cascade));
-      /* THE FRONT TRAVELS AT A NEARLY CONSTANT ANGULAR SPEED, which is the one
-         thing a drawn line has to do to read as being drawn. Every curve in
-         this file's usual vocabulary ends `…, 1`, which pins the tail flat and
-         front-loads everything; solved numerically against a straight line
-         over seven samples, `0.45, 0.45, 0.72, 1` is the closest of the family
-         (max deviation 0.12 against the house arrival curve's 0.25) while
-         still landing softly. Shot as candidate F4 with a fast front: the arc
-         completes as an EMPTY semicircle a beat before its own tip marks
-         arrive, and a line that gets somewhere before the things it carries
-         reads as two separate events. */
-      transition-timing-function: cubic-bezier(0.45, 0.45, 0.72, 1);
-      transition-delay: 0s;
-    }
-
-    /* ---- the pointer floor ----
-       Points on an arc have air between them, and an open control must not
-       fold because the pointer crossed it. A pad the size of the whole circle
-       plus a tile, on the LIST, live only while the control is open — the
-       6903c4a hit model exactly: nothing full-frame, nothing hit-testable
-       while closed. Sized off the full circle rather than off the occupied
-       points, so it stays right as the manifest changes. (Its right-hand half
-       lies over the frame's own edge and is clipped by it; the moon has
-       nothing there, and a pad cannot be smaller than the circle it guards
-       without opening a seam at the tips.) */
-    .j-rail:not(.j-rail-column) .j-rail-list::before {
-      content: "";
-      position: absolute;
-      right: calc(-1 * (var(--cl-rad) + var(--cl-tile) / 2));
-      top: calc(-1 * (var(--cl-rad) + var(--cl-tile) / 2));
-      width: calc(2 * var(--cl-rad) + var(--cl-tile));
-      height: calc(2 * var(--cl-rad) + var(--cl-tile));
-      pointer-events: none;
-    }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-list::before { pointer-events: auto; }
-
-    /* ---- THE CLOSED CONTROL HAS NO SECTION TARGETS ----
-       The five marks are stacked at zero size INSIDE the button while closed;
-       leaving them hit-testable would put five invisible tiles on top of the
-       one control that is meant to be there, and a press on the button would
-       navigate to the section the visitor is already in. So the closed
-       instrument is exactly one 56px button — which is the whole of the
-       resting picture as well — and the five links become live (at 48px each)
-       the moment it opens, which on a pointer is before a click can be aimed
-       at any of them. Focusability is untouched: `pointer-events` is not the
-       tab order, and a Tab into the rail opens it. */
-    .j-rail:not(.j-rail-column):not(.j-rail-hot):not(.j-rail-open):not(:has(:focus-visible))
-      .j-rail-slot { pointer-events: none; }
-
-    /* ---- EVERY NAME SITS ON ITS OWN MARK — 2026-08-14 ----
-       "See the buttons that are at the top and bottom — they show to the left.
-        They should just show above or below, because there's space right there
-        for them. And all the buttons should in general probably hug their
-        current setting a little bit more." — Hannah
-
-       What stood here held every pill off to the moon's leftmost point via
-       `--pillx`, so the five landed on one vertical line. That is a tidy
-       picture bought by moving four of the five labels away from what they
-       name — measured on `b079f84`, 23.5px for the apex, 51.8 for the +-45deg
-       pair and 120.2 for the two tips. The rule and the reasoning are now in
-       rail.js (WHICH SIDE OF ITS OWN MARK EACH NAME PILL SITS ON); this is
-       what it writes.
-
-       `--cl-hug` IS THE ONLY DISTANCE LEFT, and every pill on the moon is
-       exactly it from its own tile, on whichever side it sits — so the five
-       names are the same distance from their marks and differ only in
-       direction — 23.5px on `b079f84` for the one pill that was already
-       hugging, 21.0px for all five now. Its value and the four settings it
-       was shot against are at `--cl-hug` above.
-
-       No state gate. The old rule only applied `--pillx` once the moon was
-       open, because a holdoff of up to a full radius is absurd on marks still
-       stacked inside the button; a hug is the same number in both states, and
-       one fewer thing changing at the 120ms dwell is one fewer thing that can
-       be caught jumping (which is exactly how the hub's own pill went wrong,
-       three placements ago). */
-    .j-rail:not(.j-rail-column) .j-rail-name { margin-right: var(--cl-hug); }
-
-    /* ---- …and the two at the ends of the arc go above and below ----
-       "There's space right there for them." The tips are the only marks
-       sitting at the HUB's own x, so a label hanging left of one has to clear
-       a full radius to get past its +-45deg neighbour — and they are also the
-       only two marks with nothing beyond them. rail.js derives which positions
-       these are (it is a row-occupancy test, not a hardcoded +-90deg) and puts
-       `j-pill-up` / `j-pill-dn` on the slot.
-
-       RIGHT-ALIGNED TO THE BUTTON'S OWN EDGE, not centred on the mark. A pill
-       is 94-121px wide against a 48px tile, so centring it would hang ~35px
-       past the frame; `(tile - hub) / 2` = -4px carries its right edge out to
-       the same 2px of frame the closed button holds, which is the alignment
-       the whole flank is built on. It reaches LEFT from there, into the frame,
-       under nothing.
-       `top`/`bottom` and the base rule's `translateY(-50%)` are all restated
-       rather than left to cascade: the base places a pill against the vertical
-       MIDDLE of its tile, and these two are placed against its edges. */
-    .j-rail:not(.j-rail-column) .j-rail-slot.j-pill-up .j-rail-name,
-    .j-rail:not(.j-rail-column) .j-rail-slot.j-pill-dn .j-rail-name {
-      right: calc((var(--cl-tile) - var(--cl-hub)) / 2);
-      transform: none;
-      margin-right: 0;
-    }
-    .j-rail:not(.j-rail-column) .j-rail-slot.j-pill-up .j-rail-name {
-      top: auto;
-      bottom: 100%;
-      margin-bottom: var(--cl-hug);
-    }
-    .j-rail:not(.j-rail-column) .j-rail-slot.j-pill-dn .j-rail-name {
-      top: 100%;
-      bottom: auto;
-      margin-top: var(--cl-hug);
-    }
-    /* THE HUB HAS NO PILL — 2026-08-14.
-       "Let's remove the MENU text that shows when you hover over the actual
-        menu button, because it just doesn't really fit in." — Hannah
-
-       What stood here was the whole apparatus for placing it: held off to the
-       moon's leftmost point it landed two radii from its own button with a
-       section's mark standing between the two, so every reading of that
-       picture had the pill labelling the MARK; hung off the button it drew
-       across the inside of the moon; dropped below the arc it cleared both,
-       and had to be below in the closed state too or it jumped at the 120ms
-       dwell. Three placements, each fixing the last, and her verdict on the
-       result is that it does not fit — which is the honest reading of a label
-       that has to be exiled below the entire instrument to be legible at all.
-       The five section names sit ON their marks; this one could not, because
-       the thing it names is the thing the moon is drawn around.
-
-       So it goes, and the affordance it was carrying is restated as motion
-       instead — see the hover/focus gesture on `.j-rail-menu .j-sym path` above.
-       `display: none` (not opacity) so it costs no box on a flank where the
-       marks now place themselves against real neighbours, and so no rule
-       further down can reveal an element that has no position of its own left.
-       THE NAME DOES NOT GO WITH IT: `display: none` takes an element out of
-       the accessibility tree, so rail.js now puts `aria-label="Menu"` on the
-       button itself, where a control's name belongs.
-       THE COLUMN KEEPS ITS LABEL. This rule is inside `(hover: hover)` and
-       reads `:not(.j-rail-column)`, so it cannot reach the touch tier — where
-       there is no hover to have complained about, where the arming tap is the
-       only thing that ever reveals a name, and where six names in a single
-       file is the list it has always been. */
-    .j-rail:not(.j-rail-column) .j-rail-menu .j-rail-name { display: none; }
-    /* A SECTION'S NAME FOLLOWS `.at`, NOT `:hover`.
-       Every mark on this arc is placed by `transform`, and a transform-only
-       move does not make Chrome re-run its hit test — so after a rotation
-       under a stationary pointer, `:hover` is still on the mark that TRAVELLED
-       AWAY. RE-MEASURED on the half moon (2026-08-13 later still): pointer
-       parked on the apex, the moon turned one step by a pure transform write,
-       `:hover` stayed on the departing mark while `elementFromPoint` returned
-       the arriving one. `.at` is rail.js resolving `elementFromPoint` from the
-       real pointer position (see THE POINTER'S OWN TRUTH); it agrees with
-       `:hover` on every pointer move and is right in the one case `:hover` is
-       not. So the moon reveals on `.at` and a stale `:hover` on any other slot
-       is put back down. `:focus-visible` is untouched by all of this — focus
-       follows the element, not the point, so a rotation cannot strand it. */
-    .j-rail:not(.j-rail-column) .j-rail-slot:not(.at) .j-rail-item:hover .j-rail-name {
-      opacity: 0;
-      letter-spacing: 0.3em;
-    }
-    .j-rail:not(.j-rail-column):not(.j-rail-turn)
-      .j-rail-slot.at .j-rail-item .j-rail-name {
-      opacity: 1;
-      letter-spacing: 0.24em;
-    }
-    /* …AND SO DOES THE COLOUR LIFT (Hannah, 2026-08-17: "it doesn't go into
-       proper hovered mode until I move the mouse"). The lift lived on
-       `:hover` alone, and `:hover` has the exact fault the name rules above
-       are built around: it is only recomputed from a pointer EVENT, so a
-       mark arriving under a stationary cursor — the dwell opening the fan,
-       a turn settling — stayed unlit until the mouse moved. `.at` is the
-       resolved truth of the same question, so the lift follows it with the
-       same values as the `:hover` rules at PL-2.2 above. Echo included: it
-       answers `.at` exactly as it answers a hover, because it takes a click. */
-    .j-rail:not(.j-rail-column) .j-rail-slot.at .j-rail-item { color: var(--parchment); }
-    .j-rail:not(.j-rail-column) .j-rail-slot.at:is(.active, .now) .j-rail-item {
-      color: var(--gold-bright);
-    }
-    .j-rail:not(.j-rail-column) .j-rail-echo.at:not(.now) .j-rail-item {
-      color: var(--parchment);
-    }
-    /* …and the names go out entirely while the moon turns (rail.js, THE NAMES
-       SIT OUT THE TURN). Not a fade: it is a label that has stopped being
-       true — and, for the length of the turn, one that cannot be recomputed
-       either, since nothing is anywhere in particular. */
-    .j-rail.j-rail-turn:not(.j-rail-column) .j-rail-name {
-      opacity: 0;
-      transition: none;
-    }
-    /* ONE PILL AT A TIME, AND WHY THE COLUMN'S RULE CANNOT COME ALONG.
-       `.j-rail-open .j-rail-name` (the touch arming) reveals EVERY name at
-       once, which a single file can do because its tiles are a file: the pills
-       stack down the flank and never meet. An arc stacks five points into
-       fewer effective rows, and measured on a hover-capable touch device — a
-       2-in-1, the one class of machine that matches `(hover: hover)` and can
-       still set `.j-rail-open` — the co-planar pills drew in one heap. So here
-       the blanket reveal is withdrawn and the ACTIVE section's name stands in
-       for it. Pointing and keyboard focus are untouched and still name
-       whatever they are on. */
-    .j-rail:not(.j-rail-column).j-rail-open .j-rail-name { opacity: 0; }
-    .j-rail:not(.j-rail-column).j-rail-open .j-rail-slot.active .j-rail-name {
-      opacity: 1;
-      letter-spacing: 0.24em;
-    }
-    /* (the hub's half of this pair went with the hub's pill — an `opacity`
-       for an element this geometry no longer gives a box to) */
-    .j-rail:not(.j-rail-column).j-rail-open .j-rail-item:is(:hover, :focus-visible) .j-rail-name {
-      opacity: 1;
-    }
-
-    /* ---- THE ONE SURFACE ----
-       "There's like a black background that appears on hover, but it feels
-        really janky and weird … multiple layers of black boxes, like a bigger
-        one and a smaller one … This should be really subtle and should fade in
-        and out nicely."
-
-       She was reading two radials summing (0.80 core over 0.62 core = 0.92)
-       across two different falloffs, which is exactly what "a bigger one and a
-       smaller one" describes. There is now ONE, and it is the SAME one in both
-       states — it grows from the button's footprint to the moon's on the
-       formation's clock, so the darkening follows the instrument instead of a
-       second surface arriving under the first.
-
-       `::before` is switched off rather than re-tuned: its whole job in the
-       ring block was to be the second surface.
-
-       THE STOPS ARE A FALLOFF, NOT A CORE PLUS TWO SEGMENTS. The old recipe
-       held a FLAT alpha to 34% and then ran two straight ramps, and a straight
-       ramp between two stops has a discontinuous derivative at each end —
-       which is the "hard line" that reads as an edge even when no edge is
-       drawn. Five stops on a curve reach zero smoothly and there is no radius
-       at which the eye finds a boundary. */
-    .j-rail:not(.j-rail-column) .j-rail-inner::before { display: none; }
-    .j-rail:not(.j-rail-column) .j-rail-inner::after {
-      --s: calc(2 * (var(--cl-rad) + var(--cl-tile)));
-      -webkit-mask-image: none;
-      mask-image: none;
-      right: calc(-0.5 * var(--s));
-      top: calc(-0.5 * var(--s));
-      width: var(--s);
-      height: var(--s);
-      /* The stops are authored at Final strength; ordinary chapters paint
-         this one surface at 58% opacity below, reproducing the old effective
-         values exactly. Raising that opacity in Final deepens the SAME wash,
-         so there is no second layer or edge to appear. */
-      background: radial-gradient(closest-side circle at 50% 50%,
-        rgba(9, 6, 2, 0.90) 0%,
-        rgba(9, 6, 2, 0.76) 22%,
-        rgba(9, 6, 2, 0.48) 44%,
-        rgba(9, 6, 2, 0.21) 66%,
-        rgba(9, 6, 2, 0.05) 84%,
-        rgba(9, 6, 2, 0) 100%);
-      /* CLOSED it is sized to TWICE THE BUTTON — the one glyph on the flank
-         plus a glyph's worth of falloff around it. The transform is what grows
-         it, so the surface is one paint that scales rather than two that
-         cross-fade: there is never a frame with two grounds in it, which is
-         the whole of what she was looking at. */
-      transform: scale(calc(2 * var(--cl-hub) / var(--s)));
-      opacity: 0;
-      transition: opacity 0.65s ease,
-                  transform calc(var(--cl-travel) + 2 * var(--cl-cascade))
-                    cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .j-rail:not(.j-rail-column).on .j-rail-inner::after { opacity: 0.58; }
-    .j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-      .j-rail-inner::after { opacity: 0.58; transform: scale(1); }
-    /* Final's lit field needs a little more quiet behind the line work. The
-       current-slot class changes at the chapter boundary; opacity interpolation
-       makes entering, reversing and leaving one continuous grade. */
-    .j-rail:not(.j-rail-column):has(.j-rail-slot[data-chapter="final"].now)
-      .j-rail-inner::after { opacity: 1; }
-
-    /* ---- and the pills lose their rectangle ----
-       `rgba(9,6,2,0.85)` with a 2px radius is a hard-edged black box, and on
-       the flank it is the hardest edge in the whole composition — the one
-       thing in her report that is a LINE rather than a wash. A label still
-       needs a ground over a lit chapter, so it keeps one and stops having a
-       box: an ellipse that reaches zero before the edge, plus the room to fade
-       in. The type itself carries the same dark rim the glyphs do, which is
-       what holds the letterforms where the wash is already thin. */
-    .j-rail:not(.j-rail-column) .j-rail-name {
-      /* THE ELLIPSE IS INSCRIBED IN THE BOX — `50% 50%` are radii measured
-         against the box's own half-width and half-height, so the wash reaches
-         zero EXACTLY at all four edges and the corners are already clear.
-         (The first cut of this used `62% 108%`, which puts the vertical radius
-         outside the box: the gradient was then clipped by the padding box at
-         alpha 0.65 and drew the very hard top and bottom edges it was meant to
-         remove. Caught by shooting it, not by reading it.)
-         The stops are flat across the middle and spend their whole falloff in
-         the outer third, so the letters sit on a real ground and the edge is
-         nowhere. Padding is what buys that falloff its room. */
-      background: radial-gradient(ellipse 50% 50% at 50% 50%,
-        rgba(9, 6, 2, 0.8) 0%,
-        rgba(9, 6, 2, 0.78) 46%,
-        rgba(9, 6, 2, 0.58) 68%,
-        rgba(9, 6, 2, 0.24) 86%,
-        rgba(9, 6, 2, 0) 100%);
-      border-radius: 0;
-      padding: 0.52rem 1.5rem;
-      /* and the type carries its own rim, exactly as the glyphs do — which is
-         what holds the first and last letters where the wash is thinnest */
-      text-shadow: 0 0 2px rgba(9, 6, 2, 0.95), 0 0 5px rgba(9, 6, 2, 0.7);
-    }
-  }
-
-  /* A fine-pointer column fallback still follows continuous `--cur`; remove
-     its transform lag once formation lands. Mobile no longer consumes --cur
-     for geometry, so it keeps the tap-open transition authored above. */
-  @media (pointer: fine) {
-    .j-rail.j-rail-following .j-rail-slot,
-    .j-rail.j-rail-following .j-rail-menu {
-      transition-duration: 0s;
-      transition-delay: 0s;
-    }
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .j-hot, .j-hot-dot, .j-card { transition: none; }
@@ -3451,47 +2246,13 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        reticle is simply already locked in, the menu's filaments already drawn,
        and the panel already arrived. Nothing here is load-bearing motion. */
     .j-rail, .j-rail-slot, .j-rail-item, .j-rail-name, .j-rail-menu,
-    .j-rail-inner::before, .j-rail-inner::after, .j-rail-menu .j-sym path,
+    .j-rail-menu .j-sym path,
     .j-menu, .j-menu-scrim, .j-menu-x, .j-menu-item, .j-menu-mark,
     .j-menu-links a, .j-menu-ia, .j-menu-row-link, .j-menu-owned { transition: none; }
     /* the row arrow's hover nudge is load-bearing motion — switch it off
        whole under reduced motion (the panel already arrived instantly) */
     .j-menu-row-link .j-menu-ia, .j-menu-owned .j-menu-ia { animation: none !important; }
     .j-menu-row-link .j-menu-badge { animation: none !important; }
-    /* the reticle's clockwise cascade is delay, not duration — kill both */
-    .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck,
-    .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.tr,
-    .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.br,
-    .j-rail:is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot.active .j-rck.bl {
-      transition: none;
-      transition-delay: 0s;
-    }
-    .j-rck { transition: none; }
-    /* THE MOON'S OWN RESET, and why the blanket one above cannot reach it.
-       That rule is `.j-rail-slot` — one class. The moon's geometry has to
-       out-rank the column's, so it is written `.j-rail:not(.j-rail-column)
-       .j-rail-slot`, three; a `transition: none` at one class loses to a
-       `transition-duration` at three, and MEASURED (2026-08-12) it did: two
-       frames after a chapter change the marks were still a third of the way
-       round. Restated at matching weight, they land on the frame. Everything
-       the moon animates ends at its own resting style — `--ang` at the slot's
-       point on the arc, `--t` and `--u` at 1 while open and 0 while shut, the
-       mark at its own scale, the arc's arms drawn while open and undrawn while
-       shut, the one surface at its open size — so switching all of it off
-       leaves both states intact and instant, THE FORMATION'S CASCADE included:
-       with no durations there is nothing left for the per-step delays to
-       stagger, and the moon simply is where it lands.
-       `.j-rail-arc path` and `.j-rail-inner::after` are named here for the
-       same reason the slots are: they out-rank the blanket
-       `.j-rail-inner::before/after` reset above, which is written at one
-       class and never covered the arc at all. */
-    .j-rail:not(.j-rail-column) .j-rail-slot,
-    .j-rail:not(.j-rail-column) .j-rail-slot .j-rail-mark,
-    .j-rail:not(.j-rail-column) .j-rail-arc path,
-    .j-rail:not(.j-rail-column) .j-rail-inner::after {
-      transition: none;
-      transition-delay: 0s;
-    }
     .j-rail-slot, .j-rail-menu { transition-delay: 0s; }
     .j-rail-slot.j-rail-recycle { --rail-recycle-y: 0px !important; }
     /* The hover/focus gesture is switched off rather than shortened, on the same
@@ -3666,14 +2427,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     --nav-hero-lift: 0px;
   }
   .j-rail .j-rail-name,
-  .j-rail:not(.j-rail-column) .j-rail-name,
   .j-rail .j-rail-soon-note {
     font-size: 0.72rem !important;
   }
 }
 
-.j-rail,
-.j-rail:not(.j-rail-column) {
+.j-rail {
   position: fixed;
   inset: auto;
   left: 50%;
@@ -3689,13 +2448,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   pointer-events: none;
   isolation: auto;
   opacity: 0;
+  animation: none;
+  margin-bottom: var(--visible-bottom, 0px);
   transition: opacity 0.45s ease;
 }
-/* The row's seat is measured from the VISIBLE bottom: while the fixed box is
-   still the large viewport (iOS), --visible-bottom is the strip of it hidden
-   under the toolbar, and the margin lifts the row by exactly that. 0 wherever
-   the box is the screen, so the rule above is the whole geometry there. */
-.j-rail:not(.j-rail-column) { margin-bottom: var(--visible-bottom, 0px); }
 .j-rail.on,
 .j-rail:focus-within { opacity: 1; }
 .j-rail.on.dim { opacity: 0.1; }
@@ -3705,8 +2461,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   }
 }
 
-.j-rail .j-rail-inner,
-.j-rail:not(.j-rail-column) .j-rail-inner {
+.j-rail .j-rail-inner {
   position: relative;
   width: auto;
   height: auto;
@@ -3755,8 +2510,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    stacking context puts it behind every slot; `pointer-events` is forced,
    because the moon-era rule this pseudo-element inherits turns them on for
    a big invisible square whenever the rail is hot.) */
-.j-rail .j-rail-list::before,
-.j-rail:not(.j-rail-column) .j-rail-list::before {
+.j-rail .j-rail-list::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -3806,28 +2560,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   mask-image: none;
   pointer-events: none !important;
 }
-/* The legacy geometries' furniture: the edge veil, the resting halo, the
-   half-moon's drawn arc. None of it exists in the row. `content: none`
-   as well as display — the right-rail era authors these with their own
-   !important display and a directional gradient (a band fading LEFT,
-   measured live 2026-08-27 still painting from viewport centre to the
-   row's right edge), and killing the content is the one veto a later
-   block always holds over a pseudo-element. */
-.j-rail .j-rail-inner::before,
-.j-rail:not(.j-rail-column) .j-rail-inner::before,
-.j-rail .j-rail-inner::after,
-.j-rail:not(.j-rail-column) .j-rail-inner::after {
-  content: none !important;
-  display: none !important;
-}
-.j-rail .j-rail-arc,
-.j-rail:not(.j-rail-column) .j-rail-arc { display: none !important; }
-/* (`.j-rail-list::before` used to be killed here alongside them. It is not
-   any more: it is the row's scrim, authored above. The moon's version of it
-   was an invisible hover-catcher with no paint of its own, so the rule above
-   restates every box property it set rather than resetting it — there is no
-   inherited appearance to suppress, only geometry to replace.) */
-
 .j-rail .j-rail-list {
   position: relative;
   isolation: isolate;
@@ -3871,10 +2603,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 }
 
 /* ---- the slots: two circle sizes on one centre line -------------------- */
-.j-rail .j-rail-slot,
-.j-rail:not(.j-rail-column) .j-rail-slot,
-.j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-slot,
-.j-rail:not(.j-rail-column).j-rail-following .j-rail-slot {
+.j-rail .j-rail-slot {
   position: relative;
   inset: auto;
   z-index: auto;
@@ -3911,13 +2640,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   --connector-next-item-d: var(--nav-minor);
   --connector-next-ring-d: var(--nav-minor-ring-d);
 }
-.j-rail:not(.j-rail-column) .j-rail-slot:is(.now, .active) { opacity: 1; }
+.j-rail .j-rail-slot:is(.now, .active) { opacity: 1; }
 
 /* ---- SEGMENTED HAIRLINE. Every rule stops the same optical distance from
    the neighbouring drawn rings. The shared clearance keeps the row airy and
    makes each destination read as a node rather than a bead pierced by a bar.
    (::before, the old dotted FILL layer, stays retired.) */
-.j-rail .j-rail-slot::before { content: none !important; }
 .j-rail .j-rail-slot::after {
   content: "";
   position: absolute;
@@ -4111,7 +2839,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 }
 .j-rail .j-rail-purpose-child::before { content: none !important; }
 .j-rail .j-rail-purpose-child::after { content: none; }
-.j-rail:not(.j-rail-column) .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-child {
+.j-rail .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-child {
   position: absolute !important;
   left: 0 !important;
   top: 0 !important;
@@ -4124,9 +2852,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
      box, even at a zero inset. */
   clip-path: circle(var(--purpose-mark-clip-radius, 50%) at 50% 50%);
 }
-/* (outranks the row's own `.j-rail:not(.j-rail-column):is(...) .j-rail-slot`
-   transform: none !important) */
-.j-rail:not(.j-rail-column) .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-ownership {
+.j-rail .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-ownership {
   transform: translate(calc(-50% + var(--purpose-ownership-x, 0px)),
                        calc(-50% + var(--purpose-ownership-y, 0px)))
              scale(var(--purpose-child-scale, 0.34)) !important;
@@ -4134,7 +2860,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   /* out of sight while it is still under Purpose (rail.js childReveal) */
   opacity: var(--purpose-ownership-reveal, 1);
 }
-.j-rail:not(.j-rail-column) .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-manifesto {
+.j-rail .j-rail-purpose-children > .j-rail-slot.j-rail-purpose-manifesto {
   transform: translate(calc(-50% + var(--purpose-manifesto-x, 0px)),
                        calc(-50% + var(--purpose-manifesto-y, 0px)))
              scale(var(--purpose-child-scale, 0.34)) !important;
@@ -4143,8 +2869,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 }
 /* The up-branch reads upward: its word sits above its mark, where the
    down-branch's sits below (the selected dot follows the same side). */
-.j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name,
-.j-rail:not(.j-rail-column) .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-soon-note {
+.j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name,
+.j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-soon-note {
   top: auto !important;
   bottom: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px)) !important;
 }
@@ -4284,8 +3010,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    reason the ITEM's colour has no transition: the journey's half must not
    chase the ring a second time. Only the pointer's term has a clock. */
 @property --glyph-hot { syntax: "<number>"; inherits: false; initial-value: 0; }
-.j-rail .j-rail-item,
-.j-rail:not(.j-rail-column) .j-rail-item {
+.j-rail .j-rail-item {
   position: relative;
   z-index: 3;
   display: flex;
@@ -4317,8 +3042,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    change is eased or instant. What a reduced-motion visitor loses is only the
    ease on letting go mid-move. */
 @media (prefers-reduced-motion: reduce) {
-  .j-rail .j-rail-item,
-  .j-rail:not(.j-rail-column) .j-rail-item { transition: none; }
+  .j-rail .j-rail-item { transition: none; }
 }
 .j-rail .j-rail-purpose-manifesto button.j-rail-item {
   padding: 0;
@@ -4692,10 +3416,7 @@ body.j-manifesto-open .j-manifesto {
 /* THE TWO TIERS OF CHROME. The CORE THREE sit in fine circles; Intro and
    Outro keep their existing symbols inside noticeably smaller circles so
    all five destinations read as controls without flattening the hierarchy. */
-.j-rail .j-rail-slot .j-rail-mark,
-.j-rail:not(.j-rail-column) .j-rail-slot .j-rail-mark,
-.j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-  .j-rail-slot .j-rail-mark {
+.j-rail .j-rail-slot .j-rail-mark {
   position: relative;
   display: flex;
   align-items: center;
@@ -4795,10 +3516,7 @@ body.j-manifesto-open .j-manifesto {
 /* The retired half-moon recycled one off-edge symbol by translating its SVG
    vertically as progress advanced; the row keeps every item in a permanent
    slot, so that legacy transform must never reach a glyph here. */
-.j-rail .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym,
-.j-rail:not(.j-rail-column) .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym,
-.j-rail:not(.j-rail-column).j-rail-following
-  .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym {
+.j-rail .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym {
   transform: translate3d(
                calc(var(--glyph-optical-x) * var(--glyph-fit, 1)),
                calc(var(--glyph-optical-y) * var(--glyph-fit, 1)),
@@ -4812,9 +3530,7 @@ body.j-manifesto-open .j-manifesto {
    written here WITHOUT the pointer's term is what used to drop a hovered
    button 18% of its luminance on the single frame it gained `active` — the
    move's own destination going dark under the finger that asked for it. */
-.j-rail .j-rail-slot:is(.now, .active) .j-rail-item,
-.j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-  .j-rail-slot:is(.now, .active) .j-rail-item {
+.j-rail .j-rail-slot:is(.now, .active) .j-rail-item {
   --glyph-ink: rgb(
     max(var(--glyph-r, 240), calc(var(--glyph-r, 240) + (240 - var(--glyph-r, 240)) * var(--glyph-hot)))
     max(var(--glyph-g, 200), calc(var(--glyph-g, 200) + (200 - var(--glyph-g, 200)) * var(--glyph-hot)))
@@ -4835,9 +3551,7 @@ body.j-manifesto-open .j-manifesto {
     var(--glyph-alpha, 0.72)
   );
 }
-.j-rail .j-rail-slot:is(.now, .active) .j-rail-mark,
-.j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open)
-  .j-rail-slot:is(.now, .active) .j-rail-mark {
+.j-rail .j-rail-slot:is(.now, .active) .j-rail-mark {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -4872,22 +3586,22 @@ body.j-manifesto-open .j-manifesto {
    rule that had been outranking it. Every one of those selectors is matched
    here, at the same specificity and later in the file, so the composed ink is
    what reaches the pixel by the ordinary cascade rather than by !important. */
-.j-rail:not(.j-rail-column) .j-rail-slot .j-rail-item:is(:hover, :focus-visible),
-.j-rail:not(.j-rail-column) .j-rail-slot.at .j-rail-item,
-.j-rail:not(.j-rail-column) .j-rail-slot.at:is(.active, .now) .j-rail-item,
-.j-rail:not(.j-rail-column) .j-rail-echo.at:not(.now) .j-rail-item {
+.j-rail .j-rail-slot .j-rail-item:is(:hover, :focus-visible),
+.j-rail .j-rail-slot.at .j-rail-item,
+.j-rail .j-rail-slot.at:is(.active, .now) .j-rail-item,
+.j-rail .j-rail-echo.at:not(.now) .j-rail-item {
   --glyph-hot: 1;
   color: var(--glyph-ink);
 }
-.j-rail:not(.j-rail-column) .j-rail-slot:is(.now, .active)
+.j-rail .j-rail-slot:is(.now, .active)
   .j-rail-item:is(:hover, :focus-visible) .j-rail-mark,
-.j-rail:not(.j-rail-column) .j-rail-slot.at:is(.now, .active)
+.j-rail .j-rail-slot.at:is(.now, .active)
   .j-rail-item .j-rail-mark {
   transform: scale(calc(var(--glyph-scale, 1) * 1.04));
 }
-.j-rail:not(.j-rail-column) .j-rail-slot.j-rail-major.active
+.j-rail .j-rail-slot.j-rail-major.active
   .j-rail-item:is(:hover, :focus-visible) .j-rail-mark::after,
-.j-rail:not(.j-rail-column) .j-rail-slot.j-rail-major.active.at
+.j-rail .j-rail-slot.j-rail-major.active.at
   .j-rail-item .j-rail-mark::after {
   border-color: rgba(248, 208, 112, 0.95);
   box-shadow: 0 0 7px rgba(240, 190, 90, 0.28);
@@ -4901,7 +3615,6 @@ body.j-manifesto-open .j-manifesto {
 .j-rail .j-rail-slot.j-rail-minor.active .j-rail-item,
 .j-rail .j-rail-slot.j-rail-minor.at .j-rail-item,
 .j-rail .j-rail-slot.j-rail-minor .j-rail-item:is(:hover, :focus-visible) { opacity: 1; }
-.j-rail .j-rail-ret { display: none !important; }
 
 /* ---- the labels --------------------------------------------------------
    EDITORIAL, NOT UI (owner's design review, 2026-08-26: "The spaced
@@ -4917,9 +3630,7 @@ body.j-manifesto-open .j-manifesto {
        to full, and the active word answers in gold.
      · the BOOKENDS (Intro / Outro) stay visible but smaller and quieter,
        so they frame the primary three without disappearing as controls. */
-.j-rail .j-rail-name,
-.j-rail:not(.j-rail-column) .j-rail-name,
-.j-rail:not(.j-rail-column) .j-rail-slot:is(.j-pill-up, .j-pill-dn) .j-rail-name {
+.j-rail .j-rail-name {
   display: block;
   position: absolute;
   top: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px));
@@ -5018,12 +3729,12 @@ body.j-manifesto-open .j-manifesto {
    report #34's sequel named. So the active item's word does not answer —
    the scale does, for the whole item at once. */
 @media (hover: hover) and (pointer: fine) {
-  .j-rail:not(.j-rail-column) .j-rail-slot:not(.now):not(.active)
+  .j-rail .j-rail-slot:not(.now):not(.active)
     .j-rail-item:hover .j-rail-name,
-  .j-rail:not(.j-rail-column) .j-rail-slot:not(.now):not(.active).at
+  .j-rail .j-rail-slot:not(.now):not(.active).at
     .j-rail-item .j-rail-name { color: var(--gold-bright); }
 }
-.j-rail:not(.j-rail-column) .j-rail-slot:not(.now):not(.active)
+.j-rail .j-rail-slot:not(.now):not(.active)
   .j-rail-item:focus-visible .j-rail-name { color: var(--gold-bright); }
 
 /* ---- Equip's answer ----------------------------------------------------
@@ -5230,9 +3941,7 @@ body.j-manifesto-open .j-manifesto {
    ≤620 override was silently losing this cascade — measured live with the
    desktop inset on a 430px frame. */
 :root { --menu-ring-top: 2.1rem; --menu-ring-right: 3.4rem; }
-.j-rail .j-rail-menu,
-.j-rail:not(.j-rail-column) .j-rail-menu,
-.j-rail:not(.j-rail-column):is(.j-rail-hot, :has(:focus-visible), .j-rail-open) .j-rail-menu {
+.j-rail .j-rail-menu {
   position: fixed;
   inset: auto;
   /* 2.1rem = 33.6px = the logo ink's own top at 1440x900. */
@@ -5249,17 +3958,15 @@ body.j-manifesto-open .j-manifesto {
   border-radius: 50%;
   background: rgba(9, 6, 2, 0.2);
   color: rgba(230, 189, 110, 0.92);
+  font: inherit;
+  cursor: pointer;
   opacity: 1;
   pointer-events: auto !important;
   transform: none !important;
   transition: color 0.25s, border-color 0.25s, background 0.25s,
               box-shadow 0.25s;
 }
-.j-rail .j-rail-menu::before,
-.j-rail:not(.j-rail-column) .j-rail-menu::before,
-.j-rail .j-rail-menu::after { display: none !important; }
-.j-rail .j-rail-menu .j-rail-mark,
-.j-rail:not(.j-rail-column) .j-rail-menu .j-rail-mark {
+.j-rail .j-rail-menu .j-rail-mark {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5269,8 +3976,7 @@ body.j-manifesto-open .j-manifesto {
   border-radius: 0;
   background: none;
 }
-.j-rail .j-rail-menu .j-sym,
-.j-rail:not(.j-rail-column) .j-rail-menu .j-sym {
+.j-rail .j-rail-menu .j-sym {
   width: calc(21 * var(--ui-unit, 1px));
   height: calc(21 * var(--ui-unit, 1px));
 }
@@ -5306,20 +4012,12 @@ body.j-manifesto-open .j-manifesto {
   /* logo ink top at 430x932 */
   :root { --menu-ring-top: 20.8px; --menu-ring-right: 6vw; }
   .j-rail .j-rail-menu .j-rail-mark,
-  .j-rail:not(.j-rail-column) .j-rail-menu .j-rail-mark,
-  .j-rail .j-rail-menu .j-sym,
-  .j-rail:not(.j-rail-column) .j-rail-menu .j-sym {
+  .j-rail .j-rail-menu .j-sym {
     width: 20px;
     height: 20px;
   }
 }
 
-/* The retired edge file dimmed chapter copy and chips whenever the rail's
-   open state was latched (`body.j-rail-on`, ≤720px rules further up). The
-   centred row is permanently formed and never stands over the copy, so the
-   class no longer means occlusion — at any width. */
-body.j-rail-on .j-copy,
-body.j-rail-on .j-hotspots { opacity: 1; }
 
 /* Final's rail scrim must sit behind the chapter copy at every viewport.
    Keeping this stacking order consistent is harmless for the other chapters
