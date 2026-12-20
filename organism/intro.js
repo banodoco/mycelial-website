@@ -356,6 +356,14 @@ export function setupIntro(ctx) {
       if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0));
       return Math.min(1, Math.max(0, drawU.value));
     },
+    /** The growth's OWN elapsed seconds — the intro clock, which an early
+     *  navigation's acceleration fast-forwards (see intro-clock.js). The
+     *  spore reveal rides this rather than wall time, so an accelerated
+     *  handoff can never strand the plume behind a finished specimen. */
+    get growthSeconds() {
+      if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0)) * intro;
+      return introClock.started ? introClock.elapsedMs() / 1000 : 0;
+    },
     get growthStage() {
       const p = this.growthProgress;
       if (p >= GROWTH.spores[0]) return 'spores';

@@ -448,10 +448,24 @@ export function attachSoundscape(button, landingStatus) {
     if (!firstImpact || age < 12) preludeTimer = setTimeout(followSpore, 32);
   }
 
+  /* Retire the prelude's falling-spore voice, audible or not. It is the one
+     voice whose owner is the descent itself, so the landing, the intro — or a
+     scene that failed to start — must end it. Latched on `fell`, so at most
+     one retire per descent, and safe on a score that was never built. */
+  function retireFall() {
+    if (!fell) return;
+    fell = false;
+    score?.grow?.('ground');
+  }
+
   function growth(intro, seconds, length, lead = 0) {
     landingStatus = null;
     liveIntro = intro;
     duration = length;
+    /* The intro now owns the landing, so retire the prelude's fall voice HERE,
+       including while muted: muting before impact and resuming after growth
+       used to replay the old descent over the settled page. */
+    retireFall();
     // Consume silent crossings too. A resumed score may still own a closed
     // gate, but it must never replay the missed foot strike.
     if (waitingForPulse && (intro.complete || seconds >= 0.12)) {
@@ -466,6 +480,20 @@ export function attachSoundscape(button, landingStatus) {
     if (!stage || stage === heardStage) return;
     heardStage = stage;
     score.grow(stage, now, length);
+  }
+
+  /** The scene's own entry has taken the landing over — or the scene failed to
+   *  start — so no prelude pulse is ever coming. Stop waiting for one, drop
+   *  any fall voice, and let a score already playing settle where it is. A
+   *  failed scene init reaches this from main.js's catch, so `waitingForPulse`
+   *  can never be left stranded on the page. Safe on a soundscape that never
+   *  started (score null, state muted). */
+  function settle() {
+    waitingForPulse = false;
+    clearTimeout(preludeTimer);
+    preludeTimer = null;
+    retireFall();
+    if (state === 'playing' && score) score.grow('settle');
   }
 
   // Light and label are separate moments. Consume each on its visual
@@ -571,5 +599,5 @@ export function attachSoundscape(button, landingStatus) {
     mix = next;
     score.listen(mix.height, mix.turn, mix.approach, mix.climb, now, mix.wind);
   }
-  return { contact, update, growth, present, trail, bloom, highlight };
+  return { contact, update, growth, present, trail, bloom, highlight, settle };
 }

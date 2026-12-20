@@ -1170,9 +1170,11 @@ export function* createFinal(sceneApi) {
      web dim is hidden under the colony's kindle; backward nothing hides it.
      So on a fitted wrap departure the floor keeps its armed dim until the
      camera is past RELIGHT_FROM of the lap, then blooms home across the
-     colony's dim-out, done at RELIGHT_TO (see below). The camera's phase
-     is a smootherstep of lap time; inverting it gives a time-linear
-     coordinate. Motes fade in from zero (no visibility flip) while it runs.
+     colony's dim-out, done at RELIGHT_TO (see below). The window is authored
+     in LAP TIME, so it reads the linear flight fraction the camera blend
+     publishes beside its eased phase (camera-blend.js railMotion.linear,
+     publication.js transitionPhase.linear) rather than inverting the camera's
+     own curve. Motes fade in from zero (no visibility flip) while it runs.
      Off a wrap departure (no published phase) this is null and nothing
      changes, so every rest and every other move is untouched. */
   /* 2026-11 — A CROSSFADE, NOT A SEQUENCE. Blooming over the last 58% of the
@@ -1190,13 +1192,8 @@ export function* createFinal(sceneApi) {
     if (!(blending && retiring && retireScale < 1) || depArm === null) return null;
     const fr = sceneApi.frame && sceneApi.frame();
     const ph = fr && fr.transitionPhase;
-    if (!ph || ph.kind !== 'wrap' || !(ph.e >= 0)) return null;
-    let lo = 0, hi = 1;   // invert s(f) = f^3 (f (6f - 15) + 10)
-    for (let i = 0; i < 24; i++) {
-      const m = (lo + hi) / 2;
-      if (m * m * m * (m * (m * 6 - 15) + 10) < ph.e) lo = m; else hi = m;
-    }
-    const x = Math.max(0, Math.min(1, (lo - RELIGHT_FROM) / (RELIGHT_TO - RELIGHT_FROM)));
+    if (!ph || ph.kind !== 'wrap' || !(ph.linear >= 0)) return null;
+    const x = Math.max(0, Math.min(1, (ph.linear - RELIGHT_FROM) / (RELIGHT_TO - RELIGHT_FROM)));
     return x * x * (3 - 2 * x);
   }
   function restoreHeroDim() {
@@ -1799,7 +1796,10 @@ export function* createFinal(sceneApi) {
       const originalLight = mobile ? 0 : held * (1 - ringSeatLevel);
       aerial.setSeatLight(seatAmount, seatRetirement, originalLight, seatStagger);
       sky.setPurposeAerial(false);
-      sky.setAerialSeatAmount(progress === null ? 0 : seatAmount, seatRetirement);
+      // The plumes below read the colony's own per-seat arrival law, so they
+      // take the SAME stagger flag the colony's bodies do (one seat clock,
+      // one answer): a horizon plume can never precede its own mushroom.
+      sky.setAerialSeatAmount(progress === null ? 0 : seatAmount, seatRetirement, seatStagger);
       aerial.set(progress ?? 0, sceneApi.scene.fog.near, sceneApi.scene.fog.far, seconds, retreat);
       if (progress === null) {
         if (manifesto) {

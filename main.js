@@ -438,6 +438,10 @@ try {
 } catch (err) {
   document.body.classList.remove('scene-preparing');
   console.error('[glowshroom] scene failed to start', err);
+  // The scene's own entry will never publish a prelude pulse now, so release
+  // the soundscape's wait rather than stranding it on a landing that cannot
+  // happen (see journey/audio/soundscape.js settle()).
+  sound?.settle?.();
   note.show(NOTE.sceneFailed);
 }
 

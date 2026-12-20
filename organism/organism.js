@@ -641,7 +641,6 @@ let landingPulseSec = -1;
 let landingPulseLastNow = 0;
 const sporeDrawU = { value: 2 };
 let sporeRevealSec = -1;
-let sporeRevealLastNow = 0;
 function drawAttr(geo, n) {
   const a = new Float32Array(n);
   for (let i = 0; i < n; i++) a[i] = i / (n - 1);
@@ -726,7 +725,7 @@ function injectDraw(mat, navPocket = false) {
             '  float lpAng = atan(transformed.z, transformed.x);\n' +
             '  float lpWr = lpR + 0.32 * sin(lpAng * 3.0 + 0.7 + 0.25 * lpR) + 0.20 * cos(lpAng * 5.0 - 1.1 - 0.18 * lpR);\n' +
             '  float lpSoft = max(0.55, uLandingPulse.y * 0.62);\n' +
-            '  float lpWake = smoothstep(uLandingPulse.x + lpSoft, uLandingPulse.x - lpSoft, lpWr) * smoothstep(0.0, 0.004, uProg);\n' +
+            '  float lpWake = (1.0 - smoothstep(uLandingPulse.x - lpSoft, uLandingPulse.x + lpSoft, lpWr)) * smoothstep(0.0, 0.004, uProg);\n' +
             '  float lpFront = (lpWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);\n' +
             '  float lpCrest = exp(-(lpFront * lpFront)) * (0.45 + 0.55 * exp(-lpR * 0.16));\n' +
             '  float lpCore = exp(-(lpR * lpR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));\n' +
@@ -846,7 +845,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
           float gAng = atan(placed.z, placed.x);
           float gWr = gR + 0.32 * sin(gAng * 3.0 + 0.7 + 0.25 * gR) + 0.20 * cos(gAng * 5.0 - 1.1 - 0.18 * gR);
           float gSoft = max(0.55, uLandingPulse.y * 0.62);
-          float gWake = smoothstep(uLandingPulse.x + gSoft, uLandingPulse.x - gSoft, gWr) * smoothstep(0.0, 0.004, uProg);
+          float gWake = (1.0 - smoothstep(uLandingPulse.x - gSoft, uLandingPulse.x + gSoft, gWr)) * smoothstep(0.0, 0.004, uProg);
           float gFront = (gWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);
           float gCrest = exp(-(gFront * gFront)) * (0.45 + 0.55 * exp(-gR * 0.16));
           float gCore = exp(-(gR * gR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));
@@ -2522,22 +2521,25 @@ const animationLifecycle = createAnimationLifecycle({
     if (intro > 0 && (introApi.started || sporeRevealSec >= 0)) {
       const sporeSpan = Math.max(.01, (GROWTH.spores[1] - GROWTH.spores[0]) * intro);
       const sporeDur = sporeSpan * 1.5; // exact 2/3 speed
-      const nowMs = performance.now();
+      /* Ride the growth's OWN clock (introApi.growthSeconds), not wall time.
+         An early Mission -> Inspire handoff fast-forwards exactly that clock,
+         so the plume advances in lockstep with the specimen instead of being
+         left at ~44% behind a finished mushroom. An unaccelerated landing
+         leaves the clock at 1x, where the 1.5x duration above is the shipped
+         2/3 speed (~1.91 s). */
+      const grown = introApi.growthSeconds - GROWTH.spores[0] * intro;
       if (sporeRevealSec < 0) {
         if (drawU.value >= 2) {
           sporeDrawU.value = 2;
         } else if (drawU.value >= GROWTH.spores[0]) {
-          sporeRevealSec = Math.max(0, (drawU.value - GROWTH.spores[0]) * intro);
-          sporeRevealLastNow = nowMs;
+          sporeRevealSec = Math.max(0, grown);
           const frac = Math.min(1, sporeRevealSec / sporeDur);
           sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
         } else {
           sporeDrawU.value = drawU.value;
         }
       } else if (sporeRevealSec < sporeDur) {
-        const frameDt = Math.min(0.05, Math.max(0, (nowMs - sporeRevealLastNow) / 1000));
-        sporeRevealLastNow = nowMs;
-        sporeRevealSec += frameDt;
+        sporeRevealSec = Math.max(sporeRevealSec, grown);
         const frac = Math.min(1, sporeRevealSec / sporeDur);
         sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
       } else {

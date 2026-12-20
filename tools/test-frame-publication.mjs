@@ -222,7 +222,7 @@ const NO_BLEND = Object.freeze({
 });
 const WRAP = Object.freeze({
   blend: { play: -1, routeFromP: 0.42, routeTargetP: 0 },
-  railWrap: { dir: 1, homeP: 0.42, phase: 0.25 },
+  railWrap: { dir: 1, homeP: 0.42, phase: 0.25, linear: 0.40 },
   railFlight: null,
   cameraStateDisagree: true,
 });
@@ -233,14 +233,14 @@ const WRAP = Object.freeze({
    the ticket and beginBlend records `play: 1`. */
 const WRAP_FWD = Object.freeze({
   blend: { play: 1, routeFromP: 0.95, routeTargetP: 0 },
-  railWrap: { dir: -1, homeP: 0.95, phase: 0.6 },
+  railWrap: { dir: -1, homeP: 0.95, phase: 0.6, linear: 0.72 },
   railFlight: null,
   cameraStateDisagree: true,
 });
 const FLIGHT = Object.freeze({
   blend: { play: 1, routeFromP: 0.1, routeTargetP: 0.65 },
   railWrap: null,
-  railFlight: { fromP: 0.1, targetP: 0.65, phase: 0.5 },
+  railFlight: { fromP: 0.1, targetP: 0.65, phase: 0.5, linear: 0.55 },
   cameraStateDisagree: true,
 });
 /* The shape the shipped route never produces: a blend with no rail motion.
@@ -301,13 +301,15 @@ pin('A1', 'every leaf of the publication is a primitive, and the leaf set is the
     'frame.cameraPose.ty=number', 'frame.cameraPose.tz=number',
     'frame.cameraPose.x=number', 'frame.cameraPose.y=number', 'frame.cameraPose.z=number',
     'frame.dt=number', 'frame.gliding=boolean', 'frame.presentedP=number',
-    'frame.routeP=number', 'frame.seq=number', 'frame.stateP=number',
+    'frame.routeP=number', 'frame.scenePresentedP=number', 'frame.seq=number',
+    'frame.stateP=number',
     'frame.transitionPhase.disagree=boolean', 'frame.transitionPhase.e=number',
     'frame.transitionPhase.fromP=number', 'frame.transitionPhase.kind=string',
-    'frame.transitionPhase.play=number', 'frame.transitionPhase.targetP=number',
+    'frame.transitionPhase.linear=number', 'frame.transitionPhase.play=number',
+    'frame.transitionPhase.targetP=number',
     'frame.viewport.h=number', 'frame.viewport.w=number'],
-    ['boolean', 'null', 'number', 'string'], 30],
-  'D54: the cardinality is pinned beside the set, so a walk that went blind reports 0 leaves against 30 rather than an empty set that looks clean');
+    ['boolean', 'null', 'number', 'string'], 32],
+  'D54: the cardinality is pinned beside the set, so a walk that went blind reports 0 leaves against 32 rather than an empty set that looks clean');
 
 pin('A2', 'EVERY container is frozen — executed, because a canonicaliser cannot see frozen-ness (D88 blind spot, declared in the header)',
   (i) => [i.audit.containers, i.audit.containers.filter((c) => c.endsWith(':MUTABLE')), i.audit.containers.length],

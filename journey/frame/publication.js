@@ -114,6 +114,12 @@ export function createFramePublisher(sceneApi) {
       kind: wrap ? 'wrap' : flight ? 'flight' : 'blend',
       play: blend.play,
       e: motion ? motion.phase : 0,
+      /* The LINEAR flight fraction (blend.t / blend.dur), taken off the rail
+         ticket beside the eased `phase` above. It is the coordinate the
+         chapter fades are authored in — Connect's dissolve and Final's
+         Purpose -> Intro relight — and it is the ONLY correct source now that
+         `phase` is the front-weighted cubic rather than the retired quintic. */
+      linear: motion ? motion.linear : 0,
       fromP: blend.routeFromP,
       targetP: blend.routeTargetP,
       disagree: transition.cameraStateDisagree,

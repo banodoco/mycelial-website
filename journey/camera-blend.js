@@ -131,6 +131,13 @@ export function createCameraBlendStepper(sceneApi, director, lens, guarded, onEn
     // the destination during a direct flight, so it cannot supply this phase.
     if (railMotion) {
       railMotion.phase = e;
+      /* ...and the LINEAR flight fraction f = t / dur, the coordinate the
+         chapter contracts are authored in (Connect's network dissolve and
+         Final's Purpose -> Intro relight both used to invert a retired
+         quintic out of `phase`, which is now the front-weighted cubic — the
+         wrong curve, so an accelerated flight could hold a dissolve past its
+         own window). ONE value, read by the frame publication. */
+      railMotion.linear = f;
       // ...and its seconds, for the readers that price fades in time
       // (NAVIGATION COPY TIMING, journey/ui/bands.js)
       railMotion.elapsed = blend.t;

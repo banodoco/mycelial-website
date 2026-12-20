@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { connectedLineIndex } from './connected-lines.js';
-import { COLONY_RETIREMENT_GLSL } from './retirement.js';
+import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVAL_GLSL } from './retirement.js';
 import { BODY_DISSOLVE_GLSL } from '../lib/body-dissolve.js';
 import { aerialPlacements, aerialRevealJob, isAerialSeat, manifestoPose, CAMERA_SECONDS } from './pose.js';
 import { groundY, makeRng } from '../chapters/final/world.js';
@@ -165,10 +165,9 @@ export function* buildAerialColony(sceneApi, seats, time = { value: 0 }) {
   // vertex cost. prepare() sorts the instances by arrival start, so the
   // bodies that can be lit form a prefix. set() then submits only the
   // conservative in-view subset of that prefix, on phones and desktop.
-  const seatRetirementGLSL = COLONY_RETIREMENT_GLSL.replaceAll('uColonyRetiring', 'uColonySeatRetiring')
-    .replaceAll('uColonyRetirementStart', 'uColonySeatRetirementStart').replaceAll('colonyPresence', 'colonySeatPresence');
   const header = `${COLONY_RETIREMENT_GLSL}
-${seatRetirementGLSL}
+${COLONY_SEAT_RETIREMENT_GLSL}
+${COLONY_SEAT_ARRIVAL_GLSL}
 
     attribute vec4 aColonyPose;
     attribute vec2 aColonyTone;
@@ -183,15 +182,6 @@ ${seatRetirementGLSL}
     uniform float uColonySeatStagger;
     varying float vColonyLight;
     varying float vColonyFade;
-    float colonySeatArrival(float amount, vec2 foot) {
-      float r = length(foot);
-      float rNorm = clamp((r - 9.0) / 27.0, 0.0, 1.0);
-      float spiral = 0.5 + 0.5 * sin(atan(foot.y, foot.x + 1e-6) * 1.5 - r * 0.14 + 0.9);
-      float jitter = fract(sin(dot(foot, vec2(12.9898, 78.233))) * 43758.5453);
-      float delay = clamp(0.48 * rNorm + 0.22 * spiral + 0.16 * jitter - 0.08, 0.0, 0.74);
-      float span = min(1.0 - delay, 0.22 + 0.06 * jitter);
-      return smoothstep(delay, delay + max(0.08, span), amount);
-    }
     float colonyArrival() {
       return aColonyReveal.x < 0.
         ? mix(1., colonySeatArrival(uColonySeatLight, aColonyPose.xz), uColonySeatStagger)

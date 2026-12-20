@@ -123,7 +123,7 @@ import { scaleFor } from './species.js';
 import { bodyVariation, varyPoint } from './variation.js';
 import { isBaked, geometry, payload } from '../../lib/baked.js';
 import { CAMERA } from './camera.js';
-import { COLONY_RETIREMENT_GLSL } from '../../manifesto/retirement.js';
+import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVAL_GLSL } from '../../manifesto/retirement.js';
 
 // Final rest camera (build-time composition anchor). Read from the chapter's
 // own camera leg — the 'final-rest' hold key — so it mirrors the director's
@@ -181,6 +181,7 @@ const SPORE_GAIN = 2.4;
 export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount) {
   const aerialSeatAmount = { value: 0 };
   const seatRetiring = { value: 0 }, seatRetirementStart = { value: 1 };
+  const aerialSeatStagger = { value: 0 };
   const purposeAerial = { value: 0 };
   const originalRingPresence = { value: 1 };
   const rand = makeRng(88417);
@@ -887,17 +888,22 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
       uniforms: {
         uTime: uniforms.uTime, uPull: uniforms.uPull, uRevIn: uniforms.uRevIn,
         uBodyAmount: bodyAmount, uAerialSeatAmount: aerialSeatAmount,
+        uAerialSeatStagger: aerialSeatStagger,
         uColonyRetiring: seatRetiring, uColonyRetirementStart: seatRetirementStart,
+        uColonySeatRetiring: seatRetiring, uColonySeatRetirementStart: seatRetirementStart,
         uPurposeAerial: purposeAerial, uPullRaw: uniforms.uPullRaw,
         uOriginalRingPresence: originalRingPresence,
         uFogNear: uniforms.uFogNear, uFogFar: uniforms.uFogFar,
       },
       vertexShader: /* glsl */ `
         ${COLONY_RETIREMENT_GLSL}
+        ${COLONY_SEAT_RETIREMENT_GLSL}
+        ${COLONY_SEAT_ARRIVAL_GLSL}
         attribute vec4 aShed;    // seed, period, phase, cohort (0 drop, 1 lofted)
         attribute float aBody;   // the owner's scale
         attribute vec3 aGate;    // reveal threshold, mode, arrival threshold
-        uniform float uTime, uPull, uPullRaw, uRevIn, uFogNear, uFogFar, uBodyAmount, uAerialSeatAmount, uPurposeAerial, uOriginalRingPresence;
+        uniform float uTime, uPull, uPullRaw, uRevIn, uFogNear, uFogFar, uBodyAmount, uPurposeAerial, uOriginalRingPresence;
+        uniform float uAerialSeatAmount, uAerialSeatStagger;
         varying float vAlpha;
         varying vec3 vColor;
         float hash(float n) { return fract(sin(n) * 43758.5453); }
@@ -939,8 +945,16 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
           float tw = 0.8 + 0.2 * sin(uTime * 1.4 + aShed.x * 7.);
           // Both representations share one plume. Sum their complementary
           // contributions so it stays alight through the midpoint.
+          // THE AERIAL SEATS READ THE COLONY'S OWN SEAT LAW (manifesto/
+          // colony.js): the same per-seat spiral arrival and the same
+          // retirement continuity gate, so a plume can never stand over a
+          // mushroom that has not arrived, nor outlive one that has gone.
+          float seatBase = mix(uAerialSeatAmount,
+            colonySeatArrival(uAerialSeatAmount, position.xz), uAerialSeatStagger);
+          float seatRetire = uAerialSeatAmount > 0.000001
+            ? colonySeatPresence(uAerialSeatAmount, position.xz) / uAerialSeatAmount : 0.0;
           float owner = min(1., reveal * uBodyAmount * max(uOriginalRingPresence, uPurposeAerial) +
-            colonyPresence(uAerialSeatAmount, position.xz));
+            seatBase * seatRetire);
           vAlpha = life * glow * owner * fogF * tw;
           vColor = mix(vec3(1.0, 0.70, 0.36), vec3(1.0, 0.86, 0.60), h2);
           // one apparent size at any depth: the colony's pixel band
@@ -988,12 +1002,13 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
       sprites: sprites.map(s => ({ y: s.spr.position.y, drift: s.drift })),
     },
     addHorizonPlumes,
-    setAerialSeatAmount(amount, retreat = 0) {
+    setAerialSeatAmount(amount, retreat = 0, stagger = false) {
       const next = Math.max(0, Math.min(1, amount));
       const mode = Math.max(0, Math.min(1, retreat));
       if (mode > 0 && !seatRetiring.value) seatRetirementStart.value = Math.max(next, aerialSeatAmount.value);
       seatRetiring.value = mode;
       aerialSeatAmount.value = next;
+      aerialSeatStagger.value = stagger ? 1 : 0;
     },
     setPurposeAerial(on) { purposeAerial.value = on ? 1 : 0; },
     setOriginalRingPresence(amount) { originalRingPresence.value = Math.max(0, Math.min(1, amount)); },
