@@ -1972,10 +1972,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     border-radius: 2px;
   }
   .j-menu .j-menu-x:focus-visible,
-  .j-menu .j-menu-links a:focus-visible { border-radius: 50%; }
+  .j-menu .j-menu-links a:focus-visible,
+  .j-rail .j-rail-menu:focus-visible { border-radius: 50%; }
   /* The shared ring above sets `border-radius: 2px`, which is right for the
-     square controls it was written for and would flatten a pill. The outline
-     follows the element's radius, so the pair states its own. */
+     square controls it was written for and would flatten a pill — or the
+     rail's round menu mark, the third selector above. The outline follows
+     the element's radius, so each control states its own. */
   .j-act:focus-visible { border-radius: 999px; }
   .j-card-x:is(:hover, :focus-visible) { color: var(--gold-bright); }
   .j-card-link:is(:hover, :focus-visible) { border-bottom-color: var(--gold-bright); }
@@ -2560,6 +2562,14 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   mask-image: none;
   pointer-events: none !important;
 }
+/* The retired half-moon's arc is still drawn by RETAINED `?rt=` snapshots.
+   A pre-Phase-B release ships its own journey/rail.js, which builds the
+   `<svg class="j-rail-arc">` unconditionally, while the stylesheet stays
+   CURRENT (DEPLOY.md, "?rt=<hash>": only the snapshot's module graph
+   changes). Unstyled, those two paths paint as a solid black 52x52 wedge on
+   the row's flank, so this sheet — the only one loaded — owns the veto. The
+   row itself never builds one. */
+.j-rail .j-rail-arc { display: none !important; }
 .j-rail .j-rail-list {
   position: relative;
   isolation: isolate;
