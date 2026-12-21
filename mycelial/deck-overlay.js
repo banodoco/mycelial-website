@@ -337,7 +337,8 @@
 // Shared dismissal for scene details that stay open after their trigger.
 (() => {
   const entries = [];
-  const navigationKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'PageUp', 'PageDown', 'Home', 'End']);
+  // The deck dismisses overlays on vertical input only if no local control took it.
+  const navigationKeys = new Set(['ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End']);
   const active = () => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i];
@@ -357,8 +358,10 @@
   const isControl = target => !!(target?.isContentEditable || target?.closest?.(
     'button, a[href], input, select, textarea, video[controls], [role="button"], .fw-card, .st-plane'
   ));
+  const dismissForNavigation = event => close(active(), 'navigation', event);
   window.deckOverlay = {
     isControl,
+    dismissForNavigation,
     register(entry) {
       if (!entry || typeof entry.isOpen !== 'function' || typeof entry.contains !== 'function' || typeof entry.close !== 'function') {
         throw new TypeError('A deck overlay needs isOpen, contains, and close functions');
@@ -394,7 +397,7 @@
     const point = event.changedTouches[0], start = touch; touch = null;
     if (!point || start.interactive) return;
     const dx = point.clientX - start.x, dy = point.clientY - start.y;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) close(active(), 'navigation', event);
+    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) dismissForNavigation(event);
   }, { capture: true, passive: true });
 })();
 

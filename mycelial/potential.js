@@ -162,10 +162,7 @@
   window.deckOverlay.register({
     isOpen: () => !menu.hidden,
     contains: (target) => menu.contains(target) || trigger.contains(target),
-    close: (reason, event) => {
-      if (reason === 'navigation' && ['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-      close(reason === 'escape');
-    },
+    close: (reason) => close(reason === 'escape'),
   });
   document.addEventListener('focusin', outside);
   const caption = vis.querySelector('.vc-label');
