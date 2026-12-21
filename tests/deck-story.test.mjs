@@ -291,26 +291,44 @@ test('tiny opposite jitter during momentum does not unlock another step', () => 
   f.tick(30); f.wheel(-1);
   f.tick(30); f.wheel(20);
   assert.deepEqual(f.steps, [1]);
+  f.tick(20); f.wheel(-90);
+  assert.deepEqual(f.steps, [1, -1], 'a deliberate reversal can interrupt immediately');
 });
 test('successive trackpad pushes count even when the previous swipe is still coasting', () => {
   const pushes = [
-    [8, 24, 53, 46, 31, 18, 11, 6, 3],
-    [9, 28, 57, 39, 21, 12, 6, 3],
-    [28, 55, 37, 21, 11, 5, 2],
+    [8, 24, 53, 46, 31, 18, 11, 6, 3, 1],
+    [9, 28, 57, 39, 21, 12, 6, 3, 2, 1],
+    [18, 35, 55, 37, 21, 11, 5, 2],
   ];
   for (const dir of [1, -1]) {
     const f = navigation(), expected = [];
     for (const push of pushes) {
-      for (const delta of push) { f.tick(16); f.wheel(dir * delta); }
+      for (const delta of push) { f.tick(32); f.wheel(dir * delta); }
       expected.push(dir);
       assert.deepEqual(f.steps, expected);
     }
   }
 });
-test('minor bumps in a fading trackpad swipe still count as one step', () => {
+test('a short pause after a fading swipe lets a new push step immediately', () => {
   const f = navigation();
-  for (const delta of [12, 40, 76, 64, 51, 52, 33, 22, 19, 12, 14, 8, 6, 4, 3, 5, 2, 1, 2, 1]) {
-    f.tick(16); f.wheel(delta);
+  f.wheel(80);
+  for (const delta of [62, 39, 22, 10, 4, 1]) { f.tick(30); f.wheel(delta); }
+  f.tick(140); f.wheel(60);
+  assert.deepEqual(f.steps, [1, 1]);
+});
+test('a brief pause or rebound inside the guard cannot queue another turn', () => {
+  const f = navigation();
+  f.wheel(80);
+  f.tick(140); f.wheel(-1);
+  for (const delta of [50, 5, 12, 39, 38, 35, 29, 22]) { f.tick(20); f.wheel(delta); }
+  assert.deepEqual(f.steps, [1]);
+  f.tick(160); f.wheel(80);
+  assert.deepEqual(f.steps, [1, 1]);
+});
+test('a noisy swipe with a lone late spike still counts as one step', () => {
+  const f = navigation();
+  for (const delta of [12, 40, 76, 64, 32, 58, 33, 22, 19, 12, 14, 8, 6, 4, 3, 5, 2, 1, 42, 2, 1]) {
+    f.tick(24); f.wheel(delta);
   }
   assert.deepEqual(f.steps, [1]);
 });
@@ -322,9 +340,11 @@ test('a slow momentum tail is not a series of separate wheel ticks', () => {
   assert.deepEqual(f.steps, [1]);
 });
 for (const [mode, deltaMode, delta] of [['pixel', 0, 100], ['line', 1, -3], ['page', 2, 1]]) {
-  test(`each distinct ${mode}-mode wheel tick steps immediately`, () => {
+  test(`one ${mode}-mode burst steps once and spaced ticks still count`, () => {
     const f = navigation();
-    for (const gap of [90, 50, 90]) { f.tick(gap); f.wheel(delta, { deltaMode }); }
+    for (let i = 0; i < 11; i++) { f.tick(50); f.wheel(delta, { deltaMode }); }
+    assert.deepEqual(f.steps, [Math.sign(delta)]);
+    for (let i = 0; i < 2; i++) { f.tick(300); f.wheel(delta, { deltaMode }); }
     assert.deepEqual(f.steps, Array(3).fill(Math.sign(delta)));
   });
 }

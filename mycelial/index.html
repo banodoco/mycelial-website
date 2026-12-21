@@ -3258,44 +3258,45 @@
     else if (e.key === 'Escape') toggleOv(false);
   });
 
-  // A trackpad can still be coasting when the next swipe begins. A fresh
-  // rise after the first push fades can interrupt an unfinished turn.
-  const WHEEL_IDLE_MS = 110, WHEEL_TICK_MS = 40, WHEEL_THRESHOLD_PX = 12;
-  let wheel = { at: -Infinity };
+  // One turn per gesture. A short same-direction guard absorbs wheel bursts
+  // without delaying a reversal or waiting for the slide to finish animating.
+  const WHEEL_GUARD_MS = 250, WHEEL_IDLE_MS = 130, WHEEL_THRESHOLD_PX = 20;
+  let wheel = { at: -Infinity, steppedAt: -Infinity };
   addEventListener('wheel', (e) => {
     if (!booted || e.defaultPrevented || !e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     const dir = Math.sign(e.deltaY), amount = Math.abs(e.deltaY);
-    const gap = e.timeStamp - wheel.at;
+    const guarded = e.timeStamp - wheel.steppedAt < WHEEL_GUARD_MS;
     const local = localVerticalInput(e);
-    // Some mouse wheels report each notch as an identical pixel delta.
-    const tick = e.deltaMode !== 0 ||
-      (gap >= WHEEL_TICK_MS && amount >= WHEEL_THRESHOLD_PX && e.deltaY === wheel.last);
-    // Require both a relative and an absolute rise to ignore small fluctuations near zero.
-    const freshPush = dir === wheel.step && wheel.low <= wheel.peak * 0.6 &&
-      amount >= Math.max(wheel.low * 1.7, wheel.low + 6);
-    if (gap >= WHEEL_IDLE_MS || tick || freshPush) {
+    if (!guarded && e.timeStamp - wheel.at >= WHEEL_IDLE_MS) {
       // Scrolling a tall slide to its edge never also turns the page.
       const slide = slides[i];
       const canScroll = dir > 0
         ? slide.scrollTop + slide.clientHeight < slide.scrollHeight - 1
         : slide.scrollTop > 1;
-      wheel = { local: local || canScroll, distance: 0, step: 0 };
+      wheel = { local: local || canScroll, distance: 0, step: 0, steppedAt: -Infinity };
     }
     wheel.at = e.timeStamp;
-    wheel.last = e.deltaY;
     if (wheel.local || local) return;
     e.preventDefault();
     if (dir === wheel.step) {
-      if (amount > wheel.peak) wheel.peak = wheel.low = amount;
-      else wheel.low = Math.min(wheel.low, amount);
+      // When a trackpad keeps coasting, require a near-stop followed by
+      // two substantial samples. A single spike in the tail cannot turn.
       wheel.distance = 0;
-      return;
+      if (amount <= 6) wheel.released = true;
+      const pushed = e.deltaMode === 0 && wheel.released && wheel.previous >= 8 && amount >= WHEEL_THRESHOLD_PX;
+      wheel.previous = amount;
+      if (!pushed) return;
+      wheel.released = false;
+      if (guarded) return;
+    } else {
+      if (dir !== Math.sign(wheel.distance)) wheel.distance = 0;
+      wheel.distance += e.deltaY;
+      if (e.deltaMode === 0 && Math.abs(wheel.distance) < WHEEL_THRESHOLD_PX) return;
     }
-    if (dir !== Math.sign(wheel.distance)) wheel.distance = 0;
-    wheel.distance += e.deltaY;
-    if (e.deltaMode === 0 && Math.abs(wheel.distance) < WHEEL_THRESHOLD_PX) return;
     wheel.step = dir;
-    wheel.peak = wheel.low = amount;
+    wheel.steppedAt = e.timeStamp;
+    wheel.previous = amount;
+    wheel.released = false;
     window.deckOverlay?.dismissForNavigation(e);
     step(dir);
   }, { passive: false });
