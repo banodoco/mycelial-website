@@ -3241,16 +3241,51 @@
   };
   setup();
 
+  const localVerticalInput = (e) => paused() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+    e.target?.isContentEditable || !!e.target?.closest?.('input, textarea, select, video[controls], .vc-box, .as-msgs');
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || (e.key === ' ' && window.deckOverlay?.isControl(e.target))) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (localVerticalInput(e)) return;
+      window.deckOverlay?.dismissForNavigation(e);
+    }
     const mode = e.repeat ? 'replace' : 'push';
-    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1, mode); }
-    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1, mode); }
+    if (['ArrowRight', 'ArrowDown', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1, mode); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1, mode); }
     else if (e.key === 'Home') go(0, mode);
     else if (e.key === 'End') go(slides.length - 1, mode);
     else if (e.key === 'o' || e.key === 'O') toggleOv();
     else if (e.key === 'Escape') toggleOv(false);
   });
+
+  // One step per wheel gesture, including the trackpad's momentum tail.
+  // Keep the gesture with its original owner. A deliberate reversal can
+  // immediately step back, but a tiny bounce must not re-arm forward travel.
+  const WHEEL_IDLE_MS = 180, WHEEL_THRESHOLD_PX = 12;
+  let wheelAt = -Infinity, wheelDistance = 0, wheelStep = 0, wheelLocal = false;
+  addEventListener('wheel', (e) => {
+    if (!booted || e.defaultPrevented || !e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const dir = Math.sign(e.deltaY);
+    const local = localVerticalInput(e);
+    if (e.timeStamp - wheelAt > WHEEL_IDLE_MS) {
+      wheelDistance = wheelStep = 0;
+      // Scrolling a tall slide to its edge never also turns the page.
+      const slide = slides[i];
+      wheelLocal = local || (dir > 0
+        ? slide.scrollTop + slide.clientHeight < slide.scrollHeight - 1
+        : slide.scrollTop > 1);
+    }
+    wheelAt = e.timeStamp;
+    if (wheelLocal || local) return;
+    e.preventDefault();
+    if (dir !== Math.sign(wheelDistance)) wheelDistance = 0;
+    wheelDistance += e.deltaY;
+    if (dir === wheelStep || (e.deltaMode === 0 && Math.abs(wheelDistance) < WHEEL_THRESHOLD_PX)) return;
+    wheelStep = dir;
+    window.deckOverlay?.dismissForNavigation(e);
+    step(dir);
+  }, { passive: false });
+
   const deck = document.getElementById('deck');
   let selectedOnMouseup = false;
   deck.addEventListener('mouseup', () => { selectedOnMouseup = !!getSelection()?.toString().trim(); });
@@ -3336,7 +3371,7 @@
     if (e.target.closest?.('button')) cancelNavNudge();
   }, true);
   addEventListener('keydown', (e) => {
-    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'o', 'O', 'Escape'].includes(e.key)) {
+    if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'o', 'O', 'Escape'].includes(e.key)) {
       cancelNavNudge();
     }
   }, true);
