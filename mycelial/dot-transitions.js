@@ -477,11 +477,11 @@
   const safeZone = (elements, key) => { try { return zone(elements(), key); } catch { return null; } };
   // The text block of a slide: its column, the label included.
   // Canonical copy is revealed by its ink: the real nodes stay opaque, unmasked
-  // and in place, and only their glyph colour spreads. The opening, slides 3–5
+  // and in place, and only their glyph colour spreads. The opening, slides 3, 5 and 6
   // and the wheel (9–11) share this path; each kind names its own CSS variables.
   const stableCopy = (column) => !!inkOf(column);
   const inkOf = (column) => column.matches('.gap-copy') ? 'gap' : column.matches('.as-copy') ? 'as'
-    : column.matches('.vc-copy') ? 'vc' : column.closest('.fw-host') ? 'fw' : null;
+    : column.matches('.vc-copy') ? 'vc' : column.closest('.st-host') ? 'st' : column.closest('.fw-host') ? 'fw' : null;
   const copyContent = (column) => column.matches('.gap-copy')
     ? column.querySelector(':scope > .gap-copy-content') : column;
   const lines = (s) => textOf(s).flatMap((col) => [...copyContent(col).children]);
@@ -973,9 +973,9 @@
       const alpha = at ? String(clamp(r / reach(el, at, bounds))) : hidden ? '0' : '1';
       // The same viewport origin, radius and soft edge as the clone mask. A
       // fixed background shares one circle across every wrapped fragment. The
-      // opening and wheel have no per-colour alpha rules: their hidden endpoint
-      // is a spread of radius zero, covering hidden, partial and gathered.
-      const spreading = Boolean(at) || (hidden && (kind === 'fw' || kind === 'vc'));
+      // opening, slide 6 and the wheel have no per-colour alpha rules: their hidden
+      // endpoint is a spread of radius zero, covering hidden, partial and gathered.
+      const spreading = Boolean(at) || (hidden && (kind === 'fw' || kind === 'vc' || kind === 'st'));
       content.classList.toggle(`${kind}-spreading`, spreading);
       if (spreading) {
         content.style.setProperty(`--${kind}-x`, `${(at ? at.x : 0).toFixed(1)}px`);
@@ -987,7 +987,8 @@
       }
       // Boxes that are not glyphs (slide 5's mobile links, slide 11's question
       // pill) sit outside the ink: they follow the same visit's progress.
-      if (kind !== 'gap') el.closest('.slide')?.style.setProperty(`--${kind}-reveal-alpha`, alpha);
+      // (Slide 6 has none, and a property set on its slide would restyle its whole picture every frame.)
+      if (kind !== 'gap' && kind !== 'st') el.closest('.slide')?.style.setProperty(`--${kind}-reveal-alpha`, alpha);
       if (kind === 'as') {
         // SVG braces cannot clip text like glyphs: reveal them using the same
         // node-centred radial mask, in their own coordinate system.
@@ -1070,11 +1071,14 @@
       if (slide !== slides[context?.to] || !context?.isTransitionCurrent()) return null;
       const old = copyStates.get(slide);
       const reuse = old?.context === context && ['hidden', 'revealing'].includes(old.phase);
+      // A reveal or gather cut short and taken up again continues from its own circle, not from radius zero.
+      const resume = old?.phase === 'interrupted'
+        ? new Map(textOf(slide).flatMap((el) => { const m = masks.get(el); return m?.r > 0 ? [[el, m]] : []; })) : null;
       const state = reuse ? old : claimCopy(slide, context, 'hidden');
       if (!state) return null;
       if (state.timer) window.deckCancelLater(state.timer);
       state.timer = null;
-      if (!reuse) clearOverlays(slide);
+      if (!reuse) { clearOverlays(slide); state.resume = resume; }
       if (deadline) {
         // Failure recovery belongs to the existing terminal transaction. It
         // stops writers, reconciles scenes and copy, then declares settlement.
@@ -1088,7 +1092,16 @@
           else expire();
         }, deadline, context);
       }
-      textOf(slide).forEach(el => paintCopy(el, at, 0, !at, context.geometry?.box(el)));
+      textOf(slide).forEach(el => {
+        const from = state.resume?.get(el);
+        paintCopy(el, from?.at || at, 0, !from && !at, context.geometry?.box(el));
+      });
+      // The saved circle stays unseen while anything holds the text (the picture may still cross it).
+      // With nothing holding it, it is back before the next paint.
+      if (!reuse && state.resume?.size) context.textReady.then((result) => {
+        if (result !== 'completed' || state.phase !== 'hidden' || !ownsCopy(slide, state, true)) return;
+        for (const [el, from] of state.resume) paintCopy(el, from.at, from.r, false, context.geometry?.box(el));
+      });
       traceCopy('hide', slide, context);
       return state;
     },
@@ -1245,10 +1258,11 @@
       // Where the third slide's copy is set right-aligned beside its chart, it
       // spreads from its upper right. Stacked above the chart and left-aligned
       // (a phone), it spreads from the node at its top left like every other slide.
-      const origin = el.matches('.gap-copy') && context.from === 1 && getComputedStyle(el).textAlign === 'right'
+      const resume = state.resume?.get(el), r0 = resume?.r || 0;
+      const origin = resume?.at || (el.matches('.gap-copy') && context.from === 1 && getComputedStyle(el).textAlign === 'right'
         ? { x: bounds.right, y: at.y }
-        : at;
-      copy.paint(el, origin, 0, bounds, state);
+        : at);
+      copy.paint(el, origin, r0, bounds, state);
       const far = reach(el, origin, bounds);
       const back = unwinding(context) && !timing;
       const duration = back ? unwindFor(context) : clamp(far / 0.62, 1100, 1600) + copyExtra(context);
@@ -1268,7 +1282,7 @@
       const run = tween(motion?.duration || duration, motion?.ease || (prompt ? easeUnwind : seep), (k) => {
         if (!s.classList.contains('on')) return;
         if (copyStates.get(s) !== state) return;
-        copy.paint(el, origin, k * far, context.geometry?.box(el) || bounds, state);
+        copy.paint(el, origin, r0 + k * (far - r0), context.geometry?.box(el) || bounds, state);
       }, delay, context);
       tw.push(run);
     }

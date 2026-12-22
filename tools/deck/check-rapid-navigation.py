@@ -59,7 +59,7 @@ STATE = """() => {
   return { slide: [...document.querySelectorAll('.slide')].indexOf(current) + 1,
     count: active.length, hash: location.hash, saved: history.state.deckSlide,
     snapped: deckNav.superseded, errors: probe.errors,
-    masked: !!current.querySelector('.dt-copy-hidden,.dt-copy-overlay,.vc-spreading,.gap-spreading,.as-spreading,.fw-spreading'),
+    masked: !!current.querySelector('.dt-copy-hidden,.dt-copy-overlay,.vc-spreading,.gap-spreading,.as-spreading,.fw-spreading,.st-spreading'),
     artifacts: document.querySelectorAll('.gp-run,.ac-seed,.as-core-flight').length,
     editor: !!current.querySelector('.as-msg') && !!current.querySelector('.as-clip.is-ready') };
 }"""
@@ -89,7 +89,7 @@ PAINT = """() => {
     settled: active.matches('[data-settled]:not([inert])'), overview: !!document.querySelector('#overview.on'),
     canvas: (() => { const c = active.querySelector('.ff-canvas'); return c ? [c.width, c.height] : null; })(),
     stale: document.querySelectorAll('[data-deck-present], [data-deck-failed], .dt-copy-overlay, ' +
-      '.slide.on :is(.dt-copy-hidden,.vc-spreading,.gap-spreading,.as-spreading,.fw-spreading)').length };
+      '.slide.on :is(.dt-copy-hidden,.vc-spreading,.gap-spreading,.as-spreading,.fw-spreading,.st-spreading)').length };
 }"""
 
 

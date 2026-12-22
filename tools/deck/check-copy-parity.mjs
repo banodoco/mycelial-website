@@ -1,4 +1,4 @@
-// Compare disposable copy layers with canonical text; the opening, slides 3/5,
+// Compare disposable copy layers with canonical text; the opening, slides 3/5/6,
 // and the wheel paint their semantic trees directly.
 // Usage: node tools/deck/check-copy-parity.mjs [url] [phone|desktop|both]
 import { chromium } from 'playwright-core';
@@ -52,9 +52,10 @@ async function armCapture(page, expected) {
     }
     const canonical = activeSlide?.querySelector('.vc-copy, .gap-copy-content, .as-copy') ||
       (activeSlide?.matches('.fw-host') ? activeSlide.querySelector(activeSlide.matches('.fw-raise')
-        ? ':scope > .split' : ':scope > .split > :first-child') : null);
+        ? ':scope > .split' : ':scope > .split > :first-child') : null) ||
+      (activeSlide?.matches('.st-host') ? activeSlide.querySelector(':scope > .split > :first-child') : null);
     const kind = canonical?.matches('.vc-copy') ? 'vc' : canonical?.matches('.as-copy') ? 'as'
-      : canonical?.matches('.gap-copy-content') ? 'gap' : 'fw';
+      : canonical?.matches('.gap-copy-content') ? 'gap' : canonical?.closest('.st-host') ? 'st' : 'fw';
     const canonicalPaint = canonical ? {
       kind,
       count: activeSlide.querySelectorAll('h1').length,
@@ -138,7 +139,7 @@ async function runProfile(browser, profile) {
   return { profile, viewport: mobile ? '390x670 @3 DPR' : '1440x900 @1 DPR', slides,
     slidesWithoutOverlay: slides.filter(slide => !slide.overlayObserved).map(slide => slide.slide),
     failures: slides.filter(slide => {
-      if ([1, 3, 5, 9, 10, 11].includes(slide.slide)) {
+      if ([1, 3, 5, 6, 9, 10, 11].includes(slide.slide)) {
         const canonical = slide.canonicalPaint;
         return slide.overlayCount !== 0 || !canonical || canonical.count !== 1 || canonical.hidden ||
           canonical.masks.some(mask => mask !== 'none') || canonical.lineCount < 1 ||

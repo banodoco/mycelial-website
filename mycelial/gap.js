@@ -141,12 +141,30 @@
   };
   const MORPH = 0.5; // seconds from landing to the settled logo
 
+  const captions = [...root.querySelectorAll('.gp-ax, .gp-zone')];
+  let captionFades = [];
+  const clearCaptions = () => {
+    captionFades.forEach((a) => a.cancel());
+    captionFades = [];
+    root.classList.remove('is-labelled');
+  };
+  const showCaptions = (ms = 700, delay = 0) => {
+    clearCaptions();
+    root.classList.add('is-labelled');
+    if (!ms || motionOff()) return;
+    // The controller already applies deck pace to every slide animation's playbackRate.
+    const timing = { duration: ms, delay, easing: 'ease-in-out', fill: 'backwards' };
+    const frames = [{ opacity: 0 }, { opacity: 1 }];
+    for (const el of captions) captionFades.push(el.animate(frames, timing));
+  };
+
   // keepRuns: tools running off to slide 4 finish their runs.
   const reset = (keepRuns = false) => {
     retireForward(Boolean(backs.length || backRaf || departRaf));
     window.deckCancelLater(exitTimer);
     exitTimer = null;
-    root.classList.remove('is-drawn', 'is-labelled');
+    root.classList.remove('is-drawn');
+    clearCaptions();
     tools.forEach((el) => { el.classList.remove('is-in', 'is-open', 'is-hovered'); el.style.removeProperty('--m'); });
     if (!keepRuns) settle();
     else if (!pack) root.classList.remove('is-away');
@@ -174,56 +192,71 @@
     const end = Math.max(0, ...flights.map((f) => f.delay + f.dur + (f.dot ? MORPH : 0)));
     return end > 0 ? (end + 0.5) / end : 1;
   };
+  const land = (ctx, captionMs = 0) => {
+    retireForward();
+    settle();
+    root.classList.add('is-drawn');
+    tools.forEach((el) => { el.classList.add('is-in'); el.style.removeProperty('--m'); });
+    // The last orb can land mid-fade. Only recovery should cut that fade short.
+    if (!captionMs || !root.classList.contains('is-labelled')) showCaptions(captionMs);
+    entryFinish?.(ctx, 'completed');
+  };
+  // Frame exceptions happen outside the controller's synchronous entry/exit hooks.
+  const flightFrame = (draw, recover) => (now) => {
+    const ctx = visitCtx;
+    if (!ctx?.isTransitionCurrent()) return;
+    try { draw(now); }
+    catch (error) {
+      recover(ctx);
+      window.deckReportSceneFault?.('gap', 'flight', error, ctx);
+    }
+  };
   // Only the flight advances the chart. A timer can run while paint is stalled,
   // or lose to the final frame and leave the captions to a completion callback.
   const fire = (ctx, drawAt, labelAt) => {
     const generation = ++forwardGeneration, stretch = stretchFlight(ctx);
     const start = window.deckNow();
     let drawn = false, labelled = false;
-    const step = () => {
-      if (generation !== forwardGeneration || ctx !== visitCtx || !ctx.isTransitionCurrent()) return;
+    const step = flightFrame(() => {
+      if (generation !== forwardGeneration || ctx !== visitCtx) return;
       const t = (window.deckNow() - start) / (1000 * stretch);
       if (!drawn && t >= drawAt) {
         root.classList.add('is-drawn');
         drawn = true;
       } else if (!labelled && t >= labelAt) {
-        root.classList.add('is-labelled');
+        showCaptions(700);
         labelled = true;
       }
       fly(t);
       if (flights.length || !labelled) forwardRaf = requestAnimationFrame(step);
-      else {
-        forwardRaf = 0;
-        flying = false;
-        if (!backs.length) show(false);
-        entryFinish?.(ctx, 'completed');
-      }
-    };
+      else land(ctx, 700);
+    }, land);
     flying = true;
     show(true);
     forwardRaf = requestAnimationFrame(step);
   };
 
   // Without the field to fly from: the axes draw, then the tools bloom one by one.
-  const enter = (lead = 0, ctx = window.deckNav) => {
+  const enter = (ctx) => {
     visitCtx = ctx;
     reset();
-    if (motionOff() || ctx?.rest || ctx?.direct) { root.classList.add('is-drawn', 'is-labelled'); tools.forEach((el) => el.classList.add('is-in')); entryFinish?.(ctx, 'completed'); return; }
+    if (motionOff() || (ctx.direct && ctx.from === null)) return land(ctx, 0);
+    if (ctx.reversal) return land(ctx, 450);
+    if (ctx.rest || ctx.direct) return land(ctx, 500);
     const dy = lift();
     tools.forEach((el, i) => {
       const p = disc(el, dy);
       flights.push({ el, ...p, x0: p.x1, y0: p.y1, cx: p.x1, cy: p.y1, r0: 1, c0: tint(el), c1: tint(el),
-        delay: lead + 0.45 + i * 0.03, dur: 0.42, dot: true });
+        delay: 0.45 + i * 0.03, dur: 0.42, dot: true });
     });
-    fire(ctx, 0.15, 0.9 + lead);
+    fire(ctx, 0.15, 0.9);
   };
 
   // From the field: its dots become the tools, its dust becomes the axes.
-  const arrive = (ctx = visitCtx) => {
-    visitCtx = ctx;
+  const arrive = (ctx) => {
+    const snap = field?.snapshot?.();
+    if (!snap || motionOff()) return enter(ctx);
     reset();
-    const snap = field && field.snapshot ? field.snapshot() : null;
-    if (!snap || motionOff()) { enter(0, ctx); return; }
     const dy = lift();
     const sources = snap.named.slice().sort((a, b) => b.p - a.p);
     const spare = snap.dust.slice();
@@ -309,12 +342,13 @@
   // ---- Leaving for slide 4, and coming back ---------------------------------
   const vis = root.parentElement;
   // On to slide 4 the tools scatter like startled mice, rippling out from the empty ring: each freezes for a beat,
-  // then dashes off towards the bottom right, away from the ring, gathering speed and veering once or twice as it
-  // goes, and towards the end of its run shrinks and is gone. The chart's axes and labels fade with the slide, and
-  // the ring is left to lift off alone and become the core's bright eye (core.js); the tools are still running as it
-  // lands, and the last are gone as the core's lens begins to draw. They never cross slide 4's words once those may
-  // be showing: a tool whose way lies across them veers further right, or fades out before it reaches them. Back from
-  // slide 4 it is the same runs played backwards, unhurried: the tools creep in from the bottom right while slide 4's
+  // then dashes off towards the bottom right on desktop (bottom left on portrait phones), away from the ring, gathering
+  // speed and veering once or twice as it goes, and towards the end of its run shrinks and is gone. The chart's axes
+  // and labels fade with the slide, and the ring is left to lift off alone and become the core's bright eye (core.js);
+  // the tools are still running as it lands, and the last are gone as the core's lens begins to draw. They never cross
+  // slide 4's words once those may be showing: a tool whose way lies across them veers further toward that side, or
+  // fades out before it reaches them. Back from slide 4 it is the same runs played backwards, unhurried: the tools
+  // creep back in from that same corner while slide 4's
   // picture comes apart, weaving gently, slowing as they come, and settle in their places as the ring lands home.
   // While they run they are copies on a layer of their own over both slides (the chart's own discs wait hidden), so
   // the run outlasts slide 3's fade and slide 4's arrival; the layer goes when the last run ends or the visit does.
@@ -332,14 +366,21 @@
     awaiting = null;
     root.classList.remove('is-away');
   };
-  // Let a run that is cut short go quickly rather than vanish (the chart's own discs stay hidden until it is put away).
-  const scatter = () => {
-    if (!pack) return;
-    const gone = pack;
-    runs = [];
-    pack = null;
+  // The run layer lives on body, outside the inactive slide's visibility rules: the departure that leaves it running
+  // owns it, until `done` settles or a replacement takes the visit. settle() takes it away at once.
+  const ownPack = (ctx, done) => {
+    const mine = pack;
+    const finish = () => { if (pack === mine) settle(); };
+    done.then(finish, finish);
+    ctx.defer(finish);
+  };
+  // Fade the interrupted copies where they are, handing the chart back its own discs.
+  const scatter = (ctx) => {
     awaiting = null;
-    gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished.then(() => gone.remove(), () => gone.remove());
+    root.classList.remove('is-away');
+    const fade = pack.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
+    runs.push(fade);
+    ownPack(ctx, fade.finished);
   };
   const dash = (q) => (q < RAMP ? (q * q) / (2 * RAMP) : RAMP / 2 + (q - RAMP)) / (1 - RAMP / 2); // how far out
   // Where slide 4's words sit, line by line, with room for a disc.
@@ -353,12 +394,13 @@
     }
     return boxes;
   };
-  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom right (leaning away
-  // from the ring), speeding up to a steady dash, weaving gently once or twice about its heading; it stays whole for
-  // most of the run and shrinks and fades over its last stretch. Laid out in the leaving's own time (RUN); coming
-  // back plays the same frames backwards over `span` seconds.
+  // Each tool's run, in its own time t (0 → 1): a moment's stillness, then off towards the bottom right on desktop
+  // (bottom left on portrait phones), leaning away from the ring, speeding up to a steady dash, weaving gently once or
+  // twice about its heading; it stays whole for most of the run and shrinks and fades over its last stretch. Laid out
+  // in the leaving's own time (RUN); coming back plays the same frames backwards over `span` seconds.
   const scurry = (back = false, span = RUN) => {
     settle();
+    const phone = matchMedia('(max-width: 760px) and (orientation: portrait)').matches;
     const h = empty.querySelector('i').getBoundingClientRect(), box = root.getBoundingClientRect();
     const hx = h.left + h.width / 2, hy = h.top + h.height / 2;
     const reach = Math.max(110, Math.min(box.width, box.height) * 0.62);
@@ -394,12 +436,16 @@
         const w = side * sway * dist * Math.sin(Math.PI * bends * q) * smooth(clamp(q * 2.5));
         return { t, x: hx_ * dist * a - hy_ * w, y: hy_ * dist * a + hx_ * w, o: 1 - smooth(clamp((t - 0.62) / 0.38)) };
       });
-      // The first heading that keeps clear of the words, turning from bottom right towards plain right.
-      let bx = 0.55 - 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
+      // The first heading that keeps clear of the words, turning from bottom right towards plain right
+      // (on portrait phones, from bottom left towards plain left).
+      let bx = phone ? -0.55 + 0.45 * m.ax : 0.55 - 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
       for (const k of [0, 0.25, 0.5, 0.75, 1]) {
-        let ux = bx * (1 - k) + k, uy = by * (1 - k) - 0.1 * k;
+        let ux = bx * (1 - k) + (phone ? -k : k), uy = by * (1 - k) - 0.1 * k;
         const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
-        for (const dist of [dist0, dist0 * 0.75]) {
+        const d0 = phone
+          ? Math.max(dist0, Math.min((m.x + disc) / Math.max(0.2, -ux), uy > 0 ? (window.innerHeight - m.y + disc) / uy : Infinity))
+          : dist0;
+        for (const dist of [d0, d0 * 0.75]) {
           const pts = path(ux, uy, dist);
           const clash = pts.findIndex((p) => t0 + p.t * t1 > WORDS && p.o > 0.05 && hits(m.x + p.x, m.y + p.y));
           if (clash < 0) { best = { pts }; break; }
@@ -440,30 +486,24 @@
   // On to slide 4: the run belongs to slide 4's visit, and its layer goes when the last tool has gone.
   const run = (ctx) => {
     scurry();
-    const mine = pack;
-    if (!mine) return;
-    Promise.all(runs.map((a) => a.finished)).then(() => { if (pack === mine) settle(); }, () => {});
-    // This layer lives on body, outside the inactive slide's visibility rules.
-    // A replacement may already show the real chart, so retire its copies now.
-    ctx.defer(() => { if (pack === mine) settle(); });
+    // Without a pack, scurry already settled the chart; no exit tail to own.
+    if (pack) ownPack(ctx, Promise.all(runs.map((a) => a.finished)));
   };
   // Back from slide 4: the tools set off home as soon as slide 4 starts to come apart, timed to settle as the ring
   // lands (core.js gives the time to its landing, and the moment its flight begins, to keep them to it).
-  const await_ = (ctx, land) => {
-    visitCtx = ctx;
+  const await_ = (ctx, landingTime) => {
     reset();
-    root.classList.add('is-drawn', 'is-labelled');
+    root.classList.add('is-drawn');
     tools.forEach((el) => el.classList.add('is-in'));
-    scurry(true, Math.max(0.5, land - HOME_LEAD));
+    scurry(true, Math.max(0.5, landingTime - HOME_LEAD));
+    const mine = pack;
+    if (!mine) return land(ctx, 700);
     runs.forEach((a) => a.effect.updateTiming({ delay: a.effect.getTiming().delay + HOME_LEAD * 1000 }));
     awaiting = ctx;
-    const mine = pack;
-    if (!mine) { entryFinish?.(ctx, 'completed'); return; }
-    Promise.all(runs.map((a) => a.finished)).then(() => {
-      if (pack !== mine) return;
-      settle();
-      entryFinish?.(ctx, 'completed');
-    }, () => {});
+    const finish = () => {
+      if (pack === mine && awaiting === ctx && ctx.isTransitionCurrent()) land(ctx, 700);
+    };
+    Promise.all(runs.map((a) => a.finished)).then(finish, finish);
   };
   window.GapScurry = {
     // A step back to slide 3 is starting; the ring lands home in `land` deck seconds.
@@ -474,6 +514,8 @@
       const last = Math.max(...runs.map((a) => { const t = a.effect.getTiming(); return t.delay + t.duration; }));
       const now = Math.max(0, last - flight * 1000);
       runs.forEach((a) => { a.currentTime = now; });
+      // Core lifts dt-await 500 deck ms into the ring's 1.1 s flight.
+      showCaptions(700, 500);
     },
   };
 
@@ -482,7 +524,7 @@
   // flies back along a curve to one of the field's dots, shrinking and taking on its colour as it goes; the dust
   // lifts off the axes as they fade and flies back out into the field, which waits, still, for its dots.
   let backs = [], backT = 0, backLast = 0, backRaf = 0, departRaf = 0, backShown = false;
-  const unfly = (now) => {
+  const unfly = flightFrame((now) => {
     backRaf = 0;
     const clock = window.deckNow?.() ?? now;
     const dt = Math.max(0, (clock - (backLast || clock)) / 1000);
@@ -512,18 +554,17 @@
     });
     if (backs.length) backRaf = requestAnimationFrame(unfly);
     else endDepart();
-  };
-  const endDepart = () => {
+  }, endDepart);
+  function endDepart() {
     if (departRaf) cancelAnimationFrame(departRaf);
     departRaf = 0;
     if (backRaf) cancelAnimationFrame(backRaf);
     backRaf = 0; backs = []; backShown = false;
     if (fieldSlide) visitCtx?.present?.(fieldSlide, '', 'dt-return dt-await');
-    g?.clearRect(0, 0, innerWidth, innerHeight);
     if (!flying) show(false);
     if (!slide.classList.contains('on')) reset();
     reverseFinish?.(visitCtx, 'completed');
-  };
+  }
   const depart = (ctx) => {
     visitCtx = ctx;
     backShown = false;
@@ -531,12 +572,9 @@
     field.hold?.(2.2);
     if (fieldSlide) ctx?.present?.(fieldSlide, 'dt-return dt-await');
     // Once the field has drawn a frame, its dots are where they will be met.
-    departRaf = requestAnimationFrame(() => {
+    departRaf = requestAnimationFrame(flightFrame(() => {
       departRaf = 0;
-      if (signal?.aborted || !ctx?.isTransitionCurrent?.() || slide.classList.contains('on') || !fieldSlide.classList.contains('on')) {
-        if (fieldSlide) ctx?.present?.(fieldSlide, '', 'dt-return dt-await');
-        return;
-      }
+      if (signal?.aborted || slide.classList.contains('on') || !fieldSlide.classList.contains('on')) return endDepart();
       const snap = field.snapshot();
       const targets = snap.named.slice().sort((a, b) => b.p - a.p), spare = snap.dust.slice();
       const curve = (x0, y0, x1, y1) => {
@@ -566,7 +604,7 @@
       backT = 0; backLast = window.deckNow?.() ?? performance.now();
       show(true);
       backRaf = requestAnimationFrame(unfly);
-    });
+    }, endDepart));
   };
 
   let entryFinish = null, reverseFinish = null;
@@ -581,34 +619,38 @@
     ctx.defer(() => { finish(ctx, 'cancelled'); cleanup(); });
     return promise;
   };
-  // The chart's frame (axes, their captions, the zones and the empty ring) is shown by is-drawn and is-labelled
-  // alone. Every entry starts it from a clean slate (no script animation or inline style left on it by an earlier
-  // visit), and once the entry has played, it is up whatever path the entry took.
-  const frame = [vis, root, ...root.querySelectorAll('.gp-axes, .gp-axes path, .gp-ax, .gp-zone, .gp-empty')].filter(Boolean);
+  // Caption animations belong to clearCaptions; retire any borrowed frame effects separately.
+  const frame = [vis, root, ...root.querySelectorAll('.gp-axes, .gp-axes path, .gp-empty')];
   const cleanFrame = () => frame.forEach((el) => {
     el.getAnimations().forEach((a) => { if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.cancel(); });
     ['opacity', 'visibility', 'transition', 'animation'].forEach((p) => el.style.removeProperty(p));
   });
   const sceneEnter = (ctx) => {
-    const promise = completion(ctx, (fn) => { entryFinish = fn; }, () => { retireForward(); if (awaiting === ctx) settle(); if (waiting) { waiting.disconnect(); waiting = null; } });
+    const promise = completion(ctx, (fn) => { entryFinish = fn; }, () => {
+      retireForward();
+      // Leave the homing pack intact for sceneExit to scatter from its current positions.
+      if (awaiting === ctx) awaiting = null;
+    });
     visitCtx = ctx;
     cleanFrame();
     const ringBack = expected?.ctx === ctx ? expected : null; // core.js is about to fly the ring home
     expected = null;
     if (backs.length || backRaf || departRaf) endDepart();
     if (ringBack && ctx.back && !motionOff()) await_(ctx, ringBack.land); // a step back lands at rest, but with its tools running home
-    else if (ctx.rest || ctx.direct) enter(0, ctx);
-    else if (ctx.from === 1) arrive(ctx);
-    else begin(ctx);
+    else if (ctx.from === 1 && !ctx.reversal && !ctx.rest && !ctx.direct) arrive(ctx);
+    else enter(ctx);
     return promise;
   };
   const sceneExit = (ctx) => {
     clearInterval(asking);
     focus(null);
+    // Only a paced step on to slide 4 may leave copies running behind it; anything else removes them now.
+    const paced = ctx.to === 3 && !ctx.direct && !ctx.rest && !motionOff();
     const homing = !!(pack && packBack); // cut short on their way home: they scatter where they are
-    if (homing) { if (ctx.to === 3) scatter(); else settle(); }
+    if (!paced) settle();
+    else if (homing) scatter(ctx);
     // The neighbouring scene can measure before the network starts its turn.
-    if ((ctx.to === 3 && !ctx.direct && !ctx.rest && !motionOff()) || (ctx.to === 1 && ctx.back)) ctx.present(slide, 'dt-leaving');
+    if (paced || (ctx.to === 1 && ctx.back)) ctx.present(slide, 'dt-leaving');
     if (ctx.to === 1 && field?.snapshot && ctx.back && !motionOff() && tools.every((el) => el.classList.contains('is-in'))) {
       retireForward(true);
       const promise = completion(ctx, (fn) => { reverseFinish = fn; }, () => endDepart());
@@ -617,41 +659,30 @@
     }
     retireForward();
     // On to slide 4: the tools run off as the ring lifts off.
-    if (ctx.to === 3 && !ctx.direct && !ctx.rest && !motionOff() && !homing) run(ctx);
+    if (paced && !homing) run(ctx);
     // A direct navigation can settle before this departure tail has elapsed.
     // Keep the cleanup visit-owned, just like the motion it retires.
     exitTimer = window.deckLater(() => { if (!slide.classList.contains('on')) reset(true); }, 700, ctx);
   };
-  // On a first load the Mycelial mark plays first (dot-transitions.js): the tools bloom once it has landed.
-  const html = document.documentElement;
-  let waiting = null;
-  const begin = (ctx = visitCtx) => {
-    if (waiting) { waiting.disconnect(); waiting = null; }
-    if (ctx?.direct || !html.classList.contains('dt-intro')) { enter(0, ctx); return; }
-    reset();
-    waiting = new MutationObserver(() => {
-      if (html.classList.contains('dt-intro')) return;
-      waiting.disconnect(); waiting = null;
-      if (slide.classList.contains('on') && ctx?.isCurrent?.()) enter(0.4, ctx); // as the chart fades up
-    });
-    waiting.observe(html, { attributes: true, attributeFilter: ['class'] });
-  };
-  window.addEventListener('deck-motion', () => { if (motionOff() && slide.classList.contains('on')) enter(0, visitCtx); });
+  window.addEventListener('deck-motion', () => { if (motionOff() && slide.classList.contains('on')) enter(visitCtx); });
   const sceneRestore = (ctx) => {
     if (backs.length || backRaf || departRaf) endDepart();
-    if (waiting) { waiting.disconnect(); waiting = null; }
-    retireForward(Boolean(backs.length || backRaf || departRaf));
+    if (ctx.to !== 2) { reset(); return true; }
+    // Flight endpoints were measured in the old viewport. Keep open tools and land at the new positions.
     window.deckCancelLater(exitTimer);
     exitTimer = null;
-    if (ctx.to !== 2) { reset(); return true; }
-    settle();
-    // Flight endpoints were measured in the old viewport. Finish at the new
-    // chart instead of leaving old pixel coordinates suspended over it.
-    show(false);
-    g?.clearRect(0, 0, innerWidth, innerHeight);
-    root.classList.add('is-drawn', 'is-labelled');
-    tools.forEach((el) => { el.classList.add('is-in'); el.style.removeProperty('--m'); });
+    land(ctx, 0);
     return true;
+  };
+  const atRest = (ctx) => {
+    const faults = [];
+    if (ctx && ctx.to !== 2) return faults;
+    if (!root.classList.contains('is-drawn')) faults.push('axes missing');
+    if (!root.classList.contains('is-labelled')) faults.push('captions missing');
+    if (root.classList.contains('is-away')) faults.push('tools hidden');
+    if (!tools.every((el) => el.classList.contains('is-in'))) faults.push('tools missing');
+    if (sky.style.display !== 'none') faults.push('flight canvas visible');
+    return faults;
   };
   const sceneResize = (ctx) => {
     if (flying || backs.length) size();
@@ -666,7 +697,7 @@
   // exact text painted once in a near-transparent copy that is removed again.
   const captionFaces = () => {
     const faces = new Map();
-    root.querySelectorAll('.gp-ax, .gp-zone').forEach((el) => {
+    captions.forEach((el) => {
       const s = getComputedStyle(el), font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       faces.set(font, (faces.get(font) || '') + el.textContent);
     });
@@ -677,7 +708,7 @@
     const primer = document.createElement('div');
     primer.setAttribute('aria-hidden', 'true');
     primer.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;opacity:.02;will-change:opacity;white-space:nowrap;';
-    root.querySelectorAll('.gp-ax, .gp-zone').forEach((el) => {
+    captions.forEach((el) => {
       const copy = el.cloneNode(true);
       copy.removeAttribute('style');
       copy.style.cssText = 'position:static;display:block;opacity:1;transition:none;';
@@ -695,5 +726,5 @@
     } else paintAhead();
   };
   slide.addEventListener('deck-pictures', () => queueMicrotask(prepareAhead), { once: true });
-  window.deckRegisterScene?.([2], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
+  window.deckRegisterScene?.([2], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize, atRest });
 })();
