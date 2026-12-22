@@ -29,8 +29,12 @@
 // unification pass needs to reconcile, recorded in BUDGETS.md (W4-C).
 import * as THREE from 'three';
 import { buildLeg } from './leg.js';
+import { CONNECT_ROT_Y } from '../connect/camera.js';
+import { CAMERA as OWNED_CAM } from './camera.js';
+import { CAMERA as FINAL_CAM } from '../final/camera.js';
+import { FINAL_ROT_Y, rotXZ } from '../../lib/rot-y.js';
 import { buildSubstrate, makeFadePulseMat } from './substrate.js';
-import { buildPortraitField } from './portraits.js';
+import { preparePortraitField } from './portraits.js';
 import { NOWARM, PHOTOS } from '../../../flags.js';
 import { railDock } from '../../layout/rail-geometry.js';
 import * as H from '../../lib/helpers.js';
@@ -75,6 +79,22 @@ export function* createOwned(sceneApi, content) {
   group.name = 'journey-owned';
   group.visible = false;
 
+  /* ---- THE 2026-12-21 TRIAL ROTATION (Owned's share) ---------------------
+     The same world-Y rotation Connect carries (see connect/camera.js's
+     CONNECT_ROT_Y note), applied to this chapter's whole 3-D group so its
+     root world stays welded to the Connect ground it grows out of. owned/
+     camera.js turned its rest by this same angle, so the eye and the colony
+     turn together — the "one continuous dive" seam and the placement-bearing
+     x-monotone run owned/leg.js samples both survive because they are rigid
+     motions about Y.
+
+     `nodeWorld` below reads `portraits.worldOf` / `leg.CROWN`, which are
+     GROUP-LOCAL points, so each is turned here to keep the chips, the rail
+     mask and the crown hover zone on the geometry they name. Turning the
+     group and the published points by the same angle is what makes the two
+     agree at every p, and both are one call away from being reverted. */
+  group.rotation.y = CONNECT_ROT_Y;
+
   /* ---- the real leg, sampled from the director ---- */
   const leg = buildLeg();
   yield;
@@ -90,7 +110,7 @@ export function* createOwned(sceneApi, content) {
   // glide is populated by the root network itself now, which is what it is
   // for. See portraits.js REST_SITES for the authored arc.
   let castListener = null;
-  const portraits = buildPortraitField({
+  const portraits = yield* preparePortraitField({
     leg, contributors, substrate, palette: PAL,
     nodeCount: contributors.length, exposure: EXPOSURE_PLANES,
     // The opt-out is also a startup/perf contract: do not fetch or bake photo
@@ -211,7 +231,7 @@ export function* createOwned(sceneApi, content) {
   bakeDumpDone('owned');
 
   let frontP = 0;
-  let risePulseArmed = true;
+  let risePulseArmed = false;
 
   // THE SOIL IS THE REVEAL — CAMERA-PURE (2026-08-11, Hannah: "make it so
   // that they're always there, but are only visible when I go below the
@@ -283,7 +303,7 @@ export function* createOwned(sceneApi, content) {
      LAST TERM IN THIS CHAPTER THAT WAS STILL KEYED TO p" and it was wrong by
      exactly these three lines.
 
-     Restated on `-cp.x`, which is the axis `keep` already means "far enough
+     Restated on Owned's local -X, the axis `keep` already means "far enough
      along the leg" on, and which is what the p-window was a proxy for: the
      shipped window p 0.775 -> 0.810 IS camera x -0.40 -> -4.33, measured at
      1e-3 steps along the leg. FRONT_X0/XW are fitted to that map and reproduce
@@ -307,7 +327,7 @@ export function* createOwned(sceneApi, content) {
   // Owned -> Final jump: uSurge 0 -> 0.964, uWaveAmt 0 -> 0.750, camera
   // unmoved). The shipped triggers p > 0.795 / re-arm p < 0.765 are camera
   // x -2.634 / +0.235 on the same measured map.
-  const FRONT_FIRE_X = 2.634, FRONT_ARM_X = -0.235;   // both on -cp.x
+  const FRONT_FIRE_X = 2.634, FRONT_ARM_X = -0.235;   // both on Owned's local -X
 
   // ...AND `keep` NEEDS THE OTHER HALF OF ITS OWN PREMISE (2026-08-14 —
   // Hannah: "a visual glitch sometimes when I scroll up to the end — a little
@@ -409,7 +429,20 @@ export function* createOwned(sceneApi, content) {
   //     goldens never blend, so `keepGate` never leaves 1 and `keep` is
   //     bit-identical to the shipped term. snap() deliberately leaves the
   //     gate alone — see its declaration for the endCamBlend pop it avoids.
-  const KEEP_Z0_BLEND = 2.55, KEEP_ZW_BLEND = 0.13;
+  // The aerial phone composition now lands at Final-local z 2.24.
+  const KEEP_Z0_BLEND = 2.05, KEEP_ZW_BLEND = 0.13;
+
+  // The last Owned and first Final keys rotate independently. Between them
+  // the spline can leave BOTH local windows (Arc A even crosses the origin).
+  // Keep the cutaway continuous along just that connecting chord. Across
+  // desktop and phone, the gap lies within 0.44 of the chord in XZ, while
+  // the dive and withdrawal stay more than 1.3 away. Blends fly a separate
+  // path and retain the landing latch above.
+  const onPlane = v => new THREE.Vector3(v.x, 0, v.z);
+  const join = new THREE.Line3(onPlane(OWNED_CAM.keys.at(-1).pos), onPlane(FINAL_CAM.keys[0].pos));
+  const projected = new THREE.Vector3(), nearest = new THREE.Vector3();
+  const localEye = new THREE.Vector3();
+  const ownedXZ = [], finalXZ = [];
 
   // THE SOIL HORIZON'S TWO CAMERA-PURE TERMS (2026-08-11 — Hannah, on the
   // Connect -> Owned crossing: "the ground should be RICHER as we're going
@@ -468,6 +501,11 @@ export function* createOwned(sceneApi, content) {
   // window in which the journey's state has already arrived and the camera
   // has not (see setBlending there, and the ease-hold in the animator below)
   let blending = false;
+  let headingToFinal = false;
+  let crossingSurface = false;
+  let undergroundFlight = false;
+  let lastEyeY = 0;
+  let cutaway = null;
   // A direct jump from the intro bypasses the rest queue's neighbouring
   // stops. Space the three visible uploads across the above-ground part of
   // the approach. First sight remains the fallback for a short reversal.
@@ -588,10 +626,7 @@ export function* createOwned(sceneApi, content) {
     const k = blending ? 0 : Math.min(1, dt * 6.0);
     amount += (amountTarget - amount) * k;
     if (amount < 0.004 && amountTarget === 0) amount = 0;
-    // Inside a blend the chapter may trust only its camera-pure terms
-    // (journey.js setBlending) — so PRESENCE is the arm, not the ease, and
-    // every mask below is the camera's alone. Identical to `amount`
-    // everywhere else, because outside a blend the ease IS the arm settled.
+    // Inside a blend, the camera and its soil cover control visibility.
     // A redirect can disarm an arrival while its frozen amount is still
     // zero. The visible colony must still complete its camera-driven fade.
     const amt = blending ? ((amountTarget > 0 || amount > 0.003 || group.visible) ? 1 : 0) : amount;
@@ -603,14 +638,21 @@ export function* createOwned(sceneApi, content) {
     // the only claim that makes "a nav jump reveals exactly what a scrub does"
     // checkable rather than hopeful: if this line ever comes back, the reason
     // it comes back is the bug.
-    // arrival mask (see SINK_D above): everything the chapter draws is scaled
-    // by amount * arrival, and arrival is a pure function of the CAMERA — the
-    // soil murk on the way under, the Final cutaway's territory above — so
-    // the on-screen reveal is the geometry occluding, whatever path the lens
-    // takes: scrub, reverse scrub, or a nav jump's blend. The camera is final
-    // for this frame by the spine-first animator order (journey.js).
+    // The camera is final for this frame by the spine-first animator order.
     const cp = sceneApi.camera.position;
-    const depth = leg.groundY(cp.x, cp.z) - cp.y;
+    lastEyeY = cp.y;
+    const [ownedX, ownedZ] = rotXZ(cp.x, cp.z, -CONNECT_ROT_Y, ownedXZ);
+    const [finalX, finalZ] = rotXZ(cp.x, cp.z, -FINAL_ROT_Y, finalXZ);
+    localEye.set(ownedX, cp.y, ownedZ);
+    const out = -ownedX;
+    // Local soil can crest above the world plane. On a Connect crossing
+    // the lens must be below both boundaries before the fan, lid or passage
+    // can open. The Final cutaway retains its authored terrain depth.
+    const soil = leg.groundY(ownedX, ownedZ);
+    // A direct flight between surface chapters cannot earn an underground
+    // reveal from a terrain crest or a transient seam arm.
+    const depth = blending && !undergroundFlight ? 0
+      : (crossingSurface ? Math.min(0, soil) : soil) - cp.y;
     if (approach && dt > 0) {
       if (depth >= FACE_D0) approach = null;
       else if ((approach.wait -= dt) <= 0) {
@@ -630,15 +672,30 @@ export function* createOwned(sceneApi, content) {
     // holds it dark through every exposed landing pose — and after the
     // landing it eases home at the chapter's own rate, so the underground
     // glow warms up through the cutaway once the camera has settled.
-    const xHalf = smooth01((-cp.x - KEEP_X0) / KEEP_XW);
-    if (blending) {
-      keepGate = Math.min(keepGate,
-        xHalf * smooth01((cp.z - KEEP_Z0_BLEND) / KEEP_ZW_BLEND));
+    const ownedKeep = smooth01((out - KEEP_X0) / KEEP_XW) * smooth01((ownedZ - KEEP_Z0) / KEEP_ZW);
+    const finalHalf = smooth01((-finalX - KEEP_X0) / KEEP_XW);
+    const finalKeep = finalHalf * smooth01((finalZ - KEEP_Z0) / KEEP_ZW);
+    projected.set(cp.x, 0, cp.z);
+    join.closestPointToPoint(projected, true, nearest);
+    const handoff = blending ? 0 : 1 - smooth01((projected.distanceTo(nearest) - 0.6) / 0.6);
+    // snapLanding can still see the previous frame's armed soil seam.
+    // Wait for that residual amount to drain before reopening the cutaway.
+    if (!blending && crossingSurface && (amount === 0 || cp.y < 0)) crossingSurface = false;
+    if (crossingSurface) {
+      keepGate = 0;
+    } else if (blending) {
+      // The Purpose and Inspire cameras can share the same XZ window for
+      // the entire flight. Close the departing cutaway under Purpose's
+      // opaque soil, before any holes can expose the underground fan.
+      if (keepGate > 0) {
+        keepGate = Math.min(keepGate, cutaway?.cutawaySupport ?? 1,
+          finalHalf * smooth01((finalZ - KEEP_Z0_BLEND) / KEEP_ZW_BLEND));
+      }
     } else {
       keepGate += (1 - keepGate) * Math.min(1, dt * 6.0);
       if (keepGate > 0.996) keepGate = 1;
     }
-    const keep = xHalf * smooth01((cp.z - KEEP_Z0) / KEEP_ZW) * keepGate;
+    const keep = Math.max(ownedKeep, handoff, finalKeep) * keepGate;
     const arrival = Math.max(sink, keep);
     const eff = amt * arrival;
     // The soil horizon rides its own two depth terms (see LID_D / PASS_* ),
@@ -653,7 +710,7 @@ export function* createOwned(sceneApi, content) {
     // awkward state. reach is 0 at both rests by measurement (1.85 / 2.06
     // against REACH_R0 2.40), so the band there is bit-identical to the
     // narrow one and both goldens are untouched.
-    const reach = smooth01((cp.distanceTo(leg.CROWN) - REACH_R0) / REACH_RW);
+    const reach = smooth01((localEye.distanceTo(leg.CROWN) - REACH_R0) / REACH_RW);
     const passHold = PASS_HOLD + (PASS_HOLD_FAR - PASS_HOLD) * reach;
     const passHi = PASS_HI + (PASS_HI_FAR - PASS_HI) * reach;
     const passA = amt * smooth01(depth / PASS_ON)
@@ -671,6 +728,8 @@ export function* createOwned(sceneApi, content) {
       substrate.setPassage(0);
       portraits.setFade(0);
       frontMat.uniforms.uFade.value = 0;
+      frontMat.uniforms.uGrow.value = 0;
+      risePulseArmed = false;
       return;
     }
 
@@ -749,7 +808,10 @@ export function* createOwned(sceneApi, content) {
     // DRAW-ON, not a fade — uGrow extends each strand from its aAlong=0 root
     // in the lit deep field up toward the soil, so the fan is visibly grown
     // out of the colony instead of igniting in view.
-    const fg = smooth01((-cp.x - FRONT_X0) / FRONT_XW);
+    // A direct flight can pass behind the colony on its way to another
+    // chapter. Only draw the front on the exit or through the open cutaway.
+    const exiting = !crossingSurface && (!blending || headingToFinal);
+    const fg = Math.max(keep, exiting ? smooth01((out - FRONT_X0) / FRONT_XW) : 0);
     frontMat.uniforms.uFade.value = eff;
     frontMat.uniforms.uGrow.value = fg * 1.15;
     frontMat.uniforms.uTime.value = t;
@@ -761,13 +823,12 @@ export function* createOwned(sceneApi, content) {
     // ...and the exit pulse commits on the same axis, for the same reason
     // (FRONT_FIRE_X). It used to fire the instant p snapped, which on a jump
     // out of Owned rolled the wave across a frame the lens had not left.
-    const out = -cp.x;
-    if (risePulseArmed && out > FRONT_FIRE_X) {
+    if (risePulseArmed && exiting && out > FRONT_FIRE_X) {
       risePulseArmed = false;
       frontP = -0.05;                       // the front fires...
       portraits.wavePulse(exitC, { speed: 5.0, width: 2.4, maxR: 13, amp: 0.75 });
       substrate.surge();                    // ...and the colony answers behind it
-    } else if (!risePulseArmed && out < FRONT_ARM_X) {
+    } else if (!risePulseArmed && exiting && keep === 0 && depth > 0 && out < FRONT_ARM_X) {
       risePulseArmed = true;                // re-arm on the way back
     }
   });
@@ -936,9 +997,21 @@ export function* createOwned(sceneApi, content) {
     return { labelOnHover: true, chip: 'none', label: text || id };
   }
 
+  /* `portraits.worldOf` and `leg.CROWN` are group-LOCAL (the group is
+     identity in the shipped build, so local IS world there). With the trial
+     rotation in place the group turns, so the published world point turns
+     with it — see the TRIAL ROTATION note at the top of this function's
+     chapter. Returns a fresh vector either way, so callers still cannot
+     mutate live state. */
+  function toWorld(local, out) {
+    const [x, z] = rotXZ(local.x, local.z, CONNECT_ROT_Y);
+    if (out) return out.set(x, local.y, z);
+    return new THREE.Vector3(x, local.y, z);
+  }
+
   function nodeWorld(id) {
-    if (id === CROWN_ZONE_ID) return leg.CROWN.clone();
-    return portraits.worldOf(id);
+    if (id === CROWN_ZONE_ID) return toWorld(leg.CROWN);
+    return toWorld(portraits.worldOf(id));
   }
 
   /** HIT RADIUS (core/ui.js hotspot contract, 2026-08-06 — report A).
@@ -995,7 +1068,7 @@ export function* createOwned(sceneApi, content) {
   function hoverZones() {
     return [{
       id: CROWN_ZONE_ID,
-      world: () => leg.CROWN.clone(),
+      world: () => nodeWorld(CROWN_ZONE_ID),
       radius: CROWN_ZONE_R,
       // Chapter-contract trigger name — the same one the pill pulled.
       action: 'remixPortraits',
@@ -1035,9 +1108,24 @@ export function* createOwned(sceneApi, content) {
      *  AFTER its own — the colony reads through the Final cutaway — so the
      *  frame a jump leaves Final is a frame in which Owned is still fully on
      *  screen. See the ease-hold in the animator. */
-    setBlending(on, _x, _seconds, destination) {
+    setBlending(on, _x, _seconds, destination, _wrap, _play, final) {
       blending = !!on;
+      cutaway = on ? final : null;
+      headingToFinal = on && destination === 'final';
       approach = null;
+      // Connect sits inside the old cutaway's XZ window. An underground
+      // departure or a hidden colony must never open the cutaway there.
+      // Preserve a visible above-ground departure from Purpose.
+      if (on) {
+        // The live camera may already be placed at the destination. Only
+        // the previously drawn frame can identify a genuine underground
+        // departure or a visible cutaway. A redirect cannot reopen either.
+        undergroundFlight = destination === 'owned' || (group.visible && lastEyeY < 0);
+        keepGate = group.visible && lastEyeY >= 0
+          ? Math.min(keepGate, frontMat.uniforms.uFade.value) : 0;
+        crossingSurface = (destination === 'owned' || destination === 'connect')
+          && (crossingSurface || !group.visible || lastEyeY <= 0);
+      }
       if (on && destination === 'owned' && !NOWARM && sceneApi.renderer?.initTexture) {
         approach = { sheets: portraits.approachTextures(), wait: 0.12 };
       }
@@ -1060,7 +1148,7 @@ export function* createOwned(sceneApi, content) {
      *  they carry more eased state. Pure state assignment — no reveal is
      *  skipped, because the on-screen reveal is the camera-pure `arrival`
      *  mask in the animator (sink/keep), not this. */
-    snap() { amount = amountTarget; portraits.snap(); },
+    snap() { crossingSurface = false; amount = amountTarget; portraits.snap(); },
     // Navigation landing settles only the seam fade. portraits.snap() is the
     // stronger placement/capture contract and must not truncate visible entry.
     snapLanding() { amount = amountTarget; },

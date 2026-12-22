@@ -83,6 +83,22 @@
     from { opacity: 0; }
     to   { opacity: 1; }
   }
+  /* THE PRELUDE PARKS THE STAGE, IT DOES NOT FIGHT IT.
+     While organism/macro-entry.js's painted descent is on screen, the 3D
+     stage is still compiling its first programs and its bloom is a pop
+     against the entry's own opening. So it is parked — and a PARK is a
+     state, not a priority: this class stops the entry animation and holds
+     the stage dark, and the entry removes the class on its first released
+     frame, where a plain inline opacity takes over as the 0 -> 1 blend.
+     Being a class rather than an `!important` declaration is the whole
+     point: `dispose()` removes it and the stage is lit again on its own,
+     so an early exit (a failed scene, a pre-touchdown abandon) can never
+     leave a blank page behind, and a rewind into the prelude re-parks it
+     by putting the class back. */
+  body.macro-stage-parked #stage {
+    animation: none;
+    opacity: 0;
+  }
   /* The canvas fills the stage whatever its buffers are: a window drag
      reallocates them once, after it settles (organism.js RESIZE_SETTLE_MS),
      and until then the old frame is stretched over the new box. At rest
@@ -108,7 +124,7 @@
     pointer-events: none;
     will-change: opacity;
     background:
-      radial-gradient(ellipse 58% 62% at 66% 46%, rgba(255, 190, 95, 0.075), transparent 70%),
+      radial-gradient(ellipse 58% 62% at calc(66% - var(--hero-left, 0%)) calc(46% - var(--hero-up, 0%)), rgba(255, 190, 95, 0.075), transparent 70%),
       radial-gradient(ellipse 44% 26% at 20% 90%, rgba(255, 175, 80, 0.055), transparent 72%);
   }
 
@@ -550,6 +566,10 @@
   }
 
   /* --- hero --- */
+  /* NOTE: this file's `h1`/`.sub` type is the FALLBACK identity — the live
+     `.ui .hero` copy in mycelial.css overrides both by specificity. The hero
+     COPY SCALE (heroTextScale) therefore lives THERE, on `--hero-h1-size` and
+     `.ui .hero .sub`, which are the declarations that actually win. */
   .hero {
     flex: 1;
     display: flex;
@@ -688,9 +708,12 @@
      node->label, label fades in as its number flickers alive. Every part
      hangs off one per-callout delay (--d), and every keyframe ENDS at the
      resting style, so reduced-motion / ?nointro just shows the final state. */
-  #co-inspire { --d: 5.55s; }
-  #co-equip   { --d: 6.20s; }
-  #co-connect { --d: 6.85s; }
+  /* --growth-extra is 0s unless macro growth is running longer than the
+     5.775s the delays are authored at (main.js writes it from the tuning);
+     body.intro-fast's accelerated overrides below are untouched. */
+  #co-inspire { --d: calc(5.55s + var(--growth-extra, 0s)); }
+  #co-equip   { --d: calc(6.20s + var(--growth-extra, 0s)); }
+  #co-connect { --d: calc(6.85s + var(--growth-extra, 0s)); }
   .co { animation: co-on 0.2s ease both; animation-delay: var(--d); }
   @keyframes co-on { from { opacity: 0; } to { opacity: 1; } }
   .co .core {

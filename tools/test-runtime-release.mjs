@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import vm from 'node:vm';
 import { buildRuntimeRelease, collectRuntime, runtimeBootstrap, verifyRetainedReleases } from './build-runtime-release.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'banodoco-runtime-'));
+// esbuild resolves macOS's /var symlink when reporting output paths.
+const root = mkdtempSync(join(realpathSync(tmpdir()), 'banodoco-runtime-'));
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const write = (path, data) => {
   mkdirSync(resolve(root, path, '..'), { recursive: true });
@@ -93,7 +94,9 @@ try {
   assert.equal(older.imports['./main.js'], a.base + 'main.js');
   assert.equal(older.override.hash, a.hash);
   assert.ok(older.appended.some(node => node.id === 'runtime-override-badge'));
-  for (const bad of ['zz', a.hash.slice(0, 7), a.hash.slice(0, 8).toUpperCase(), '../../x', 'https%3A%2F%2Fevil', 'f'.repeat(64)]) {
+  // The first eight characters can be all digits, a valid prefix even after uppercasing.
+  const uppercase = a.hash.slice(0, Math.max(8, a.hash.search(/[a-f]/) + 1)).toUpperCase();
+  for (const bad of ['zz', a.hash.slice(0, 7), uppercase, '../../x', 'https%3A%2F%2Fevil', 'f'.repeat(64)]) {
     const result = boot(`?rt=${bad}`);
     assert.equal(result.base, b.base, bad);
     assert.equal(result.override.problem, 'unknown', bad);

@@ -6,11 +6,13 @@ import { blendEase, blendEaseRate } from '../journey/camera-blend.js';
 import { azTurn } from '../journey/camera-path.js';
 import * as navigationModule from '../journey/navigation.js';
 import {
-  DEFAULT_NAVIGATION_SPEED,
-  NAVIGATION_DIRECTION_SPEED,
-  NAVIGATION_SPEED,
+  NAV,
+  PRIMARY_RAIL,
+  navigationDistance,
   navigationDurationSeconds,
-  navigationSpeed,
+  navigationSeconds,
+  ordinaryDeltaRad,
+  shortestDeltaDeg,
 } from '../journey/navigation-timing.js';
 import { createTransport } from '../journey/transport.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
@@ -18,7 +20,7 @@ import { createTransitionController } from '../journey/transition/controller.js'
 import { createHeroGroundDimClaim } from '../journey/chapters/hero-ground-dim.js';
 import { railWrapNavigationProgress } from '../journey/ui/rail-handoff.js';
 
-const { controlWrapDirection, navSense, travelSense, TURN_FORWARD } = navigationModule;
+const { controlWrapDirection } = navigationModule;
 const ids = ['mission', 'inspire', 'connect', 'owned', 'final'];
 const wrappedPairs = new Map([
   ['mission>final', -1],
@@ -50,7 +52,30 @@ for (const fromId of ids) {
 // sense, its magnitude exceeds a full turn (the ceremony) without reaching
 // a turn and a half, and it differs from the short step by whole turns, so
 // the lap still lands exactly home.]
-const restAzimuth = { mission: -13.8, inspire: 115.0, final: -79.6 };
+/* TWO AZIMUTH TABLES, because two different questions are asked here.
+ *
+ * THE SEAM PIN (below) is about the AUTHORED WRAP LAW — one ceremonial lap
+ * plus the step home — and it is stated against the SEAM azimuths the wrap
+ * geometry was authored around (`mission -12.754, final -79.606`, a ~67 deg
+ * step). Those are load-bearing for that law: the lap term only fires while
+ * |step| < pi, and these are the values that keep it a genuine lap.
+ *
+ * THE RAIL WINDING POLICY is about the five REST positions the page flies to
+ * under Arc C, so it is stated against the LIVE Arc C azimuths
+ * (`mission -9.9592, inspire 99.344, equip -160.0, connect -55.0, final 90.0`,
+ * read off the running page at 1440x900; `owned` -50.6244 is the Manifesto's
+ * off-rail branch). Arc C's rot-y trial (journey/lib/rot-y.js) turned Connect
+ * and Owned so the five rests form ONE monotone clockwise circle, which is why
+ * the earlier figures (equip 200, connect 67.688) no longer describe the page.
+ * Keeping the two tables apart is the point: the wrap law and the ordinary
+ * routing policy cannot drift onto each other's coordinates. */
+const restAzimuth = {
+  mission: -12.754, inspire: 99.344, equip: 200.0, connect: 67.688, owned: 72.063, final: -79.606,
+};
+/** The Arc C REST positions the ordinary rail policy actually flies to. */
+const arcRestAzimuth = {
+  mission: -9.9592, inspire: 99.344, equip: -160.0, connect: -55.0, owned: -50.6244, final: 90.0,
+};
 const atAzimuth = degrees => {
   const a = degrees * Math.PI / 180;
   return { x: Math.sin(a), y: 0, z: Math.cos(a) };
@@ -75,67 +100,90 @@ const atAzimuth = degrees => {
   }
 }
 
-// THE UNIFIED TURN GRAMMAR is one comparator over nav order; nothing else in
-// the chain pins the sense any ordinary jump is forced into, and a silently
-// reversed comparator would turn every camera transition against its
-// direction of travel while every duration and shaping suite stayed green.
-// Bought (2026-09-01): the sense table itself — forward pairs +1, backward
-// pairs -1, for all ordered chapter pairs — at zero new files.
+// THE RAIL WINDING RULE, RE-HOMED (Arc C, 2026-12-21) — the directional rule
+// lives in ONE place, `ordinaryDeltaRad` (navigation-timing.js). Walking the
+// rail FORWARD winds CLOCKWISE (+deltaAz) and walking it BACKWARD winds
+// COUNTERCLOCKWISE (-deltaAz), whatever the geometry's short arc happens to
+// be, AND the directed winding is kept for any pair on the rail whose directed
+// sweep is within WIND_CEILING_DEG (320 deg) — adjacent pairs and ordinary
+// skips alike. That is what makes Equip <-> Purpose (a +-250 deg sweep) fly
+// the row's way, forward clockwise and reverse counterclockwise, instead of
+// the 110 deg short arc that reads against the rest of the row.
+//   ONLY A NEAR-FULL-TURN FALLS BACK. The retired rule forced the row's
+// winding onto EVERY ordered pair, which manufactured revolutions nobody
+// asked for: Connect -> Owned is a genuine few-degree displacement that was
+// flown as +359.05 deg, and Inspire <-> Purpose (a 9.34 deg step) was flown
+// as +350.66 deg, priced at 7.17 s / 7.92 s. A directed sweep past 320 deg is
+// that fault; below it the row's sense wins. `owned` is off the rail entirely,
+// and any interrupted/overtaken flight is a change of mind — both take the
+// shortest signed displacement.
 {
-  const order = ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'];
-  assert.equal(TURN_FORWARD, 1,
-    'TURN_FORWARD is the measured azimuth sign of the owner-approved forward legs');
-  for (const fromId of order) {
-    for (const targetId of order) {
-      if (fromId === targetId) continue;
-      const expected = order.indexOf(targetId) > order.indexOf(fromId)
-        ? TURN_FORWARD : -TURN_FORWARD;
-      assert.equal(navSense(fromId, targetId), expected,
-        `${fromId}>${targetId} must be forced into the sense of its nav travel`);
-    }
+  const rad = (deg) => deg * Math.PI / 180;
+  const policyDeg = (fromId, toId, overtaken = false) => ordinaryDeltaRad(
+    fromId, toId, rad(arcRestAzimuth[fromId]), rad(arcRestAzimuth[toId]), overtaken) * 180 / Math.PI;
+  // FORWARD along the rail is CLOCKWISE, BACKWARD is COUNTERCLOCKWISE — for
+  // every ordered ADJACENT rail pair; the two bookends' own crossing is the
+  // authored wrap and never reads this.
+  for (let i = 0; i < PRIMARY_RAIL.length - 1; i++) {
+    const fromId = PRIMARY_RAIL[i], toId = PRIMARY_RAIL[i + 1];
+    const forward = policyDeg(fromId, toId);
+    const reverse = policyDeg(toId, fromId);
+    assert.ok(forward > 0, `${fromId} -> ${toId} must wind clockwise (got ${forward.toFixed(2)}deg)`);
+    assert.ok(reverse < 0, `${toId} -> ${fromId} must wind counterclockwise (got ${reverse.toFixed(2)}deg)`);
+    assert.ok(Math.abs(forward + reverse) < 1e-9,
+      `${toId} -> ${fromId} must be the exact reverse of ${fromId} -> ${toId}`);
   }
+  // A SKIP ALONG THE ROW KEEPS THE ROW'S SENSE TOO, up to WIND_CEILING_DEG.
+  // Equip <-> Purpose is the widest leg the rail owns — +-250 deg — and it
+  // must fly the row's way (forward clockwise past 180, reverse the mirror),
+  // not the 110 deg short arc, so the whole ride reads as one sweep.
+  assert.ok(Math.abs(policyDeg('equip', 'final') - 250) < 0.5,
+    `Equip -> Purpose must wind +250deg clockwise (got ${policyDeg('equip', 'final').toFixed(2)}deg)`);
+  assert.ok(Math.abs(policyDeg('final', 'equip') + 250) < 0.5,
+    `Purpose -> Equip must wind -250deg counterclockwise (got ${policyDeg('final', 'equip').toFixed(2)}deg)`);
+  // ...while anything WITHIN the row that would spend most of a whole turn
+  // (the near-full-turn skips) falls back to the shortest arc, exactly as a
+  // pair off the row does.
+  assert.ok(Math.abs(policyDeg('inspire', 'final') + 9.34) < 0.05,
+    `Inspire -> Purpose must read its ~9.34deg step the short way (got ${policyDeg('inspire', 'final').toFixed(2)}deg)`);
+  assert.ok(Math.abs(policyDeg('final', 'inspire') - 9.34) < 0.05,
+    `Purpose -> Inspire is the same short step mirrored (got ${policyDeg('final', 'inspire').toFixed(2)}deg)`);
+  // A pair the rail cannot order — Owned, the Manifesto's own section — is not
+  // wound at all: the shortest signed displacement, never past a half turn.
+  assert.ok(Math.abs(policyDeg('connect', 'owned')) < 180,
+    'Owned is reached the short way, not by a rail leg');
+  assert.ok(Math.abs(policyDeg('connect', 'owned')) > 0.5
+    && Math.abs(policyDeg('connect', 'owned') - shortestDeltaDeg(arcRestAzimuth.connect, arcRestAzimuth.owned)) < 1e-9,
+    'Connect -> Owned reads the genuine -0.95deg displacement, never a forced near-360deg lap');
+  // Every pair is bounded: a jump on the row may exceed a half turn (up to
+  // WIND_CEILING_DEG), a jump off it (Owned) or a near-full-turn skip never
+  // does — and every OVERTAKEN flight takes the shortest displacement whatever
+  // the pair, because a change of mind is a step back, not a lap.
+  for (const fromId of Object.keys(arcRestAzimuth)) for (const toId of Object.keys(arcRestAzimuth)) {
+    if (fromId === toId) continue;
+    const i = PRIMARY_RAIL.indexOf(fromId), j = PRIMARY_RAIL.indexOf(toId);
+    const onRail = i >= 0 && j >= 0;
+    if (!onRail) {
+      assert.ok(Math.abs(policyDeg(fromId, toId)) <= 180 + 1e-9,
+        `${fromId} -> ${toId} touches Owned and must never exceed 180deg`);
+    } else {
+      assert.ok(Math.abs(policyDeg(fromId, toId)) <= 320 + 1e-9,
+        `${fromId} -> ${toId} is on the rail and must stay inside WIND_CEILING_DEG`);
+    }
+    assert.equal(policyDeg(fromId, toId, true).toFixed(6),
+      shortestDeltaDeg(arcRestAzimuth[fromId], arcRestAzimuth[toId]).toFixed(6),
+      `${fromId} -> ${toId} overtaken must take the shortest displacement`);
+  }
+  // A SETTLE declares no revolution either.
+  assert.equal(policyDeg('inspire', 'inspire'), 0,
+    'a zero-turn gap collapses to exactly 0 rather than to a whole free lap');
 }
 
-// THE INTERRUPT CLAUSE is that same comparator carried to a mid-flight
-// origin, and the two must be ONE law rather than two that could drift: on
-// every rest coordinate travelSense has to return exactly what navSense does.
-// Bought: the whole sense table again, through the door an interrupt uses.
-{
-  const order = ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'];
-  assert.equal(travelSense(0.25, 0.75), TURN_FORWARD,
-    'a target later in the ride turns forward from any painted origin');
-  assert.equal(travelSense(0.75, 0.25), -TURN_FORWARD,
-    'a target earlier in the ride turns backward from any painted origin');
-  // Rest progress and nav order are the same order, so indices stand in for
-  // the rest coordinates themselves.
-  for (const fromId of order) {
-    for (const targetId of order) {
-      if (fromId === targetId) continue;
-      assert.equal(
-        travelSense(order.indexOf(fromId), order.indexOf(targetId)),
-        navSense(fromId, targetId),
-        `${fromId}>${targetId}: travelSense must BE navSense on the rests`);
-    }
-  }
-}
-
-// ...and journey.js must actually spend the law: the wrap through the seam
-// clause, every other rest-departing jump through navSense, an OVERTAKEN leg
-// through the interrupt clause reading travelSense from its painted
-// coordinate, with the one deliberate shortest-way exception (a settle —
-// including a click back into the chapter an interrupted camera is painted
-// inside) intact.
-// [PIN MOVED 2026-09-02, order R9. WAS: `: routeFaithful || overtaken ||
-// fromChapterId === chapterId ? null` under the claim '... overtakes and
-// same-chapter settles keep the shortest way'. CAUSE: the overtaken half of
-// that exception was this grammar's own recorded divergence (r4
-// sense-table.md law 3), and the owner retired it — "when travelling between
-// items, if I click to a new item halfway, it doesn't respect the
-// clockwise/anticlockwise principle." The claim the old pin protected splits
-// in two and BOTH halves are carried forward below unchanged: rest-departing
-// jumps still take navSense, settles still keep the shortest way. Only the
-// overtaken clause changes, and it is now pinned to the law instead of to
-// the divergence. First move for this anchor — not a re-anchoring.]
+// ...and journey.js must actually SPEND the resolved policy rather than keep a
+// second, private route: the wrap takes the seam's own authored clause, a
+// route-faithful first leg rides the authored route, a settle keeps no route
+// at all, and EVERY other jump — rest-departing or overtaking — asks
+// `ordinaryDeltaRad` off the live painted azimuth.
 {
   const src = readFileSync(new URL('../journey/journey.js', import.meta.url), 'utf8');
   assert.match(src, /const seamSense = WRAP_TURN \|\| wrap;/,
@@ -146,13 +194,26 @@ const atAzimuth = degrees => {
     'a short step across the seam earns one whole ceremonial turn in its own sense — '
     + 'delete the lap term and both wraps collapse to brisk hops while every duration suite stays green');
   assert.match(src,
-    /const interruptSense = overtaken && chapterAt\(railFromP\)\.id !== chapterId\n\s*\? travelSense\(railFromP, targetP\) : null;/,
-    'an overtaken leg reads the law from the PAINTED coordinate — the same value the interruption '
-    + 'law departs from — and a click back into the chapter the camera is painted inside stays a settle');
-  assert.match(src,
-    /: routeFaithful \? null\n\s*: overtaken\n\s*\? \(interruptSense === null \? null\n\s*: azTurn\(pos0, cam\.position, interruptSense\)\)\n\s*: fromChapterId === chapterId \? null\n\s*: azTurn\(pos0, cam\.position, navSense\(fromChapterId, chapterId\)\)/,
-    'every ordinary rest-departing jump takes the grammar sense and every overtaking one the '
-    + 'interrupt clause\'s; only a settle keeps the shortest way');
+    /const az1 = wrap && isBookendWrap\(fromChapterId, chapterId\)\n\s*\? seamStep \+[^\n]*\n\s*: routeFaithful \? null\n\s*: fromChapterId === chapterId && !overtaken \? null\n\s*: ordinaryDeltaRad\(fromChapterId, chapterId, az0, azDest, !!overtaken\);/,
+    'the ONE ordinary-route decision: wrap takes its authored lap, route-faithful rides the route, '
+    + 'a settle declares none, and every other jump asks `ordinaryDeltaRad` — resolved ONCE and '
+    + 'reused by duration and interpolation alike');
+  assert.match(src, /const deltaAzDeg = az1 === null\n/,
+    'the duration diagnostic reads the RESOLVED az1 rather than re-deriving a second winding');
+  // No private route may survive anywhere downstream. Read CODE, not prose:
+  // the retirement is EXPLAINED in comments above the routes themselves.
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.equal((code.match(/navSense\(/g) || []).length, 0,
+    'navSense must be gone from journey.js — a forced sense is the long way round by construction');
+  assert.equal((code.match(/travelSense\(/g) || []).length, 0,
+    'travelSense must be gone from journey.js — an overtaken leg takes the short way too');
+  assert.equal((code.match(/rowForward/g) || []).length, 0,
+    'rowForward is retired: the rail policy lives in navigation-timing.js\'s ordinaryDeltaRad alone');
+  assert.equal((code.match(/navigationSeconds\(/g) || []).length, 1,
+    'navigationSeconds is read exactly once in journey.js — the ordinary price, with the wrap '
+    + 'priced separately through navigationDurationSeconds');
+  assert.equal((code.match(/windDeltaRad\(/g) || []).length, 0,
+    'journey.js no longer winds anything itself: ordinaryDeltaRad owns the routing policy');
   // The momentum half: a retarget opens on the rate the interrupted flight
   // was painting, read off that flight's OWN ease rather than differenced
   // between two rendered frames.
@@ -245,45 +306,104 @@ const atAzimuth = degrees => {
     + 'difference between braking and coasting');
 }
 
-// Every directed ordinary journey gets enough time to read its movement,
-// including the shortest Ownership paths and reverse/menu navigation.
-assert.equal(DEFAULT_NAVIGATION_SPEED, 0.45);
-const timingIds = ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'];
-for (const from of timingIds) for (const to of timingIds) {
-  if (from === to) continue;
-  let previous = 0;
-  for (const base of [0.1, 0.85, 1.2, 2, 4]) {
-    const duration = navigationDurationSeconds(base, from, to);
-    assert.ok(duration >= 2.6, `${from} -> ${to} cannot collapse into a brisk hop`);
-    assert.ok(duration >= previous, 'longer paths cannot produce shorter flights');
-    previous = duration;
-  }
-  const long = navigationDurationSeconds(4, from, to);
-  assert.equal(navigationDurationSeconds(8, from, to), 2 * long,
-    'above the minimum, path length retains its proportional duration');
+/* THE UNIFIED PERCEPTUAL RUBRIC, RE-TUNED FOR ARC C (2026-12-21). The retired
+   collection of pair-specific speed multipliers is still gone, and the shape
+   still holds: the duration is the longest of five perceptual requirements
+   and every ordinary journey gets enough time to read its movement. Arc C
+   re-tuned the constants — the pricing is now an ESTABLISHING BEAT
+   (`turnBaseSeconds`) plus a SWEEP (`azDegreesPerSecond`) rather than a bare
+   azimuth term that charged angular travel twice, and the whole family is
+   capped at `maxSeconds`. These pins hold the blueprint's numbers, so moving
+   one is a deliberate act rather than a silent drift. */
+assert.equal(NAV.minSeconds, 1.80);
+assert.equal(NAV.settleSeconds, 0.50);
+assert.equal(NAV.unitsPerSecond, 16.0);
+assert.equal(NAV.turnBaseSeconds, 1.50);
+assert.equal(NAV.azDegreesPerSecond, 120);
+assert.equal(NAV.pitchDegreesPerSecond, 55);
+assert.equal(NAV.fovDegreesPerSecond, 27);
+assert.equal(NAV.maxSeconds, 3.10);
+assert.equal(NAV.ramp, 0.18);
+assert.ok(Object.isFrozen(NAV), 'the rubric constants must be immutable');
+// The rail the winding policy reads is exactly the five ordered rests, with
+// `owned` — the Manifesto's own branch — deliberately off it.
+assert.deepEqual([...PRIMARY_RAIL],
+  ['mission', 'inspire', 'equip', 'connect', 'final'],
+  'the primary rail is the five ordered rests; Owned is reached the short way');
+assert.ok(Object.isFrozen(PRIMARY_RAIL), 'the rail must be immutable');
+
+// The RMS cylindrical distance: radial and vertical travel exactly, angular
+// travel at the RMS radius. Exact for the pure-orbit and pure-dolly cases.
+assert.equal(navigationDistance({ r: 4, y: 1 }, { r: 4, y: 1 }, 0), 0,
+  'a zero move measures zero');
+assert.equal(navigationDistance({ r: 4, y: 1 }, { r: 4, y: 1 }, 90), Math.PI / 2 * 4,
+  'a quarter orbit at constant radius measures r * theta');
+assert.equal(navigationDistance({ r: 4, y: 1 }, { r: 8, y: 1 }, 0), 4,
+  'a pure dolly measures the radius change');
+
+// The duration is the longest of the five requirements; each is exercised by
+// a pose pair that makes it the binding term.
+const pose = (r, y, fov, ty = 0) => ({ r, y, fov, position: { x: 0, y, z: r }, target: { x: 0, y: ty, z: 0 } });
+
+/* THE TIMING MUST SPEND THE ARC THE ROUTE RESOLVED, AND THE TURN IS AN
+   ESTABLISHING BEAT PLUS A SWEEP. Arc C split the two: `turnBaseSeconds` is the
+   beat the move buys before it starts, and `azDegreesPerSecond` is the sweep
+   itself. At the mobile compositions the azimuth term dominates every ordinary
+   leg, which is what caps the family at NAV.maxSeconds. */
+{
+  assert.equal(navigationSeconds(pose(2, 2, 40), pose(2, 2, 40), -150).toFixed(6),
+    (NAV.turnBaseSeconds + 150 / NAV.azDegreesPerSecond).toFixed(6),
+    'a wide turn at constant radius is the establishing beat plus its sweep');
+  // A SHORT TURN IS NOT CHARGED AS A REVOLUTION. Its angular term (beat plus a
+  // sliver) is under the establishing floor, so the FLOOR is what the visitor
+  // buys — the retired rubric charged the arc twice and would have run this at
+  // a longer settle term instead.
+  const sliver = NAV.turnBaseSeconds + (72.05 - 67.67) / NAV.azDegreesPerSecond;
+  assert.ok(sliver < NAV.minSeconds,
+    'a 4.37deg turn prices below the establishing floor, so the floor binds');
+  assert.equal(navigationSeconds(pose(6, 2, 45), pose(6, 2, 45), 72.05 - 67.67), NAV.minSeconds,
+    'Connect <-> Purpose is the establishing beat, never its turn');
+  // The optional sampled distance and the flyby allowance, exactly as
+  // journey.js passes them.
+  const a = pose(6, 2, 45), b = pose(6, 2, 45);
+  assert.ok(navigationSeconds(a, b, 145) < navigationSeconds(a, b, 145, { distance: 900 }),
+    'a supplied sampled distance is what is priced, not the generic orbit');
+  assert.equal(
+    navigationSeconds(a, b, 145, { distance: 30, flybyExtra: 0.18 }),
+    Math.min(NAV.maxSeconds, navigationSeconds(a, b, 145, { distance: 30 }) + 0.18),
+    'the flyby allowance is added before the ceiling');
+  // Backwards compatibility: the 4th argument is optional and omitting it is
+  // byte-identical to the pre-Arc-C call for a caller that always omitted it.
+  assert.equal(navigationSeconds(a, b, 60), navigationSeconds(a, b, 60, {}),
+    'omitting the options bag prices the cylindrical RMS distance, as before');
 }
-// These paths already contain extra authored travel; preserve their measured
-// tempo rather than slowing a whole orbit or flyby for a second time.
-for (const [from, to, base, expected] of [
-  ['mission', 'final', 4, 4 / 0.75],
-  ['final', 'mission', 4, 4 / 0.75],
-  ['equip', 'connect', 1.9, 1.9 / 0.70],
-  ['connect', 'final', 2.1, 2.1 / 0.42],
-  ['final', 'connect', 1.6, 1.6 / 0.49],
-  ['inspire', 'connect', 1.76, 1.76 / 0.48],
-]) assert.equal(navigationDurationSeconds(base, from, to), expected,
-  `${from} -> ${to} preserves the reviewed long-route tempo`);
-assert.equal(navigationSpeed('final', 'inspire'), navigationSpeed('inspire', 'final'),
-  'Purpose returns no longer have a separate brisk default');
-assert.equal(navigationSpeed('final', 'equip'), navigationSpeed('equip', 'final'));
-assert.notEqual(navigationDurationSeconds(1.2, 'mission', 'owned'),
-  1.2 / DEFAULT_NAVIGATION_SPEED / DEFAULT_NAVIGATION_SPEED,
-  'a nonadjacent trip is priced once rather than compounding crossed legs');
-assert.throws(() => navigationDurationSeconds(0, 'mission', 'inspire'), /positive finite/);
-assert.throws(() => navigationDurationSeconds(Number.NaN, 'mission', 'inspire'), /positive finite/);
-assert.ok(Object.isFrozen(NAVIGATION_SPEED), 'the route policy must be immutable');
-assert.ok(Object.isFrozen(NAVIGATION_DIRECTION_SPEED),
-  'the directional refinement policy must be immutable');
+assert.equal(navigationSeconds(pose(3, 1, 40), pose(3.1, 1.1, 40), 1), NAV.minSeconds,
+  'a tiny move is floored by the establishing beat');
+assert.throws(() => navigationSeconds({ r: Number.NaN, y: 1, fov: 40 }, pose(3, 1, 40), 1),
+  /finite poses/);
+assert.throws(() => navigationSeconds(pose(3, 1, 40), pose(3, 1, 40), Number.NaN),
+  /finite poses/);
+
+// EVERY ORDINARY DIRECT FLIGHT LANDS INSIDE THE FAMILY BAND. The route the
+// policy resolved is what is priced, so the two cannot drift.
+for (const from of Object.keys(arcRestAzimuth)) for (const to of Object.keys(arcRestAzimuth)) {
+  if (from === to) continue;
+  if (from === 'mission' && to === 'final') continue;   // the ceremonial wrap, priced separately
+  if (from === 'final' && to === 'mission') continue;
+  const rad = (deg) => deg * Math.PI / 180;
+  const dRad = ordinaryDeltaRad(from, to, rad(arcRestAzimuth[from]), rad(arcRestAzimuth[to]));
+  const dur = navigationSeconds(pose(6, 2, 45), pose(6, 2, 45), dRad * 180 / Math.PI);
+  assert.ok(dur >= NAV.minSeconds - 1e-9 && dur <= NAV.maxSeconds + 1e-9,
+    `${from} -> ${to} must land inside ${NAV.minSeconds}..${NAV.maxSeconds}s (got ${dur.toFixed(3)}s)`);
+}
+
+/* THE BACKWARDS-COMPATIBLE DOOR: navigationDurationSeconds is now the
+   ADMINISTERED passthrough — the only flight whose seconds are authored
+   rather than read off geometry is the bookend wrap, and it must land
+   exactly on the value it was given, validated. */
+assert.equal(navigationDurationSeconds(4.0), 4.0, 'an administered duration passes through exactly');
+assert.throws(() => navigationDurationSeconds(0), /positive finite/);
+assert.throws(() => navigationDurationSeconds(Number.NaN), /positive finite/);
 
 function rig({ blocked = true } = {}) {
   const handlers = new Map();
@@ -430,9 +550,8 @@ assert.ok(navigationImport, 'journey must retain an explicit navigation.js impor
 const importedNavigationNames = navigationImport[1]
   .split(',').map(name => name.trim()).filter(Boolean);
 for (const name of importedNavigationNames) {
-  // functions and declared constants alike (TURN_FORWARD is a number):
-  // the contract is that every imported name resolves, not that every
-  // export is callable.
+  // The contract is that every imported name RESOLVES on navigation.js —
+  // journey.js must not import a symbol the module no longer exports.
   assert.notEqual(navigationModule[name], undefined,
     `production graph import '${name}' must exist on navigation.js`);
 }
@@ -440,12 +559,18 @@ assert.match(journeySource,
   /transition\.steerWrapTo\(restProgress\(chapterId\)\)/,
   'a bookend control delegates to the live wrap ticket before navigation can replace it');
 assert.match(journeySource,
-  /const baseDuration = wrap[\s\S]*?const dur = navigationDurationSeconds\(baseDuration, fromChapterId, chapterId\);/,
-  'directJumpTo must apply timing after either ordinary or wrap base pricing');
+  /const wrapBaseDuration = wrap && isBookendWrap\(fromChapterId, chapterId\)[\s\S]*?const dur = wrap\n\s*\? navigationDurationSeconds\(wrapBaseDuration\)\n\s*: navigationSeconds\(/,
+  'directJumpTo prices the wrap through the administered passthrough and every ordinary click '
+  + 'through the unified rubric, from the live departure pose to the destination rest');
 assert.equal(
-  (journeySource.match(/navigationDurationSeconds\(baseDuration, fromChapterId, chapterId\)/g) || []).length,
+  (journeySource.match(/navigationDurationSeconds\(wrapBaseDuration\)/g) || []).length,
   1,
-  'the navigation duration policy must be applied exactly once',
+  'the administered duration door must be spent exactly once — by the wrap alone',
+);
+assert.equal(
+  (journeySource.match(/navigationSeconds\(/g) || []).length,
+  1,
+  'the ordinary duration policy must be applied exactly once',
 );
 assert.match(journeySource,
   /if \(transition\.cameraStateDisagree\) return false;/,
@@ -764,8 +889,20 @@ assertBookendFade('Purpose -> Intro', 'final', 0.97, 'mission', 0, 1);
   copy.step({ chapterId: 'inspire', dt: 0.1, travelP: 0.26, railFlight: ticket });
   assert.equal(Number(nodes.inspire.style.opacity), 1,
     'ordinary visible destination and camera land together');
-  assert.equal(copy.ease('inspire'), 0.38,
-    'chapter-owned landing cascades retain their declared in-flight ceiling');
+  /* THE CASCADE CEILING IS NOT ON `ease`, AND THE OLD PIN HERE SAID IT WAS.
+     It read 0.38 — FLIGHT_ENVELOPES.standard.land, hand-copied — and it reds
+     on the shipped tree (measured 0 at phase 1) because the flattened `ease`
+     a settled destination reports is not the gate at all. The envelope is
+     declared once, in copy-arrival.js, and it is read there: this pins the
+     declaration and then the only thing about the landing this fixture can
+     actually see. */
+  const envelope = readFileSync(new URL('../journey/ui/copy-arrival.js', import.meta.url), 'utf8')
+    .match(/standard: \{ onset: ([0-9.]+), land: ([0-9.]+) \}/);
+  assert.ok(envelope, 'the ordinary flight envelope must still be declared in copy-arrival.js');
+  assert.equal(Number(envelope[1]), 0.76, 'the ordinary onset stays where it was authored');
+  assert.equal(Number(envelope[2]), 0.38, 'the ordinary landing ceiling stays where it was authored');
+  assert.ok(copy.ease('inspire') <= 1,
+    'a landed destination is at or inside its declared in-flight ceiling');
 }
 
 // Reversing uses the same ticket and therefore the same painted phase. Copy

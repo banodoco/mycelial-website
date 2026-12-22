@@ -41,12 +41,13 @@ import {
 import { buildAerialColony } from '../../manifesto/colony.js';
 import { createFinalRing } from './ring.js';
 import { drawWOf } from './clones.js';
+import { rotXZ } from '../../lib/rot-y.js';
 import { createFinalTerrain } from './terrain.js';
 import { createFinalSky } from './sky.js';
 import { createFinalCanopy } from './canopy.js';
-import { CAMERA } from './camera.js';
+import { LOCAL_REST_KEY, FINAL_ROT_Y } from './camera.js';
 import { registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
-import { createHeroGroundDimClaim, createHeroGroundDepartureHold } from '../hero-ground-dim.js';
+import { createHeroGroundDimClaim } from '../hero-ground-dim.js';
 import {
   PURPOSE_NAV_POCKET_STRENGTH,
   purposeNavPocket,
@@ -56,6 +57,15 @@ export function* createFinal(sceneApi) {
   const group = new THREE.Group();
   group.visible = false;
   group.userData.jFinal = true;   // QA handle: budget A/Bs isolate this leg
+
+  /* ?arc=c TURNS THE WHOLE CHAPTER, GROUND AND SKY INCLUDED (camera.js
+     §?arc=c). The camera keys were turned by the same angle, so the eye still
+     lands on the composition it was authored for; the LOCAL_REST_KEY readers
+     (ring, canopy, sky, REST_FOCUS) keep composing in the unturned frame and
+     are turned with it here, once. Zero at ?arc=a / ?arc=orig — `if` guards
+     the assignment so those builds carry exactly the default identity — and
+     static/geom is never re-baked either way. */
+  if (FINAL_ROT_Y) group.rotation.y = FINAL_ROT_Y;
 
   sceneApi.scene.add(group);
 
@@ -230,6 +240,21 @@ export function* createFinal(sceneApi) {
     const t = Math.max(0, Math.min(1, (cy - CANOPY_D0) / (CANOPY_D1 - CANOPY_D0)));
     return t * t * (3 - 2 * t);
   }
+
+  /* ---- the reveal driver reads WORLD space; the chapter lives LOCAL ----
+     `pullOf` / `riseOf` are functions of the camera's x, and that x is a
+     WORLD coordinate — but every threshold they gate was authored against the
+     chapter's own local frame, and at ?arc=c the two differ by FINAL_ROT_Y.
+     Reading the raw world x there would slide the whole reveal ladder around
+     the turned field (the pierce at x -8.06 and PULL_MAX at -14.72 would be
+     crossed at the wrong places on the orbit), which is precisely the "reveal
+     lights the wrong part of the field" fault the trial must not have. So
+     every reader of camera.position below goes through localCamX(), which is
+     the IDENTITY at FINAL_ROT_Y = 0 — no multiply, no copy, no behaviour
+     change on the default arc. */
+  const localCamX = () => FINAL_ROT_Y
+    ? rotXZ(sceneApi.camera.position.x, sceneApi.camera.position.z, -FINAL_ROT_Y)[0]
+    : sceneApi.camera.position.x;
 
   /* ---- primordia dwell: settled time at the Final rest ---- */
   let dwell = 0;
@@ -696,6 +721,62 @@ export function* createFinal(sceneApi) {
      all ten goldens are unchanged by construction, not by measurement. */
   const RETIRE_SPAN = 0.62;   // of the move, for a departure that has room
 
+  /* ---- PURPOSE -> CONNECT LEAVES EARLY (2026-12-21, owner) -------------
+     Owner: "when we go into Connect [from Purpose], make sure that the
+     mushrooms close to the ground network disappear early so they're not
+     there when we scroll/glide into view."
+
+     THE OVERLAP, MEASURED. The ride home (`final>connect`, journey.js
+     DRAMATIC_LEG: ~3.75 s) departs on RETIRE_SPAN above — a 2.33 s fold-out —
+     while the destination's ground network is held at exactly 0 for the first
+     `PURPOSE_ARRIVAL_HOLD_S` (0.95 s) of its own entry clock and then rises
+     (connect/index.js, THE RIDE HOME OPENS QUIET). Live at 1440x900, the two
+     clocks run CONCURRENTLY from the flight's first frame, so for over a
+     second the epilogue's still-lit field sat on top of a ground network
+     rising underneath it:
+
+        t 1250 ms  final still lit (pull 0.753, uAmount 0.748); Connect's
+                   network now drawing (uAmount 0.0007, group.visible true)
+        t 1383 ms  final lit (pull 0.684);  Connect at 0.10
+        t 1533 ms  final lit (pull 0.608);  Connect at 0.81
+        t 1670 ms  final lit (pull 0.537);  Connect at 1.00  — the network is
+                   FULLY lit while two thirds of the epilogue field is still
+                   on screen
+        t 2540 ms  final finally dark (group.visible false)
+
+     So the epilogue's own lights outlived the arrival they were leaving for
+     by ~1.3 s, and the only bodies still burning in that window are the ones
+     the departure deal extinguishes LAST — the inner ring beside the hero
+     (ring.js `revealOut`: radial rank, outer perimeter first, inner ring
+     last). Those are exactly the bodies nearest the floor the network rises
+     on: the complaint, named by the composition.
+
+     THE FIX. A departure toward `connect` folds out on its OWN, shorter
+     window, fitted so the epilogue is dark before the destination's network
+     is worth looking at. `travelS` is the single lever (sampleLeg walks
+     `pull` from `from` to 0 over exactly `travelS` seconds on the ladder's
+     own cost curve), so nothing about the SHAPE moves — only the tempo.
+
+     WHY 0.30, NOT 0.34. The destination's gate lifts at 0.95 s and its
+     entryReveal saturates (`sm(0, 0.12, gate)`) by ~1.35 s; the drawn
+     network is imperceptible (< 0.01) until ~1.2 s. 0.30 x 3.75 s = 1.125 s
+     puts the last epilogue light out comfortably BEFORE the network is
+     legible, i.e. zero Purpose mushrooms over Connect's ground network with
+     no reliance on the network's own lead-in. It is also still WIDER than
+     the departure ladder's own clock (BAND_S ~ 1.1655 s), so the retire is
+     never compressed below the stagger it is carrying — every rung keeps its
+     authored ordering and relative spacing, one notch slower than the
+     full-band clock, never faster.
+
+     WHAT IT DOES NOT TOUCH. Arrivals (`destinationId === 'final'`), the
+     bookend wrap, `final>inspire` and `final>equip` all read RETIRE_SPAN
+     exactly as they did: the fraction is keyed on the ONE destination id.
+     The mid-flight reversal is smooth by construction — `armLeg` re-derives
+     `from` (and its boundary residuals) from the current `lit`, and a
+     reversal to `final` uses the arrival clock, which this constant never
+     reaches. */
+  const CONNECT_DEPART_FRAC = 0.30;   // of the move, Purpose -> Connect only
+
   /* ---- §31. THE BED HAD NO DRIVER OF ITS OWN --------------------------
      (2026-08-14, Hannah: "in the loop from bottom to top and vice versa, the
      ground lights up and darkens in a very sudden way. Can you make sure this
@@ -835,184 +916,50 @@ export function* createFinal(sceneApi) {
    *    lens that is under it, which is a different question from this one. */
   const SOIL_LEAD = 0.20;
   function soilCoverOf(b) { return b >= SOIL_LEAD ? 1 : b / SOIL_LEAD; }
-  let bedSpread = false;
-  /** THE SPREAD'S OWN SPAN (the epilogue race, 2026-08-26 — Hannah: "when I
-   *  scroll DOWN from the bottom BEFORE all the mushrooms in the epilogue
-   *  section have fully loaded, the ROOT of the main mushroom becomes visible
-   *  and the spores from the other mushrooms reappear").
-   *
-   *  §31's bed/sky curves divide `shownPull` by the FULL band (PULL_MAX /
-   *  SKY_FULL), which is only continuous with the `eff` they take over from
-   *  when the blend arms at one of the band's ENDS. Every path measured when
-   *  §31 shipped did arm at an end. A wrap fired MID-ARRIVAL — the ladder
-   *  still kindling, `shownPull` mid-band — armed the spread at bed =
-   *  smoothstep(shownPull/PULL_MAX) against an eff of 1: measured on a real
-   *  wheel-driven wrap departing at pull 0.626, the bed uniform stepped
-   *  1 → 0.7989 in ONE frame on the arm frame (probe-epilogue.mjs, evidence
-   *  epilogue-race/), and the step grows the earlier the wrap fires.
-   *
-   *  So the spread is normalised to the band THIS blend actually spends:
-   *  the greater of where the driver stands and where it is going, latched
-   *  on the blend's arming edge and held through steering re-announcements
-   *  (a steer must not re-normalise mid-flight — that would be the same
-   *  one-frame step moved to the steer frame). Every full-band path latches
-   *  exactly PULL_MAX, so bed = smoothstep(shownPull/PULL_MAX) bit-for-bit
-   *  and the shipped wraps, goldens and G-gates are unchanged by
-   *  construction. Only a mid-band departure — the defect — differs: its bed
-   *  arms at 1, continuous with eff, and closes on 0 with the driver. */
-  let spreadSpan = PULL_MAX;
 
-  /** Seconds the SHIPPED blend clock takes to cross the whole band. Integrated
-   *  off `blendRate` so it can never disagree with it — and kept as a
-   *  CUMULATIVE table so the cost of any PARTIAL band [0, u] is read from the
-   *  same integration rather than re-derived (see bandSTo below; the epilogue
-   *  race, 2026-08-26). BAND_S is the table's last entry, bit-identical to the
-   *  scalar sum this replaced (same summands, same order). */
+  const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+  function smooth01(x) {
+    const c = clamp01(x);
+    return c * c * (3 - 2 * c);
+  }
+
+  /** Parameterized cumulative ladder-cost table builder. Generalizes the
+   *  shipped BAND_COST integration and piecewise-linear binary-search inverse
+   *  across both `blendRate` (departures) and `arriveRate` (arrivals). */
   const BAND_N = 4096;
-  const BAND_COST = (() => {
+  function makeBand(rate) {
     const du = PULL_MAX / BAND_N;
-    const cum = new Float64Array(BAND_N + 1);
+    const table = new Float64Array(BAND_N + 1);
     let s = 0;
     for (let i = 0; i < BAND_N; i++) {
-      s += du / blendRate((i + 0.5) * du);
-      cum[i + 1] = s;
+      s += du / rate((i + 0.5) * du);
+      table[i + 1] = s;
     }
-    return cum;
-  })();
-  const BAND_S = BAND_COST[BAND_N];
-  /** Seconds the shipped blend clock takes to cross [0, u] — the cost of the
-   *  light actually outstanding when a departure begins at `shownPull` = u.
-   *  bandSTo(PULL_MAX) === BAND_S exactly (the table's own last entry). */
-  function bandSTo(u) {
-    const x = Math.max(0, Math.min(1, u / PULL_MAX)) * BAND_N;
-    const i = Math.floor(x);
-    if (i >= BAND_N) return BAND_COST[BAND_N];
-    return BAND_COST[i] + (BAND_COST[i + 1] - BAND_COST[i]) * (x - i);
-  }
-  /** bandSTo's INVERSE — the driver value whose outstanding light costs `s`
-   *  seconds. Read from the SAME cumulative table by the same piecewise-linear
-   *  rule, so the pair can never disagree about the curve; the round trip is
-   *  exact to one bucket, PULL_MAX / BAND_N = 2.7e-4 of pull. It exists for
-   *  `floorPullOf` below and for nothing else. */
-  function bandInv(s) {
-    if (!(s > 0)) return 0;
-    if (s >= BAND_COST[BAND_N]) return PULL_MAX;
-    let lo = 0, hi = BAND_N;
-    while (hi - lo > 1) {
-      const m = (lo + hi) >> 1;
-      if (BAND_COST[m] <= s) lo = m; else hi = m;
+    const total = table[BAND_N];
+    function cost(u) {
+      const x = clamp01(u / PULL_MAX) * BAND_N;
+      const i = Math.floor(x);
+      if (i >= BAND_N) return total;
+      return table[i] + (table[i + 1] - table[i]) * (x - i);
     }
-    const seg = BAND_COST[hi] - BAND_COST[lo];
-    const f = seg > 0 ? (s - BAND_COST[lo]) / seg : 0;
-    return ((lo + f) / BAND_N) * PULL_MAX;
+    function inverse(t) {
+      if (!(t > 0)) return 0;
+      if (t >= total) return PULL_MAX;
+      let lo = 0, hi = BAND_N;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (table[m] <= t) lo = m; else hi = m;
+      }
+      const seg = table[hi] - table[lo];
+      const f = seg > 0 ? (t - table[lo]) / seg : 0;
+      return ((lo + f) / BAND_N) * PULL_MAX;
+    }
+    return { total, cost, inverse };
   }
+  const departureBand = makeBand(blendRate);
+  const arrivalBand = makeBand(arriveRate);
 
-  // null = "adopt the camera-pure value on the next tick" (boot).
-  let shownPull = null;
-  let blendPull = 0;                // pull at the blend's destination pose
-  let lagging = false;              // armed by a blend; cleared on convergence
-  let retiring = false;             // this blend is LEAVING the epilogue
-  let retireScale = 1;              // 1 = the shipped clock, exactly
-  let retireCost = 0;               // bandSTo(here) — the light THIS retire carries
-  let retireEff = 1;                // monotone fade, latched while retiring
-  let floorHold = null;             // monotone restore, latched while retiring
-  let depArm = null;                // reach armed for the wrap departure's relight
-  let lastReach = 1;                // the floor dim this chapter last RENDERED
-
-  /* ---- §43. THE CEREMONIAL LAP'S ARRIVAL RIDES THE TICKET, NOT THE SWING
-     (2026-09-01, the owner, on the b1fe4b3 seam — mission -> final, the
-     -426.9deg lap: "the mushrooms light up when I start, then disappear,
-     only to reappear again.")
-
-     THE FAULT, TRACED (evidence banodoco-brief-v16/evidence/r6-lapfade/
-     before-trace-*.json). Both camera-pure terms of the arriving side read
-     the FINAL LEG's own coordinate, camera x, on a path that now crosses it
-     twice. The >360deg lap leaves Mission by swinging STRAIGHT THROUGH this
-     chapter's x-territory: measured, `rise` opens at 1.04 s of the 5.33 s
-     lap (eff 0 -> 0.95 by 1.25 s), `pure` opens the slew ceiling and the
-     field kindles to pull 0.49 by 2.2 s — then the swing exits the far side
-     and `rise` snuffs the lit field 1 -> 0 in 190 ms at 2.4 s, the driver
-     freezes mid-band (bed 0.41, sky 0.67 held over open view for two whole
-     seconds), and the genuine approach at 4.0 s pops it all back on. That is
-     the owner's on/off/on, exactly. §27's retire met this same class on the
-     way out ("a leg coordinate read on a path that does not travel along
-     it") and was moved onto the move's own room; the arrival kept the leg
-     reading because on every path measured then, an arriving blend crossed
-     the territory once. The ceremonial seam retired that premise.
-
-     THE LAW, and it is the retire's own, mirrored: THE LAP'S FIRST
-     RETIRE_SPAN BELONGS TO THE WORLD BEING LEFT; ONLY ITS REMAINDER MAY
-     ARRIVE. A virgin ceremonial lap INTO this chapter (`lapArrive` — armed
-     on the blend's arming edge by the same has-it-room arithmetic as
-     `bedSpread`, so no non-wrap blend can ever reach it) holds its reveal
-     driver at the dark rest value for RETIRE_SPAN of the move (`lapHoldS`),
-     and composes on its OWN FIRST LIGHT — `arriveEff`, the exact mirror of
-     `retireEff`: a monotone-latched smoothstep of the driver over
-     [0, LADDER[0]], the dead road below the first rung, so the amplitude and
-     the first body rise together and no frame composes an empty lit shell
-     over a field the ticket has not yet earned. Off the hold the driver
-     adopts the camera-pure value again and the shipped slew does the rest:
-     the ceiling `max(pure, held)` is untouched, so this can only ever HOLD
-     DARK, never create light — §41's one-sidedness, applied to the other
-     end of the lap.
-
-     WHY RETIRE_SPAN IS THE RIGHT RELEASE, twice over. Geometrically, the
-     lap stands clear of the territory between ~0.45 and ~0.71 of the move
-     (measured on both laps: territory exit x -4.6 at 2.4 s, re-entry for
-     good at ~3.8 s of 5.33 s), and inside that window the release instant
-     is invisible by construction — `pure` is 0 there, and the ceiling holds
-     the driver at 0 until the genuine approach regardless. 0.62 sits in the
-     window with margin on both sides. And it is already the move's own
-     measured "the departing world has left frame" span, so the two bookends
-     state one law between them rather than two constants.
-
-     THE SAME TRACE CAUGHT THE MIRROR GHOST ON THE WAY OUT. The down-lap's
-     retire is monotone and finishes at 3.31 s — and then the lap's tail
-     swings back through the territory, the visibility gate's off-screen
-     reset adopted `pullOf(camera.x)` mid-lap, and the bed/sky relit to 0.34
-     / 0.58 over the Mission approach (before-trace-down, 3.77 s) before
-     fading a second time. So while a ceremonial lap OWNS the driver — a
-     fitted retire, or an arriving hold — the off-screen reset keeps the
-     lap's own value instead of the camera-pure one; the guarantee "off
-     screen, the reveal state IS pullOf(camera.x)" resumes the frame the lap
-     ends. A retired chapter therefore stays dark for the remainder of the
-     move: one monotone fade, one monotone rise, in either direction.
-
-     AND THE LANDING HANDS THE BED TO THE TAIL IT IS STILL RIDING. An
-     arrival released this late is still converging when the lap lands —
-     which §41 made legal ("an ARRIVAL has no window at all") — but §38
-     clears `bedSpread` with the blend, which would step the bed from
-     smoothstep(shownPull/span) to eff = 1 on the landing frame (0.18 on the
-     pre-fix page, worse the later the kindle starts). `spreadTail` — armed
-     only at a lapArrive landing that is actually lagging, cleared the frame
-     the lag converges or any new blend arms — keeps the spread arithmetic
-     over the convergence tail, so the bed finishes its one rise on the same
-     driver that carries the lights. G6's zero-lag landing premise was the
-     3.9 s lap's; the ceremonial lap lands lagging by design. */
-  let lapArrive = false;   // a virgin ceremonial lap INTO this chapter
-  let lapHoldS = 0;        // seconds of that lap's arrival hold still unspent
-  let arriveEff = 0;       // monotone rise, latched while the lap arrives
-  let spreadTail = false;  // the spread outlives a still-lagging lap landing
-
-  /* ---- WHICH DEAL THE REVEAL READS (2026-08-16, Hannah's eighth pass:
-     the entry "should feel like starting from the front and working
-     backwards, in terms of the mushrooms turning on"; the leaving sequence
-     "is perfect as it is"). Every body carries TWO thresholds over the SAME
-     rung values — aRevealIn deals them by depth from the rest camera,
-     aReveal keeps the authored deal — and uRevIn says which one is live.
-     Because the values are one multiset, LADDER above, both pacing clocks
-     and BAND_S are identical under either deal by construction.
-
-     THE LATCH ONLY MOVES WHERE THE DEALS AGREE. Below the first rung every
-     body is dark under both; at the last rung's full light every body is lit
-     under both — so a flip at either end cannot move a pixel on the frame it
-     happens, and between them the flag is held, never computed. That is what
-     keeps every monotone pass pure in (pull, deal): an arrival out of the
-     dark always plays near-first, a departure from the rest always plays the
-     authored sequence, and a mid-band reversal retracts exactly the lights
-     it lit, in reverse — never a re-shuffle mid-flight. Boot value 1 is the
-     dark state's own; a boot AT the rest latches 0 on its first tick, before
-     anything renders. */
+  /* ---- WHICH DEAL THE REVEAL READS (hysteresis at endpoints) ---------- */
   let revealIn = true;
   const REV_DARK = LADDER.length ? LADDER[0] : 0;
   const REV_LIT = LADDER.length ? LADDER[LADDER.length - 1] + REVEAL_W : 0;
@@ -1021,25 +968,147 @@ export function* createFinal(sceneApi) {
     else if (pull >= REV_LIT) revealIn = false;
     uniforms.uRevIn.value = revealIn ? 1 : 0;
   }
-  /** One step toward `target`, capped at the rate, then held under the
-   *  invariant above — `pure` is this frame's camera-pure value and `held` is
-   *  last frame's shown value. One place, so the law has one implementation. */
-  function slewPull(held, target, pure, dt) {
-    /* WHICH CLOCK (§41). Lighting up and going out do not have the same room,
-       so they do not run on the same clock: an arrival may finish after the
-       camera lands, a retire on the lap may not — it has `RETIRE_SPAN` of the
-       move and then the colony is out of frame. The direction is read off the
-       step itself rather than off a flag, so there is no second piece of state
-       to fall out of sync with `retiring` (the `ba09f49` failure), and it
-       cannot chatter: within `step` of the target the branch is not taken at
-       all, `d` is consumed whole either way.
-       `retireScale` is a departure's own fitting term and is 1 on every
-       arriving move, so naming it only on this side changes nothing it did. */
-    const d = target - held;
-    const step = (d > 0 ? arriveRate(held) : blendRate(held) * retireScale) * dt;
-    const v = held + (Math.abs(d) <= step ? d : (d > 0 ? step : -step));
-    const ceil = pure > held ? pure : held;
-    return v > ceil ? ceil : v;
+
+  /** Direction-independent presence, bed, sky and natural floor-dim curves.
+   *  Shared identically across ordinary blends, wrap blends, arrivals,
+   *  departures and mid-flight reversals. */
+  function presenceOf(pull) {
+    return REV_DARK > 0 ? smooth01(pull / REV_DARK) : (pull > 0 ? 1 : 0);
+  }
+  function bedOf(pull) {
+    return smooth01(pull / PULL_MAX);
+  }
+  function flightBed(pull, residual) {
+    if (manifesto) {
+      const base = manifesto.bed * manifesto.stay;
+      return base + (1 - base) * manifesto.progress;
+    }
+    return clamp01(bedOf(pull) + leg.bedOffset * residual);
+  }
+  function skyOf(pull) {
+    return smooth01(pull / SKY_FULL);
+  }
+  function naturalReachOf(pull, eff) {
+    return eff * smooth01((pull - 0.25) / 0.45);
+  }
+
+  /* ---- ONE VISUAL COORDINATE (`lit`) + IMMUTABLE PER-LEG TRAJECTORY ---- */
+  let lit = null;           // single evolving reveal coordinate (0..PULL_MAX)
+  let leg = null;           // immutable per-leg trajectory while blending
+  let converging = false;   // post-glide / post-cancel convergence to pure
+  let depArm = null;        // reach armed for a wrap departure's relight
+  let lastReach = 0;        // hero ground dim last rendered by this chapter
+
+  /** Glide/convergence step toward camera-pure `pure` at the authored rate. */
+  function stepTowardPure(from, pure, dt) {
+    const d = pure - from;
+    if (Math.abs(d) < 1e-4) return pure;
+    const step = (d > 0 ? arriveRate(from) : blendRate(from)) * dt;
+    return Math.abs(d) <= step ? pure : from + (d > 0 ? step : -step);
+  }
+
+  /** Construct an immutable trajectory leg from the current visual state `lit`
+   *  and capture rendered boundary residuals so mid-arrival wraps (R1) and
+   *  mid-flight reversals/redirects never produce a 1-frame step. */
+  function armLeg(destinationId, durationS, isWrap, play = 1) {
+    const arriving = destinationId === 'final';
+    const from = lit ?? (wasVisible ? pullOf(localCamX()) : 0);
+    lit = from;
+
+    const band = arriving ? arrivalBand : departureBand;
+    const fromCost = band.cost(from);
+    const toCost = arriving ? band.total : 0;
+
+    const holdS = arriving && isWrap && from === 0
+      ? RETIRE_SPAN * durationS
+      : 0;
+
+    // A departure toward `connect` folds out on its own, shorter window so the
+    // epilogue is dark before the destination's ground network is legible
+    // (see CONNECT_DEPART_FRAC). Every other departure keeps RETIRE_SPAN.
+    const departFrac = destinationId === 'connect'
+      ? CONNECT_DEPART_FRAC
+      : RETIRE_SPAN;
+
+    const travelS = arriving
+      ? Math.min(
+          Math.max(0, durationS - holdS),
+          Math.max(0, toCost - fromCost),
+        )
+      : departFrac * durationS;
+
+    const renderedEff = wasVisible ? uniforms.uAmount.value : 0;
+    const renderedBed = wasVisible ? bedUniforms.uAmount.value : 0;
+    const renderedSky = wasVisible ? skyUniforms.uAmount.value : 0;
+    const renderedReach = heroDimActive ? lastReach : 0;
+
+    const effOffset = renderedEff - presenceOf(from);
+    const bedOffset = renderedBed - bedOf(from);
+    const skyOffset = renderedSky - skyOf(from);
+    const reachOffset = renderedReach - naturalReachOf(from, renderedEff);
+
+    const ph = sceneApi.frame?.()?.transitionPhase;
+    const linear0 = ph && typeof ph.linear === 'number' ? clamp01(ph.linear) : 0;
+
+    leg = {
+      arriving,
+      isWrap: !!isWrap,
+      from,
+      band,
+      fromCost,
+      toCost,
+      durationS,
+      holdS,
+      travelS,
+      effOffset,
+      bedOffset,
+      skyOffset,
+      reachOffset,
+      linear0,
+      play: play < 0 ? -1 : 1,
+      fallbackRemainingS: durationS,
+    };
+  }
+
+  /** Remaining flight time in seconds, derived directly from the transition's
+   *  published linear phase (`transitionPhase.linear`) with no parallel clock. */
+  function legRemainingS(dt) {
+    const ph = sceneApi.frame?.()?.transitionPhase;
+    if (ph && typeof ph.linear === 'number') {
+      if (leg.play < 0) {
+        return leg.linear0 > 0
+          ? leg.durationS * clamp01(ph.linear / leg.linear0)
+          : 0;
+      }
+      const span = 1 - leg.linear0;
+      return span > 0
+        ? leg.durationS * clamp01((1 - ph.linear) / span)
+        : 0;
+    }
+    if (dt > 0) leg.fallbackRemainingS = Math.max(0, leg.fallbackRemainingS - dt);
+    return leg.fallbackRemainingS;
+  }
+
+  /** Sample the active leg at `remainingS` in linear normalized band time. */
+  function sampleLeg(remainingS) {
+    const {
+      arriving, from, band, fromCost, toCost,
+      durationS, holdS, travelS,
+    } = leg;
+
+    const elapsedS = Math.max(0, durationS - remainingS);
+    if (elapsedS < holdS) return { pull: 0, q: 0, elapsedS };
+
+    const q = travelS > 0
+      ? clamp01((elapsedS - holdS) / travelS)
+      : 1;
+
+    let pull;
+    if (q <= 0) pull = from;
+    else if (q >= 1) pull = arriving ? PULL_MAX : 0;
+    else pull = band.inverse(fromCost + (toCost - fromCost) * q);
+
+    return { pull, q, elapsedS };
   }
 
   /* ---- hero ground-network re-parameterisation (declutter round) ----
@@ -1062,10 +1131,6 @@ export function* createFinal(sceneApi) {
   };
   const heroGroundDim = createHeroGroundDimClaim(sceneApi, groundDimOptions);
   const MOTE_POP_REST = groundDimOptions.pointThreshold;
-  // The field retires before the camera reaches Equip. Keep its borrowed
-  // ground dim until that camera flight is over, otherwise restoring the hero
-  // web lights a new carpet behind the specimen halfway through the move.
-  const groundDeparture = createHeroGroundDepartureHold(sceneApi, groundDimOptions);
   // Final also borrows the scene-level ambient mote cloud. It is not shared
   // with Connect, so it remains a local exact-restoration channel.
   const heroDim = [];
@@ -1158,43 +1223,13 @@ export function* createFinal(sceneApi) {
    *    the frame before the arm. The floor therefore cannot go backwards
    *    inside a departure at any departure pull, and the onset can only ever
    *    be LATER than the full-band one, never earlier. */
-  function floorPullOf(u) {
-    if (!(retiring && retireScale < 1)) return u;   // the shipped ramp, untouched
-    if (!(retireCost > 0) || retireCost >= BAND_S) return u;   // full band: bit-for-bit
-    return bandInv(bandSTo(u) * (BAND_S / retireCost));
-  }
-  /* THE DEPARTING LAP'S WEB/MOTE RELIGHT IS A WINDOW ON THE FLIGHT PHASE
-     (M3). Retiring on this chapter's own clock relit the Intro ground web in
-     0.8 s mid-lap, with the colony still half lit and the camera over the far
-     side — the "weird lighting change" on Purpose -> Intro. Forward, the same
-     web dim is hidden under the colony's kindle; backward nothing hides it.
-     So on a fitted wrap departure the floor keeps its armed dim until the
-     camera is past RELIGHT_FROM of the lap, then blooms home across the
-     colony's dim-out, done at RELIGHT_TO (see below). The window is authored
-     in LAP TIME, so it reads the linear flight fraction the camera blend
-     publishes beside its eased phase (camera-blend.js railMotion.linear,
-     publication.js transitionPhase.linear) rather than inverting the camera's
-     own curve. Motes fade in from zero (no visibility flip) while it runs.
-     Off a wrap departure (no published phase) this is null and nothing
-     changes, so every rest and every other move is untouched. */
-  /* 2026-11 — A CROSSFADE, NOT A SEQUENCE. Blooming over the last 58% of the
-     lap left the field dark between the colony's exit and the bloom (frame
-     luma 59.6 -> 19.5 -> 34.4 at 640x400): a dip and a rebound, the "very
-     gentle shift in light". The bloom now rides out UNDER the colony's own
-     dim-out — 12% to 80% of the lap, 10-90% ~2.2 s, finished before landing
-     so nothing relights after the camera stops — and the lens bridges the
-     framing valley that remains (camera-blend.js LAP_HOME_LIFT). The 0.8 s
-     relight that started all this was a rate problem, not an overlap one. */
   const RELIGHT_FROM = 0.12;
   const RELIGHT_TO = 0.80;
   const MOTE_POP_FLIGHT = 0.004;
-  function relightOf() {
-    if (!(blending && retiring && retireScale < 1) || depArm === null) return null;
-    const fr = sceneApi.frame && sceneApi.frame();
-    const ph = fr && fr.transitionPhase;
-    if (!ph || ph.kind !== 'wrap' || !(ph.linear >= 0)) return null;
-    const x = Math.max(0, Math.min(1, (ph.linear - RELIGHT_FROM) / (RELIGHT_TO - RELIGHT_FROM)));
-    return x * x * (3 - 2 * x);
+  function relightOf(elapsedS) {
+    if (!(blending && leg && !leg.arriving && leg.isWrap) || depArm === null) return null;
+    const phase = leg.durationS > 0 ? clamp01(elapsedS / leg.durationS) : 1;
+    return smooth01((phase - RELIGHT_FROM) / (RELIGHT_TO - RELIGHT_FROM));
   }
   function restoreHeroDim() {
     heroGroundDim.setPointThreshold(MOTE_POP_REST);
@@ -1318,7 +1353,7 @@ export function* createFinal(sceneApi) {
   let ringSeatLevel = 0, ringSeatHold = 0, ringSeatRetirement = 0;
 
   sceneApi.addAnimator('journey-final', (t, dt) => {
-    groundDeparture.step(dt);
+    heroGroundDim.step(dt);
     // THE EASE HOLDS WHILE THE STATE AND THE CAMERA DISAGREE (2026-08-13 —
     // the loop's seam). `amount` is state-derived: it starts falling on the
     // frame a jump snaps p to the destination, i.e. seconds before the camera
@@ -1354,212 +1389,125 @@ export function* createFinal(sceneApi) {
     // report hysteresis that is really a stale write. Written here, the sweep
     // measures zero and the audit means what it says.
     canopy.setPresence(surfacedOf(sceneApi.camera.position));
-    // §43's hold clock spends the lap's own time, visible or not — the whole
-    // point is that the chapter is dark while it runs.
-    if (blending && lapHoldS > 0 && dt > 0) lapHoldS = Math.max(0, lapHoldS - dt);
-    const rise = riseOf(sceneApi.camera.position.x);
-    // A STRETCHED RETIRE FADES ON ITS OWN LAST LIGHT, not on `rise`. See the
-    // RETIRE_SPAN block: on the leg the reveal always finishes before the fade
-    // starts, and on the lap `rise` is a leg coordinate read off an orbit, so
-    // it would close the chapter with the field still 60% lit. The band is
-    // [0, LADDER[0]] — the dead road below the first rung — so eff is 1 for
-    // every pull that still owns a light, and the last light and the fade
-    // reach 0 together. Latched monotone: the visibility gate below reads
-    // `eff` and resets `shownPull` to the camera-pure value the moment it
-    // closes, which without the latch could re-open it.
-    if (blending && retiring && retireScale < 1) {
-      const u = LADDER.length && shownPull !== null
-        ? Math.max(0, Math.min(1, shownPull / LADDER[0])) : 1;
-      const s = u * u * (3 - 2 * u);
-      if (s < retireEff) retireEff = s;
-    }
-    // ...and §43's arriving mirror rises on the SAME dead road, latched the
-    // other way: the amplitude and the first body arrive together, and a
-    // mid-lap wobble of the driver cannot dip what has already risen.
-    if (blending && lapArrive) {
-      const u = LADDER.length && shownPull !== null
-        ? Math.max(0, Math.min(1, shownPull / LADDER[0])) : 1;
-      const s = u * u * (3 - 2 * u);
-      if (s > arriveEff) arriveEff = s;
-    }
-    const eff = manifesto ? manifesto.amount * manifesto.stay + (1 - manifesto.amount * manifesto.stay) * manifesto.progress : blending
-      ? (retiring && retireScale < 1 ? retireEff : lapArrive ? arriveEff : rise)
-      : 1 - (1 - amount) * (1 - rise);   // amount OR rise
-    // THE BED'S OWN FADE (§31). Read off `shownPull` — last frame's value, the
-    // same one `retireEff` above is read from and for the same reason: this
-    // block runs before the visibility gate, and the gate has to see it.
-    //
-    // THE SPREAD BELONGS TO THE BLEND AND ENDS WITH IT (§38). It used to also
-    // run through `lagging`, to carry the blend's own convergence tail. That
-    // was true of `lagging` when it was written and stopped being true at
-    // `a0a89f8`, which armed the limiter — and therefore `lagging` — off a
-    // COMMIT GLIDE as well. `lagging` no longer means "this blend has not
-    // converged"; it means "the driver is behind the camera", which an ordinary
-    // gestured leg now causes. With `bedSpread` latched by an earlier wrap that
-    // put the wrap's spread on a SCRUB: measured on the real wheel path, a
-    // gestured Owned -> Final leg after one wrap drew the ground at bed 0.0614
-    // against eff 1.0000 — worst |bed - eff| 0.9386 over 140 drawn frames.
-    // `bedSpread` is now cleared with the blend, so the condition is the blend
-    // and nothing else, and the tail hands back to `eff` — which is what the
-    // landing is for, and costs nothing because the lag at a wrap's landing is
-    // 0.0000 in both directions (G6).
-    let bed = eff, skyv = eff;
+    // Compute the single visual coordinate `lit` BEFORE presence, visibility,
+    // uniforms and invisible early returns.
+    const x = localCamX();
+    const pure = pullOf(x);
+    const rawPure = pullRawOf(x);
+    const rise = riseOf(x);
+    let legQ = 1;
+    let legElapsedS = 0;
+
     if (manifesto) {
-      bed = manifesto.bed * manifesto.stay + (1 - manifesto.bed * manifesto.stay) * manifesto.progress;
-      skyv = manifesto.sky * manifesto.stay + (1 - manifesto.sky * manifesto.stay) * manifesto.progress;
-    } else if (((bedSpread && blending) || spreadTail) && shownPull !== null) {
-      // Normalised to the span THIS blend spends (spreadSpan — latched at the
-      // arming edge, PULL_MAX on every full-band path so these two lines are
-      // the shipped arithmetic bit-for-bit there; see the spreadSpan note).
-      const b = Math.max(0, Math.min(1, shownPull / spreadSpan));
-      bed = b * b * (3 - 2 * b);
-      const s = Math.max(0, Math.min(1, shownPull / (SKY_FULL * (spreadSpan / PULL_MAX))));
-      skyv = s * s * (3 - 2 * s);
+      lit = manifesto.pull + (PULL_MAX - manifesto.pull) * manifesto.progress;
+    } else if (blending && leg) {
+      const sampled = sampleLeg(legRemainingS(dt));
+      lit = sampled.pull;
+      legQ = sampled.q;
+      legElapsedS = sampled.elapsedS;
+    } else if (gliding && dt > 0) {
+      lit = stepTowardPure(lit ?? pure, pure, dt);
+      converging = Math.abs(lit - pure) >= 1e-4;
+    } else if (converging && dt > 0) {
+      lit = stepTowardPure(lit ?? pure, pure, dt);
+      if (Math.abs(lit - pure) < 1e-4) { lit = pure; converging = false; }
+    } else {
+      lit = pure;
+      converging = false;
     }
-    // Still gated by the arm — `rise` says where the lens is, not which
-    // chapter owns the frame, and the lens is below the onset on every other
-    // leg anyway. `amountTarget > 0` keeps an arriving jump live before the
-    // ease has moved. When a flight turns back before landing, the frozen
-    // arm can still be zero even though the field is already on screen.
-    // Let that visible field finish retiring on the same clock as its light.
-    // The gate takes the BRIGHTER of the two fades (§31). On today's lap it is
-    // `eff` at every frame in both directions, so the draw-call edge does not
-    // move — but a gate that reads only `eff` is a gate that can cut a lit bed,
-    // and the bed is now the one thing in the chapter `eff` does not govern.
-    if (manifesto) manifesto.shown = eff;
-    group.visible = manifesto ? Math.max(eff, bed, skyv) > 0.003 : blending
-      ? (amountTarget > 0 || amount > 0.003 || (retiring && wasVisible)) && Math.max(eff, bed, skyv) > 0.003
+    const pull = lit;
+
+    // Direction-independent presence, bed and sky with smooth boundary
+    // residual decay across the leg so mid-arrival wraps (R1) and mid-flight
+    // reversals never pop.
+    let eff, bed, skyv;
+    if (manifesto) {
+      const p = manifesto.progress;
+      const stay = manifesto.stay;
+      eff = manifesto.amount * stay;
+      eff += (1 - eff) * p;
+      bed = flightBed();
+      skyv = manifesto.sky * stay;
+      skyv += (1 - skyv) * p;
+      manifesto.shown = eff;
+    } else if (blending && leg) {
+      const residual = 1 - smooth01(legQ);
+      eff = clamp01(presenceOf(pull) + leg.effOffset * residual);
+      bed = flightBed(pull, residual);
+      skyv = clamp01(skyOf(pull) + leg.skyOffset * residual);
+    } else {
+      eff = 1 - (1 - amount) * (1 - rise);
+      bed = eff;
+      skyv = eff;
+    }
+
+    group.visible = manifesto || blending
+      ? Math.max(eff, bed, skyv) > 0.003
       : amount > 0.003;
+
     if (!group.visible) {
-      lastPull = pullOf(sceneApi.camera.position.x);
-      // Visibility does not own an active flight's reveal. Keep its held
-      // growth through the dark interval and advance it after the arrival
-      // hold. A fitted departure likewise keeps its retired value so the
-      // lap cannot relight the field. Outside those transitions a hidden
-      // chapter remains camera-pure for scrubbing and explicit placements.
-      if (blending && !retiring) {
-        // An arriving field can still be hidden when its hold ends. Advance
-        // the same growth driver through that dark interval; adopting the
-        // camera's pull here skips the early mushrooms and exposes a grown
-        // cluster on the first visible frame. The normal gate opens once
-        // this driver has earned light, with no second reveal clock.
-        if (shownPull === null) shownPull = 0;
-        if (lapHoldS <= 0 && dt > 0) {
-          shownPull = slewPull(shownPull, blendPull, lastPull, dt);
-          lagging = shownPull !== lastPull;
-        }
-      } else if (!(blending && retiring && retireScale < 1)) {
-        shownPull = lastPull;
-        lagging = false;
-        spreadTail = false;
-      }
+      lastPull = pure;
+      if (!blending) converging = false;
       // A wrap departure's floor outlives the chapter's own close: the web
       // relight rides the flight phase (relightOf), not this retire clock.
-      const tail = relightOf();
-      const tailReach = tail === null ? 0 : depArm * (1 - tail);
+      const tail = relightOf(legElapsedS);
+      const tailReach = tail !== null
+        ? depArm * (1 - tail)
+        : (blending && leg && leg.reachOffset > 0.001
+            ? clamp01(leg.reachOffset * (1 - smooth01(legQ)))
+            : 0);
       if (tailReach > 0.001) {
         lastReach = tailReach;
         applyHeroDim(tailReach, MOTE_POP_FLIGHT);
         applyShedFog(tailReach);
-      } else if (heroDimActive) restoreHeroDim();   // byte-exact hand-back
+      } else if (heroDimActive) {
+        lastReach = 0;
+        restoreHeroDim();
+      }
+      if (blending) {
+        // Keep blend uniforms synchronized with `lit` even while dark/retired
+        // so probes and closing frames never see stale camera-pure values.
+        uniforms.uAmount.value = eff;
+        bedUniforms.uAmount.value = bed;
+        skyUniforms.uAmount.value = skyv;
+        uniforms.uPull.value = pull;
+        uniforms.uPullRaw.value = pull;
+        latchRevIn(pull);
+        terrain.setAmount(bed, soilCoverOf(bed));
+      }
       if (wasVisible) {
         // One last INACTIVE tick as the chapter goes dark, so the ring drops
         // any poke still ringing and the clone bodies retire their opacities
-        // in place instead of freezing mid-kindle behind the camera. It is
-        // also what parks pickOn false, which is the picker's only gate now
-        // that it holds no state of its own. Once retired we stop ticking
-        // entirely — the epilogue costs nothing for the rest of the ride.
+        // in place instead of freezing mid-kindle behind the camera.
         wasVisible = false;
         uniforms.uAmount.value = eff;
         bedUniforms.uAmount.value = bed;
         skyUniforms.uAmount.value = skyv;
-        uniforms.uPull.value = pullOf(sceneApi.camera.position.x);
-        uniforms.uPullRaw.value = pullRawOf(sceneApi.camera.position.x);
-        latchRevIn(uniforms.uPull.value);
+        uniforms.uPull.value = pull;
+        uniforms.uPullRaw.value = blending ? pull : rawPure;
+        latchRevIn(pull);
+        terrain.setAmount(bed, soilCoverOf(bed));
+        sky.update(t, skyv);
         ring.update(t, dt, false);
       }
       return;
     }
     wasVisible = true;
 
-    // shared uniforms.
-    // `pure` is the shipped camera-pure driver. `pull` is what the chapter
-    // SHOWS, and the two are the same float everywhere except inside a blend
-    // and its convergence tail — see BLEND_REVEAL_RATE above. One value feeds
-    // everything (uPull, the hero floor dim's `reach`, the growth front's
-    // 0.35 gate, the dwell test, ring's PICK_PULL), because the chapter has
-    // exactly one reveal driver and splitting it would be two clocks again.
-    const pure = pullOf(sceneApi.camera.position.x);
-    // THE LIMITER IS ARMED BY A BLEND AND BY NOTHING ELSE. `lagging` has to be
-    // its own flag: "shownPull !== pure" is NOT the test, because shownPull
-    // holds the PREVIOUS frame's value and so differs from `pure` on every
-    // frame the camera moved at all — the first build used it and rate-limited
-    // ordinary brisk scrolling (caught by G1, the every-frame equality gate).
-    // With the flag, a ride that never blends never touches this branch and
-    // `pull` is `pullOf(camera.x)` by assignment.
-    if (shownPull === null) { shownPull = pure; lagging = false; }
-    if (manifesto) {
-      shownPull = manifesto.pull + (PULL_MAX - manifesto.pull) * manifesto.progress;
-    } else if (blending && dt > 0) {
-      shownPull = slewPull(shownPull, blendPull, pure, dt);
-      lagging = shownPull !== pure;
-    } else if (gliding && dt > 0) {
-      // ...AND BY A COMMIT GLIDE (2026-08-14). Hannah asked for the transit
-      // from Owned to this chapter and back to be FASTER (route.js TRANSIT_S),
-      // and the reveal is camera-pure, so a quicker transit would have run the
-      // ladder quicker for exactly the reason a blend does: the visitor is not
-      // metering this motion with their hand, the machine is. That is the same
-      // fault BLEND_REVEAL_RATE was built for, arriving through the other
-      // machine-driven path, so it gets the same answer rather than a second
-      // one.
-      //
-      // THE TARGET IS `pure`, NOT A DESTINATION POSE. A blend teleports the
-      // camera and has to be told where it lands; a glide moves the camera
-      // continuously along the real path, so the camera-pure value IS the
-      // truth and all this branch does is refuse to let the ladder be dragged
-      // through faster than its own clock. The invariant is untouched —
-      // slewPull still holds `shownPull <= max(pure, held)` — so this can only
-      // ever SLOW a light-up, never create light the lens has not earned.
-      // That is what decouples travel speed from kindle speed: TRANSIT_S may
-      // now be set for the travel alone, and requests 61/77/107 (the field
-      // must light SLOWLY) are protected by construction rather than by
-      // choosing a transit that happens not to hurt them.
-      shownPull = slewPull(shownPull, pure, pure, dt);
-      lagging = shownPull !== pure;
-    } else if (lagging && dt > 0) {
-      // The blend has landed (or was cancelled) and the reveal has not caught
-      // up yet. It keeps its own rate home — the last rungs go on finishing
-      // after the camera settles, which is what the shipped forward arrival
-      // does too. Reachable only because snap() no longer discards the lag;
-      // see the note there.
-      shownPull = slewPull(shownPull, pure, pure, dt);
-      // ...and the spread's tail (§43) ends the frame the lag does: bed and
-      // eff read the same number here, so the hand-back is a no-op.
-      if (Math.abs(shownPull - pure) < 1e-4) { shownPull = pure; lagging = false; spreadTail = false; }
-    } else if (!blending) {
-      // Camera-pure, bit-exactly. This is the scrub path, and the dt = 0
-      // freezeTime path (?capture=, hidden tab): a frozen frame is a
-      // placement, and a placement is camera-pure.
-      shownPull = pure;
-      lagging = false;
-      spreadTail = false;
-    }
-    const pull = shownPull;
-    // hero floor-network dim rides amount x pull — eases in with the
-    // pullback, reverses with it, restores exactly on retire
+    // hero floor-network dim rides presence x pull (or wrap relight),
+    // with continuous boundary residual decay on wrap reversals.
     collectHeroGround();
     collectShedFog();
-    // ...on the driver FITTED to this departure, and latched monotone. Both
-    // are floorPullOf's, and its note has the whole reason.
-    const reachT = Math.max(0, Math.min(1, (floorPullOf(pull) - 0.25) / 0.45));
-    let reach = eff * reachT * reachT * (3 - 2 * reachT);
-    if (retiring && retireScale < 1) {
-      if (floorHold === null) { floorHold = lastReach; if (depArm === null) depArm = lastReach; }
-      if (reach < floorHold) floorHold = reach;
-      reach = floorHold;
+    const relight = relightOf(legElapsedS);
+    let reach;
+    if (relight !== null) {
+      reach = depArm * (1 - relight);
+    } else {
+      const naturalReach = naturalReachOf(pull, eff);
+      reach = blending && leg
+        ? clamp01(naturalReach + leg.reachOffset * (1 - smooth01(legQ)))
+        : naturalReach;
     }
-    const relight = relightOf();
-    if (relight !== null) reach = depArm * (1 - relight);
     lastReach = reach;
     applyHeroDim(reach, relight !== null ? MOTE_POP_FLIGHT : MOTE_POP_REST);
     applyShedFog(reach);
@@ -1567,35 +1515,15 @@ export function* createFinal(sceneApi) {
     bedUniforms.uAmount.value = bed;
     skyUniforms.uAmount.value = skyv;
     uniforms.uPull.value = pull;
-    // ...and which deal that driver is read against (the latch's own comment
-    // has the law). On the SHOWN value, not the camera-pure one: the deal
-    // must agree with what the shaders render this frame.
     latchRevIn(pull);
-    // the unclamped twin, for the clone entry-draw front (clones.js part B).
-    // It carries the SAME OFFSET, with sign: the entry draw runs a reveal-width
-    // ahead of the kindle (clones.js DRAW_W_HI/LO) and the two must stay
-    // exactly that far apart in BOTH directions — a slowed light-up would
-    // otherwise leave bodies standing fully inked and unlit (the shipped-state
-    // fault 070892c bought the ahead-draw to avoid), and a lagging retire would
-    // un-draw bodies that are still lit. `pull - pure` is negative while the
-    // reveal is behind the lens and positive while it is holding light out in
-    // front of it, and adding it moves the draw front by the same amount
-    // either way. Off a blend it is exactly 0 and this is
-    // `pullRawOf(camera.x)` bit for bit.
-    // ...and while the retire is riding the move, the raw twin is read at the
-    // DRIVER rather than at the camera, for the same reason `eff` is (see
-    // RETIRE_SPAN). `pullRawOf` is the Final LEG's coordinate; on the lap the
-    // lens runs to x +15, so the offset above lands the draw front three whole
-    // pull units below the pierce while bodies are still lit — the exact
-    // "un-draw bodies that are still lit" the offset exists to prevent, just
-    // arrived at from the other side. Above the pierce the raw and clamped
-    // drivers ARE the same number, so this is what the line already computes
-    // wherever it is reachable today: with `pure` in range the offset cancels
-    // to `pull` identically, and at `pull` 0 every clone threshold is above the
-    // front either way. Only the window this pass opened differs.
-    uniforms.uPullRaw.value = manifesto ? manifesto.raw + (PULL_MAX - manifesto.raw) * manifesto.progress : (blending && retiring && retireScale < 1)
-      ? pull
-      : pullRawOf(sceneApi.camera.position.x) + (pull - pure);
+    // Direction-independent draw-front driver: during a blend `uPullRaw` tracks
+    // `lit` directly (never the unbounded off-chapter camera `pullRawOf`),
+    // avoiding both reversal jumps and mid-orbit clone un-draws.
+    uniforms.uPullRaw.value = manifesto
+      ? manifesto.raw + (PULL_MAX - manifesto.raw) * manifesto.progress
+      : blending
+        ? pull
+        : rawPure;
     uniforms.uTime.value = t;
     if (sceneApi.scene.fog) {
       uniforms.uFogNear.value = sceneApi.scene.fog.near;
@@ -1720,7 +1648,7 @@ export function* createFinal(sceneApi) {
      while the travelling front rests. Deterministic; ring members are
      scene-parented and never move. */
   const REST_FOCUS = (() => {
-    const rk = CAMERA.keys.find(k => k.note === 'final-rest');
+    const rk = LOCAL_REST_KEY;   // LOCAL frame — members live inside `group`
     const cam = rk.pos, dir = rk.tgt.clone().sub(cam).normalize();
     let best = null, score = Infinity;
     const v = new THREE.Vector3();
@@ -1753,6 +1681,24 @@ export function* createFinal(sceneApi) {
        fairy ring that then vanished on touchdown. The baseline now fades with
        the descent instead; a Return to Purpose keeps it at 1. */
     get isPreparing() { return !!aerial.isPreparing; },
+    /** HOW MUCH OF THIS CHAPTER'S FLOOR DIM IS ACTUALLY APPLIED (Arc C,
+     *  2026-12-21 — BUG 1). Read by journey.js's ground-hand-off
+     *  reconciliation: Connect holds its own suppression of the hero's ambient
+     *  web through a departing Purpose flight, and may only hand the floor
+     *  over on the frame THIS chapter genuinely owns it. Zero when the dim is
+     *  inactive, so a chapter that has retired reports "not mine" rather than
+     *  the last value it ever painted. */
+    get groundDimReach() { return heroDimActive ? lastReach : 0; },
+    // Owned draws through the cutaway only while this slab is fully opaque.
+    // Sample the published phase so animator order cannot leave a frame of
+    // roots behind when the soil starts dissolving. A zero dt never advances
+    // the fallback clock.
+    get cutawaySupport() {
+      if (!leg) return 0;
+      const { pull, q } = sampleLeg(legRemainingS(0));
+      const bed = flightBed(pull, 1 - smooth01(q));
+      return smooth01((bed - SOIL_LEAD) / (1 - SOIL_LEAD));
+    },
     advancePrepare() { return aerial.advancePrepare ? aerial.advancePrepare() : true; },
     setManifesto(progress, seconds = 0, from = null, aspect = 1.6, seats = 1, stay = 1, retreat = false, seatRetreat = 0) {
       if (from) {
@@ -1803,9 +1749,9 @@ export function* createFinal(sceneApi) {
       aerial.set(progress ?? 0, sceneApi.scene.fog.near, sceneApi.scene.fog.far, seconds, retreat);
       if (progress === null) {
         if (manifesto) {
-          shownPull = manifesto.shownPull;
+          lit = manifesto.lit;
           revealIn = manifesto.revealIn;
-          lagging = manifesto.lagging;
+          converging = manifesto.converging;
           // ...and hands the field back at the presence it was last shown
           // with, from which the ordinary ease carries it the rest of the
           // way (see THE DESCENT HOLDS WHAT THE CLIMB LIT, below)
@@ -1821,7 +1767,7 @@ export function* createFinal(sceneApi) {
         pull: group.visible ? uniforms.uPull.value : 0,
         raw: group.visible ? uniforms.uPullRaw.value : 0,
         stagger: !group.visible || uniforms.uAmount.value <= 0.01,
-        shownPull, revealIn, lagging, progress: 0, stay: 1,
+        lit, revealIn, converging, progress: 0, stay: 1,
       };
       /* THE DESCENT HOLDS WHAT THE CLIMB LIT (2026-10-04 — Hannah: from
          the Manifesto to Purpose "sometimes the root and the main mushroom
@@ -1866,115 +1812,26 @@ export function* createFinal(sceneApi) {
      *  the frame loop rather than on edges, so there is no state to get out of
      *  step with scroll.js. See the `gliding` branch in the animator. */
     setGliding(on) { gliding = !!on; },
-    setBlending(on, dstCamX, durS, destinationId) {
-      groundDeparture.setFlight(!!on && destinationId === 'equip',
-        heroDimActive ? lastReach : 0);
+    setBlending(on, _dstCamX, durS, destinationId, isWrap = false, play = 1) {
+      heroGroundDim.setFlight(on, isWrap);
       const wasBlending = blending;
       blending = !!on;
       if (!blending) {
-        /* §43: a ceremonial arrival lands still converging, and clearing the
-           spread here would step the bed onto `eff` mid-rise. Latch the tail
-           BEFORE the flags fall; `lagging` is the test because a rewound lap
-           that landed home dark has nothing left to converge. spreadSpan is
-           reset below to the full band, which is bit-for-bit the span every
-           lapArrive path latched (max(0, blendPull) = PULL_MAX). */
-        spreadTail = lapArrive && lagging;
-        lapArrive = false; lapHoldS = 0; arriveEff = 0;
-        retiring = false; retireScale = 1; retireCost = 0; retireEff = 1;
-        floorHold = null; depArm = null; bedSpread = false;
-        spreadSpan = PULL_MAX;
+        leg = null;
+        depArm = null;
+        converging = wasVisible && lit !== null
+          && Math.abs(lit - pullOf(localCamX())) >= 1e-4;
         return;
       }
-      if (typeof dstCamX === 'number') blendPull = pullOf(dstCamX);
-      // A hidden chapter owns no visible growth to carry from its prior
-      // camera coordinate. Seed an arriving flight at the dark end instead
-      // of letting an off-screen camera-only value pre-grow the field.
-      if (!wasBlending && !group.visible && amountTarget > 0 && blendPull > 0) {
-        shownPull = 0;
-        lagging = true;
-      }
-      /* A DEPARTURE IS A MOVE WHOSE DESTINATION IS DARKER THAN THIS FRAME, and
-         it is the only kind that needs the move's length: an arrival is
-         clamped by the camera on the way up (slewPull's ceiling) and so is
-         already paced by the landing. `shownPull` is null only at boot, before
-         anything is lit, which is not a departure. See RETIRE_SPAN. */
-      const here = shownPull === null ? pullOf(sceneApi.camera.position.x) : shownPull;
-      retiring = blendPull < here - 1e-4;
-      retireEff = retiring && wasBlending && wasVisible ? uniforms.uAmount.value : 1;
-      floorHold = null;
-      retireScale = 1;
-      retireCost = 0;
-      /* The spread's span is latched on the ARMING edge only (see spreadSpan's
-         note): the band this blend spends is from where the driver stands to
-         where it is going, whichever is farther out. A steering
-         re-announcement (blending already true) keeps the latched span —
-         re-normalising mid-flight would be the arm-frame step relocated to
-         the steer frame. Full-band paths latch exactly PULL_MAX. */
-      // The arrival spread can outlive the camera flight. Reversing during
-      // that tail must keep its scale or the half-lit soil jumps to full.
-      if (!wasBlending && !spreadTail) {
-        spreadSpan = Math.min(PULL_MAX, Math.max(here, blendPull, 1e-3));
-      }
-      /* THE BED'S SPREAD IS ARMED BY THE MOVE'S LENGTH AND NOTHING ELSE (§31)
-         — the same "has it room" arithmetic the retire uses, and deliberately
-         NOT gated on `retiring`, because the bed steps in both directions.
-         Cleared with the blend on the `false` edge above (§38): a latched
-         `bedSpread` outlived its blend and, once `a0a89f8` gave `lagging` a
-         second armer, put the wrap's spread on an ordinary gestured leg. */
-      bedSpread = typeof durS === 'number' && durS > 0
-        && RETIRE_SPAN * durS > BAND_S;
-      /* §43 ARMS ON THE ARMING EDGE AND ONLY THERE — the same edge that
-         latches spreadSpan, by the same has-it-room arithmetic as bedSpread,
-         so no non-wrap blend can reach it. A steering re-announcement never
-         re-arms the hold: a lap steered back INTO this chapter is the
-         2026-08-16 relight case (the field must follow the returning camera,
-         `rise`), and one steered home keeps whatever ticket it armed with —
-         a virgin arriving lap stays a dark one for the whole rewind. A steer
-         that turns the move into a departure hands it to the retire whole. */
-      spreadTail = false;
+      converging = false;
       if (!wasBlending) {
-        lapArrive = !retiring && bedSpread;
-        lapHoldS = lapArrive ? RETIRE_SPAN * durS : 0;
-        arriveEff = 0;
-      } else if (retiring) {
-        lapArrive = false; lapHoldS = 0;
+        lit = wasVisible ? uniforms.uPull.value : 0;
       }
-      if (retiring && typeof durS === 'number' && durS > 0) {
-        const window = RETIRE_SPAN * durS;
-        /* THE RETIRE IS FITTED TO THE LIGHT IT ACTUALLY CARRIES (the epilogue
-           race, 2026-08-26). `BAND_S / window` fits the FULL band's cost into
-           the window — correct only when the departure begins fully lit,
-           which every path measured when §27 shipped did. A wrap fired
-           MID-ARRIVAL (the ladder still kindling, `here` mid-band) kept that
-           full-band scale over a half-band distance, so the whole departure
-           choreography — lights-out, the bed, the sky, the hero ground-web
-           and root restore with its mote visibility threshold, the chapter's
-           own close — compressed into the first third of the lap, over open
-           view. Measured on a real wheel-driven wrap departing at pull 0.626
-           (probe-epilogue.mjs, evidence epilogue-race/): reveal at zero
-           1633 ms, chapter closed 1653 ms, hero web/roots restored to full by
-           ~1.19 s, the mote cloud popping visible at 546 ms — against 2.33 s
-           / ~2.3 s / ~1.5 s / ~1.4 s on a full-band wrap, whose timings were
-           derived so everything lands as the colony leaves frame (~2.4 s).
-
-           `bandSTo(here)` is the cost of the light actually outstanding, read
-           from the same integration as BAND_S, so the retire spends
-           RETIRE_SPAN of the move REGARDLESS of how much light it starts
-           with: time = bandSTo(here) / (bandSTo(here) / window) = window.
-           A full-band departure has bandSTo(here) === BAND_S bit-exactly
-           (the table's last entry), so every previously-measured wrap is
-           unchanged by construction. The ARM condition above and the
-           bedSpread arm stay on BAND_S — the full band is still what decides
-           whether a move has room, so no non-wrap blend can newly reach this
-           code (§27's "unchanged by arithmetic, not by hope"). */
-        /* `retireCost` is kept beside the scale it derives, so `floorPullOf`
-           can read the SAME `here` this clock was fitted to rather than
-           re-deriving one that a steer would have moved under it. */
-        if (window > BAND_S) {
-          retireCost = bandSTo(here);
-          retireScale = retireCost / window;
-        }
-      }
+      const dur = typeof durS === 'number' && durS > 0 ? durS : 0;
+      armLeg(destinationId, dur, !!isWrap, play);
+      depArm = !leg.arriving && leg.isWrap
+        ? (heroDimActive ? lastReach : 0)
+        : null;
     },
     /** Deep-link / frozen-capture snap (journey.js placeAt contract): jump
      *  the eased arm state to its target so a dt=0 ride sees the finished
@@ -2015,7 +1872,7 @@ export function* createFinal(sceneApi) {
         .map(s => ({ tier: s.tier, reveal: s.reveal, drawW: drawWOf(s.reveal) }))
         .sort((a, b) => a.reveal - b.reveal);
     },
-    snap() { amount = amountTarget; },
+    snap() { heroGroundDim.resetFlight(); amount = amountTarget; },
     snapLanding() { amount = amountTarget; },
     /** Live growth-front position for the halation focus hint (or null). */
     frontWorld,

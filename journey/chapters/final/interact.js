@@ -89,6 +89,7 @@
 // right: that IS the floor ping.
 
 import * as THREE from 'three';
+import { rotXZ } from '../../lib/rot-y.js';
 
 const TAP_MS = 400;          // organism §10c's own tap discipline
 const TAP_PX = 7;
@@ -111,6 +112,24 @@ export function createPicker(sceneApi, gate) {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const el = sceneApi.renderer.domElement;
+
+  /* THE HIT POINT COMES BACK WORLD; THE BODIES ARE LOCAL. `final.group` is
+     turned by FINAL_ROT_Y under ?arc=c, so `ref.x`/`ref.z` (a seat in the
+     chapter's own frame) and `hit.point` (a world ray hit) live in two frames
+     that differ by that turn. Everything downstream — ring.js's poke lever
+     arm, shed.js's spore puff, the CTA wave planted at uPulseC — is local, so
+     the transform belongs here, once, at the one place the world point is
+     produced. The gate carries the turn (ring.js reads it straight off
+     camera.js) so this module needs no second source for it; absent (a
+     harness that builds the picker bare) it is 0 — the identity, which is
+     also every arc but ?arc=c. */
+  const _local = new THREE.Vector3();
+  const worldToLocal = (p) => {
+    const a = -((gate && gate.rotY) || 0);
+    if (!a) return p;
+    const [lx, lz] = rotXZ(p.x, p.z, a);
+    return _local.set(lx, p.y, lz);
+  };
 
   // the hero's own opaque shells — the only thing in the frame this module
   // must never claim (see "THE HERO IS NOT OURS")
@@ -176,7 +195,11 @@ export function createPicker(sceneApi, gate) {
       if (h) point = h.point;
     }
     gate.onTap({
-      ref: b.ref, point, dir: ray.ray.direction, clientX: e.clientX,
+      // `point` is a WORLD hit (narrow phase off a world matrix, or the
+      // broad phase's world-space cone hit); carried into the chapter's own
+      // frame so the lever arm, the shed and uPulseC all land where the
+      // finger did under ?arc=c. Identity on every other arc.
+      ref: b.ref, point: worldToLocal(point), dir: ray.ray.direction, clientX: e.clientX,
       touch: e.pointerType === 'touch',
     });
   };

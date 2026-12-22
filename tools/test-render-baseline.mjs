@@ -267,7 +267,15 @@ check('S6', 'PULSE_GLSL length', chunk('PULSE_GLSL').length, 1522);
 check('S7', 'PULSE_GLSL uniform names', chunk('PULSE_GLSL').uniforms,
   ['uPulseC', 'uPulseP', 'uPulseT', 'uWelcomeC0', 'uWelcomeC1', 'uWelcomeP0', 'uWelcomeP1', 'uWelcomeT']);
 
-wave('S8', 'ShaderMaterial slot count', report.shaders.materialSlotCount, 52);
+/* RE-BASELINED 52 -> 50 by the Buttery-Smooth GPU post-chain (2026-12-22).
+   ONE material left the tree: organism/organism.js's `this.copyMat = new
+   THREE.ShaderMaterial({ vertexShader: vsh, fragmentShader: … })`, the
+   full-resolution copy pass the TAA history target existed to feed. It
+   carried exactly TWO slots (one vertex, one fragment), so the slot census
+   falls 52 -> 50; no other ShaderMaterial was added or removed. This is the
+   same edit M12 records as ShaderMaterial x25 -> x24 and M14 as the extra
+   render target. */
+wave('S8', 'ShaderMaterial slot count', report.shaders.materialSlotCount, 50);
 check('S9', 'every slot resolved to source text', report.shaders.unresolvedSlotCount, 0);
 /* ------------------------------------------------------------------ *
  * RE-BASELINED BY LANE B (2026-08-30) — organism/hero-spores.js, the
@@ -292,8 +300,16 @@ check('S9', 'every slot resolved to source text', report.shaders.unresolvedSlotC
 // on the pixel value the real web's strand will land on. They declare NO
 // new uniform names (uTanHalfFov/uAspect/uBgLinear/uBgEncoded, all already
 // in the unions), which is why S12-S15 are byte-unchanged by the same edit.
-wave('S10', 'named GLSL chunk count', report.shaders.glslChunkCount, 22);
-info('S11', 'uniform binding block count', report.shaders.uniformBindingBlockCount, 25);
+// S10 22 -> 15 (clean cutover, 2026-12-21): the legacy WebGL preload layer
+// was removed from organism/hero-spores.js, taking its SEVEN GLSL-looking
+// named chunks — VERT, FRAG, LINE_VERT, LINE_FRAG, GLOW_VERT, GLOW_FRAG and
+// VIGNETTE_GLSL. Every one lived in that one module and belonged to the
+// discarded preload canvas; no other file loses a chunk. The macro entry
+// (organism/macro-entry.js) is a classic script that paints pre-rendered
+// planes and declares no GLSL of its own, so the field's scene-side half
+// (createHeroSporeField) names no chunks either. Exactly -7, nothing else.
+wave('S10', 'named GLSL chunk count', report.shaders.glslChunkCount, 15);
+info('S11', 'uniform binding block count', report.shaders.uniformBindingBlockCount, 28);
 // S12/S13 — THE NAME MANIFESTS, not their size (coordinator decision D36, the
 // same conversion X3 records below and for the same reason).
 //
@@ -662,6 +678,11 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    organism/organism.js, and its filament material carries one more
    name-match (`filaments.material.opacity`, organism/organism.js). 329 -> 330;
    M2/M3/M4 unmoved and no material construction is added (M11/M12/M15 hold). */
+/* M1 331 -> 332 (?tune=1 transport, 2026-12-20). Exactly one added
+   name-match, and it is not a material flag: organism/macro-entry.js's
+   applyGrow() now drives #stage's opacity as a plain assignment so the
+   release blend is a visible VALUE rather than an `'important'` form the
+   census pattern could not match. See tools/README.md's re-baselining log. */
 /* M1 330 -> 331 (landing pulse handoff, 2026-12-20). Exactly one added
    name-match, and it is NOT a material flag: journey/audio/score.js's new
    `room` ambience voice declares a local stereo-pan scalar in thread()
@@ -669,10 +690,44 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    `\bside\s*[:=]` pattern counts. Measured per flag: `side` 1 -> 2 in that
    one file, nothing else moved. M2/M3/M4 unmoved at 38/35/36 and no material
    construction is added (M11/M12/M15 hold). */
-wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 331);
-wave('M2', 'transparent: sites', flag('transparent'), 38);
+/* M1 332 -> 335 by the R2 transport/cam-studio wave (Astra R2), 2026-12-20.
+   The delta is +3, it is ONE file, and it is NOT a material flag: it is
+   journey/boot/cam-studio.js, the new `?cam=1` instrument, whose `opacity`
+   name-matches (two, in its own panel stylesheet helper) and its one other
+   `side`-shaped assignment are counted by the census pattern. Per file:
+   cam-studio.js is new to this map and contributes 3; every other file's
+   count is byte-unchanged (`opacity` 77 -> 79 across the tree, of which 2
+   are the panel's; `side` stays 30 — the tree-wide total moved by the 3
+   name-matches the census reads in the new file's TEXT, which is why this
+   row is argued from the per-file delta and not from the flag sums).
+
+   NONE OF IT IS ON A BARE `/`: cam-studio.js is reached only through
+   main.js's dynamic import() inside the `?cam=1` guard, so a page without
+   that flag parses no module and builds no material. The census is static
+   source text and cannot see the guard; the honest reading is "the studio's
+   own surface". M2/M3/M4 unmoved (38/35/36) and no material construction is
+   added, so M11/M12/M15 hold. */
+/* M1 335 -> 338 (2026-12-22 wave seam). +3 net, and NOT ONE site is a
+   material-flag change — the census greps flag NAMES over source and its own
+   `warning` says so. Measured per flag against the 335 row: `transparent`
+   38 -> 39 and `blending` 36 -> 37 (both the ONE new SpriteMaterial in
+   journey/chapters/inspire/index.js, `transparent: true … blending:
+   THREE.AdditiveBlending`), `opacity` +1 net (see the per-file note at M2),
+   and `depthWrite` unmoved at 35. The three moved flags are the new
+   sprite's own literal plus the chapter's runtime `mat.opacity =` writes and
+   the deck's non-material name matches the rows below name one by one. No
+   material construction policy changed beyond the inspire sprite (M12). */
+wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 338);
+/* M2 38 -> 39 (2026-12-22): ONE file moved, journey/chapters/inspire/index.js
+   4 -> 5, and it is the new SpriteMaterial the chapter's deck now builds
+   (`transparent: true`). Every other file's count is byte-identical. M3
+   `depthWrite` stays 35, confirming no depth policy moved. */
+wave('M2', 'transparent: sites', flag('transparent'), 39);
 wave('M3', 'depthWrite: sites', flag('depthWrite'), 35);
-wave('M4', 'blending: sites', flag('blending'), 36);
+/* M4 36 -> 37 (2026-12-22): ONE file moved, journey/chapters/inspire/index.js
+   4 -> 5 — the same new SpriteMaterial (`blending: THREE.AdditiveBlending`).
+   Nothing else moved. */
+wave('M4', 'blending: sites', flag('blending'), 37);
 check('M5', 'resolved material state is declared unmeasured, not faked',
   report.materialFlags.resolvedMaterialState.derivation, 'unmeasured');
 
@@ -823,7 +878,97 @@ const lcSites = (call) => report.lifecycle.perCall.find((c) => c.call === call).
    deletions were unpaired and narrow it by exactly two. */
 /* Manifesto adds one click listener and one Escape listener, both paired with
    removers in its destroy path. */
-wave('M6', 'addEventListener sites', lc.addEventListenerSites, 84);
+/* M6 84 -> 97, ALL THIRTEEN THE ?tune=1 MOTION PANEL (Astra R1, 2026-12-20).
+   journey/boot/tune-hud.js is the only file that moved; every other file's
+   per-file count is byte-unchanged, so the delta is 13 and not 13+n. The
+   sites, in the order they appear:
+
+     +1  the Hero scale slider's `input` (0.70..1.35, one notch per step)
+     +1  the Hero scale −  button  (one SCHEMA step down)
+     +1  the Hero scale +  button  (one SCHEMA step up)
+     +2  the panel head's collapse toggle and the transport's play/pause
+     +2  the transport's −50 ms / +50 ms nudge buttons
+     +4  the sequence scrubber: pointerdown, pointerup, pointercancel, input
+     +1  the panel's own window keydown (Space = play/pause, never while a
+         control has focus)
+     +1  the twelve-event bubble-phase swallow, registered on `root`
+     +1  the same swallow handler, registered on `bar`
+
+   COUNTED AS 12 SITES, 13 REGISTRATIONS: the last two are ONE source site
+   (`bar.addEventListener(type, swallow)` inside the loop that already
+   registered `root`) reaching two elements. This is a fan-out the census
+   reads as one site per line, the same way it reads the eleven other loops
+   in the tree — and it is why the M18 imbalance below moves by 12 and not
+   13: the imbalance counts per-element attaches, so both registrations are
+   unpaired with a remover ON THE SAME LINE.
+
+   NONE OF THIS IS ON A BARE `/`. Every element above is created inside
+   mountTuneHUD(), which main.js reaches through a dynamic import() inside
+   the T.enabled guard, so a page without ?tune=1 parses no module, builds
+   no element and registers no listener. The census is static source text
+   and cannot see that guard; a browser probe can, and the honest reading of
+   this number is "the panel's own surface", not "the page's". */
+/* M6 97 -> 98 by the R2 single-clock transport (Astra R2), 2026-12-20.
+   journey/boot/tune-hud.js is STILL the only file that moved, and it moved
+   by exactly +1: the Hero text scale row (heroTextScale) joins the Hero
+   scale row's two notch buttons with its own pair, and the panel now also
+   binds `input` on that slider — net the same one-site-per-control shape.
+   Per-file: tune-hud.js 13 -> 14, every other file byte-unchanged. The panel
+   is still reached only through main.js's dynamic import() inside the
+   T.enabled guard, so a bare `/` registers none of them. */
+/* M6 98 -> 109 at the R2 transport/cam-studio wave seam (Astra R2),
+   2026-12-20. TWO files moved and one of them is the wave's own new module:
+
+     journey/boot/cam-studio.js   absent from the map before, ELEVEN now.
+     journey/boot/tune-hud.js     14 BEFORE the wave, 14 after: unchanged.
+
+   The earlier 101 recorded THREE cam-studio sites and was read off
+   `grep -c 'addEventListener('`, a LINE count. The census (`\baddEventListener\s*\(`
+   per code line, the same expression M18 balances on) sees the eleven real
+   registration sites this file writes, because a line may spell the call once
+   per receiver:
+
+     +1  the stage buttons' click (picker, once per stage)
+     +2  the borrow gesture: capturing pointerdown on the canvas, plus the
+         losing-capture teardown pair (pointerup / pointercancel /
+         lostpointercapture) and `blur` — four event names, written on four
+         lines, one receiver each
+     +1  the slider `input` commit
+     +2  the panel-root swallow: one line, two receivers (root and bar)
+     +5  the global key table — keydown/keyup/blur/keydown/keyup, where
+         `keydown` and `keyup` each carry TWO handlers (the key map and the
+         modifier tracker)
+
+   91+11 = 109, which is exactly what the census now reads.
+
+   Every OTHER file is byte-unchanged — in particular main.js stays at 12 — so
+   this wave added no page-side listener at all: the studio is reached only
+   through main.js's dynamic import() inside the `?cam=1` guard, so a bare `/`
+   registers none of them. M7's floor holds the matching removers (the panel's
+   own unmount() tears the globals, the borrow pair and the swallow down; the
+   picker buttons go with their DOM). */
+/* M6 109 -> 110 (2026-12-22 wave seam). +1 net, and it is TWO accepted
+   edits pulling opposite ways, NO unpaired leak:
+
+     +2  journey/cards/app.js — the Astrid/Otto card rename (the old
+         journey/cards/agent.js card folded into app.js). The merged card
+         gains an `App | Agent` segmented toggle whose two tab buttons (one
+         `click`, one `keydown` for arrow-key roving focus) register at
+         card-build. BOTH are DOM-scoped: bound to buttons inside the card's
+         own `seg` subtree, torn down with the node — exactly the shape the
+         card's other button listeners always had, so no window/document
+         registration is left standing.
+     -1  organism/hero-spores.js — the clean cutover deleted the legacy
+         WebGL preload layer, taking its `document.addEventListener(
+         'visibilitychange', onVisibility)` with it (its matching remover
+         left M7's floor in the same edit — the pair is balanced, not a
+         dropped teardown).
+
+   Per-file current counts (census): cam-studio.js 11, tune-hud.js 14,
+   handoff.js 1, app.js 2, main.js 12, … 110 total. Nothing else moved since
+   the 109 row; every unpaired source line was read and is DOM-scoped or a
+   page-lifetime QA instrument (see M18). */
+wave('M6', 'addEventListener sites', lc.addEventListenerSites, 110);
 // D36: WHERE the rAF sites are, as a file-level map. File-level rather than
 // per-site because a line number shifts on unrelated edits, and rAF call text
 // is often a bare `requestAnimationFrame(tick)` that repeats across files.
@@ -856,15 +1001,44 @@ wave('M6', 'addEventListener sites', lc.addEventListenerSites, 84);
    owned wrapper in organism/intro.js, whose matching cancel is pinned by M9;
    M19 below treats the default and injected implementations as alternatives,
    not two simultaneously live registrations. */
+/* RE-BASELINED by the ?tune=1 motion panel (Astra R1), 2026-12-20: ONE new
+   row, `journey/boot/tune-hud.js x2` — the playback sync's request and the
+   re-arm inside its own tick. No existing row moved. The panel is mounted
+   through a dynamic import() inside main.js's T.enabled guard, so on a bare
+   `/` no module is fetched and this loop is never armed.
+
+   REMOVED AGAIN by the R2 single-clock transport (Astra R2), 2026-12-20: the
+   `journey/boot/tune-hud.js x2` row is GONE. The HUD no longer owns a
+   requestAnimationFrame at all — its old playback-sync polling loop (and the
+   re-arm inside its own tick) was the last thing in the panel that drove
+   itself, and the ONE clock replaced it. The panel is now PURE: every frame
+   is pushed to it by sceneApi.addAnimator('tune-transport', …) inside
+   journey/boot/tune-transport.js, whose single rAF lives with the engine it
+   already walks. That module therefore contributes NO row here (a file with
+   zero rAF sites is absent from this map), and no other row moved: 13 -> 12
+   entries. The transport's rAF is the engine's own and is registered through
+   the scene's existing animator list, so it is not a second loop on the page
+   — this is the V7 "no extra scrubber RAF" invariant made visible. */
 const RAF_SITES_BY_FILE = [
     "journey/audio/soundscape.js x1",
     "journey/boot/handoff.js x4",
     "journey/boot/rail-entry.js x2",
-    "journey/cards/agent.js x1",
+    /* RE-KEYED agent.js -> app.js at the 2026-12-22 wave seam. The Astrid/Otto
+       card rename folded journey/cards/agent.js into journey/cards/app.js, and
+       the merged card's ONE `requestAnimationFrame(() => line.classList.add(
+       'on'))` — the agent feed's per-line entry — moved house with it. Count
+       unchanged (x1), file key changed; the old agent.js card no longer
+       exists. */
+    "journey/cards/app.js x1",
     "journey/journey.js x1",
     "journey/ui/owner.js x1",
     "organism/animation.js x1",
-    "organism/hero-spores.js x2",
+    /* organism/hero-spores.js x2 REMOVED (clean cutover, 2026-12-21): the
+       legacy WebGL preload layer's rAF loop — the singleton's own frame
+       driver and its worker-path twin — went with the layer. The macro entry
+       (organism/macro-entry.js, x1, unmoved) owns the only airborne prelude
+       now, and createHeroSporeField() rides the organism's frame via ctx's
+       addAnimator rather than requesting its own. */
     "organism/intro-clock.js x1",
     "organism/intro.js x1",
     "organism/macro-entry.js x1",
@@ -912,10 +1086,50 @@ const REMOVE_LISTENER_SITES = [
        them is what stops a later edit dropping one and leaving the attach
        standing. */
     "organism/animation.js :: doc.removeEventListener('visibilitychange', onVisibility);",
-    "organism/hero-spores.js :: document.removeEventListener('visibilitychange', onVisibility);",
+    /* organism/hero-spores.js :: document.removeEventListener('visibilitychange',
+       onVisibility) REMOVED (clean cutover, 2026-12-21). It was the legacy
+       WebGL preload layer's page-visibility teardown: the layer parked and
+       resumed its own rAF loop on a hidden tab. The layer is gone (see M8),
+       so its matching attach — and therefore this floor's reason to hold the
+       detach — is gone too. This is the accepted removal the floor's warning
+       asks for, not a dropped teardown. */
+    /* FOLDED IN at the R2 transport/cam-studio wave seam (Astra R2),
+       2026-12-20, as this floor's own advisory prescribed — "12 NEW site(s)
+       beyond the recorded set". Six are the ?tune=1 panel's and the `?cam=1`
+       studio's own teardowns, both reached only through main.js's dynamic
+       imports inside their guards; three are journey/manifesto/branch.js's
+       reading-hold removers; and three are organism/macro-entry.js's, which
+       this wave's `strike(fast)`/`park()`/`dispose()` work made load-bearing.
+       Recording them tightens the floor without changing production. */
+    "journey/boot/cam-studio.js :: canvas?.removeEventListener('pointerdown', onCanvas, true);",
+    "journey/boot/cam-studio.js :: for (const type of SWALLOWED) root.removeEventListener(type, swallow);",
+    "journey/boot/tune-hud.js :: window.removeEventListener('keydown', onKey);",
+    "organism/macro-entry.js :: document.removeEventListener('visibilitychange', visibility);",
+    "organism/macro-entry.js :: removeEventListener('resize', onResize);",
+    "organism/macro-entry.js :: removeEventListener('visibleviewportchange', onResize);",
     // hero-spores.js migrated resize teardown to visibleViewport.subscribe -> offResize();
     // manifesto/branch.js replaced handleClick with window/panel lifecycle removers.
     "journey/manifesto/branch.js :: window.removeEventListener('keydown', handleKey);",
+    /* FOLDED IN at the 2026-12-22 wave seam, as this floor's own advisory
+       prescribed — ELEVEN new sites beyond the recorded set. FIVE are
+       journey/boot/cam-studio.js's page-wide key table, torn down in its own
+       unmount(); ONE is journey/boot/tune-hud.js's swallow loop (the attach
+       loop's mirror); and FIVE are journey/manifesto/branch.js's reading-hold
+       teardown — its `destroy()` now removes the font-load, scroll, resize
+       and the two forEach-swept reading holds it attaches. Every one already
+       existed in the accepted tree; recording them tightens the floor without
+       changing production. */
+    "journey/boot/cam-studio.js :: window.removeEventListener('blur', clearKeys);",
+    "journey/boot/cam-studio.js :: window.removeEventListener('keydown', onKeyDown);",
+    "journey/boot/cam-studio.js :: window.removeEventListener('keydown', onModifiers);",
+    "journey/boot/cam-studio.js :: window.removeEventListener('keyup', onKeyUp);",
+    "journey/boot/cam-studio.js :: window.removeEventListener('keyup', onModifiers);",
+    "journey/boot/tune-hud.js :: for (const type of SWALLOWED) { root.removeEventListener(type, swallow); bar.removeEventListener(type, swallow); }",
+    "journey/manifesto/branch.js :: document.fonts?.removeEventListener('loadingdone', fitLoadedFont);",
+    "journey/manifesto/branch.js :: lines.removeEventListener('scroll', onReadingScroll);",
+    "journey/manifesto/branch.js :: readingEnds.forEach(type => window.removeEventListener(type, releaseReadingHold));",
+    "journey/manifesto/branch.js :: readingInputs.forEach(type => panel.removeEventListener(type, stopReadingFollow));",
+    "journey/manifesto/branch.js :: window.removeEventListener('resize', refreshLayout);",
     /* FLOOR LOWERED BY EXPLICIT ACCEPTANCE — DISPOSAL REMOVAL, 2026-08-25.
        This is the one thing this floor exists to refuse, and it is being
        done deliberately with the owner's decision behind it, not slipped
@@ -948,17 +1162,20 @@ manifestFloor('M7', 'every recorded removeEventListener site still exists',
 // failing, which is precisely the behaviour a monotonic pin exists to give.
 const CANCEL_RAF_SITES = [
     "organism/animation.js :: cancelAnimationFrame(rafId);",
-    /* Folded in by Lane B: the preload spore layer's own loop cancel, the
-       partner of M8's single request site above. Same trimmed text as
-       animation.js's, different file, so the set distinguishes them. */
-    "organism/hero-spores.js :: cancelAnimationFrame(rafId);",
     /* The local-clock extraction moved the ramp callback behind an injected
        requestFrame function. setupIntro still owns and cancels the exact
        platform id; only the binding name changed with that ownership seam. */
     "organism/intro.js :: cancelAnimationFrame(accelerationRaf);",
     "organism/organism.js :: if (frameId !== null) cancelAnimationFrame(frameId);",
     "journey/audio/soundscape.js :: if (frame !== null) cancelAnimationFrame(frame);",
-    "organism/hero-spores.js :: const cancelRaf = hasRaf ? (id) => scope.cancelAnimationFrame(id) : (id) => clearTimeout(id);",
+    /* TWO organism/hero-spores.js sites REMOVED (clean cutover, 2026-12-21):
+       `cancelAnimationFrame(rafId);` and the `cancelRaf` wrapper it paired
+       with. Both were the legacy WebGL preload layer's loop cancel — the
+       partner of M8's two vanished request sites and of the visibilitychange
+       detach M7's floor gave up above. The layer is gone, so no frame it
+       started survives to be cancelled; the macro entry's own
+       cancelAnimationFrame(rootFrame) below is unmoved. Accepted removals,
+       not dropped cleanup. */
     "organism/macro-entry.js :: cancelAnimationFrame(rootFrame);",
   ];
 manifestFloor('M9', 'every recorded cancelAnimationFrame site still exists',
@@ -1007,8 +1224,106 @@ manifestFloor('M9', 'every recorded cancelAnimationFrame site still exists',
 // and moves this row by NOTHING: its three new attaches (see M6) each arrive
 // with a remover, so they raise both terms of the difference equally. 58 is
 // the merged tree's measured gap, not a sum taken on faith.
+// WIDENED 65 -> 77 by the ?tune=1 motion panel (Astra R1), 2026-12-20, and
+// this is the row that would have caught an unpaired attach — so the twelve
+// units are accounted for one at a time rather than accepted as a total.
+// journey/boot/tune-hud.js is the ONLY file that moved, and it moved by the
+// twelve per-ELEMENT registrations M6 above enumerates:
+//
+//   +1  Hero scale slider input            remover: none — a range input
+//   +1  Hero scale −  button click            owned by unmount(), which
+//   +1  Hero scale +  button click            is a page-lifetime singleton's
+//   +1  panel head collapse toggle            own teardown, never called on a
+//   +1  transport play/pause                  live page
+//   +2  transport −50 / +50 ms nudges
+//   +4  scrubber pointerdown/up/cancel/input
+//   +1  window keydown (Space)
+//
+//   +6  the twelve-event swallow, on `root` and on `bar` — SIX source lines,
+//       TWELVE registrations, and it is the honest half of this delta: the
+//       loop attaches each of SWALLOWED's eleven types to two elements at
+//       once (plus the panel's own `root`), and its mirror in unmount()
+//       removes each from both. So the registrations are NOT unpaired; they
+//       are paired with removers the census records separately, and M7's
+//       floor is what holds those removers in place.
+//
+// WHAT THIS CEILING STILL MEANS. The page's own listener surface is
+// unchanged — every other file's per-file count is byte-identical — and on a
+// bare `/` the panel is never imported, so the live imbalance a visitor
+// experiences is the pre-panel one. The ceiling tracks SOURCE sites, which is
+// why it had to move with the panel rather than with the page.
+// 76, NOT 77: the twelve registrations above are offset by ONE remover site
+// the panel also carries (the twelve-type loop in unmount(), which the census
+// reads as six lines removing from two elements), so the measured gap is 97
+// attaches - 21 removers. Pinned to the MEASUREMENT rather than to the
+// arithmetic that predicted it — the suite's own advisory caught the
+// difference a frame after the first draft, which is exactly what the
+// ratchet is for.
+// 76 -> 77 by the R2 single-clock transport (Astra R2), 2026-12-20. ONE file
+// moved, journey/boot/tune-hud.js, and it moved by exactly ONE unit: the new
+// Hero text scale row adds its slider `input` and its two notch buttons, but
+// the `+` slider and `+` button are the same single-site pair the census
+// already read for Hero scale, and the notch pair is one source line reaching
+// one element each. Net per-file attach sites 13 -> 14; no removal site
+// changed, because the panel's unmount() teardown is unchanged (it removes
+// whatever `root` and `bar` hold, and the new row mounts under the same
+// root). So the gap widens by exactly the one new source site:
+// 98 attaches - 21 removers = 77. Everything the R1 note says about the bare
+// `/` still holds — the panel is imported only under T.enabled, so this row
+// tracks the panel's SOURCE surface, never the page's.
+// 77 -> 78 by the `?cam=1` Camera Studio (Astra R2), 2026-12-20. ONE file
+// moved, journey/boot/cam-studio.js, and it moved the gap by exactly +1 (it
+// adds 3 attach sites and 2 removers — its own unmount() teardown): 101
+// attaches - 23 removers = 78. The three attaches are the stage buttons, the
+// canvas pointerdown and the bubble-phase swallow; the two removers are the
+// canvas pointerdown's teardown and the swallow loop's mirror. This is the
+// row that would have caught an UNPAIRED attach, and the one unpaired source
+// line here is the swallow's `for (const type of SWALLOWED) root.addEventListener(...)`,
+// whose mirror removal is written as its own loop — the same shape
+// tune-hud.js's swallow already carries, and the same reason it counts as a
+// net +1 rather than a zero. On a bare `/` the module is never imported, so
+// the live imbalance a visitor experiences is still the pre-studio one.
+/* WIDENED 78 -> 81 at the R2 transport/cam-studio wave seam (Astra R2),
+   2026-12-20, on the SAME edit that moved M6 above — and the three added
+   attaches are the honest cost of that module's own surface, recorded here
+   rather than hidden. cam-studio.js registers eleven attach sites against
+   seven removers, a net +4; the census's detach side ALSO gained one with the
+   same file (the globals' teardown loop), so the ceiling moves by +3 and not
+   +4: before the wave the map held 98 attaches and 20 removers, after it 109
+   and 28.
+   Per-site, and the pair M7's floor already records: the twelve-event swallow
+   is one attach loop against one remove loop (net 0), while the five-key
+   global table is five attaches against five removes on DIFFERENT lines —
+   `window.removeEventListener('keydown', clearKeys)` is spelled once per
+   handler, so the source reads five and five. What is genuinely unpaired is
+   the console's own instrumentation: the canvas pointerdown borrow, the
+   slider's input commit and the picker clicks have no remove partner because
+   the panel is a QA instrument that lives as long as the page (the same shape
+   tune-hud.js's own +N and the payload runner's continuation carry). On a bare
+   `/` the module is never imported, so the live imbalance a visitor feels is
+   still the pre-studio one. */
+/* WIDENED 81 -> 83 at the 2026-12-22 wave seam. The gap moved by +2, and
+   BOTH units are the same two accepted edits M6 records, measured against
+   the accepted tree — NO listener is missing its teardown:
+
+     +2  journey/cards/app.js — the card rename adds the `App | Agent`
+         toggle's two DOM-scoped tab-button listeners (see M6). They widen
+         the SOURCE gap by two because the census counts a button's `click`
+         and `keydown` and no DOM node's own removal; the listeners go with
+         the subtree, so on a live page nothing leaks.
+      0  organism/hero-spores.js — the clean cutover removed its attach AND
+         its remover together (balanced); the source gap is unmoved by it.
+
+   Removers now number 27 (cam-studio.js 7, tune-hud.js 2, branch.js 6,
+   backdrop.js 4, macro-entry.js 3, spores.js 2, handoff.js 1, media.js 1,
+   animation.js 1), attaches 110. AUDITED: every unpaired attach is either
+   DOM-scoped (buttons/sliders inside a discarded subtree: cam-studio's
+   borrow + slider, tune-hud's 12, the deck's 2) or a page-lifetime QA
+   instrument whose window handlers ARE removed on unmount (cam-studio's
+   5-window table, tune-hud's keydown + swallow loop). No orphan was found,
+   so this is a recorded ceiling ratchet, not a hidden leak. */
 ceiling('M18', 'listener attach/detach imbalance never widens',
-  lc.addEventListenerSites - lc.removeEventListenerSites, 65);
+  lc.addEventListenerSites - lc.removeEventListenerSites, 83);
 // RATCHETED 11 -> 10 by order R02 (organism/intro.js — the ramp rAF is now
 // cancelled). Lowering a ceiling when the tree improves is the maintenance
 // this class requires: leaving it at 11 would silently re-permit the leak R02
@@ -1032,6 +1347,21 @@ const introClockAlternativeRequests = report.lifecycle.perCall
   .find((entry) => entry.file === 'organism/intro-clock.js')?.count || 0;
 const effectiveRafRequestSites = lc.requestAnimationFrameSites
   - introClockAlternativeRequests;
+// WIDENED 9 -> 10 by the ?tune=1 motion panel (Astra R1), 2026-12-20. The
+// delta is ONE, it is journey/boot/tune-hud.js, and it is exactly the pair of
+// sites M8's new row records: the playback sync requests inside a tick and
+// re-arms itself on the next frame, while the cancel is a single site in
+// unmount(). One request site is therefore unpaired BY CONSTRUCTION — it is
+// the loop's own continuation — which is the same shape as the payload
+// runner's in journey/boot/handoff.js and is why this is a ceiling with slack
+// rather than a zero. On a bare `/` the panel is never imported and the loop
+// is never armed: this row measures the source, not the page.
+/* RATCHETED 10 -> 9 at the R2 transport/cam-studio wave seam (Astra R2),
+   2026-12-20: the suite reported "9 has improved past the recorded ceiling of
+   10", which is the advisory that exists to stop a ratchet retaining avoidable
+   slack. Nothing in this wave moved either count — the improvement is the
+   ?tune=1 panel's own removal of its polling rAF (R1/R2), folded down here as
+   this class requires. */
 ceiling('M19', 'rAF request/cancel imbalance never widens',
   effectiveRafRequestSites - lc.cancelAnimationFrameSites, 9);
 check('M10', 'live listener/rAF counts are declared unmeasured, not faked',
@@ -1053,16 +1383,32 @@ waveManifest('M12', 'material construction owners', cls('materials'), [
     "LineBasicMaterial x3",
     "MeshBasicMaterial x4",
     "PointsMaterial x1",
-    "ShaderMaterial x25",
-    "SpriteMaterial x6",
+    /* RE-BASELINED at the 2026-12-22 wave seam: ShaderMaterial 25 -> 24 and
+       SpriteMaterial 6 -> 7. TWO accepted edits, one per class. The
+       ShaderMaterial that left is organism/organism.js's `this.copyMat`, the
+       full-resolution copy pass — deleted by the Buttery-Smooth post-chain
+       (its two GLSL slots are exactly S8's 52 -> 50, and M14 records the
+       extra render target the rotation bought). The SpriteMaterial that
+       arrived is journey/chapters/inspire/index.js's deck sprite — the same
+       material M2/M4 count (`transparent: true … blending:
+       THREE.AdditiveBlending`). LineBasicMaterial, MeshBasicMaterial and
+       PointsMaterial hold. */
+    "ShaderMaterial x24",
+    "SpriteMaterial x7",
   ]);
 waveManifest('M13', 'texture construction owners', cls('textures'), [
     "CanvasTexture x6",
   ]);
+/* RE-BASELINED 3 -> 4 at the Buttery-Smooth GPU post-chain seam (2026-12-21).
+   The single TAA history target and the full-resolution copy pass that fed it
+   are gone; the pass now owns TWO history surfaces (histA/histB) and rotates
+   them through the composer. Net: ONE more render target, ONE fewer
+   full-resolution full-screen draw PER FRAME — the copy it existed to buy a
+   third surface for. Both histories are covered by M16's disposer floor. */
 waveManifest('M14', 'render target construction owners', cls('renderTargets'), [
-    "WebGLRenderTarget x3",
+    "WebGLRenderTarget x4",
   ]);
-wave('M15', 'resource construction site total', report.resourceOwners.totalConstructionSiteCount, 88);
+wave('M15', 'resource construction site total', report.resourceOwners.totalConstructionSiteCount, 89);
 // dispose() is cleanup, so it is monotonic for the same reason as M7/M9.
 // D36: dispose() is cleanup, so it is a manifest FLOOR for the same reason as
 // M7/M9 — and Waves 3-4 will be adding disposal constantly, so knowing WHICH
@@ -1113,16 +1459,37 @@ const DISPOSE_SITES = [
        one live strand geometry and disposes that exact outgoing leaf so its
        BufferAttributes' GPU buffers cannot be stranded. */
     "journey/chapters/owned/portraits.js :: outgoing.dispose();",
-    // Expanded in organism/organism.js (T2.3 / 848fb13) to also dispose blendMat and copyMat.
-    "organism/organism.js :: this.history.dispose();",
+    /* REWRITTEN, not dropped (2026-12-21 — the explicit 3-surface TAA
+       rotation). The single `history` target and the `copyMat` copy pass it
+       existed to feed are GONE: the pass now owns histA/histB and swaps them
+       through the composer, so the two removed sites are replaced by the
+       second history target's own disposer. M16 is a per-site FLOOR, so the
+       swap has to be spelled out here or the removed owners read as silent
+       leaks. */
+    "organism/organism.js :: this.histA.dispose();",
+    "organism/organism.js :: this.histB.dispose();",
     "organism/organism.js :: this.blendMat.dispose();",
-    "organism/organism.js :: this.copyMat.dispose();",
     "organism/organism.js :: this.quad.dispose();",
     /* Folded in at this seam with the organic landing network's return: the
        landing trail's own geometry and material are disposed when the trail
        is retired, exactly as they were before the shared-root experiment. */
-    "organism/organism.js :: filaments.geometry.dispose();",
-    "organism/organism.js :: filaments.material.dispose();",
+    /* The R2 re-armable landing evaluator (Astra R2; audit B5) moved these two
+       statements' SUBJECT from the local `filaments` to the module-scope
+       `landingRoots` handle, so a backward seek can rebuild the twin. Same
+       two calls, same file, same cleanup — only the binding name changed, so
+       the floor's entries are corrected rather than dropped and re-added. */
+    "organism/organism.js :: landingRoots.geometry.dispose();",
+    "organism/organism.js :: landingRoots.material.dispose();",
+    /* FOLDED IN at the R2 transport/cam-studio wave seam (Astra R2),
+       2026-12-20, as this floor's own advisory prescribed — "4 NEW site(s)
+       beyond the recorded set". All four already existed in the accepted
+       tree; the census only just sees them (E02's parse-based derivation).
+       Recording them tightens the floor without changing production, and is
+       what stops a later edit dropping one of them unnoticed. */
+    "journey/chapters/connect/index.js :: owner.own(() => plumeFade.dispose());",
+    "organism/organism.js :: for (const pass of this.passes) pass.dispose();",
+    "organism/organism.js :: sceneTarget.dispose();",
+    "organism/organism.js :: super.dispose();",
   ];
 manifestFloor('M16', 'every recorded dispose() site still exists',
   report.resourceOwners.disposeSites, DISPOSE_SITES);
@@ -1276,6 +1643,36 @@ const SOURCE_MANIFEST = [
     "journey/boot/hero-mode.js",
     "journey/boot/rail-entry.js",
     "journey/boot/scene-note.js",
+    /* Round 2 unification (R2/N1+N3), 2026-12-20 — TWO entries, nothing
+       removed: journey/boot/tune.js, the one read of the URL (the tuning
+       schema, its defaults, getTuning() and growthSchedule()) and
+       journey/boot/tune-hud.js, the ?tune=1 motion panel that main.js
+       reaches through a dynamic import(). Both sit in sort position between
+       scene-note.js and camera-blend.js, and before each other in that
+       order: '-' sorts before '.', so tune-hud.js precedes tune.js.
+       Nobody else's row was added, moved or removed (D62); the run that
+       added them had X3 reporting exactly two ADDED entries and nothing
+       REMOVED. */
+    /* The R2 single-clock transport (Astra R2), 2026-12-20 — ONE added
+       entry: journey/boot/tune-transport.js, THE tuning-only controller
+       holding the one positionMs clock and the one applyAt(positionMs)
+       evaluator (audit §2). It sorts between tune-hud.js and tune.js ('-'
+       before '.'), so it lands between them; nobody else's row moved. Its own rAF is the engine's
+       animator list, so it adds no M8 row. */
+    /* The `?cam=1` Camera Studio (Astra R2), 2026-12-20 — ONE added entry:
+       journey/boot/cam-studio.js, the QA instrument mounted over the same
+       scene and journey handles journey/boot/tune-transport.js takes. It
+       sorts between scene-note.js and tune-hud.js, and main.js reaches it
+       ONLY through a dynamic import() inside the `?cam=1` guard, so a bare
+       `/` fetches no part of it. Its own listener and timer sites are
+       therefore real but never live on a bare page — see M6's and M18's
+       notes for how that reads in a SOURCE census. Nobody else's row was
+       added, moved or removed (D62); the run that added it had X3 reporting
+       exactly one ADDED entry (this one) and nothing REMOVED. */
+    "journey/boot/cam-studio.js",
+    "journey/boot/tune-hud.js",
+    "journey/boot/tune-transport.js",
+    "journey/boot/tune.js",
     "journey/camera-blend.js",
     "journey/camera-path.js",
     "journey/camera-roll.js",
@@ -1383,6 +1780,13 @@ const SOURCE_MANIFEST = [
     "journey/lib/body-dissolve.js",
     "journey/lib/ease.js",
     "journey/lib/helpers.js",
+    /* ADDED at the 2026-12-22 wave seam: journey/lib/rot-y.js, the ONE home
+       for the ground-plane Y rotation and the `?arc=` trial-composition
+       reader. Imported by four chapter cameras, final/interact.js and
+       journey/manifesto/pose.js, it is a genuine new module (one ADDED entry
+       and no REMOVED in the same run), in sort position after helpers.js
+       ('h' < 'r'). */
+    "journey/lib/rot-y.js",
     "journey/manifesto/branch.js",
     "journey/manifesto/colony.js",
     "journey/manifesto/connected-lines.js",
@@ -1438,14 +1842,14 @@ const SOURCE_MANIFEST = [
     "main.js",
     "organism/animation.js",
     "organism/furniture.js",
-    /* 136 -> 137, order Lane B 2B (organism/hero-spores.js — the text-side
-       descending spore band: a dependency-free WebGL preload layer and the
-       same field rebuilt inside the scene, one integrator shared). ONE
-       ENTRY, this order's own, in sort position between furniture.js and
-       intro-clock.js ('f' < 'h' < 'i'). Nobody else's row was added, moved
-       or removed (D62); the run that added it had X3 reporting exactly one
-       ADDED entry and nothing REMOVED. */
-    "organism/hero-spores-worker.js",
+    /* Lane B 2B added the text-side descending spore band as TWO entries —
+       organism/hero-spores.js and its separate thread, organism/
+       hero-spores-worker.js — in sort position between furniture.js and
+       intro-clock.js ('f' < 'h' < 'i'). The worker was REMOVED (2026-12-21,
+       the legacy WebGL preload layer's clean cutover): its only export,
+       preludeWorker, went with that layer, so the file itself is gone and
+       the apparatus fetched the macro entry instead. ONE entry was removed
+       by a run reporting exactly one REMOVED row and no ADDED row. */
     "organism/hero-spores.js",
     "organism/intro-clock.js",
     "organism/intro.js",

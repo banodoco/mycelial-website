@@ -10,11 +10,11 @@ export const EXIT_SLOT = Object.freeze({ CENTER: 0, LEFT: 1, RIGHT: 2 });
 // is assembled from each entry's explicit physical slot, so reordering these
 // declarations cannot silently move an initiative to another plume.
 const EXIT_BY_ID = Object.freeze({
-  tworp: Object.freeze({ id: 'tworp', slot: EXIT_SLOT.CENTER, az: 5.83,
+  artcompute: Object.freeze({ id: 'artcompute', slot: EXIT_SLOT.CENTER, az: 5.83,
     riseMin: 1.55, riseMax: 2.35, lean: 0.52, tone: 0.66, knot: 0.58 }),
   arca: Object.freeze({ id: 'arca', slot: EXIT_SLOT.LEFT, az: 6.98,
     riseMin: 1.13, riseMax: 1.32, lean: 0.42, tone: 0.6, knot: 0.95 }),
-  artcompute: Object.freeze({ id: 'artcompute', slot: EXIT_SLOT.RIGHT, az: 4.68,
+  tworp: Object.freeze({ id: 'tworp', slot: EXIT_SLOT.RIGHT, az: 4.68,
     riseMin: 1.87, riseMax: 2.10, lean: 0.38, tone: 0.74, knot: 1.0 }),
 });
 

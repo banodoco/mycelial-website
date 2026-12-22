@@ -122,7 +122,7 @@ import { makeGlowTexture, capUnderPt, CAP_Y, CAP_R } from '../../anatomy.js';
 import { scaleFor } from './species.js';
 import { bodyVariation, varyPoint } from './variation.js';
 import { isBaked, geometry, payload } from '../../lib/baked.js';
-import { CAMERA } from './camera.js';
+import { LOCAL_REST_KEY } from './camera.js';
 import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVAL_GLSL } from '../../manifesto/retirement.js';
 
 // Final rest camera (build-time composition anchor). Read from the chapter's
@@ -130,8 +130,15 @@ import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVA
 // pose BY CONSTRUCTION and can never drift from it (2026-08-16; the declutter
 // round's stale -13.9/2.55 mirror of these numbers was exactly this bug class,
 // the one ring.js and canopy.js already named when they stopped mirroring it).
+//
+// LOCAL_REST_KEY, NOT CAMERA.keys: the spore plume, the horizon band, the
+// mist sprites and the conifer boughs are all laid OUT FROM this anchor and
+// live inside `final.group`, which ?arc=c turns as a whole — so the anchor
+// must be the chapter's own local, UNTURNED seat or the whole horizon would
+// be turned twice. The two are identical values at FINAL_ROT_Y = 0, so the
+// default and ?arc=orig skies are byte-for-byte the shipped ones.
 const REST = (() => {
-  const k = CAMERA.keys.find(k => k.note === 'final-rest');
+  const k = LOCAL_REST_KEY;
   return {
     x: k.pos.x, y: k.pos.y, z: k.pos.z,
     headingDeg: Math.atan2(k.tgt.z - k.pos.z, k.tgt.x - k.pos.x) * 180 / Math.PI,

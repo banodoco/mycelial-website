@@ -497,15 +497,10 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     }
     if (want) {
       if (h.revealDirect) {
-        /* Inspire owns its per-item cadence (the landing cascade), and the
-           `min` mirrors that source — which keeps reverse scrubs truthful —
-           while the performed envelope puts a floor under the beat's spacing
-           and its formation. Before ICON-ARRIVAL this branch was `h.a = gate`
-           outright; the ember's own gate remains the ceiling, so a marker
-           still cannot lead the light it condenses out of, and departure is
-           the gate alone (beatEnvelope cannot raise h.a). */
+        // Inspire already paces each rim in the scene. Its chip and
+        // spore wave must see the same rise, including on reverse scrubs.
         h.armAt = null;
-        h.a = Math.min(gate, beatEnvelope(h, dt, now));
+        h.a = h.chapter === 'inspire' ? gate : Math.min(gate, beatEnvelope(h, dt, now));
       } else if (h.revealScrub) {
         /* Preserve Connect's authored 72% readiness floor while making the
            marker above it a PURE function of the same node-light envelope.

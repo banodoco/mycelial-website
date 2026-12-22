@@ -55,12 +55,11 @@
 // WHAT DID NOT MOVE, AND THE ONE MEASUREMENT THAT SAYS WHY.
 // `transition.cameraStateDisagree` is still passed to ui.update() as a loose
 // parameter, and it is NOT the same value as `transitionPhase.disagree`:
-// phaseOf() answers null whenever there is no blend, but beginFlight() raises
+// phaseOf() answers null before the flight clock starts, but beginFlight() raises
 // cameraStateDisagree and installs both rail tickets BEFORE beginBlend()
 // exists — and placeAt() publishes two dt = 0 frames in exactly that window.
 // On those two frames the publication says "no transition" while the
-// controller says "a jump is in flight". Nothing reads transitionPhase in
-// production today, so this is a gap and not a defect; but journey/rail.js
+// controller says "a jump is in flight". The rail in journey/rail.js
 // EDGE-DETECTS that flag (`jumpStarted = cameraStateDisagree &&
 // !wasCameraStateDisagree`), so routing it through the frame would move the
 // edge by two frames. That is a behaviour change wearing a plumbing change's
@@ -106,9 +105,19 @@ export function createFramePublisher(sceneApi) {
    * answers this function gives if that ever stops being true. */
   function phaseOf(transition) {
     const blend = transition.blend;
-    if (!blend) return null;
-    const wrap = transition.railWrap;
     const flight = transition.railFlight;
+    // Manifesto flies its own camera. Its opening ticket carries both
+    // clocks once the branch steps, while placement tickets have neither
+    // a camera blend nor a linear clock and still publish no phase.
+    if (!blend) {
+      if (!Number.isFinite(flight?.linear)) return null;
+      return Object.freeze({
+        kind: 'flight', play: 1, e: flight.phase, linear: flight.linear,
+        fromP: flight.fromP, targetP: flight.targetP,
+        disagree: transition.cameraStateDisagree,
+      });
+    }
+    const wrap = transition.railWrap;
     const motion = wrap || flight;
     return Object.freeze({
       kind: wrap ? 'wrap' : flight ? 'flight' : 'blend',

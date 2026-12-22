@@ -61,8 +61,15 @@ for (const dt of [1 / 60, 1 / 30]) {
   rest = true;
   for (let i = 100; i < 120; i++) frame(i * dt, dt);
   if (dt === 1 / 60) {
+    /* A CLEAN 60 Hz DESKTOP KEEPS ITS RATIO (the Fix 5 vsync correction).
+       This used to assert `saved === [1.75]`: 16.67 x 1.35 = 22.5 > 20, so
+       even a machine holding its frame exactly was sentenced — a machine
+       that MEASURED inside the 20 ms budget was downgraded by the projection
+       alone. The projection still exists for machines that genuinely missed
+       the budget (the 1/30 branch below); a frame inside the budget is a
+       machine that holds its frame, and it keeps the ratio it held. */
     assert.deepEqual(changes, [], 'smooth landing avoids a speculative live resize');
-    assert.deepEqual(saved, [1.75], 'projection still tunes the next visit');
+    assert.deepEqual(saved, [2], 'a frame inside budget keeps its ratio — no projection downgrade');
   } else {
     assert.deepEqual(changes, [1.25], 'the full measured reduction waits for rest');
     assert.equal(syncs, 1);

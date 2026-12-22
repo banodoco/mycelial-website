@@ -3,7 +3,7 @@ import { manifestoLinks } from '../../content/manifesto-links.js';
 import { attachManifestoLinkTooltip } from '../../manifesto-link-tooltip.js';
 import { createHeroBodyFogClaim } from '../chapters/hero-body-fog.js';
 import { claimInput, releaseInput } from '../ownership.js';
-import { createGlide, sampleGlide, glideVelocity, glidePhase, glideAnchor, viewOf } from './glide.js';
+import { createGlide, GLIDE_MIN_SECONDS, sampleGlide, glideVelocity, glidePhase, glideAnchor, viewOf } from './glide.js';
 import { createEntryFlight, sampleEntryFlight } from './entry-flight.js';
 import { applyCameraRoll } from '../camera-roll.js';
 import { attachManifestoNote } from '../../manifesto-note.js';
@@ -17,7 +17,7 @@ import { manifestoPose, mobileFieldCenter, isMobileManifesto, smoother, ascentAt
 // 2.2 -> 3.0 (2026-10-06 — Hannah: the row "closes in ... too quick"),
 // level with the ~3 s flight down to Ownership.
 const RAIL_OPEN_SECONDS = 3.0;
-const DEPART_SECONDS = 3.2;
+export const DEPART_SECONDS = 3.2;
 // the least time a glide may take to swing onto a destination pressed late
 const RETARGET_SECONDS = 2.6;
 // how long the colony's copies of the epilogue's bodies take to rise in
@@ -561,18 +561,32 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   // scrollable content. Consume it as the reader moves past it, subtracting
   // the same amount from scroll and follow coordinates to hold visible ink
   // still. Returning to the top later then reaches the actual first line.
+  //
+  // BATCHED BY CONSTRUCTION (2026-12-21, "buttery-smooth 60 fps"). The inset
+  // eats an amount bounded by `min(padding, requestedTop)`, and inside its
+  // live window the padding is by definition still positive, so `consumed` is
+  // the whole of `requestedTop` and the scroll the caller was about to write
+  // is exactly the value this returns. Every caller therefore plans in one
+  // call and writes `lines.scrollTop` ONCE — no padding write, then a scroll
+  // write, then a third write for the consumed remainder. The arithmetic and
+  // the follow rebasing are unchanged, so the final scroll position, fractional
+  // landing and momentum rebase on every tick are what they always were.
   function consumeReadingInset(requestedTop = lines.scrollTop) {
-    if (!scrollReading || !followEnabled || readingHeld || admittedLines < 2 || readingTopPadding <= 0) return;
-    const consumed = Math.min(readingTopPadding, Math.max(0, requestedTop));
-    if (!(consumed > 0)) return;
-    const top = requestedTop;
-    readingInsetConsumed += consumed;
-    readingTopPadding -= consumed;
-    if (readingTopPadding <= 0) readingInsetRetired = true;
-    followFrom -= consumed;
-    followTo -= consumed;
-    lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
-    lines.scrollTop = top - consumed;
+    const keep = Math.max(0, requestedTop);
+    if (scrollReading && followEnabled && !readingHeld
+        && admittedLines >= 2 && readingTopPadding > 0) {
+      const consumed = Math.min(readingTopPadding, keep);
+      if (consumed > 0) {
+        readingInsetConsumed += consumed;
+        readingTopPadding -= consumed;
+        if (readingTopPadding <= 0) readingInsetRetired = true;
+        followFrom -= consumed;
+        followTo -= consumed;
+        lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
+        return keep - consumed;
+      }
+    }
+    return keep;
   }
   function followParagraph(mode = 'reveal') {
     if (!followEnabled || admittedLines <= 0) return;
@@ -607,13 +621,21 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       followEnabled = true;
       followResumeAt = Infinity;
       // Retire the inset only after native touch/momentum has yielded.
-      consumeReadingInset();
+      lines.scrollTop = consumeReadingInset();
       followParagraph('catchup');
     }
     if (!followEnabled || admittedLines <= 0 || !(lines.clientHeight > 0)) return;
     const requestedTop = followFrom + (followTo - followFrom) * smoother(followEnd > followStart ? (elapsed - followStart) / (followEnd - followStart) : 1);
-    lines.scrollTop = requestedTop;
-    consumeReadingInset(requestedTop);
+    /* ONE WRITE, ONE READ PER STEADY-STATE TICK. The old order wrote
+       `scrollTop`, consumed the inset (a second scroll write plus a read of
+       the value it had just written) and then read `scrollTop`/`scrollHeight`
+       back for the edge hints — a read-after-write flush on every frame of
+       every follow. The inset is now planned before the write, the write is
+       the only scroll write of the tick, and the edge read that follows it is
+       the first read of the new frame rather than a re-read of our own write.
+       Browser clamping, fractional scrolling and momentum are untouched: the
+       value written is the same number as before. */
+    lines.scrollTop = consumeReadingInset(requestedTop);
     updateReadingEdges();
   }
   // Yield during a gesture and its momentum, then gently rejoin the current
@@ -645,7 +667,9 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     root.classList.toggle('has-reading-below', below);
   }
   function onReadingScroll() {
-    consumeReadingInset();
+    const top = lines.scrollTop;
+    const adjusted = consumeReadingInset(top);
+    if (adjusted !== Math.max(0, top)) lines.scrollTop = adjusted;
     if (!followEnabled && Number.isFinite(followResumeAt)) followResumeAt = elapsed + FOLLOW_IDLE_SECONDS;
     updateReadingEdges();
   }
@@ -865,8 +889,17 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       if (!field?.isPreparing) apply(1);
     }
   }
-  const landingOf = (land) => land ? { ...from, position: land.position, target: land.target, fov: land.fov, roll: land.roll || 0,
+  const landingOf = (land) => land ? { ...from, chapterId: land.chapterId, position: land.position, target: land.target, fov: land.fov, roll: land.roll || 0,
     fogNear: land.fogNear ?? from.fogNear, fogFar: land.fogFar ?? from.fogFar } : { ...from };
+  // Price the preview ticket and the actual glide identically, including
+  // a mid-descent change of destination. Keep the ordinary short-hop floor.
+  function returnGlide(now, to, options) {
+    const flight = createGlide(now, to, camera.aspect, options);
+    if (to.chapterId === 'connect' && !reduceMotion.matches) {
+      flight.seconds = Math.max(options.min ?? GLIDE_MIN_SECONDS, flight.seconds - 0.8);
+    }
+    return flight;
+  }
   /** Start ONE glide from the frame on screen to `landing`, carrying the
    *  presented velocity of every channel and the value on screen of
    *  everything that rides the glide's phase. */
@@ -874,7 +907,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     const now = shown || presented(capture());
     const anchor = glideAnchor(now, landing, camera.aspect);
     const velocity = glideVelocity(shownBefore, now, shownSeconds, camera.aspect, anchor);
-    glide = createGlide(now, landing, camera.aspect, { velocity, anchor, min: minSeconds });
+    glide = returnGlide(now, landing, { velocity, anchor, min: minSeconds });
     glideT = 0;
     const fog = fogBase || { near: from.fogNear, far: from.fogFar };
     glideFrom = { u, seat: seatLight, presence: lastPresence, stay: lastStay, fogNear: fog.near, fogFar: fog.far };
@@ -1085,7 +1118,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   function secondsTo(land) {
     if (reduceMotion.matches) return 0.05;
     if (!active || !from) return 0;
-    return createGlide(shown || presented(capture()), landingOf(land), camera.aspect,
+    return returnGlide(shown || presented(capture()), landingOf(land),
       { min: direction < 0 ? RETARGET_SECONDS : undefined }).seconds;
   }
   function handleKey(event) {
@@ -1113,11 +1146,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     /** The navigation's clock for the way IN: the row and its dot travel to
      *  Manifesto over the flight's opening beat (or its departure, when it
      *  left another section), on this branch's own frame-stepped clock. */
-    get openPhase() {
+    get openLinear() {
       if (!active) return 0;
       if (reduceMotion.matches) return 1;
-      return smoother(elapsed / (depart ? DEPART_SECONDS : RAIL_OPEN_SECONDS));
+      return Math.min(1, elapsed / (depart ? DEPART_SECONDS : RAIL_OPEN_SECONDS));
     },
+    get openPhase() { return smoother(this.openLinear); },
     /** The dot's last leg, up Purpose's branch to the Manifesto: from the
      *  end of the opening beat (the row has gathered and the dot waits in
      *  Purpose) to the top of the climb, on the camera's own ascent — so it

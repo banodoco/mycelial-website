@@ -212,20 +212,23 @@ row('V9', 'a change before subscribing is not lost: `since` delivers it, on both
   assert.deepEqual(quiet, [], 'nothing when the box has not moved');
 });
 
-row('V10', 'scene and spore layer: same source, same tier, no lost settle, no split ease', () => {
+row('V10', 'scene: immediate resize tier, no lost settle, no split ease', () => {
   const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-  const org = src('organism/organism.js'), spores = src('organism/hero-spores.js');
+  const org = src('organism/organism.js');
   assert.match(org, /const _builtSize = renderer\.getSize\(/, 'the scene remembers the size it was built at');
   assert.match(org, /visibleViewport\.subscribe\(viewport\.resize\);/, 'the scene resizes on the immediate tier');
   assert.match(org, /Math\.abs\(_builtSize\.x - now\.width\) >= 1 \|\| Math\.abs\(_builtSize\.y - now\.height\) >= 1\) \{[\s\S]{0,240}applySettledResize\(true\);/,
     'and reconciles a settle that landed before it subscribed');
   assert.match(org, /const eases = \(prev, next\) => !heroSpores\.ownsFrame/, 'no framing ease while the layer projects on its own');
   assert.match(org, /const ease = !snap && eases\(prev, next\);/, 'and none for a snapped (never on screen) change');
-  assert.match(spores, /offResize = visibleViewport\.subscribe\(onResize, builtFor\);/, 'the layer subscribes with the box it was composed for');
-  assert.match(spores, /worker\.postMessage\(\{ type: 'resize', view: state\.view, quiet: measureCopyBox\(\), \.\.\.measureCanvas\(\) \}\);/,
-    'every change re-sends the worker its view and canvas size');
-  assert.match(spores, /const vp = visibleSize\(\);\s*return \{\s*width: Math\.max\(1, Math\.round\(vp\.width \* pr\)\),\s*height: Math\.max\(1, Math\.round\(vp\.height \* pr\)\)/,
-    'the layer canvas is sized from the same visible box as the scene');
+  /* THE SPORE LAYER IS NO LONGER A RESIZE PARTICIPANT (2026-12-21). The three
+     assertions that used to read organism/hero-spores.js here pinned the
+     legacy WebGL preload canvas — its visibleViewport.subscribe(onResize,
+     builtFor), the worker resize message, and the layer's own device-grid
+     sizing. That layer has been removed: the one airborne prelude is the
+     macro entry, which paints fixed planes, and organism/hero-spores.js now
+     exposes only the adopted scene field (createHeroSporeField) plus an inert
+     singleton. There is no second canvas on this tier to hold in step. */
 });
 
 row('V11', 'fine pointer: a short settle unless a change is observed; coarse keeps the full window', () => {

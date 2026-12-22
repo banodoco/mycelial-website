@@ -161,7 +161,7 @@ const CHAPTER_POSITION = Object.fromEntries(JOURNEY_SCHEMA.chapters
  *  camera, which is Hannah's "shuddering/shivering in place" (2026-08-12).
  *  Optional so an isolated harness can still construct the UI; without it the
  *  chips fall back to the jittering projection they had before. */
-export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
+export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen, project,
   rail: preparedRail = null, chapters = {}, onReaderDepth }) {
   const projectStable = project
     ? (v) => project(v)                 // scene-owned, jitter-free
@@ -202,8 +202,16 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
   // update from inside the one update() the frame loop already calls.
   // The hero's own <nav> — wordmark, 2RP, Discord — is no longer touched at
   // all by this module; the rail is a sibling landmark on <body>.
-  const rail = preparedRail || createRail({ onNav });
-  if (preparedRail && rail.setOnNav) rail.setOnNav(onNav);
+  const rail = preparedRail || createRail({ onNav, onIntent });
+  /* `onIntent` is adopted the same way `setOnNav` is, and for the same
+     reason: the page mounts the rail long before this journey's state
+     exists, so the sink can only be installed here — on the one rail this
+     journey actually drives. A rail built inside this call takes it as a
+     construction option; a prepared one is re-pointed at it. */
+  if (preparedRail) {
+    if (rail.setOnNav) rail.setOnNav(onNav);
+    if (rail.setIntent) rail.setIntent(onIntent);
+  }
 
   // The canvas is presentational: every word it carries also exists in the DOM
   // built by this module (PL-2.1 / PS-5.2). Set at journey boot rather than in

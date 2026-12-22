@@ -40,6 +40,7 @@
 
 import { restProgress, startOf } from './route.js';
 import { smooth01 } from './lib/ease.js';
+import { rotXZ, FINAL_ROT_Y } from './lib/rot-y.js';
 import { CONNECT_VIEW } from '../flags.js';
 
 /* ------------------------------------------------------------------ */
@@ -179,7 +180,7 @@ const KEYS = [
   // composition below is unchanged to the digit; only the p it is authored AT
   // is now asked of route.js, which owns it. This file's two other keys made
   // the same move in 2026-08-10 and 2026-08-09 for exactly this reason.
-  { p: restProgress('inspire'), back: 1.50, rise: -0.50, truck: -0.30, tgtUp: -0.856, tgtRight: 0.296, fov: 13 },
+  { p: restProgress('inspire'), back: 1.50, rise: -0.50, truck: 0, tgtUp: 0.264, tgtRight: 0, fov: 5.85 },
 
   // EQUIP (rest restProgress('equip') — 0.32; the underside ceiling, R3).
   // The landscape rest stands 2.4 out at eye 0.85 with fov 56, looking 49 deg
@@ -427,7 +428,7 @@ const TZERO = { back: 0, rise: 0, truck: 0, tgtUp: 0, tgtRight: 0, fov: 0 };
 // KEYS above is where its tablet/phone framing is decided.
 const TAB_KEYS = [
   { p: ORBIT_P0, ...TZERO },
-  { p: restProgress('inspire'), back: -0.50, rise: 0, truck: 0, tgtUp: 0.50, tgtRight: 0, fov: 0 },
+  { p: restProgress('inspire'), back: -0.50, rise: 0, truck: 0, tgtUp: 0, tgtRight: 0, fov: 0 },
   { p: restProgress('equip'), ...TZERO },
 ];
 
@@ -457,7 +458,7 @@ const TAB_KEYS = [
 // their actual sources and leaves the lower copy band clear.
 const PHONE_KEYS = [
   { p: ORBIT_P0, ...TZERO },
-  { p: restProgress('inspire'), back: -0.30, rise: -0.25, truck: 0, tgtUp: 0.90, tgtRight: -0.05, fov: 2 },
+  { p: restProgress('inspire'), back: -0.30, rise: -0.25, truck: 0, tgtUp: -0.068, tgtRight: 0.009, fov: 5.66 },
   // Re-aim Equip rightward so the stalk moves left behind the centre of
   // the left-aligned phone copy. Ease back to zero at Connect's own rest.
   { p: restProgress('equip'), ...TZERO, tgtRight: 0.29 },
@@ -677,8 +678,15 @@ export function applyPortrait(pose, p, aspect, viewportWidth = Infinity) {
     const dx = pose.target.x - pose.pos.x, dz = pose.target.z - pose.pos.z;
     pose.target.x = pose.pos.x + dx * Math.cos(turn) + dz * Math.sin(turn);
     pose.target.z = pose.pos.z + dz * Math.cos(turn) - dx * Math.sin(turn);
-    pose.pos.z -= finalW;
-    pose.target.z -= finalW;
+    // Shift camera and target along Final's local -Z (camera-left in the
+    // chapter's authored frame), rotated by FINAL_ROT_Y so ?arc=c turns the
+    // shift with the chapter instead of flipping it camera-right behind the
+    // headline; local X stays exact for the reveal schedule.
+    const [sx, sz] = rotXZ(0, -1.25 * finalW, FINAL_ROT_Y);
+    pose.pos.x += sx;
+    pose.pos.z += sz;
+    pose.target.x += sx;
+    pose.target.z += sz;
     const horizontal = Math.hypot(pose.target.x - pose.pos.x, pose.target.z - pose.pos.z);
     const aerialY = pose.target.y + horizontal; // 45 degrees down at rest.
     pose.pos.y += (aerialY - pose.pos.y) * finalW;

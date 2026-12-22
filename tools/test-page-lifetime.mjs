@@ -1068,14 +1068,108 @@ pin('D1', 'THE ANTECEDENT: every module in the shipped graph has one bare specif
        journey.js so the growth stops waiting behind the whole journey. One
        imported graph member, reached by one bare specifier form from
        handoff.js and journey.js alike. */
+    /* RE-BASELINED referenced 182 -> 184 and scanned 174 -> 176 by the
+       ?tune=1 tooling (Astra R1), 2026-12-20, on the same protocol. The two
+       accepted graph members are journey/boot/tune.js and
+       journey/boot/tune-hud.js:
+
+         tune.js       the ONE read of the URL — the tuning schema, its
+                       defaults, getTuning() and growthSchedule(). It has NO
+                       imports at all, so it contributes one scanned file
+                       and one resolved key and nothing else. (Its one bare
+                       form is main.js's; tune-hud.js names the same path
+                       under the same bare form, which resolves to the same
+                       key — one module, one evaluation, which is exactly
+                       what this pin asserts.)
+         tune-hud.js   the ?tune=1 motion panel. It contributes its own
+                       scanned file and its own key (main.js reaches it
+                       through a dynamic import() inside the T.enabled
+                       guard), plus two specifiers that resolve to keys the
+                       page already had — its relative forms of tune.js and
+                       journey/ownership.js — so they add no new group.
+
+       Both halves therefore move together by exactly two, and the delta
+       between them is unchanged at 8. THE INVARIANT HALVES ARE UNCHANGED:
+       `multiForm` is still empty (tune.js is named under one form, and
+       tune-hud.js's two spellings of tune.js are the SAME form) and
+       `cacheBusted` is still empty.
+
+       Checked by hand rather than assumed, because SPECIFIER_RE scans RAW
+       TEXT with no comment filter (B01's phantom above): neither new file's
+       prose quotes a relative specifier, so the two added keys are the two
+       modules themselves and nothing was minted out of a sentence. Verified
+       by diffing the scanned file list against f5633d72's tree: exactly
+       those two files are new and none has left. */
+    /* RE-BASELINED referenced 184 -> 185 and scanned 176 -> 177 by the R2
+       single-clock transport (Astra R2), 2026-12-20, on the same protocol.
+       The one accepted graph member is journey/boot/tune-transport.js — THE
+       tuning-only controller (Astra §2). It replaces the old inline
+       buildTuneTransport() in main.js, so it contributes exactly one scanned
+       file and one resolved key. Its imports are main.js's own bare
+       `./journey/boot/tune-transport.js` plus two relative specifiers
+       (`../journey/boot/tune.js` is NOT one of them — the module imports
+       nothing at all: it is handed its owners through the constructor), so
+       no new group appears and both invariant halves stay empty.
+       Both cardinalities move together by exactly one, and the delta
+       between them is unchanged at 8.
+
+       RE-BASELINED referenced 185 -> 186 and scanned 177 -> 178 by the
+       `?cam=1` Camera Studio (Astra R2), 2026-12-20, on the same protocol.
+       The one accepted graph member is journey/boot/cam-studio.js — the QA
+       instrument mounted over the same scene and journey handles the
+       transport takes. It contributes exactly one scanned file and one
+       resolved key, and it is reached ONLY through main.js's dynamic
+       `import('./journey/boot/cam-studio.js')` inside the `?cam=1` guard,
+       which is the same isolation tune-transport.js and tune-hud.js live
+       under (zero fetch, zero DOM, zero listeners on a bare `/`). Its own
+       imports (three, plus relative forms of tune.js, journey/flags.js and
+       the hero mode) all resolve to keys the page already had, so no new
+       group appears and both invariant halves stay empty. Both cardinalities
+       move together by exactly one, and the delta between them is unchanged
+       at 8.
+
+       CHECKED BY HAND rather than assumed, because SPECIFIER_RE scans RAW
+       TEXT with no comment filter (B01's phantom above): cam-studio.js was
+       diffed against the scanned file list and it is the only new member,
+       and neither its prose nor main.js's new comment block quotes a
+       relative specifier that could mint a key out of a sentence. */
+    /* RE-BASELINED referenced 186 -> 187 and scanned 178 -> 179 by the Arc C
+       rotation (2026-12-21), on the same protocol. The one accepted graph
+       member is journey/lib/rot-y.js — THE GROUND-PLANE Y ROTATION, ONE HOME
+       (Arc C §3): the single reader of `?arc=` and the rotation maths every
+       chapter camera and group applies, so the three trial compositions ship
+       side by side without touching the baked geometry under static/geom. It
+       contributes exactly one scanned file and one resolved key. Its own
+       imports are none, and its callers (chapters/connect/camera.js,
+       chapters/final/camera.js, chapters/owned/camera.js and the three
+       chapters' index.js) all name it under one relative form, so no new
+       group appears and both invariant halves stay empty.
+       Both cardinalities move together by exactly one, and the delta between
+       them is unchanged at 8.
+
+       CHECKED BY HAND rather than assumed, because SPECIFIER_RE scans RAW
+       TEXT with no comment filter (B01's phantom above): rot-y.js was diffed
+       against the scanned file list and it is the only new member, and
+       neither its prose nor its callers' comment blocks quote a relative
+       specifier that could mint a key out of a sentence. */
+    /* RE-BASELINED scanned 179 -> 178 by the clean cutover (2026-12-21):
+       organism/hero-spores-worker.js is DELETED (its only export,
+       preludeWorker, went with the removed legacy WebGL preload layer; see
+       the re-baselining log in tools/README.md). It was one scanned module
+       and contributed NO resolved import key — the page reached it as
+       `new Worker(new URL(...))` and it imported ./hero-spores.js inside its
+       own realm — so `referenced` is unchanged and only `scanned` drops by
+       one, widening the delta by one as it should. It is the only member the
+       cutover removes from the scanned world; index.html's dropped
+       early-worker <script> was never a scanned module. */
     // Before the macro entry the source tree already contained 173 files
     // and 182 referenced paths. The classic script adds one scanned file
-    // and no imports. Of the 174 files, 169 are module targets, with 13
+    // and no imports. Of the 178 files, 173 are module targets, with 13
     // more targets outside the scanned directories.
-    referenced: 182,
+    referenced: 187,
     multiForm: [],
     cacheBusted: [],
-    scanned: 174,
+    scanned: 178,
   },
   'the empty multiForm set is a zero over a DISCOVERED world, not over a string: `referenced` and `scanned` are pinned beside it so a scan that read nothing reports 0/0 rather than a clean empty set (D102)');
 

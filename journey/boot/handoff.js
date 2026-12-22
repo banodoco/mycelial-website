@@ -131,6 +131,18 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     };
     followGrowth();
   }
+  /* LEAVING THE PRELUDE (V1; see PARK / DISPOSE in organism/macro-entry.js).
+     Every exit below happens AT the release, which is exactly the boundary:
+     past it there is no flight left to keep, and inside it there is. WHICH of
+     those is true is not this module's question to answer any more, and it
+     certainly is not a PROBE this module installs on the entry — that is the
+     arrangement that produced `preludeAbandon('the prelude handoff threw',
+     entryPastHandoff())`, one argument too many, feeding an error MESSAGE
+     into a boolean parameter. main.js sets it once from the URL, and
+     `dismiss()` reads it, so every route below is just "the prelude leaves".
+     (The ?tune=1 panel's own transport is that URL's reason: an entry under a
+     scrubber PARKS instead of retiring, because t = 0 must still be able to
+     drag the flight backward into frames a retirement would have zeroed.) */
   // Once an accepted navigation leaves the hero, retire the preload ground's
   // earned lights before the camera flight. Keep this beside the handoff's
   // existing navigation callback so every activated route shares the same
@@ -285,7 +297,24 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     if (state.cueNavigation) state.cueNavigation(input.kind);
   }
 
+  /* WHETHER THIS IS THE VISITOR'S OWN GESTURE — a chapter request that leaves
+     the prelude before it lands — and nothing else (Astra R2; audit B7 root
+     cause D). It is readable by the callers that know, and it is threaded
+     straight to the prelude's strike, which is the ONE case where a spore
+     still in the air may be cut short; the ordinary timed handover must not
+     touch the flight.
+
+     THE PARAMETER IS NOT IN THE SIGNATURE ON PURPOSE. `releaseIntro`'s text
+     is the fixture tools/test-prelude-adoption.mjs's section H slices and
+     compiles — so an argument is not just a parameter that can be filled
+     wrongly, it is a name the whole function has to reach for. The gesture
+     flag rides on the function itself (`releaseIntro.gesture`), declared here,
+     read and cleared below, so the BODY depends on nothing but its own
+     arguments and the two latches the fixture already declares. */
+  releaseIntro.gesture = false;
   function releaseIntro() {
+    const fast = releaseIntro.gesture;
+    releaseIntro.gesture = false;
     if (introReleased) return;
     introReleased = true;
     introReleasedAt = performance.now();
@@ -318,10 +347,16 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     // frame — the origin pool swells and the pre-network hands its light
     // to the real web's own converging draw-on. The normal path timed
     // this call to the pulse's arrival; the fast and fallback paths fire
-    // it with the pulse mostly arrived.
-    try { heroSpores.preludeStrike(); } catch (err) { preludeError = preludeError || err; }
+    // it with the pulse mostly arrived. `fast` travels with it: it is the
+    // caller's own gesture, and it is the ONE case where a pre-touchdown
+    // spore may be cut short.
+    try { heroSpores.preludeStrike(fast); } catch (err) { preludeError = preludeError || err; }
     if (preludeError) {
       reportPageError('[journey-v6] the prelude handoff threw; the growth starts without it', preludeError);
+      /* ONE ARGUMENT, AND IT IS THE CAUSE. This used to pass the error text
+         AND the handoff answer, so the message landed in `dismiss()`'s
+         boolean and the entry left on a truthy string. The cause is reported
+         by reportPageError above; this call needs nothing but itself. */
       try { heroSpores.preludeAbandon('the prelude handoff threw'); }
       catch (err) { reportPageError('[journey-v6] the prelude fallback threw', err); }
     }
@@ -370,8 +405,21 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     // Cleanup must never replace the original diagnosis.
     const cleanup = (action) => { try { action(); } catch (err) { console.error('[journey-v6] fallback cleanup failed', err); } };
     cleanup(() => failedState?.failStartup?.());
-    cleanup(() => earlyRail?.setReady(false));
-    cleanup(releaseIntro);
+    /* THE NAVIGATION'S OWN FAILURE STATE (2026-12-21). `setReady(false)` used
+       to stand here and it said the wrong thing: readiness is a PAINT, and
+       re-arming it left five gold chapter links in their final colours,
+       tabbable and pressable, pointing at a journey that will never run. This
+       is the terminal state, and it is the only one that disables controls —
+       see rail.js's FOUR STATES. */
+    cleanup(() => earlyRail?.setFailed(true));
+    /* NOT `cleanup(releaseIntro)` (Astra R2; audit B7 root cause D). Passed
+       bare, this call would hand `cleanup` — and so `releaseIntro` and so the
+       prelude's own `strike()` — the array index `forEach`-style callers use,
+       a NUMBER in a boolean's place, which is the same class of bug the
+       `preludeAbandon('the prelude handoff threw', …)` call site had. The
+       fallback releases the intro on its own beat, with the descent left to
+       finish. */
+    cleanup(() => releaseIntro());
     cleanup(() => scene.setInputPolicy('free'));
     performance.mark('journey-fallback');
     console.error('[journey-v6] failed during ' + stage, error);
@@ -446,7 +494,10 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
       const status = heroSpores.preludeLandingStatus();
       if (status.firstImpact) {
         const strikeMs = heroSpores.preludeMsUntilStrike();
-        if (strikeMs > 0) preludeReleaseTimer = setTimeout(releaseOnStrike, strikeMs);
+        // A stall during the wait can expire a timer without painting the
+        // roots. Recheck live canvas progress before handing off to growth.
+        if (status.waitingForRoots) preludeReleaseTimer = setTimeout(waitForLanding, Math.max(16, strikeMs));
+        else if (strikeMs > 0) preludeReleaseTimer = setTimeout(releaseOnStrike, strikeMs);
         else releaseOnStrike();
         return;
       }
@@ -485,9 +536,21 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   function beginFastHandoff() {
     if (journeyFailed || !wantsFastEntry() || fastHandoffStarted) return;
     if (!readyState) {
-      // An explicit press can arrive while a chapter is parked behind
-      // growth. Give the press a paint, then resume without waiting up to
-      // 100 ms for the poll. Home can supersede the press in that frame.
+      /* A press can arrive while a chapter is parked behind growth. Give the
+         press a paint — the wait below gives it one, so the arm of the growth
+         never starves the click that asked to leave — then resume without
+         waiting up to 100 ms for the poll.
+
+         THE IDENTITY CHECK IS LOAD-BEARING, and it was briefly dropped
+         (2026-12-21). `resolveGrowthWait()` is synchronous, so by the time
+         the deferred release runs the wait it names may already have been
+         retired — by growth settling on its own, by `failJourney`, or by an
+         earlier request — and a bare `resolveGrowthWait?.()` would then
+         resolve whatever wait is CURRENT, which is a different wait than the
+         one this press was made against. Capturing the function and comparing
+         it is what keeps the release bound to its own generation.
+         Home can supersede the press between the two: the request is
+         re-checked at the release, exactly as before. */
       const resume = resolveGrowthWait;
       if (resume) nextTask().then(() => {
         if (resume === resolveGrowthWait && wantsFastEntry()) resume();
@@ -499,6 +562,13 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     clearTimeout(activationTimer);
     guardStartup('activating navigation and intro handoff', () => {
       document.body.classList.add('intro-fast');
+      /* THE ONE FAST HANDOFF (Astra R2; audit B7 root cause D). This path is
+         reached only from a chapter request the visitor actually made
+         (`entryQueue.whenRequested`), so it is the only place a pre-touchdown
+         spore may be cut short rather than flown out. Every other route into
+         releaseIntro() — the timed landing, the fallback cap — leaves
+         `releaseIntro.gesture` false and lets the descent finish. */
+      releaseIntro.gesture = true;
       releaseIntro();
       // Start travel first so its actual, destination-dependent duration is
       // available. The specimen finishes three-quarters through that same flight.
@@ -565,9 +635,19 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         earlyRail = m.prepareRail ? m.prepareRail((chapter) => {
           entryQueue.request(chapter);
         }) : null;
+        /* THE NAVIGATION IS READY WHEN IT EXISTS (2026-12-21). This used to
+           be called after `state.ready` resolved, way below — so a press
+           during the landing or the growth was swallowed by a rail whose
+           chapter links were ALREADY wired to the entry queue, which is the
+           one thing that releases the growth wait. That is the deadlock:
+           the unlock was gated behind the gate. Readiness is a paint here
+           now (rail.js keeps writing `--nav-readiness`), and these two lines
+           are what let an early press queue its chapter and finish the boot
+           in ~18 ms slices instead of waiting out the whole ~11 s. */
+        earlyRail?.setReady(true);
         if (earlyRail && earlyRail.reveal) {
           const shell = document.querySelector('.j-rail-preboot');
-          earlyRail.reveal();
+          earlyRail.reveal({ skipEntrance: !!shell });
           if (shell) continueRailEntry(earlyRail.root, shell, () => journeyFailed);
         }
         // A page control's failure must not become the journey's.
@@ -615,7 +695,6 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         if (journeyFailed) return null;
         if (usable === false) throw new Error('Graphics context unavailable during journey preparation');
         stage = 'activating navigation and intro handoff';
-        earlyRail?.setReady(true);
         readyState = state;
 
         if (skipIntro || frozen) {

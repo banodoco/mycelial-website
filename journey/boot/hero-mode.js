@@ -1,6 +1,7 @@
 import { visibleSize } from '../../visible-viewport.js';
 import { mobileLandingY } from '../layout/rail-geometry.js';
 import { LANDING_SITES } from '../../organism/network-skeleton.js';
+import { desktopShift, getTuning, scaleFov } from './tune.js';
 
 /* ==================================================================== *
  * journey/boot/hero-mode.js — THE VIEWPORT MODE AND EVERYTHING KEYED BY
@@ -77,15 +78,10 @@ const VIEWS = {
   // innerHeight, so a 69px truck would have carried four times the tablet
   // band's height sensitivity for a composition that does not need any.
   tablet:  { panX: 0.32, camY: 2.72, camZ: 12.0, targetY: 3.82, fov: 50 },
-  // Prior optical centring pass (ending at panX +0.40): the previous
-  // comment described a +0.55 centring target, but the value below had only
-  // moved to +0.20. Closing part of that gap shifts the unified composition
-  // left by roughly the same visible amount as tablet, without making the
-  // cap feel left-biased on narrow phones. (2026-08-17, Hannah: the specimen read centred but
-  // specimen+labels together sat right-heavy — "they should be centred
-  // together"). The pan walks the mushroom left so the ENSEMBLE's bounding
-  // box centres; the labels follow because mobile now carries runs (RAIL).
-  mobile:  { panX: 0.83, camY: 2.95, camZ: 11.5, targetY: 4.50, fov: 64 },
+  // Mobile portrait horizontal centring lives in world panX (not CSS-pixel
+  // MISSION_RIGHT_PX) so the mushroom silhouette and stalk stay centred over
+  // the Equip rail mark across every phone height without innerHeight drift.
+  mobile:  { panX: -0.09, camY: 2.95, camZ: 11.5, targetY: 4.50, fov: 64 },
 };
 
 /* Mission composition truck, in CSS pixels rather than world units. The
@@ -111,21 +107,10 @@ const MISSION_RIGHT_PX = Object.freeze({
   deskNarrow: 75,
   compact: 36,
   tablet: 26,
-  /* 48 -> 63 (2026-08-27, owner: "the stalk of the mushroom [should be]
-     right in the middle of the Equip button in the HERO section... The
-     feng shui is important"). SUPERSEDES owner report #28's 48px, and the
-     reason is a change of referent, not a change of mind: #28 asked for
-     the organism 8-12% right against a hero that had NO centre line to
-     align to (the navigator lived at the right edge then); the centred
-     navigator gave the frame one, with Equip standing at exactly x 215 of
-     430, and alignment beats the earlier balance judgement. Measured by
-     column-luminance peak in the one band that isolates the stalk proper
-     (y 640-680; half-max width ~6-10px — wider readings are the cap above
-     or the root flare below, both of which mislead): at 48 the stalk
-     centred at x 200.5, 14.5px left of Equip; at 63 it centres at 215
-     (verified on the re-shot mission@430x932 golden). 63/430 = 14.7% —
-     outside #28's 8-12% band, which is the visible cost of the trade. */
-  mobile: 63,
+  /* Mobile centring is authored directly in world-space VIEWS.mobile.panX so
+     it stays invariant across tall (390x844, 430x932) and short (375x667)
+     portrait phones without CSS-pixel-to-world height drift. */
+  mobile: 0,
 });
 
 // --- per-mode world anchors for the HUD callouts (tuned against screenshots) ---
@@ -187,9 +172,20 @@ function getMode() {
 
 // deskNarrow spans aspects 1.25–1.55: interpolate the framing with aspect so
 // the right-side callouts keep edge clearance all the way down to 4:3 iPads
-function viewFor(mode) {
+function viewFor(mode, tuningOverride) {
+  const T = tuningOverride || getTuning();
   const { width: frameW, height: frameH } = visibleSize();
   const v = { ...VIEWS[mode] };
+  /* THE HERO'S SIZE IS ONE FOV (Astra R1, the ?tune=1 Hero scale slider).
+     Applied FIRST, so every reading below — worldPerPixel, the mobile rest
+     pitch, the landscape balance field, the Mission truck and the desktop
+     shift's own projection — is computed through the framing the camera will
+     actually have. That is what keeps the mushroom, the spores, the roots,
+     the glow and the callout anchors scaling TOGETHER about the frame centre
+     instead of each drifting by its own factor, and it is why the shift
+     sliders stay exact in vw/vh at any scale: their offsets are projected
+     through this same fov. At the shipped 1.00 it is `v.fov` unchanged. */
+  v.fov = scaleFov(v.fov, T.heroScale);
   if (mode === 'deskNarrow') {
     const t = Math.min(1, Math.max(0, (1.55 - frameW / frameH) / 0.3));
     v.panX = -1.27 + 0.3 * t;
@@ -218,12 +214,13 @@ function viewFor(mode) {
     // resolved, moving camera and target together to preserve the angle.
     const lowerBy = 0.625;
     v.camY += lowerBy;
-    v.targetY = 3.09 + 1.2 * t + lowerBy;
-    v.camZ = 11.5 + 1.3 * t;
-    // Keep the cap and stalk midway between Explore and the chapter icons.
-    // Tall phones need the full downward offset. Ease it out as toolbars
-    // shorten the frame, leaving the spore landing to growthView below.
-    const restPitchDownPx = 14 * (1 - t);
+    v.targetY = 3.13 + 1.65 * t + lowerBy;
+    v.camZ = 11.35 + 3.60 * t;
+    // Keep the visible mushroom body (stalk base to cap tip) visually centred
+    // between Explore and the chapter icons on both compact (375x667) and tall
+    // (390x844, 430x932) portrait phones, leaving the spore landing to
+    // growthView below.
+    const restPitchDownPx = 7 + 18 * (1 - t);
     v.targetY += restPitchDownPx * 2 * v.camZ * Math.tan(v.fov * Math.PI / 360) / frameH;
   }
   /* ONE LANDSCAPE HERO BALANCE FIELD. Physical screen inches are not a web
@@ -260,21 +257,29 @@ function viewFor(mode) {
      resize and not only on a breakpoint crossing — a set naming a subset of
      the modes lived here until 2026-08-30 and excluded exactly the two that
      had no other height term to hide behind. */
-  let missionShiftPx = MISSION_RIGHT_PX[mode] || 0;
-  if (mode === 'mobile') {
-    /* The reviewed 63px shift aligns the stalk with Equip on tall phones
-       (430x932 / 375x812). Shorter browser viewports project the fixed panX
-       through a much wider world-per-pixel field, which pushed the stalk
-       right of Equip at 337x601. Ease 28px out by aspect (21px measured in
-       the owner capture plus the 7px residual in the exact-size re-shot) so
-       tall phones keep their exact pose and short phones regain the centre. */
-    const shortPhoneMix = Math.min(1, Math.max(0,
-      (frameW / frameH - 0.47) / 0.09));
-    missionShiftPx -= 28 * shortPhoneMix;
-  }
+  const missionShiftPx = MISSION_RIGHT_PX[mode] || 0;
   const missionWorldPerPixel = 2 * v.camZ * Math.tan(v.fov * Math.PI / 360)
     / frameH;
   v.panX -= missionShiftPx * missionWorldPerPixel;
+  /* Coordinated desktop camera truck (Astra R1). The reviewed composition is
+     shifted left and up by a measured fraction of viewport width/height,
+     projected through the active FOV so the authored CSS-pixel displacement
+     holds at every aspect. Positive panX moves the subject left; dropping
+     both camY and targetY lifts the subject while preserving pitch. */
+  /* BOTH DESKTOP MODES TAKE THE TRUCK (2026-12-20). `deskNarrow` is the same
+     landscape composition one aspect below 'desktop' — see isDeskComposed in
+     journey/boot/tune.js, which owns the rule — so gating this on the exact
+     'desktop' mode left every window between 1.25 and 1.55 aspect with the
+     sliders doing nothing at all, which is what "the hero shift left doesn't
+     work" was. Compact, portrait, tablet and mobile are excluded by the rule
+     itself, exactly as before. */
+  if (mode === 'desktop' || mode === 'deskNarrow') {
+    const shift = desktopShift(frameW, frameH, T);
+    const U = 2 * v.camZ * Math.tan(v.fov * Math.PI / 360) / frameH;
+    v.panX += shift.x * frameW * U;
+    v.camY -= shift.y * frameH * U;
+    v.targetY -= shift.y * frameH * U;
+  }
   return v;
 }
 

@@ -253,3 +253,9 @@ export const HOTSPOT_HOLD_HOME_K = 6.0;
 // horizontal nudge's own "past ~26 px the label stops reading as attached".
 export const HOTSPOT_DODGE_GAP = 4;
 export const HOTSPOT_DODGE_MAX = 26;
+
+// The heading starts the three overlapping formations at the house tempo.
+export const INSPIRE_COPY_VISIBLE = 0.20;
+export const INSPIRE_GAP_S = HOTSPOT_ARRIVAL.beatGapMs / 1000;
+export const INSPIRE_FORM_S = HOTSPOT_ARRIVAL.formMs / 1000;
+export const INSPIRE_CASCADE_S = 2 * INSPIRE_GAP_S + INSPIRE_FORM_S;

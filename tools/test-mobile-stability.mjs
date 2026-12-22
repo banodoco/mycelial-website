@@ -136,7 +136,7 @@ const renderer = {
 };
 const { composer, sceneTarget, taaPass, bloom } = build(renderer, scene, new THREE.Camera(), false, false);
 row('M3a', 'only the dedicated scene target has MSAA and depth; post targets match the integer buffer', () => {
-  for (const target of [sceneTarget, composer.renderTarget1, composer.renderTarget2, taaPass.history]) {
+  for (const target of [sceneTarget, composer.renderTarget1, composer.renderTarget2, taaPass.histA, taaPass.histB]) {
     assert.equal(target.texture.type, THREE.HalfFloatType);
     assert.equal(target.samples, target === sceneTarget ? 4 : 0);
     assert.equal(target.depthBuffer, target === sceneTarget);
@@ -155,16 +155,24 @@ row('M3b', 'scene rendering needs no buffer pin or manual swap', () => {
 });
 row('M3c', 'at either parity the scene resolves into the current read buffer before additive bloom', () => {
   const buffers = new Set();
-  for (const enabled of [true, false, true, false]) {
+  const output = composer.passes.at(-1);
+  const grade = new composer.copyPass.constructor(composer.copyPass.material.clone());
+  composer.insertFinishingPass(grade);
+  for (const [enabled, graded] of [[true, true], [false, true], [true, false], [false, false]]) {
+    grade.enabled = graded;
     taaPass.enabled = enabled;
     const post = composer.readBuffer;
+    const gradedTarget = composer.writeBuffer;
     buffers.add(post);
     draws.length = 0;
     composer.render();
     assert.equal(draws[0].object, scene);
     assert.equal(draws[0].target, sceneTarget);
     assert.equal(draws[1].material, composer.copyPass.material);
+    const input = enabled ? taaPass.prev.texture : post.texture;
     assert.equal(composer.copyPass.uniforms.tDiffuse.value, sceneTarget.texture);
+    if (graded) assert.equal(grade.uniforms.tDiffuse.value, input);
+    assert.equal(output.uniforms.tDiffuse.value, graded ? gradedTarget.texture : input);
     assert.equal(draws[1].target, post);
     assert.equal(draws.find(d => d.material === bloom.blendMaterial).target, post);
     assert.ok(draws.slice(1).every(d => d.target !== sceneTarget));

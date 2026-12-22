@@ -901,12 +901,15 @@ check('I5 [materialised] inspire\'s SHIPPED setHot over the REAL EXITS, and D58\
   // (0b) THE IMPORT PRODUCED SOMETHING (D45). EXITS is the real array, not a
   //      transcription of it. Geometry and schema now share canonical ids;
   //      legacy route aliases are normalized before reaching the chapter.
-  assert.deepEqual(A(EXITS.map((e) => e.id)), ['tworp', 'arca', 'artcompute'],
+  //      Physical-slot order is CENTER, LEFT, RIGHT — so row 0 is the centre
+  //      plume. 2026-12-22 swapped 2RP and ArtCompute across the near rim, so
+  //      the centre row is artcompute and the right row is tworp.
+  assert.deepEqual(A(EXITS.map((e) => e.id)), ['artcompute', 'arca', 'tworp'],
     'the REAL root EXITS, in physical-slot order — imported, not transcribed');
   assert.deepEqual(A(EXITS.map((e) => e.slot)),
     [EXIT_SLOT.CENTER, EXIT_SLOT.LEFT, EXIT_SLOT.RIGHT],
     'every exit declares the physical slot where the shared contract placed it');
-  assert.deepEqual(A(['tworp', 'arca', 'artcompute', '2rp'].map(exitIndexOf)),
+  assert.deepEqual(A(['artcompute', 'arca', 'tworp', '2rp'].map(exitIndexOf)),
     [EXIT_SLOT.CENTER, EXIT_SLOT.LEFT, EXIT_SLOT.RIGHT, -1],
     'identity resolves through explicit slots; the route layer owns the legacy alias');
   assert.deepEqual(A([...FIXED_HOTSPOTS.inspire]), ['artcompute', 'arca', 'tworp'],
@@ -915,13 +918,13 @@ check('I5 [materialised] inspire\'s SHIPPED setHot over the REAL EXITS, and D58\
   // (1) THE NULL-MUTANT CONTROL, and it runs FIRST. Without it a death below
   //     proves the harness broke rather than the mutation being caught.
   const shipped = driveSetHot(materialiseSetHot(body));
-  assert.deepEqual(A(shipped), [2, 0, 1, 2, 1, -1, 1, -1, -1],
+  assert.deepEqual(A(shipped), [0, 2, 1, 0, 1, -1, 1, -1, -1],
     'the null mutant — shipped bytes, unmodified — reproduces the shipped trace');
 
   // (a) the canonical lookup is id-based. Two different ids select two
   //     different targets, not one shared slot.
-  assert.deepEqual(A(shipped.slice(0, 3)), [2, 0, 1],
-    "id-based lookup: 'tworp' resolves to EXITS' canonical id at index 0");
+  assert.deepEqual(A(shipped.slice(0, 3)), [0, 2, 1],
+    "id-based lookup: 'artcompute' resolves to EXITS' canonical id at index 0");
 
   // (b) THE RELEASE. A -> B -> release(A) must leave NOTHING active. Under the
   //     guarded form step 5 would read 1. An unknown id clears on the OFF path

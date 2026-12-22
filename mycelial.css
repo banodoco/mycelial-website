@@ -173,13 +173,24 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   --hero-h1-leading: .96;
   --hero-copy-gap: 1.7rem;
 }
+/* THE HERO COPY SCALE (Astra R2, ?tune=1 — heroTextScale). THIS is the home
+   of the hero's type: these `.ui .hero` rules override every fallback in
+   hero.css, so the multiplier is folded into the SAME numbers the design
+   already reads — `--hero-h1-size` (the headline's one named size, which the
+   cue row is spaced from) and the `.sub` font-size — rather than into a
+   second declaration that the specificity would silently discard. The
+   multiplier touches ONLY the hero copy: `#site-nav .logo` and `.j-rail`
+   are page chrome and stay at 100%. The fallback is 1.15, matching the
+   tuned default so the copy paints at its final size from frame 0 and never
+   jumps when main.js writes the variable; `?tune=1` still overrides it
+   dynamically. */
 .ui .hero h1 {
   font-family: 'Mycelial Title', var(--mycelial-display);
   font-weight: 400;
-  font-size: var(--hero-h1-size);
+  font-size: calc(var(--hero-h1-size) * var(--hero-text-scale, 1.15));
   line-height: var(--hero-h1-leading);
   letter-spacing: -.035em;
-  margin-bottom: var(--hero-copy-gap);
+  margin-bottom: calc(var(--hero-copy-gap) * var(--hero-text-scale, 1.15));
   text-shadow: none;
 }
 .ui .hero h1 em {
@@ -190,10 +201,10 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 }
 .ui .hero .sub {
   font-family: var(--mycelial-body);
-  max-width: 35ch;
+  max-width: calc(35ch * var(--hero-text-scale, 1.15));
   text-wrap: balance;
   color: #cdc2b4;
-  font-size: clamp(1rem, 1.4vw, 1.4rem);
+  font-size: calc(clamp(1rem, 1.4vw, 1.4rem) * var(--hero-text-scale, 1.15));
   line-height: 1.48;
   letter-spacing: .035em;
   text-transform: none;
@@ -276,7 +287,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .logo .wordmark { font-size: 18px; }
   .ui .hero { max-width: 100%; padding: 4.5vh 6vw 0; justify-content: flex-start;
     --hero-h1-size: clamp(2.9rem, 6.4vw, 4.5rem); --hero-h1-leading: 1; }
-  .ui .hero .sub { max-width: 35ch; font-size: 1rem; }
+  .ui .hero .sub { max-width: calc(35ch * var(--hero-text-scale, 1.15)); font-size: calc(1rem * var(--hero-text-scale, 1.15)); }
   .j-h { font-size: clamp(2rem, 5vw, 3rem); }
 }
 @media (max-width: 600px) {
@@ -287,7 +298,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
     --hero-h1-size: min(11.25vw, 4rem); --hero-h1-leading: .97; --hero-copy-gap: 1.3rem; }
   .ui .hero h1 { width: calc(100% + 6vw); margin: 0 -3vw var(--hero-copy-gap); text-wrap: balance; }
   .ui .hero h1 .hl { display: inline; white-space: normal; }
-  .ui .hero .sub { max-width: 26ch; font-size: clamp(13px, 3.9vw, 17px); margin: 0 auto; }
+  .ui .hero .sub { max-width: calc(26ch * var(--hero-text-scale, 1.15)); font-size: calc(clamp(13px, 3.9vw, 17px) * var(--hero-text-scale, 1.15)); margin: 0 auto; }
   .j-h { font-size: clamp(2rem, 8vw, 2.8rem); }
   .j-sub { font-size: 11px; line-height: 1.9; letter-spacing: .16em; }
   .j-manifesto-panel h1 { font-size: 2.8rem; }
@@ -317,13 +328,18 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
                             .5 + (.992 - .31) / 2 - cap .7
 
    The sub's own leading is in both gaps and cancels to within .02em. */
+/* THE CUE ROW SCALES WITH THE COPY (Astra R2, ?tune=1 — heroTextScale). The
+   row's type size, gaps, padding and arrow all carry the same multiplier as
+   `.hero h1`/`.sub`, so the spacing identity the block comment above works
+   out (equal gaps above and below) holds at every scale. At
+   the tuned 1.15 default each value is unchanged. */
 .ui .hero .hero-cues {
-  --hero-cue-pad: .55rem;
-  --hero-cue-arrow: .75rem;
+  --hero-cue-pad: calc(.55rem * var(--hero-text-scale, 1.15));
+  --hero-cue-arrow: calc(.75rem * var(--hero-text-scale, 1.15));
   display: flex;
   flex-wrap: wrap;
-  gap: 0 2.5rem;
-  font: 500 .875rem/1 var(--mycelial-body);
+  gap: 0 calc(2.5rem * var(--hero-text-scale, 1.15));
+  font: 500 calc(.875rem * var(--hero-text-scale, 1.15))/1 var(--mycelial-body);
   margin-top: calc(var(--hero-copy-gap)
     + var(--hero-h1-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
@@ -333,7 +349,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   --cue-aim: 45deg;
   display: inline-flex;
   align-items: center;
-  gap: .7rem;
+  gap: calc(.7rem * var(--hero-text-scale, 1.15));
   width: fit-content;
   margin: 0;
   padding: var(--hero-cue-pad) 0;
@@ -1355,13 +1371,13 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 }
 @media (max-height: 620px) {
   .ui .hero { --hero-copy-gap: .85rem; --hero-h1-size: min(8.7vw, 9.3vh); }
-  .ui .hero .sub { font-size: 13px; line-height: 1.35; }
+  .ui .hero .sub { font-size: calc(13px * var(--hero-text-scale, 1.15)); line-height: 1.35; }
 }
 @media (orientation: landscape) and (max-width: 1024px) {
   .ui .hero { max-width: 51vw; padding: 0 0 10vh 5vw; justify-content: center; text-align: left; }
   .ui .hero h1 .hl { display: block; white-space: nowrap; }
   .ui .hero .hero-cues { justify-content: flex-start; }
-  .ui .hero .sub { max-width: 35ch; font-size: clamp(12px, 1.65vw, 16px); margin: 0; }
+  .ui .hero .sub { max-width: calc(35ch * var(--hero-text-scale, 1.15)); font-size: calc(clamp(12px, 1.65vw, 16px) * var(--hero-text-scale, 1.15)); margin: 0; }
 }
 @media (max-width: 360px) {
   .ui .logo .wordmark { font-size: 13px; }

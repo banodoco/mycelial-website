@@ -379,7 +379,9 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
   // contiguous run of that order that spans its arrived, in-view batches.
   function indexedBatches(geometry, batches) {
     const count = geometry.attributes.position.count;
-    const index = new THREE.BufferAttribute(Uint32Array.from({ length: count }, (_, i) => i), 1);
+    const identity = new Uint32Array(count);
+    for (let i = 0; i < count; i++) identity[i] = i;
+    const index = new THREE.BufferAttribute(identity, 1);
     geometry.setIndex(index);
     return { geometry, batches, index, order: Int32Array.from(batches, (_, i) => i),
       ends: new Uint32Array(batches.length), arrived: 0 };
@@ -428,6 +430,8 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
      ground, hot, and leaves a glow that settles to the mat's resting light
      — so a new body is reached by a running light that then dims. */
   const points = [], colors = [], owners = [], paths = [];
+  const groundBatches = [];
+  const batchBox = new THREE.Box3(), batchPoint = new THREE.Vector3();
   const bodyIndex = new Map(bodies.map((body,i) => [body,i]));
   const nodes = [{ x: 0, z: 0 }, ...seats, ...bodies.filter(b => b.tier === undefined).toSorted((a,b) => Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z))];
   const firstNew = seats.length + 1;
@@ -439,10 +443,15 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     for (let k = 0; k < strands; k++) {
       const phase = random() * Math.PI * 2, bend = (0.35 + random() * 0.7) * bendK;
       let previous = null, previousT = 0;
+      // Each strand is one draw batch. Bound its 21 unique points here,
+      // inside the sliced build, before conversion to float32 positions.
+      const first = points.length / 3;
+      batchBox.makeEmpty();
       for (let j = 0; j <= 20; j++) {
         const t = j / 20, wave = Math.sin(t*Math.PI) * Math.sin(t*7+phase) * bend;
         const x = a.x + (b.x-a.x)*t + wave, z = a.z+(b.z-a.z)*t + wave*0.7;
         const p = [x, groundY(x,z)+0.035, z];
+        batchBox.expandByPoint(batchPoint.fromArray(p));
         if (previous) {
           points.push(...previous,...p); colors.push(0.32,0.22,0.10,0.32,0.22,0.10);
           const ia = bodyIndex.get(a) ?? -1, ib = bodyIndex.get(b) ?? -1;
@@ -451,10 +460,13 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
         }
         previous = p; previousT = t;
       }
+      const bounds = batchBox.getBoundingSphere(new THREE.Sphere());
+      bounds.radius += .5;
+      groundBatches.push({ first, count: points.length / 3 - first, bounds, start: 0 });
     }
   }
   for (let i = firstNew; i < nodes.length; i++) {
-    if (i % 16 === 0) yield;
+    if (i % 8 === 0) yield;
     const b = nodes[i];
     let near = null, dNear = Infinity, n0 = null, n1 = null, d0 = Infinity, d1 = Infinity;
     for (let j = 0; j < i; j++) {
@@ -478,29 +490,21 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
   const ground = new THREE.BufferGeometry();
   ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  yield;
   const links = new THREE.BufferAttribute(new Float32Array(owners.length * 2), 4);
   ground.setAttribute('aColonyLink', links);
   // Two endpoint coordinates per vertex. A negative owner is the origin.
   const feet = new Float32Array(owners.length * 2);
   for (let i = 0; i < owners.length; i++) {
+    if (i && i % 32768 === 0) yield;
     const owner = owners[i];
     if (owner < 0) continue;
     feet[i*2] = bodies[owner].x;
     feet[i*2+1] = bodies[owner].z;
   }
   ground.setAttribute('aColonyOwners', new THREE.BufferAttribute(feet, 4));
+  yield;
   ground.setAttribute('aColonyPath', new THREE.Float32BufferAttribute(paths, 2));
-  const groundBatches = [];
-  const batchBox = new THREE.Box3(), batchPoint = new THREE.Vector3();
-  for (let first = 0; first < points.length / 3; first += 40) {
-    batchBox.makeEmpty();
-    for (let k = first; k < first + 40; k++) {
-      batchBox.expandByPoint(batchPoint.fromArray(points, k * 3));
-    }
-    const bounds = batchBox.getBoundingSphere(new THREE.Sphere());
-    bounds.radius += .5;
-    groundBatches.push({ first, count: 40, bounds, start: 0 });
-  }
   const groundDraw = indexedBatches(ground, groundBatches);
   yield;
   const groundMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,

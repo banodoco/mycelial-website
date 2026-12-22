@@ -195,9 +195,12 @@ export function createTransitionController({
        thing popped on at the landing instead. Same re-announcement a jump
        overtaking a jump already makes; setBlending is written to be
        recomputed from the new arguments. */
+    const dstP = play > 0 ? camBlend.routeTargetP : camBlend.homeP;
     setBlending(true,
       play > 0 ? camBlend.dstX : camBlend.pos0.x,
-      Math.max(0.05, play > 0 ? camBlend.dur - camBlend.t : camBlend.t));
+      Math.max(0.05, play > 0 ? camBlend.dur - camBlend.t : camBlend.t),
+      chapterAt(dstP).id,
+      true);
   }
 
   /** Route a bookend control through the wrap ticket that is already visible.
@@ -333,11 +336,18 @@ export function createTransitionController({
    *  whose reveal is a product of camera-pure factors (Connect's
    *  `amount * resolve`, Inspire's `master(az) * arr(az)`) self-corrects on
    *  the first blend frame and does not implement this. */
-  function setBlending(on, dstCamX, durS) {
+  function setBlending(on, dstCamX, durS, destinationId, isWrap) {
+    const dest = destinationId ?? (
+      railFlight ? chapterAt(railFlight.targetP).id
+        : camBlend ? chapterAt(camBlend.play < 0 ? camBlend.homeP : camBlend.routeTargetP).id
+        : null
+    );
+    const wrap = isWrap ?? !!railWrap;
+    const play = camBlend ? camBlend.play : 1;
     for (const id in chapters) {
       const mod = chapters[id];
       if (mod.setBlending)
-        guarded(`chapter:${id}.setBlending`, () => mod.setBlending(on, dstCamX, durS, railFlight ? chapterAt(railFlight.targetP).id : null));
+        guarded(`chapter:${id}.setBlending`, () => mod.setBlending(on, dstCamX, durS, dest, wrap, play, chapters.final));
     }
   }
 

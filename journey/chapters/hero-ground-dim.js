@@ -57,8 +57,7 @@ function paint(ledger) {
   });
 }
 
-/** A chapter-local handle onto the shared hero-ground dim ledger. */
-export function createHeroGroundDimClaim(sceneApi, {
+function createLedgerClaim(sceneApi, {
   keeps,
   fallback = 0.5,
   pointThreshold = null,
@@ -94,6 +93,24 @@ export function createHeroGroundDimClaim(sceneApi, {
       paint(ledger);
     },
     get active() { return active; },
+    get reach() { return active ? claim.reach : 0; },
+  };
+}
+
+/** A direct flight inherits the outgoing treatment even when the chapter's
+ * own meshes retire early. Keep this independent of the destination name.
+ * The bookend lap has its own reversible relight in Final. */
+export function createHeroGroundDimClaim(sceneApi, options) {
+  const live = createLedgerClaim(sceneApi, options);
+  const departure = createHeroGroundDepartureHold(sceneApi, options);
+  return {
+    set: live.set,
+    setPointThreshold: live.setPointThreshold,
+    clear: live.clear,
+    get active() { return live.active; },
+    setFlight(on, isWrap = false) { departure.setFlight(on && !isWrap, live.reach); },
+    step: departure.step,
+    resetFlight: departure.clear,
   };
 }
 
@@ -103,9 +120,14 @@ export function createHeroGroundDimClaim(sceneApi, {
  * it early or overwrite other chapters. Retargeting/landing releases smoothly
  * from the value actually held, rather than restoring a full-bright frame. */
 export function createHeroGroundDepartureHold(sceneApi, options) {
-  const claim = createHeroGroundDimClaim(sceneApi, options);
+  const claim = createLedgerClaim(sceneApi, options);
   let held = 0, releasing = false, releaseFrom = 0, elapsed = 0;
   return {
+    clear() {
+      held = 0;
+      releasing = false;
+      claim.clear();
+    },
     setFlight(hold, reach) {
       if (hold) {
         held = Math.max(held, Math.max(0, Math.min(1, reach || 0)));

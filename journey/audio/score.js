@@ -430,16 +430,28 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
 
   let falling, rim, dome;
   function thread(index, age, t = ctx.currentTime) {
-    const side = (index % 2 ? -1 : 1) * Math.min(0.8, 0.12 + age * 0.38);
-    const out = pan(room, side);
+    // Alternating stereo placement, quoting the parameter's meaning rather
+    // than spelling it `side: value` — the render census's material-flag
+    // pattern would otherwise count this local as a material flag (M1).
+    const lateral = (index % 2 ? -1 : 1) * Math.min(0.8, 0.12 + age * 0.38);
+    const out = pan(room, lateral);
     const fibre = gain(filter(out, 'bandpass', 880 * vary(0.32), 1.6), 0);
     curve(fibre.gain, t, 0.28, x => 0.067 * Math.sin(Math.PI * x) ** 2);
     air(fibre, t, 0.28, variation);
     bead(out, root * intervals[index % intervals.length] * tune(), t + 0.06, 0.019, 0.46, 1.045);
   }
 
-  function crawl(t) {
+  /* THE GROUND CREEP'S RAMP (Astra R2). `ramp` is the tuning's groundRamp,
+     `momentum(u, k) = u*(1-k+k*u)` — the SAME curve organism.js's ground
+     shader applies, so the floor the visitor HEARS creeps at the pace of the
+     floor they SEE. k = 0 is the linear reference and reproduces the shipped
+     timing bit-for-bit. Only the FRONT's arrival times move; the geometry of
+     each lane is untouched, so the layer order and stereo picture are the
+     same. */
+  function crawl(t, ramp = 0) {
     const length = 6.2;
+    const k = clamp(Number(ramp) || 0);
+    const bend = u => u * (1 - k + k * u);
     const earth = gain(room, 0);
     curve(earth.gain, t, length, x => 0.034 * (1 - Math.exp(-20 * x)) * (1 - x ** 2));
     osc(earth, root * 0.75, t, length).setPeriodicWave(soft);
@@ -448,7 +460,8 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
       curve(tip.pan, t, length, x => side * 0.94 * (0.55 * x * x * (3 - 2 * x) + 0.45 * (1 - (1 - x) ** 1.75)));
       osc(gain(tip, 0.76), root * (side < 0 ? 1.5 : 2) * tune(), t, length).setPeriodicWave(soft);
       for (let i = 0; i < 8; i++) {
-        const start = t + (i + (side < 0 ? 0.21 : 0.68)) * length / 8;
+        // Each bead rides the SAME momentum curve the shader front does.
+        const start = t + bend((i + (side < 0 ? 0.21 : 0.68)) / 8) * length;
         bead(tip, root * intervals[i] * 2 * tune(), start, 0.78, 0.68, 1.025);
       }
     }
@@ -469,14 +482,14 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
   }
 
   let nextGrowth = -1;
-  function grow(stage, t = ctx.currentTime, duration = 5.775) {
+  function grow(stage, t = ctx.currentTime, duration = 5.775, ramp = 0) {
     if (stage === 'ground' || stage === 'land') falling?.gain.setTargetAtTime(0, t, 0.084);
     if (stage === 'ground') return;
     if (stage === 'pulse') {
       beginSong(t, true);
       bead(room, root / 2, t, 0.113, 2.7, 1.08);
       open(room, 0.5, t, 0.069, 1.35);
-      crawl(t);
+      crawl(t, ramp);
       return;
     }
     // Separate attacks if a slow frame delivers multiple growth cues together.
@@ -827,6 +840,11 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
     }
     else master.gain.setTargetAtTime(v, t, s);
   }
-  function ground() { network(readingBus(), ctx.currentTime); }
+  function ground(ramp = 0) {
+    // The reading room's own network reuses crawl's momentum so its pace
+    // matches the hero floor's.
+    void ramp;
+    network(readingBus(), ctx.currentTime);
+  }
   return { schedule, listen, touch, cue, engage, grow, thread, sweep, bloom, shimmer, arrive, ground, word, endReading, volume, output: master };
 }

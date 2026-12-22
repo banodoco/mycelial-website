@@ -111,7 +111,7 @@ import {
   COPY_IN_K, COPY_SETTLE_LO, COPY_SETTLE_HI, COPY_JUMP_TAIL_S,
   COPY_JUMP_LEAD, COPY_JUMP_COPY_TAIL_S,
 } from '../journey/constants/copy.js';
-import { navigationSpeed } from '../journey/navigation-timing.js';
+import { navigationDurationSeconds } from '../journey/navigation-timing.js';
 import { smoothA } from '../journey/ui/bands.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -221,12 +221,22 @@ function smoothingRateFromSource(src) {
  *  conversion and its 3904 ms input predated it, so the pair agreed with each
  *  other while the page had moved (the lane ledger recorded the staleness);
  *  the 2026-09-01 re-anchor added the divisor and imports the live row. */
+/* THE WRAP'S OWN CEILING, DERIVED FROM THE LAW THAT SHIPS. Under Part A the
+   wrap is the ONE flight whose seconds are ADMINISTERED rather than read off
+   the geometry: journey.js builds its base (the length law with WRAP_EXTRA_S)
+   and hands it straight to navigationDurationSeconds, which validates and
+   returns it — no speed row divides it any more. So the ceiling IS the base,
+   and the divisor is now the identity. Read both halves out of the source so
+   moving either the base law or the door reds here. */
 function wrapLapCeilingMsFromSource(src) {
   const law = src.match(
     /0\.85 \+ 0\.35 \* Math\.min\(len \/ 20, 1\) \+ WRAP_EXTRA_S \* Math\.min\(len \/ 68, 1\)/);
   const extra = src.match(/let WRAP_EXTRA_S = ([0-9.]+);/);
-  return law && extra
-    ? (0.85 + 0.35 + Number(extra[1])) * 1000 / navigationSpeed('final', 'mission')
+  const divisor = src.match(/const WRAP_DELIVERED_DIVISOR = ([0-9.]+) \/ ([0-9.]+);/);
+  const door = /navigationDurationSeconds\(wrapBaseDuration\)/.test(src);
+  return law && extra && divisor && door
+    ? navigationDurationSeconds(
+        (0.85 + 0.35 + Number(extra[1])) * (Number(divisor[1]) / Number(divisor[2]))) * 1000
     : null;
 }
 

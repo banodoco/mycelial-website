@@ -32,6 +32,7 @@
 import { ndcToClientY, visibleSize } from '../../../visible-viewport.js';
 import * as THREE from 'three';
 import { FIXED_HOTSPOTS } from '../../structure.js';
+import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
 import { restProgress } from '../../route.js';
 import { createPlumeFade } from '../../plume-fade.js';
 import { capOcclusionFor } from '../../cap-occlusion.js';
@@ -145,6 +146,23 @@ const portraitPhone = () => typeof innerWidth === 'number'
 // ring before the next one starts. Priced in gate units it would have run at
 // whatever rate the wheel happened to turn.
 const RIPPLE_GATE_ON = 0.30;    // arrival gate at which the stalk rings
+/* THE NAV ENTRY'S OWN ONSET, IN SECONDS OF ITS CLOCK (2026-12-21).
+   driveEntry is handed `chapterEntry.f`, which frame-application.js writes as
+   smootherstep(elapsed / entryDuration) — so a gate-unit onset would price
+   the entry's first beat against a curve whose opening stretch is nearly flat
+   (gate 0.015 is 268 ms into the 2.2 s clock). The requested "one crisp beat
+   sooner" is a WALL-CLOCK quantity, so it is authored as one: the stalk rings
+   ENT_STALK_ONSET_S into the entry clock, and the gate that reaches it is
+   derived from the same smootherstep rather than guessed. 2026-12-21 brings
+   this in one beat (RIPPLE_ENTRY_BEAT_S) from the old ~280 ms, so both chips
+   appear ~180 ms sooner on a nav landing while the ~0.8 s beat between them —
+   and the copy-readiness gate the scroll path still reads — are untouched. */
+const RIPPLE_ENTRY_BEAT_S = 0.18;   // one crisp beat, shaved off the entry onset
+const ENT_STALK_ONSET_S = 0.28 - RIPPLE_ENTRY_BEAT_S;   // = 0.10 s into the 2.2 s entry clock
+/** The nav entry clock's own length in seconds — the same value the contract
+ *  member `entryDuration` reports, named here because the onset gate above is
+ *  derived against it rather than against a copy of the literal. */
+const ENTRY_DURATION_S = 2.2;
 // Each marker forms with its own expanding welcome. Independent wave slots
 // let the stalk finish naturally while the gills begin their next beat.
 const RIPPLE_GAP_S = 0.80;
@@ -303,7 +321,7 @@ export function createEquip(sceneApi) {
   // Seconds a label takes to stand up after its ring — the chip's rise
   // (hotspot-frame reads the same clock through h.a). Matches
   // HOTSPOT_ARRIVAL.formMs, the site's marker-formation tempo.
-  const RISE_S = 0.7;
+  const RISE_S = HOTSPOT_ARRIVAL.formMs / 1000;
 
   const seconds = () => performance.now() / 1000;
 
@@ -322,6 +340,15 @@ export function createEquip(sceneApi) {
     return true;
   }
 
+  /** The entry-clock gate that ENT_STALK_ONSET_S reaches, read off the
+   *  smootherstep frame-application.js writes into `gate` (f = smootherstep
+   *  of elapsed/entryDuration) — the inverse at the onset's own fraction of
+   *  the clock, so the authored seconds and the played gate can never drift. */
+  function entryOnsetGate() {
+    const u = Math.min(1, Math.max(0, ENT_STALK_ONSET_S / ENTRY_DURATION_S));
+    return u * u * u * (u * (u * 6 - 15) + 10);
+  }
+
   /** Advance the arrival ladder against one dimensionless gate. Called from
    *  both drive() (scrolled arrival, gate = the copy ease) and driveEntry()
    *  (nav landing, gate = the camera-ready entry clock). Both share the
@@ -329,9 +356,12 @@ export function createEquip(sceneApi) {
   function advanceIntro(gate, entering = false) {
     if (!armed || (blendOwned && !entering)) return;
     // Navigation already waits for the visible under-cap camera. Begin its
-    // first marker ~280 ms later, while the final camera settle continues.
+    // first marker ENT_STALK_ONSET_S into the entry clock, while the final
+    // camera settle continues — the gate that reaches that instant is read off
+    // the SAME smootherstep frame-application.js writes into `gate`, so the
+    // beat is authored in seconds and lands on the second it names.
     // Manual scrolling retains the copy-readiness gate and blend protection.
-    const onset = entering ? 0.015 : RIPPLE_GATE_ON;
+    const onset = entering ? entryOnsetGate() : RIPPLE_GATE_ON;
     if (gate < onset * 0.5) {
       // Left the arrival: re-arm so coming back rings again — and the labels
       // sit back down with their rings, so the return is a whole replay.
@@ -449,7 +479,7 @@ export function createEquip(sceneApi) {
     },
     /** Seconds. Long enough to carry both rings and the gap between them with
      *  room after the second, so the entry does not finish mid-answer. */
-    entryDuration: 2.2,
+    entryDuration: ENTRY_DURATION_S,
     /** Departures suppress ordinary ripples; ready destination entries may form. */
     setBlending(on, dstCamX, durS) { blendOwned = !!on; plumeFade.setBlending(on, durS); },
     setGliding(on) { gliding = !!on; },

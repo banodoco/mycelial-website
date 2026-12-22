@@ -286,6 +286,14 @@ export const drawWOf = (reveal) => {
   const w = DRAW_W_HI - (DRAW_W_HI - DRAW_W_LO) * t;
   return Math.min(w, PULL_MAX - REST_MARGIN - reveal);
 };
+// Departure retract width: wider and unhurried so each clone visibly un-weaves
+// crown -> rim -> gills -> stalk. Clamped strictly below index.js's REV_LIT
+// (0.95 + 0.16 = 1.110) so every body is strictly s >= 1 before uRevIn flips
+// 1 -> 0 and well under PULL_MAX = 1.12 (frozen Purpose rest frame untouched).
+const DEPART_W = 0.24;
+const DEPART_LIT_CEIL = 1.106;
+const drawWOutOf = (reveal) =>
+  Math.min(DEPART_W, Math.max(DRAW_W_LO, DEPART_LIT_CEIL - reveal));
 
 /* ---- THE ARRIVAL CHARACTER: CHARGE, TAKE, SETTLE (2026-08-09 §14) --------
    One body's whole arrival, as a pure function of its own clock
@@ -387,6 +395,11 @@ const SHELL_ON = 0.02;
 // is committed.
 const STEM_SHELL_LO = 0.40, STEM_SHELL_HI = 0.58;   // s-window: stem solidifies pre-take
 const CAP_SHELL_LO = 0.60, CAP_SHELL_HI = 0.80;     // s-window: cap lands WITH the take
+// Departure shell dissolve windows: cap occluder dissolves smoothly ahead of
+// the dome un-weaving (s 0.95 -> 0.70) and stem occluder ahead of the stalk
+// retracting (s 0.55 -> 0.28), preventing any dark silhouette husk.
+const DEPART_STEM_SHELL_LO = 0.28, DEPART_STEM_SHELL_HI = 0.55;
+const DEPART_CAP_SHELL_LO = 0.70, DEPART_CAP_SHELL_HI = 0.95;
 
 /* ---- PER-BODY VARIATION (variation.js, 2026-08-05) ----------------------
    The deformation contract — varyVertex's patcher and its residue check,
@@ -669,7 +682,7 @@ export function createClones(sceneApi) {
       shells: stemShells.concat(capShells),           // interact.js's narrow phase
       x, z, gy, s,
       arc, reveal, revealIn: revealIn ?? reveal, boost, tw0, phase, amp, lum: lum ?? 1,
-      drawW: drawWOf(reveal),                         // this body's own kindling width
+      drawW: drawWOutOf(reveal),                      // departure retract width
       // ...and the ARRIVAL pair (world.js uRevIn): the depth-dealt rung and
       // the width derived for it, read while the field kindles out of the dark
       drawWIn: drawWOf(revealIn ?? reveal),
@@ -740,48 +753,38 @@ export function createClones(sceneApi) {
       // scrub runs the whole arrival backwards mirror-exact (D16).
       const s = revIn ? (pullRaw - c.revealIn) / c.drawWIn
                       : (pullRaw - c.reveal) / c.drawW;
-      // ---- part B: this body draws ITSELF on as the front reaches it ----
-      // The ink spans the window and completes at INK_SPAN — the last
-      // strokes land inside the take, the tip ember riding into the flare
-      // (a lit body still drawing, the hero's relation). At d = 1 the
-      // uniform is parked at the hero's own 2 — BYTE-IDENTICAL to holding
-      // it at DRAW_HI (dp saturates at 1 either way, the tip term is
-      // switched off by the same step(), and the lid is inert at
-      // CLAMP_OFF), so the rest frame is the shipped rest frame.
-      const d = smooth01(s / INK_SPAN);
+      let d, lum01, bloom, dep;
+      if (revIn) {
+        // ---- ARRIVAL: charge -> take -> settle (§14, unchanged) ----
+        d = smooth01(s / INK_SPAN);
+        const g = smooth01(s / CHARGE_END);
+        const take = smooth01((s - TAKE_LO) / (TAKE_HI - TAKE_LO));
+        lum01 = CHARGE_LVL * g * g * (1 - take) + take;
+        bloom = 1 + BLOOM_A
+          * smooth01((s - 0.60) / 0.22) * (1 - smooth01((s - 0.86) / 0.14));
+        dep = 0.12 + FLICKER_A * g * (1 - take);
+      } else {
+        // ---- DEPARTURE: serene anatomical reverse-retract (pure in s) ----
+        // uProg un-weaves crown -> rim -> gills -> stalk across the full [0, 1]
+        // span while luminance stays warm and legible through the dome/rim
+        // dissolve (d * (2 - d), C1-smooth at 0 and 1), then exhales softly to
+        // ember as the stalk folds back into the soil. No arrival bloom flash
+        // and no charge flicker. Matches arrival bit-for-bit at s <= 0 and
+        // s >= 1 so endpoint uRevIn flips and the frozen rest frame stay pure.
+        d = smooth01(s);
+        lum01 = d * (2 - d);
+        bloom = 1;
+        dep = 0.12;
+      }
       if (d !== c.prog) {
         c.prog = d;
         c.uProg.value = d >= 1 ? 2 : DRAW_LO + d * (DRAW_HI - DRAW_LO);
       }
-      // ---- the light: charge -> take -> settle (see the §14 block) ----
-      // g² is the charge: slow first, leaning forward — gathering. The
-      // take is one committed smoothstep through the knee; the charge
-      // hands over linearly so the curve never dips. At s >= 1 this is
-      // exactly 1 and at s <= 0 exactly 0: the rest frame and the dark
-      // frame are both the shipped states.
-      const g = smooth01(s / CHARGE_END);
-      const take = smooth01((s - TAKE_LO) / (TAKE_HI - TAKE_LO));
-      const lum01 = CHARGE_LVL * g * g * (1 - take) + take;
-      // The arrival bloom — the house's own onset (hero.css core-pop: the
-      // callout node overshoots and settles, the instrument powering on).
-      // The flare now rides the TAKE itself — it peaks as the body commits
-      // and is fully decayed by s = 1, so every frozen rest frame, where
-      // every drawn body sits past s = 1, is untouched.
-      const bloom = 1 + BLOOM_A
-        * smooth01((s - 0.60) / 0.22) * (1 - smooth01((s - 0.86) / 0.14));
       let b = (0.07 + 0.93 * lum01) * bloom;          // the 7% ember whisper
       const df = c.arc - fr;
       b += c.boost * frOn * Math.exp(-df * df * 260) * (0.30 + 0.60 * lum01);
       const dc = c.arc - ct;
       b += c.boost * ctOn * Math.exp(-dc * dc * 200) * 1.1;
-      // The house twinkle, breathing DEEPER through the charge (0.12 at
-      // rest and in the dark — the shipped depth exactly — up to 0.22 at
-      // the charge's crest, easing home through the take). A charging thing
-      // visibly draws power; a settled thing holds its light steady. The
-      // depth is pure in the pose; the carrier is the same shared clock
-      // the resting twinkle has always run on, so the frozen mirror is
-      // untouched and the rest frame is byte-identical.
-      const dep = 0.12 + FLICKER_A * g * (1 - take);
       b *= (1 - dep) + dep * Math.sin(t * 0.9 + c.tw0);   // strand twinkle
       const v = eff * b * c.lum;
       if (Math.abs(v - c.v) > 1e-4) {
@@ -791,21 +794,20 @@ export function createClones(sceneApi) {
           else e.m.opacity = Math.min(1, e.base * v);
         }
       }
-      // BOTH shell gates, every frame (they answer to two different drivers —
-      // the reveal AND the draw — and the reveal's own early-out above would
-      // otherwise strand the draw's half of the test). SHELL_ON stays the outer
-      // gate: a body the reveal has retracted drops its shells outright rather
-      // than easing them, so a reverse scrub leaves nothing standing.
+      // Silky shell gate around SHELL_ON so shells dissolve smoothly instead of
+      // hard-popping while eff fades, yet drop to exact 0 (visible = false)
+      // below SHELL_ON * 0.5 and saturate to 1 well before rest.
       const lit = v > SHELL_ON;
-      // The §14 shell windows, on THIS body's arrival clock (see the
-      // STEM/CAP_SHELL comment: solidity follows the take, so a charging
-      // body can never stand as a black cap). Falls back to the midpoint
-      // switch when the shells are not ours to write (see ownShells in
-      // add()) — the same behaviour, never a half-applied one.
       let ks, kc;
       if (c.ownShells) {
-        ks = lit ? clamp01(eff) * clamp01((s - STEM_SHELL_LO) / (STEM_SHELL_HI - STEM_SHELL_LO)) : 0;
-        kc = lit ? clamp01(eff) * clamp01((s - CAP_SHELL_LO) / (CAP_SHELL_HI - CAP_SHELL_LO)) : 0;
+        const litK = smooth01((v - SHELL_ON * 0.5) / SHELL_ON);
+        if (revIn) {
+          ks = litK * clamp01(eff) * clamp01((s - STEM_SHELL_LO) / (STEM_SHELL_HI - STEM_SHELL_LO));
+          kc = litK * clamp01(eff) * clamp01((s - CAP_SHELL_LO) / (CAP_SHELL_HI - CAP_SHELL_LO));
+        } else {
+          ks = litK * clamp01(eff) * smooth01((s - DEPART_STEM_SHELL_LO) / (DEPART_STEM_SHELL_HI - DEPART_STEM_SHELL_LO));
+          kc = litK * clamp01(eff) * smooth01((s - DEPART_CAP_SHELL_LO) / (DEPART_CAP_SHELL_HI - DEPART_CAP_SHELL_LO));
+        }
       } else {
         ks = lit && s >= (STEM_SHELL_LO + STEM_SHELL_HI) / 2 ? 1 : 0;
         kc = lit && s >= (CAP_SHELL_LO + CAP_SHELL_HI) / 2 ? 1 : 0;

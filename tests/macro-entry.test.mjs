@@ -1,14 +1,176 @@
 // Run against serve.py, as for navigation-entry.test.mjs.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { chromium } from 'playwright-core';
 
 const base = process.env.TEST_URL || 'http://localhost:8137/';
+const launchOptions = {
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
+  args: process.platform === 'darwin'
+    ? ['--headless=new', '--use-gl=angle', '--use-angle=metal', '--ignore-gpu-blocklist']
+    : ['--enable-unsafe-swiftshader'],
+};
+
+// Keep the native animation timeline independent of JS frames. Advancing
+// Playwright's page.clock moves timers and rAF together, leaving WAAPI on
+// real time, so it cannot reproduce a stall at a precise point in the fall.
+function flightClock(search = '') {
+  const animations = [], elements = [];
+  const noop = () => {};
+  const gradient = () => ({ addColorStop: noop });
+  const canvas = {
+    createLinearGradient: gradient, createRadialGradient: gradient, translate: noop,
+    scale: noop, beginPath: noop, moveTo: noop, lineTo: noop, clip: noop, stroke: noop,
+    fill: noop, fillRect: noop, clearRect: noop, drawImage: noop, save: noop, restore: noop,
+  };
+  let now = 0, frame, visibility, writes = 0, paints = 0;
+  canvas.clearRect = () => { paints++; };
+  class Element {
+    style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { this[k] = ''; } };
+    dataset = {};
+    isConnected = true;
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 900 }; }
+    getContext() { return canvas; }
+    setAttribute() {}
+    appendChild(child) { child.parentElement = this; this.firstElementChild ??= child; }
+    querySelectorAll() { return []; }
+    remove() { this.isConnected = false; }
+    animate(frames, timing) {
+      let held;
+      const effect = {
+        startTime: now, timing, playState: 'running', playbackRate: 1,
+        get currentTime() { return held ?? now - this.startTime; },
+        set currentTime(ms) { writes++; held = ms; },
+        pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; },
+        updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      animations.push(effect);
+      return effect;
+    }
+  }
+  const window = {}, stage = new Element();
+  const document = {
+    body: { classList: { add: noop, remove: noop } }, currentScript: { before: noop }, hidden: false,
+    createElement() { const el = new Element(); elements.push(el); return el; },
+    getElementById: () => stage, querySelector: noop,
+    addEventListener(type, fn) { if (type === 'visibilitychange') visibility = fn; }, removeEventListener: noop,
+  };
+  runInNewContext(readFileSync(new URL('../organism/macro-entry.js', import.meta.url), 'utf8'), {
+    window, document, Element, URLSearchParams, location: { search, hash: '' },
+    matchMedia: () => ({ matches: false }), innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+    performance: { now: () => now, mark: noop }, addEventListener: noop, removeEventListener: noop,
+    requestAnimationFrame(fn) { frame = fn; }, cancelAnimationFrame() { frame = null; },
+    setTimeout: noop, clearTimeout: noop, console: { warn(message, error) { throw error; } },
+  });
+  return {
+    entry: window.__macroEntry, stage, animations, horizon: elements.find(el => el.className === 'entry-horizon'),
+    light: elements.find(el => el.className === 'entry-above-ground').firstElementChild,
+    aura: elements.find(el => el.className === 'entry-aura'), paints: () => paints,
+    advance(ms) { now += ms; }, paint() { frame?.(now); }, writes: () => writes,
+    hide(hidden) { document.hidden = hidden; visibility(); },
+  };
+}
+
+test('airborne effects run independently of the 700 ms ground reveal', () => {
+  const run = flightClock();
+  const { entry, horizon, animations, light, aura } = run;
+  for (let el = aura; el; el = el.parentElement) assert.notEqual(el, light);
+  run.paint();
+  run.advance(entry.fall * .42 - 1);
+  run.paint();
+  assert.equal(+horizon.style.opacity, 0);
+  run.advance(675);
+  run.paint();
+  assert.ok(+light.style.opacity > 0 && +light.style.opacity < .01);
+  for (let i = 0; i < 10; i++) { run.advance(31.8); run.paint(); }
+  assert.ok(Math.abs(+light.style.opacity - .5) < 1e-6);
+  assert.equal(light.style.opacity, horizon.style.opacity);
+  for (let i = 0; i < 14; i++) { run.advance(25); run.paint(); }
+  assert.equal(+horizon.style.opacity, 1);
+  assert.equal(run.paints(), 0);
+  assert.equal(run.writes(), 0);
+  assert.ok(animations.every(a => a.playState === 'running' && a.currentTime > 3000));
+});
+
+test('native flight survives a blocked frame without seeking or flashing the ground', () => {
+  const run = flightClock();
+  const { entry, stage, horizon, animations } = run;
+  entry.layout();
+  run.paint();
+  const anchor = entry.contact;
+  run.advance(entry.fall + 300);
+  assert.equal(entry.status().impactAgeSeconds, .3);
+  entry.configure({}, () => ({ x: .1, y: .1 }));
+  assert.deepEqual(entry.contact, anchor, 'late configuration moved the landing');
+  run.paint();
+  assert.ok(+horizon.style.opacity > 0 && +horizon.style.opacity < .01);
+  assert.equal(entry.takeRoots().rootAge, 32);
+  assert.equal(entry.gather(), entry.gatherMs - 32);
+  for (const a of animations.slice(-2)) {
+    assert.equal(a.startTime + a.timing.delay + a.timing.duration, entry.releaseMs + 300 - 32);
+  }
+  for (let i = 0; i < 39; i++) { run.advance(30); run.paint(); }
+  assert.equal(entry.gather(), 0, 'already painted roots must not delay a late renderer');
+  assert.equal(+horizon.style.opacity, 1);
+  run.hide(true);
+  assert.ok(animations.every(a => a.playbackRate === 0));
+  run.hide(false);
+  entry.strike();
+  entry.grow(anchor.x, anchor.y, 1, .16);
+  assert.equal(+stage.style.opacity, .5);
+  assert.equal(stage.style.animation, 'none');
+  assert.equal(run.writes(), 0);
+  assert.ok(animations.every(a => a.playState === 'running' && a.playbackRate === 1));
+});
+
+test('a stall past release still leaves the whole unpainted gather', () => {
+  const run = flightClock();
+  run.advance(run.entry.releaseMs + 500);
+  assert.equal(run.entry.gather(), run.entry.gatherMs);
+  run.entry.strike();
+  assert.equal(+run.light.style.opacity, 1);
+  assert.equal(+run.horizon.style.opacity, 1);
+});
+
+test('early disposal fades the stage over painted frames without restarting bloom', () => {
+  const run = flightClock();
+  run.entry.layout();
+  run.entry.stop();
+  run.paint();
+  run.advance(700);
+  run.paint();
+  assert.equal(run.stage.style.animation, 'none');
+  assert.ok(+run.stage.style.opacity > 0 && +run.stage.style.opacity < .03);
+  for (let i = 0; i < 9; i++) { run.advance(32); run.paint(); }
+  assert.equal(+run.stage.style.opacity, 1);
+  assert.equal(run.stage.style.animation, 'none');
+});
+
+test('the tuning transport alone can hold and rewind the entire flight', () => {
+  const run = flightClock('?tune=1');
+  const { entry, animations, horizon, stage } = run;
+  entry.setRetainOnExit(true);
+  entry.renderAt(entry.releaseMs + 160, { x: .6, y: .7, scale: .8, released: true });
+  assert.equal(+stage.style.opacity, .5);
+  assert.equal(+horizon.style.opacity, 1);
+  entry.stop();
+  assert.ok(entry.parked);
+  assert.ok(entry.renderAt(750, { released: false }));
+  run.hide(true);
+  run.hide(false);
+  run.advance(500);
+  run.paint();
+  assert.equal(+horizon.style.opacity, 1, 'seeks use only the authored animation delays');
+  assert.equal(horizon.style.top, 100 * entry.contact.y + '%');
+  assert.equal(stage.style.opacity, '');
+  assert.ok(animations.every(a => a.playState === 'paused' && a.currentTime === 750));
+});
 
 test('desktop entry tracks the spore at mid-height before the scene loads', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   for (const name of ['main.js', 'hero-spores.js']) {
@@ -73,23 +235,49 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
     });
     const particles = [...root.querySelectorAll('canvas[data-depth]')];
     const start = particles.map(el => el.getBoundingClientRect());
+    /* THE PIVOT IS THE ENTRY'S CONTACT, AND THE POSITION RESIDUAL IS THE SKY
+       WRAPPER'S OWN TRANSLATION — a CONSTANT, the same at every zoom row.
+       The dust planes sit inside `sky`, which `position()` translates by the
+       desktop truck `-(skyShiftX*W, skyShiftY*H)`, while `applyGrow()` places
+       the field with `translate3d((x - scale*anchorX)*W, …)` about a
+       `transform-origin: 0 0`. A plane's `getBoundingClientRect()` is therefore
+       `skyShift*W + local*scale + T`, and the test's own `(start - anchor)`
+       subtraction never removes that leading wrapper term at all. The residue
+       is `-skyShift * W` in x and `-skyShift * H` in y — `-34.56 / -15.30` at
+       1440x900, identical at scale 1, .71 and .38 (measured across all three
+       planes and all three rows). That is a WRAPPER-COORDINATE offset of this
+       test's frame, not a projection error: the size terms and every other
+       term stay sub-pixel, as asserted below.
+       So the term is DERIVED from the shift the entry itself wrote on `sky`,
+       never from a literal — a drifted shift reds here instead of hiding. */
+    const anchor = entry.contact;
+    const sky = new DOMMatrix(getComputedStyle(root.firstElementChild).transform);
+    const skyShift = { x: -sky.m41 / innerWidth, y: -sky.m42 / innerHeight };
     const zoom = [[.69,.5,1,0],[.7,.65,.71,.65],[.71,.81,.38,1.9]];
     const errors = zoom.flatMap(([x,y,scale,seconds]) => {
       entry.grow(x,y,scale,seconds);
       return particles.flatMap((el,i) => {
         const rect = el.getBoundingClientRect();
         // Compare both the projected size and position with the moving foot.
+        // The position terms carry the sky wrapper's constant `skyShift`.
         return [rect.width - start[i].width * scale, rect.height - start[i].height * scale,
-          rect.x - x * innerWidth - (start[i].x - .69 * innerWidth) * scale,
-          rect.y - y * innerHeight - (start[i].y - .5 * innerHeight) * scale];
+          rect.x - x * innerWidth - (start[i].x - anchor.x * innerWidth) * scale
+            + skyShift.x * innerWidth,
+          rect.y - y * innerHeight - (start[i].y - anchor.y * innerHeight) * scale
+            + skyShift.y * innerHeight];
       });
     });
     entry.grow(.7, .8, .4, 2.4);
-    return { result, lateWait, threads: threads.length, aboveSurface, errors, removed: !root.isConnected };
+    return { result, lateWait, threads: threads.length, aboveSurface, errors,
+      anchor, removed: !root.isConnected };
   });
   assert.ok(samples.removed);
-  assert.equal(samples.lateWait, 0, 'a late renderer should not schedule a second pause');
+  assert.equal(samples.lateWait, 1200, 'seeking WAAPI alone cannot advance the painted root clock');
   assert.equal(samples.errors.length, 36);
+  /* Every one of the four terms per plane is sub-pixel: the two projected
+     sizes AND both position residuals, the latter already net of the sky
+     wrapper's constant translation derived above. A projection or a shift
+     that drifted would leave a tens-of-pixels residue here. */
   assert.ok(samples.errors.every(px => Math.abs(px) < .1), JSON.stringify(samples.errors));
   assert.equal(samples.threads, 1);
   assert.equal(samples.aboveSurface, false);
@@ -99,7 +287,14 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
   }
   const impact = samples.result[4];
   assert.ok(samples.result[3].falling && impact.firstImpact);
-  assert.ok(Math.abs(impact.x - .69) < .001);
+  /* THE SPECIMEN LANDS ON THE COMPOSITION'S CONTACT, NOT ON A LITERAL `.69`.
+     The desktop truck moves the whole shot left/up, so the naive `.69/.5`
+     frame is `.024/.017` away from where the spore actually comes to rest
+     (the loop above tolerates that distance; this tight pin must not). Read
+     the entry's own contact — the same anchor the dust-field block derives
+     its wrapper term from — so a drifted shift reds here too. */
+  assert.ok(Math.abs(impact.x - samples.anchor.x) < .001, `impact ${impact.x} vs contact ${samples.anchor.x}`);
+  assert.ok(Math.abs(impact.y - .5) < .057, `impact y ${impact.y}`);
   assert.ok(Math.abs(impact.rimGap) < .5, 'the lower rim should touch the crest');
   assert.ok(samples.result[3].rimGap > 0 && Math.abs(samples.result[6].rimGap) < .5);
   assert.equal(samples.result[0].ground, 0);
@@ -114,9 +309,7 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
 });
 
 test('phone entry stays between the fixed Explore cue and navigation', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   for (const [width, height] of [[320, 568], [393, 681], [390, 684], [430, 932], [768, 1024]]) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
@@ -173,9 +366,7 @@ test('phone entry stays between the fixed Explore cue and navigation', async t =
 });
 
 test('the moving sky is occluded below the earth during a slow load', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   for (const name of ['main.js', 'hero-spores.js']) {
@@ -223,16 +414,20 @@ test('the moving sky is occluded below the earth during a slow load', async t =>
 });
 
 test('the halo follows the pulse and stops at the soil during a slow load', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   for (const [width, height, fall] of [[1280, 800, 4750], [390, 684, 4950]]) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 500 });
     for (const name of ['main.js', 'hero-spores.js']) {
       await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
     }
+    // Pausing WAAPI alone does not freeze the root canvas: traceRoots has
+    // its own timeout and rAF. Stop both clocks before comparing soil pixels.
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
     await page.goto(base);
+    await page.evaluate(() => document.fonts.ready);
+    await page.clock.runFor(500);
     await page.waitForSelector('body.hero-entry-ready');
     const light = await page.evaluate(async fall => {
       const root = document.querySelector('#macro-entry');
@@ -246,6 +441,7 @@ test('the halo follows the pulse and stops at the soil during a slow load', asyn
       };
       const rest = sample(0), peak = sample(785), echo = sample(950);
       const landed = sample(fall + 350), waiting = sample(fall + 1000);
+      window.__macroEntry.renderAt(fall + 1000, { released: false });
       const crest = root.querySelector('.entry-above-ground').firstElementChild.getBoundingClientRect();
       return { rest, peak, echo, landed, waiting, x: crest.x, y: crest.y };
     }, fall);
@@ -258,17 +454,29 @@ test('the halo follows the pulse and stops at the soil during a slow load', asyn
       y: Math.floor(light.y) + dy, width: 50, height: 28}});
     const near = await crop(-30), below = await crop(9);
     await page.locator('.entry-above-ground').evaluate(el => { el.style.visibility = 'hidden'; });
-    assert.ok(!near.equals(await crop(-30)));
-    assert.ok(below.equals(await crop(9)), 'light spilled through the crest');
+    // Metal can round the plus-lighter composite by one 8-bit step even
+    // outside the clip. Compare every channel, with the same noise floor
+    // for both the positive control and the occluded region.
+    const maxDelta = async (before, after) => page.evaluate(async images => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const pixels = [];
+      for (const src of images) {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + src;
+        await image.decode();
+        ctx.drawImage(image, 0, 0);
+        pixels.push(ctx.getImageData(0, 0, image.width, image.height).data);
+      }
+      return pixels[0].reduce((max, v, i) => Math.max(max, Math.abs(v - pixels[1][i])), 0);
+    }, [before.toString('base64'), after.toString('base64')]);
+    assert.ok(await maxDelta(near, await crop(-30)) > 1, 'halo must light the sky');
+    assert.ok(await maxDelta(below, await crop(9)) <= 1, 'light spilled through the crest');
     await page.close();
   }
 });
 
 test('the phone grows a stalk even while the optional film grade is pending', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-    args: ['--enable-unsafe-swiftshader'],
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 393, height: 681 }, isMobile: true });
   let pending;
@@ -332,9 +540,7 @@ test('the phone grows a stalk even while the optional film grade is pending', as
 });
 
 test('each root starts behind its parent tip and keeps growing past the crossover', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 393, height: 681 }, isMobile: true });
   for (const name of ['main.js', 'hero-spores.js']) {
@@ -369,9 +575,7 @@ test('each root starts behind its parent tip and keeps growing past the crossove
 });
 
 test('startup progress buys time while a genuine stall still offers recovery', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage();
   for (const name of ['main.js', 'hero-spores.js']) {
@@ -401,10 +605,7 @@ test('startup progress buys time while a genuine stall still offers recovery', a
 });
 
 test('cold release starts growth on a high-latency connection without a recovery flash', async t => {
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
-    args: ['--enable-unsafe-swiftshader'],
-  });
+  const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1511, height: 789 } });
   // Source mode deliberately serves individual files. Exercise the actual

@@ -575,20 +575,11 @@
 <!-- This small synchronous map pins every ESM/worker dependency to one retained
      release. serve.py substitutes source mode for local development. -->
 <script src="./runtime-release.js" onerror="window.__runtimeLoadFailed()"></script>
-<!-- The legacy field remains available for comparisons and fallback. -->
-<script>
-  (() => {
-    const q = new URLSearchParams(location.search);
-    if (window.__macroEntry || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function'
-        || typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function'
-        || matchMedia('(prefers-reduced-motion: reduce)').matches
-        || q.has('capture') || q.has('introat') || q.has('nointro')
-        || q.get('prelude') === 'main' || q.get('prelude') === 'none') return;
-    try {
-      window.__preludeWorker = new Worker((window.__runtimeBase || './') + 'organism/hero-spores-worker.js', { type: 'module' });
-    } catch { /* hero-spores.js starts its own, or draws on the page */ }
-  })();
-</script>
+<!-- The one airborne prelude is the macro entry (organism/macro-entry.js),
+     which index.html loads as a classic script further down. There is no
+     second WebGL preload layer any more: the legacy field and its worker
+     (organism/hero-spores-worker.js) were removed, so nothing here spawns a
+     prelude thread. -->
 <script>
   // Discover the renderer and Three before main's dependency graph
   // finishes. Use the same release as the import map, including rollbacks.

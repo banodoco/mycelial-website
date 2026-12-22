@@ -7,6 +7,44 @@ import * as THREE from 'three';
    hold and the rest cadence, whether or not the browser fired `resize`. */
 const windowSize = () => ({ width: globalThis.innerWidth, height: globalThis.innerHeight });
 
+/* A machine can miss its frame budget two ways, and they are not the same
+   machine: it cannot DRAW the frame (GPU — the pixel ratio is the lever, and
+   organism/performance.js owns it) or it cannot GET TO the frame (CPU — the
+   page's own JavaScript, this loop and everything it calls). The second used
+   to be paid for out of the first: a busy main thread made the frames long,
+   the governor read the long frames as a weak GPU, and the display was
+   dropped a notch of crispness and REMEMBERED that way. That is the wrong
+   price for the wrong problem; this is the right one — the loop draws less
+   often, so there is less JavaScript to run per second, and the picture
+   keeps every pixel it earned.
+
+   RELIEF SOURCE. `setReliefSource(fn)` installs a function returning 0 (no
+   relief), 1 (EVERY OTHER FRAME) or 2 (30 FPS). Null — the state this loop
+   shipped in — means exactly what this loop always did.
+
+   WHY THE ANIMATORS RUN ON THE SAME GRID AS THE DRAW. A frame this loop
+   skips is a frame of animator work nobody pays for, which is the entire
+   saving: gating only the composer would buy nothing. And it must be the
+   SAME grid, not a second one, because `dt` is the shared clock's reading
+   and the three gates below it (holdRender, the rest cadence, the resize
+   passthrough) already read that clock. A local accumulator would give the
+   animators one timeline and the gates another, and the elapsed-jump hazard
+   the holdRender comment above spells out would come straight back. So
+   relief WIDENS the cadence the loop was already on: `every` frames advance
+   the shared time by `every` frames' worth and run the animators ONCE, on a
+   dt that is the elapsed time rather than a simulation step. Nothing counts
+   frames; every consumer of `dt` integrates it, so halving the rate halves
+   the work and leaves the motion identical.
+
+   AND IT COMPOSES WITH THE REST CADENCE, NOT AGAINST IT. A phone at rest
+   wants every other frame; a CPU-bound phone at rest must not then get every
+   fourth. The relief grid takes the rest gate's skip as its own, so the
+   interval the visitor sees is the relief interval, never its double; a rest
+   HOLD (0) stays a hold, and a resize is never skipped.
+   ====================================================================== */
+// Half refresh at level one, 30 Hz at level two. Count missed vsyncs
+// toward the target rather than skipping again after a busy callback.
+const RELIEF_JITTER_S = 0.002;
 export function createAnimationLifecycle({ beforeRender, render, viewSize = windowSize }) {
   const animators = new Map();
   let frozenT = null;
@@ -41,6 +79,15 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
   let cadenceSource = null;
   let cadenceIx = 0;
   let cadenceW = 0, cadenceH = 0;
+  /* The CPU-relief rate, its shared-grid phase, and the running main-thread
+     cost of the last frame (0 until one has been measured). */
+  let reliefSource = null;
+  let gridAt = null;
+  let refreshDt = 1 / 60;
+  let lastVsync = null;
+  let gridIx = 0;
+  let workDt = 0;
+  let lastJsMs = 0;
 
   /** Register a per-frame callback `fn(t, dt)` under `name`. Returns a
    *  handle: call it to remove exactly this registration. The handle is
@@ -76,30 +123,21 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
     let prevT = 0;
     let rafId = null;
     let stopped = false;
-    function animate() {
+    function animate(timestamp) {
       rafId = requestAnimationFrame(animate);
       let t = clock.getElapsedTime();
-      let dt = Math.min(0.05, Math.max(0, t - prevT));
-      prevT = t;
-      if (frozenT !== null) { t = frozenT; dt = 0; }
-
-      for (const [name, fn] of animators) {
-        try {
-          fn(t, dt);
-          failCounts.delete(name);
-        }
-        catch (err) {
-          const count = (failCounts.get(name) || 0) + 1;
-          if (count < FAILURE_BUDGET) {
-            failCounts.set(name, count);
-            console.error(`[organism] animator '${name}' threw (${count}/${FAILURE_BUDGET} consecutive) — continuing:`, err);
-          } else {
-            failCounts.delete(name);
-            animators.delete(name);
-            console.error(`[organism] animator '${name}' threw ${count} times in a row and was disabled — the frame loop continues without it:`, err);
-          }
-        }
-      }
+      if (frozenT !== null) t = frozenT;
+      // Wall time spans skipped callbacks. Only the first rAF interval after
+      // work measures its cost; subsequent idle skips are not GPU stalls.
+      const rawDt = frozenT === null ? Math.max(0, t - prevT) : 0;
+      const rafDt = gridAt === null ? rawDt : Math.max(0, t - gridAt);
+      gridAt = t;
+      // Use the browser's vsync stamp rather than callback start jitter.
+      // A delayed callback must not permanently shorten the target period.
+      const vsyncDt = lastVsync == null || timestamp == null ? rafDt : (timestamp - lastVsync) / 1000;
+      lastVsync = timestamp;
+      if (vsyncDt >= 1 / 250 && vsyncDt <= 0.018) refreshDt = Math.min(1 / 60, vsyncDt);
+      const relief = reliefSource && frozenT === null ? reliefSource() : 0;
 
       /* THE COMPOSER IS GATED HERE; THE LOOP AND THE ANIMATORS ARE NOT, AND
          THE ASYMMETRY IS THE POINT. A lost WebGL context still accepts
@@ -122,19 +160,48 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
         heldFramesLeft = Math.max(heldFramesLeft, 3);
       }
       const holdPasses = !held || heldFramesLeft > 0;
-      if (held && heldFramesLeft > 0) heldFramesLeft--;
-      let cadencePasses = true;
-      if (cadenceSource) {
-        const every = cadenceSource();
-        const resized = sized && (view.width !== cadenceW || view.height !== cadenceH);
-        if (resized) { cadenceW = view.width; cadenceH = view.height; }
-        cadencePasses = resized || every === 1 || (every > 1 && (++cadenceIx % every) === 0);
-        if (every === 1) cadenceIx = 0;
+      const resized = sized && (view.width !== cadenceW || view.height !== cadenceH);
+      if (resized) { cadenceW = view.width; cadenceH = view.height; }
+      const every = cadenceSource ? cadenceSource() : 1;
+      if (!gridIx) workDt = rafDt;
+      const interval = ++gridIx;
+      if (relief && !resized) {
+        const target = relief === 2 ? 1 / 30 : 2 * refreshDt;
+        if (rawDt < target - RELIEF_JITTER_S) return;
+      }
+      gridIx = 0;
+      prevT = t;
+      const dt = Math.min(rawDt, 0.05 * interval, 0.12);
+      // Rest only gates the composer. Count rAFs already skipped for relief
+      // toward the rest period rather than multiplying the two periods.
+      cadenceIx += relief ? Math.max(interval, Math.round(rawDt / refreshDt)) : interval;
+      const cadencePasses = resized || (every > 0 && cadenceIx >= every);
+      if (cadencePasses || !every) cadenceIx = 0;
+      const jsStart = performance.now();
+      for (const [name, fn] of animators) {
+        try {
+          fn(t, dt, lastJsMs, rawDt, workDt);
+          failCounts.delete(name);
+        }
+        catch (err) {
+          const count = (failCounts.get(name) || 0) + 1;
+          if (count < FAILURE_BUDGET) {
+            failCounts.set(name, count);
+            console.error(`[organism] animator '${name}' threw (${count}/${FAILURE_BUDGET} consecutive) — continuing:`, err);
+          } else {
+            failCounts.delete(name);
+            animators.delete(name);
+            console.error(`[organism] animator '${name}' threw ${count} times in a row and was disabled — the frame loop continues without it:`, err);
+          }
+        }
       }
       if (renderEnabled && pageVisible && holdPasses && cadencePasses) {
+        if (held) heldFramesLeft--;
         beforeRender();
         render();
       }
+      // Every animator receives the same previous total, including the draw.
+      if (frozenT === null) lastJsMs = performance.now() - jsStart;
     }
     /* A HIDDEN TAB PAYS FOR NOTHING, and the gate is here rather than on the
        rAF for the reason the comment above already gives at length: parking
@@ -186,6 +253,13 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
      *  called once per frame returning 1 (draw), n > 1 (draw every nth
      *  frame) or 0 (hold the last frame). See the fourth gate above. */
     setCadenceSource(fn) { cadenceSource = typeof fn === 'function' ? fn : null; cadenceIx = 0; },
+    /** Install (or clear, with null) the CPU-relief source: a function called
+     *  once per frame returning 0, 1 or 2. See the note at the top of this
+     *  file; null is exactly the loop this file ran before relief existed. */
+    setReliefSource(fn) {
+      reliefSource = typeof fn === 'function' ? fn : null;
+      gridIx = 0;
+    },
     /** Hold the last rendered frame on the canvas (after `settle` more
      *  renders), or release the hold. See the third gate above. */
     holdRender(on, settle = 3) {
