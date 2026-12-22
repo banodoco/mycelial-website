@@ -72,18 +72,29 @@ export function createIntroClock({
   };
 }
 
-// A single missed frame costs at most the scene's usual 50 ms. On sustained
-// sub-20 fps displays a hard 50 ms ceiling would stretch growth far beyond
-// its handoff. Allow the shortest of three consecutive slow intervals there,
-// bounded even after suspension. Explicit travel always follows camera dt.
-export function createGrowthStep() {
+// The scene caps dt at 50 ms. Explicit travel always follows camera dt.
+// Ordinary growth can use the shortest of three consecutive slow intervals.
+export function createGrowthStep({ macroEntry = false } = {}) {
   let last = null, previous = 0, older = 0;
   return (t, dt, flying) => {
     const interval = last === null ? dt : t - last;
     last = t;
+    // A suspension must neither spend the gap nor seed the next slow run.
+    if (macroEntry && interval > .25) {
+      previous = older = 0;
+      return dt;
+    }
     const steady = Math.min(interval, previous, older, 0.2);
+    const recent = Math.max(previous, older);
     older = previous;
     previous = interval;
-    return flying || dt < 0.05 ? dt : Math.max(dt, steady);
+    if (flying || dt < .05) return dt;
+    if (!macroEntry) return Math.max(dt, steady);
+    // Subtracting timestamps can put nominal 50 ms frames just over .05.
+    // Require three genuinely slow frames and reject an isolated spike.
+    // Use the slower of the two prior frames as a reference so alternating
+    // 5/5/10 fps can spend each interval without losing time to the shortest.
+    if (steady <= .05 + 1e-6 || interval > recent * 1.5) return dt;
+    return Math.min(interval, .2);
   };
 }

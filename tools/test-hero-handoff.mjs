@@ -1,5 +1,37 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Float32BufferAttribute } from '../vendor/three/three.module.js';
+import { createHeroFieldGate } from '../journey/hero-field.js';
+
+{
+  const color = new Float32BufferAttribute([1, .5, .25], 3);
+  const heroField = { geometry: { attributes: { color } }, userData: {} };
+  const gate = createHeroFieldGate({ groups: { heroField } });
+  for (const a of [1, .5, 1, 0, 1]) {
+    gate.set(a);
+    assert.equal(gate.shown, a);
+    assert.deepEqual([...color.array], [a, .5 * a, .25 * a]);
+  }
+  gate.set(.5);
+  color.setXYZ(0, .25, 1, .5);
+  color.needsUpdate = true; // inkFades() supplied fresh colours at the same presence.
+  gate.set(.5);
+  assert.deepEqual([...color.array], [.125, .5, .25]);
+  gate.set(0);
+  gate.set(1);
+  assert.deepEqual([...color.array], [.25, 1, .5]);
+
+  for (const [a, rgb] of [[0, [.5, .25, 1]], [1, [1, .25, .5]]]) {
+    gate.set(a);
+    color.setXYZ(0, ...rgb);
+    color.needsUpdate = true;
+    gate.set(a);
+    assert.deepEqual([...color.array], rgb.map(v => v * a), `fresh inkFades at ${a}`);
+    gate.set(.5);
+    assert.deepEqual([...color.array], rgb.map(v => v * .5), 'reverse from the latest ink');
+  }
+}
+
 const source = readFileSync(new URL('../journey/boot/handoff.js', import.meta.url), 'utf8');
 const queueSource = readFileSync(new URL('../journey/boot/entry-queue.js', import.meta.url), 'utf8');
 const createQueue = new Function('globalThis', queueSource.slice(queueSource.indexOf('export function')).replace('export function', 'function') + '\nreturn createEntryQueue;')({});

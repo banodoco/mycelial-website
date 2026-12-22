@@ -91,31 +91,6 @@
  * fragment shader ends `gl_FragColor = vec4(vColor * ... , 1.0)`, so
  * scaling vColor scales exactly what scaling uOpacity scales: the light
  * the sprite adds. It is a fade to nothing, not a fade to black specks.
- *
- * ---------------------------------------------------------------------
- * THE ONE-FRAME DEBT, STATED RATHER THAN HIDDEN.
- * ---------------------------------------------------------------------
- * The painter is journey.js's paintHeroFurniture, and the value it paints
- * is composed at its call site. The RIGHT shape is one more line inside
- * that function — the place the header there already calls "the ONE place
- * the hero furniture's visibility reaches the DOM" would become the one
- * place the hero's presence reaches both of its surfaces:
- *
- *     function paintHeroFurniture(a) {
- *       heroShown = a;
- *       heroField.set(a);          // <- the whole insertion
- *       ...
- *
- * journey/journey.js is owned by a concurrent lane in this round, so this
- * gate is driven from the transition controller's own per-frame stepper
- * instead, off `heroShownNow()` — the painter's memo of what it last put
- * up. That is the SAME number, one frame old. Both surfaces move on
- * continuous envelopes (that is the entire point of the two travel
- * terms), so a one-frame offset between them introduces no step, no pop
- * and nothing measurable at any speed the camera travels; and every
- * dt === 0 placement settles inside placeAt's own two synchronous passes,
- * before a frame is rendered, so a placement carries no debt at all.
- * When journey.js is free, move the call and delete this paragraph.
  * ====================================================================== */
 
 /** The gate onto the adopted hero spore field's presence.
@@ -142,19 +117,11 @@ export function createHeroFieldGate(sceneApi) {
   }
 
   const arr = colour.array;
+  // inkFades() replaces the full buffer and bumps its version. Keep its
+  // latest unscaled colours so a second paint before the next drift tick
+  // can reverse even a fade to zero without multiplying our own output.
+  const unscaled = new Float32Array(arr.length);
   let shown = 1;
-  /* THE ANTI-COMPOUNDING GUARD, and why it is a version number.
-     This gate scales the colours hero-spores.js has ALREADY written this
-     frame; it does not own them and keeps no copy (F.fade twinkles, and a
-     copy would be a second brightness law — the exact thing the adoption
-     seam exists to avoid). That is only safe while inkFades() actually
-     runs between two of these writes: organism/animation.js DELETES an
-     animator that throws, so a dead 'hero-spore-drift' would otherwise
-     leave this multiplying its own output down to black over a second.
-     THREE bumps `version` on every `needsUpdate = true`, so the attribute
-     itself answers "has anyone written since I did?" for the price of an
-     integer compare. If nobody has, the buffer already carries this
-     gate's last scale and re-applying it would compound. */
   let stampedVersion = -1;
 
   return {
@@ -162,22 +129,20 @@ export function createHeroFieldGate(sceneApi) {
      *  own painted scalar; 1 means the field is fully the visitor's, 0
      *  means this is not its section. */
     set(a) {
-      // This is opening atmosphere, not recurring hero furniture. Preserve
-      // the departure fade, but never restore light on a return/reversal.
-      const next = Math.min(shown, a > 1 ? 1 : a < 0 ? 0 : (a || 0));
+      const next = a > 1 ? 1 : a < 0 ? 0 : (a || 0);
+      const fresh = colour.version !== stampedVersion;
+      if (!fresh && next === shown) return;
       shown = next;
       /* A read-only mirror for the instrumented probes (evidence/
          r11-fieldgate). userData rather than a window global: the global
          surface is pinned by tools/test-global-hooks.mjs and a QA
          convenience has no business widening it. */
       points.userData.fieldGate = next;
-      // Fully present is the SHIPPED STATE, bit-for-bit: no write, no
-      // upload, and the buffer keeps exactly the values inkFades() put
-      // there this frame. Every capture and every golden taken at the
-      // hero rest is therefore untouched by this file existing.
-      if (next >= 1) { stampedVersion = -1; return; }
-      if (colour.version === stampedVersion) return;   // see the guard above
-      for (let i = 0; i < arr.length; i++) arr[i] *= next;
+      if (fresh) {
+        if (next === 1) return; // inkFades() already painted full presence.
+        unscaled.set(arr);
+      }
+      for (let i = 0; i < arr.length; i++) arr[i] = unscaled[i] * next;
       colour.needsUpdate = true;
       stampedVersion = colour.version;
     },

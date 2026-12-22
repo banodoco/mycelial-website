@@ -1994,7 +1994,7 @@ mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
       aU = Math.atan2(z, dx);
       uU = Math.hypot(dx, z) / rimRad(aU);
     }
-    return { uU, aU, yLo: capUnderY(Math.min(1, uU), aU) + 0.040 };
+    return { uU, aU, yLo: capUnderY(Math.min(1, uU), aU) + 0.095 };
   };
 
   // Flat cross-cut plane: gently levels out the small throat dimple so the
@@ -2208,6 +2208,7 @@ mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
   capInterior.userData.capGrowth = 'out';
   drawWin(capInterior).value.set(GROWTH.gills[0] + 0.015, GROWTH.gills[1] + 0.015);
   mushroom.add(capInterior);
+  ctx.capInterior = capInterior;
 }
 
 // ---- cap tilt ----
@@ -3133,6 +3134,9 @@ const animationLifecycle = createAnimationLifecycle({
     heroSpores.syncCamera(camera, _steadyProj, landingSeconds, groundSpan);
     evaluateLanding(landingSeconds, groundSpan);
     writeSporeDrawAt(introApi.growthSeconds);
+    if (ctx.capInterior && !ctx.capInterior.userData.__zeroHidden) {
+      ctx.capInterior['visible'] = !introApi.complete && drawU.value < GROWTH.dome[1] + 0.02;
+    }
   },
   render: () => {
     composer.render();
