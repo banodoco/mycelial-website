@@ -36,6 +36,11 @@ const CHROME_FADE_MS = 1600;
 // The surrounding aerial field recedes while the camera is still high, on
 // the glide's own phase; the destination keeps its own presence.
 const fieldPresenceAt = e => 1 - smoother((e - 0.05) / 0.45);
+// Log-space interpolation for descent fog: matches the camera's exponential
+// height fall (70 -> 2.66) so the hero fog envelope closes across the whole
+// glide rather than crashing through [7, 20] in the final 200 ms.
+const logMix = (a, b, t) => (t <= 0 ? a : t >= 1 ? b
+  : (a > 0 && b > 0 ? a * Math.pow(b / a, t) : a + (b - a) * t));
 
 /**
  * Manifesto is a reversible branch of the existing scene. Its single progress
@@ -463,18 +468,35 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     shown = presented(pose);
     // Keep the outer field legible through the settled frame. The previous
     // range let the perimeter disappear into fog before its scheduled
-    // arrivals could read as a continuous surround.
-    const far = Math.max(190, pose.position.y * 2.8);
-    if (sceneApi.scene.fog) {
-      sceneApi.scene.fog.near = fogNear0 + (far * 0.55 - fogNear0) * pose.atmosphere;
-      sceneApi.scene.fog.far = fogFar0 + (far - fogFar0) * pose.atmosphere;
-    }
+    // arrivals could read as a continuous surround. On descent, ride the
+    // glide's own phase in log-space from the presented fog to the landing's
+    // rest fog instead of holding pose.atmosphere pinned at 1 until u < 0.22.
     const mobileBodyFog = isMobileManifesto(camera.aspect);
-    bodyFog.set(mobileBodyFog ? pose.atmosphere : 0, far * 0.55, far);
-    for (const { slot, key, base } of fogSlots) {
-      if (mobileBodyFog && bodyFog.owns(slot)) continue;
-      const end = key === 'fogNear' ? far * 0.55 : far;
-      slot.value = base + (end - base) * pose.atmosphere;
+    if (descending) {
+      const curNear = logMix(glideFrom.atmoNear, landing.fogNear, e);
+      const curFar = logMix(glideFrom.atmoFar, landing.fogFar, e);
+      if (sceneApi.scene.fog) {
+        sceneApi.scene.fog.near = curNear;
+        sceneApi.scene.fog.far = curFar;
+      }
+      bodyFog.set(mobileBodyFog && e < 1 ? 1 : 0, curNear, curFar);
+      for (let i = 0; i < fogSlots.length; i++) {
+        const { slot, base } = fogSlots[i];
+        if (mobileBodyFog && bodyFog.owns(slot)) continue;
+        slot.value = logMix(glideFrom.slotStart[i], base, e);
+      }
+    } else {
+      const far = Math.max(190, pose.position.y * 2.8);
+      if (sceneApi.scene.fog) {
+        sceneApi.scene.fog.near = fogNear0 + (far * 0.55 - fogNear0) * pose.atmosphere;
+        sceneApi.scene.fog.far = fogFar0 + (far - fogFar0) * pose.atmosphere;
+      }
+      bodyFog.set(mobileBodyFog ? pose.atmosphere : 0, far * 0.55, far);
+      for (const { slot, key, base } of fogSlots) {
+        if (mobileBodyFog && bodyFog.owns(slot)) continue;
+        const end = key === 'fogNear' ? far * 0.55 : far;
+        slot.value = base + (end - base) * pose.atmosphere;
+      }
     }
     // The field reads fog in this same composition slot, after the branch
     // expands it; the director resets the scene range before each frame.
@@ -910,7 +932,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     glide = returnGlide(now, landing, { velocity, anchor, min: minSeconds });
     glideT = 0;
     const fog = fogBase || { near: from.fogNear, far: from.fogFar };
-    glideFrom = { u, seat: seatLight, presence: lastPresence, stay: lastStay, fogNear: fog.near, fogFar: fog.far };
+    const atmoNear = sceneApi.scene.fog ? sceneApi.scene.fog.near : fog.near;
+    const atmoFar = sceneApi.scene.fog ? sceneApi.scene.fog.far : fog.far;
+    glideFrom = {
+      u, seat: seatLight, presence: lastPresence, stay: lastStay,
+      fogNear: fog.near, fogFar: fog.far,
+      atmoNear, atmoFar,
+      slotStart: fogSlots.map(({ slot }) => slot.value),
+    };
   }
   /** Bend a descent already under way toward a new landing (`home` = it is
    *  the branch's own anchor, Purpose, whose world stays lit): the same

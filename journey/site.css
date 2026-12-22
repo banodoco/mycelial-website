@@ -3340,8 +3340,8 @@ body.j-manifesto-open #site-nav > :not(.logo),
 body.j-manifesto-open .j-copy,
 body.j-manifesto-open .j-hotspots,
 body.j-manifesto-open .callouts,
-body.j-manifesto-open .scrim,
-body.j-manifesto-open .spill {
+body.j-manifesto-open:not(:has(.j-manifesto.is-returning)) .scrim,
+body.j-manifesto-open:not(:has(.j-manifesto.is-returning)) .spill {
   /* faded rather than cut (2026-10-04): the section's copy leaves as the
      camera lifts and returns as it lands, instead of popping on both edges */
   opacity: 0 !important;
@@ -3370,8 +3370,7 @@ body.j-manifesto-closing .ui > :not(#site-nav, .j-rail, .hero),
 body.j-manifesto-closing #site-nav > :not(.logo),
 body.j-manifesto-closing .j-copy,
 body.j-manifesto-closing .j-hotspots,
-body.j-manifesto-closing .callouts,
-body.j-manifesto-closing .scrim {
+body.j-manifesto-closing .callouts {
   /* 1.6s = CHROME_FADE_MS in journey/manifesto/branch.js */
   animation: j-manifesto-reenter 1.6s cubic-bezier(0.45, 0, 0.25, 1);
 }
