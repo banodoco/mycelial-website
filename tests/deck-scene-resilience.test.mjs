@@ -76,7 +76,10 @@ test('entry clears every residue an earlier exit could leave, before it lays out
   const start=section(stack,'  const start = (ctx) =>','  const launch =');
   assert.match(start,/build = null;[^\n]*\n\s*try \{ clearGhosts\(\); clearResidue\(ctx\); \}/);
   const residue=section(stack,'  const clearResidue =','  // The settled stack');
-  for(const needle of ['resetStackFlight()','img[data-st-flight]',"avatar.style.visibility = ''","el.style.display = ''","el.style.visibility = ''","card.style.opacity = ''","slide.classList.remove('st-arrive')",'forgetShown()'])assert.ok(residue.includes(needle),needle);
+  for(const needle of ['resetStackFlight()','img[data-st-flight]',"avatar.style.visibility = ''","el.style.display = ''","el.style.visibility = ''","card.style.opacity = ''",'forgetShown()'])assert.ok(residue.includes(needle),needle);
+  // the arrival guard is an earlier visit's residue only at entry: landing at rest must not revoke this visit's own
+  assert.match(start,/slide\.classList\.remove\('st-arrive'\)/);
+  assert.doesNotMatch(residue,/st-arrive/);
   const reset=section(stack,'  const resetStackFlight =','  const avatar =');
   for(const needle of ["root.style.transform = ''","root.style.opacity = ''","root.classList.remove('is-gathering')","root.style.removeProperty('--st-gather')"])assert.ok(reset.includes(needle),needle);
 });

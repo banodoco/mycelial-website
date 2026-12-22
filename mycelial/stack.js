@@ -682,7 +682,7 @@
   // again: the stack stands, and never replays from the editor over words already read. leftEarly: the turn that cut a
   // build short; its return counts when it is the very next turn, within BOUNCE_MS. standing: the visit that stands.
   const BOUNCE_MS = 2500;
-  let leftEarly = null, standing = null;
+  let leftEarly = null, standing = null, standingWhy = ''; // why the last entry stood ('reversal' | 'bounce'), for ?debug
   // From slide 5: a = each copied panel's fold (rendering, timeline, agent); low = effects and the runtime descending into place;
   // carry = slide 5's picture, landed on the top plane, dissolving into the plane's own film.
   // card: the top layer has landed, and its card opens as the words arrive, so the landing is never without one.
@@ -1036,7 +1036,6 @@
     world.style.opacity = ''; cv.style.opacity = '';
     flags.forEach((f) => { f.style.transition = ''; });
     cards.forEach((card) => { card.style.transition = ''; card.style.opacity = ''; card.style.visibility = ''; card.style.display = ''; });
-    slide.classList.remove('st-arrive');
     forgetShown();
     staleThreads();
   };
@@ -1130,9 +1129,12 @@
     const promise = makeCompletion(ctx, (fn) => { entryCompletion = fn; }, () => stop(ctx, true));
     activeCtx = ctx;
     // ctx.reversal is the turn still in flight being taken back; a cut build's step back may have settled already.
-    standing = ctx.from === 4 && (ctx.reversal ||
-      (leftEarly?.generation === ctx.generation - 1 && performance.now() - leftEarly.at < BOUNCE_MS)) ? ctx : null;
+    standingWhy = ctx.from !== 4 ? '' : ctx.reversal ? 'reversal'
+      : leftEarly?.generation === ctx.generation - 1 && performance.now() - leftEarly.at < BOUNCE_MS ? 'bounce' : '';
+    standing = standingWhy ? ctx : null;
     leftEarly = null;
+    // An earlier visit's arrival guard goes here, not in clearResidue: landing at rest must keep this visit's own.
+    slide.classList.remove('st-arrive');
     // Entering establishes the whole picture from nothing: no earlier exit, finished or cut short, is trusted to have
     // put anything back.
     build = null; loopRetired = false; frameFaults = 0; frameRecoveredFor = null;
@@ -1681,7 +1683,10 @@
       carrying: cy.on, loopRetired, frameFaults, guide: { on: guide.on, mode: guide.mode, at: guide.i, alpha: +guide.a.toFixed(2), shown: guideShown },
       vis: { sh: vis.sh, rt: vis.rt, gd: vis.gd, lb: vis.lb.slice() }, hold: { ...hold }, threadsDirty, baseReady, baseFailed,
       scaledWorld, unit: wk, layer: root.hasAttribute('data-st-layer'), flat: root.hasAttribute('data-st-flat') },
-    slide: { classes: slide.className, style: slide.getAttribute('style'), scrollTop: slide.scrollTop, settled: slide.hasAttribute('data-settled') },
+    slide: { classes: slide.className, style: slide.getAttribute('style'), scrollTop: slide.scrollTop, settled: slide.hasAttribute('data-settled'),
+      stArrive: slide.classList.contains('st-arrive'), standing: standingWhy,
+      // the host's own fades and turns, which the root's subtree list below does not see
+      hostAnimations: (slide.getAnimations?.() || []).map((a) => ({ id: a.id, prop: a.transitionProperty || a.animationName || '', state: a.playState, t: a.currentTime })) },
     root: { classes: root.className, style: root.getAttribute('style'), opacity: getComputedStyle(root).opacity, visibility: getComputedStyle(root).visibility,
       // a transition still listed here on a settled slide, with nothing on screen, is an engine's animation that never ended
       animations: (root.getAnimations?.({ subtree: true }) || []).filter((a) => a.playState !== 'finished').slice(0, 12).map((a) => `${a.effect?.target?.className || ''}:${a.transitionProperty || a.animationName || 'animation'}:${a.playState}:${Math.round(a.currentTime || 0)}`) },
