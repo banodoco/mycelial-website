@@ -6,6 +6,12 @@ interaction may continue after the slide settles. `context.defer(dispose)` keeps
 its historical meaning: release on visit exit. Do not move a whole scene's
 stop/reset disposer to transition cleanup.
 
+`context.back` marks a paced step back to the earlier slide, and
+`context.reversal` a selection that takes back a turn still in flight from the
+chosen slide. On a paced step with motion on (not superseded), the controller
+grants the source slide `dt-leaving` together with the `.on` class flip, before
+any scene hook runs.
+
 `context.isTransitionCurrent()` also requires an unfinished transition.
 `context.transitionDefer(dispose)` releases once at finish, recovery, resize or
 replacement; all registered handlers are attempted even if one throws.
@@ -44,13 +50,18 @@ and text restores immediately while the illustration continues.
 Scene participants may implement `restore(context, claim)` to synchronously
 restore their canonical terminal picture and retire temporary artifacts. This
 must preserve existing-visit media position, open cards, tour/chat progress and
-valid ambient activity; it must not replay `enter`. On resize or recovery it runs
-for both source and target participants, which must distinguish their roles using
-the context. Ordinary completion retires transition work and finalizes copy
-without invoking `restore`: intentional picture tails continue for the visit.
+valid ambient activity; it must not replay `enter`. On resize, recovery or a
+failed font layout it runs for both source and target participants, which must
+distinguish their roles using the context. Ordinary completion retires
+transition work and finalizes copy without invoking `restore`: intentional
+picture tails continue for the visit. The one exception is a target that
+implements the read-only `atRest(context)`, returning a list of what is wrong
+with its settled picture: a non-empty list has `restore` called before
+`data-settled` is published.
 `resize(context, claim)` then applies geometry for resize/recovery/font layout;
 it does not run during ordinary successful finish. Participants that omit
-`restore` rely on their entry completion and existing resize hook. The controller cannot detect a failure that a hook does not report.
+`restore` rely on their entry completion and existing resize hook. The
+controller cannot detect a failure that a hook does not report.
 
 The direct-entry fonts-ready refresh applies the existing geometry hooks without
 forcing picture restoration, closing transition work, or publishing settlement.
@@ -88,11 +99,11 @@ older handoff must not unhide or hide a newer owner's picture. Copy restoration
 removes the transition clones and reveals canonical copy. Scene-specific visit
 activity (including live media and ambient animation) remains visit-owned.
 
-Slide 3 is a canonical-only exception to the radial copy paint path: its one
-semantic `.gap-copy-content` tree uses opacity for the existing reveal/gather
-progress. It never receives a mask, a visibility class or a clone. Show,
-retirement and cancellation write that same tree, and cancellation restores the
-active slide's opacity. Its host still owns the chart-relative drift and layout.
+The opening, slides 3 and 5–6, and the wheel (9–11) reveal their real copy by its ink:
+the nodes never receive a mask, a visibility class or a clone, and only their
+glyph colour spreads from the node. A reveal that replaces an interrupted one on
+the same slide continues from its circle. Slide 3's host still owns the
+chart-relative drift and layout.
 
 Core↔Demo uses the normal slide fade with one live editor. There are no Core
 snapshot buffers, flight canvases, panel/mink hide states or reverse morph

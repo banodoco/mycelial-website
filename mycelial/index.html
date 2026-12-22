@@ -512,8 +512,8 @@
   .gp-ax, .gp-zone { position: absolute; opacity: 0; pointer-events: none; white-space: nowrap;
     font: italic 400 0.95rem "Cormorant Garamond", serif; color: #b8a98f99; }
   .gp-zone { font-size: 1.05rem; color: #b8a98f66; letter-spacing: .03em; }
-  /* Fade in only: a reset must leave no outgoing fade running into the next flight. */
-  .gp.is-labelled .gp-ax, .gp.is-labelled .gp-zone { opacity: 1; transition: opacity .7s ease; }
+  /* No CSS fade: gap.js fades them in itself, and a reset leaves nothing running into the next flight. */
+  .gp.is-labelled .gp-ax, .gp.is-labelled .gp-zone { opacity: 1; }
   /* Each tool is a small disc: its own logo (assets/logos), ringed and haloed in its group's colour. The halo breathes
      on its own slow clock; in focus the disc lifts and glows, its name and note open and its neighbours ease away
      (gap.js). --m (0 → 1) is the orb-to-logo morph as each one lands. */
@@ -578,6 +578,8 @@
   html[data-ver="f"] .gap-host:is(.on, [data-deck-present]) > .split > .vis { will-change: opacity; }
   /* The captions fade in on their own layers; made once the slide is shown, they are already there when the fade starts. */
   html[data-ver="f"] .gap-host:is(.on, [data-deck-present]) .gp-ax, html[data-ver="f"] .gap-host:is(.on, [data-deck-present]) .gp-zone { will-change: opacity; }
+  /* The words likewise keep one layer for the visit. */
+  html[data-ver="f"] .gap-host:is(.on, [data-deck-present]) .gap-copy { will-change: opacity; }
   .gp-run { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
   .gp-flight { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .gp-dot::before, .gp-empty i { animation: none; } .gp-dot, .gp-dot i { transition: none; } }
@@ -882,6 +884,24 @@
   .st-host > .split { pointer-events: none; }
   .slide.st-host.on { z-index: 1; }
   .slide.st-arrive { transition: none; }
+  /* The picture and the words keep a layer each for the whole visit, so neither is promoted or demoted mid-turn. */
+  html[data-ver="f"] .st-host:is(.on, [data-deck-present]) > .st,
+  html[data-ver="f"] .st-host:is(.on, [data-deck-present]) > .split > :first-child { will-change: opacity; }
+  /* Slide 6's words take the same in-place ink reveal as the opening and the wheel (paintCopy in
+     dot-transitions.js): the real nodes stay put, unmasked, and only their glyph colour spreads. With the story
+     headline (deck-overlay.js) its parts are inked, not the h1 around them. */
+  .st-host .st-spreading .num, .st-host .st-spreading .num .act, .st-host:not(.story-refined) .st-spreading h1,
+  .st-host .st-spreading h1 em, .st-host .st-spreading .story-title, .st-host .st-spreading .story-lead,
+  .st-host .st-spreading .story-note, .st-host .st-spreading .body {
+    color: transparent; -webkit-text-fill-color: transparent;
+    -webkit-background-clip: text; background-clip: text; background-attachment: fixed;
+    background-image: radial-gradient(circle at var(--st-x, 0px) var(--st-y, 0px),
+      rgb(var(--st-ink)) var(--st-inner, 0px), transparent var(--st-outer, 0px));
+  }
+  .st-host .st-spreading .num { --st-ink: 224 171 94; }
+  .st-host .st-spreading .num .act, .st-host .st-spreading .story-note, .st-host .st-spreading .body { --st-ink: 184 169 143; }
+  .st-host .st-spreading h1, .st-host .st-spreading .story-title, .st-host .st-spreading .story-lead { --st-ink: 239 230 214; }
+  .st-host .st-spreading h1 em { --st-ink: 224 175 102; } /* the --gild average, as for slide 3's emphasis */
   .st { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none;
     --as-card: #2c2822; --as-line: #4a4337; --as-field: rgb(27 25 21 / .9); --as-ink: #f3eee4; --as-muted: #aca395; --as-orange: #ed6b23; --as-sky: #38bdf8;
     font-family: Inter, "DM Sans", ui-sans-serif, system-ui, sans-serif; text-align: left; }
@@ -918,7 +938,9 @@
     padding: 6px 13px 7px 10px; border-radius: 999px; transform: translateY(-50%); white-space: nowrap; cursor: pointer; pointer-events: auto;
     border: 1px solid rgb(240 200 119 / .4); background: rgb(24 20 15 / .9); box-shadow: 0 8px 22px rgb(0 0 0 / .45);
     font: italic 400 18px/1 "Cormorant Garamond", serif; letter-spacing: .01em; color: #ecc57e;
-    opacity: calc(var(--in, 0) * var(--dim, 1)); transition: opacity .35s ease .22s, border-color .3s ease, background-color .3s ease; }
+    opacity: calc(var(--in, 0) * var(--dim, 1)); transition: --dim .35s ease .22s, border-color .3s ease, background-color .3s ease; }
+  /* --in is driven frame by frame (stack.js), so opacity itself has no transition; only the dimming under a card does. */
+  @property --dim { syntax: '<number>'; inherits: false; initial-value: 1; }
   .st-flag::before { content: ""; position: absolute; inset: -10px 0; }
   .st-flag i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #e0ab5e; box-shadow: 0 0 8px rgb(255 214 150 / .6); }
   .st-flag::after { content: "+"; margin-left: 1px; font: 300 13px/1 Inter, system-ui, sans-serif; font-style: normal; color: #b8a98f; }
@@ -2788,7 +2810,7 @@
         if (hook === 'exit' && context.back && typeof pending?.then === 'function') turn.reverseExitPending = true;
         Promise.resolve(pending).then((result) => {
           if (!context.isTransitionCurrent() || turn?.context !== context) return;
-          if (result === 'cancelled') { requestRecovery(context, `scene ${hook}`, new Error('participant cancelled while its visit was current')); return; }
+          if (result === 'cancelled' || result === 'failed') { requestRecovery(context, `scene ${hook}`, new Error(`participant ${result} while its visit was current`)); return; }
           if (hook === 'enter') turn.entryRequested = true;
           else turn.reverseExitPending = false;
           turn.scenePending--;
@@ -2882,8 +2904,18 @@
       } else {
         if (!geometryOnly) run('text holds', () => context.recoverText());
         // Ordinary completion leaves intentional visit-owned animation tails
-        // running. Only an interruption requires a forced picture endpoint.
-        if (reason !== 'finish' && !geometryOnly) {
+        // running. Only an interruption, or a target reporting that its rest
+        // picture is wrong, requires a forced picture endpoint.
+        const arriving = scenes.get(context.to);
+        let restored = false;
+        if (reason === 'finish') {
+          run('picture restoration', () => {
+            if (!arriving?.atRest?.(context).length) return true;
+            restored = true;
+            return arriving.restore?.(context, claim);
+          });
+        } else if (!geometryOnly) {
+          restored = true;
           scenePair(context).forEach((scene) => run('picture restoration', () => scene.restore?.(context, claim)));
         }
         if (reason !== 'finish') {
@@ -2892,6 +2924,12 @@
           scenePair(context).forEach((scene) => run('scene layout', () => scene.resize?.(context, claim)));
           settleSubscribers.forEach((fn) => run('settle subscriber', () => fn(context, reason, claim)));
         }
+        // A restoration is not taken on trust: a target that can say what is wrong with its rest picture is asked
+        // again, after any new layout, and a picture still wrong fails the transaction.
+        if (restored) run('rest picture', () => {
+          const faults = arriving?.atRest?.(context);
+          if (faults?.length) throw new Error(`still wrong after restoration: ${faults.join('; ')}`);
+        });
         if (!geometryOnly) run('canonical copy', () => networkScene.finish(context));
         else if (errors.length) {
           // A failed font layout must not later be published as a successful
@@ -2899,6 +2937,7 @@
           errors.push(...context.close());
           run('presentation retirement', () => retirePresentation(context));
           run('text holds', () => context.recoverText());
+          scenePair(context).forEach((scene) => run('picture restoration', () => scene.restore?.(context, claim)));
           run('canonical copy', () => networkScene.finish(context));
         }
       }
@@ -3023,6 +3062,8 @@
     // Read handoff geometry before changing slide classes or scene styles.
     const handoffGeometry = stepped && ((from === 7 && to === 8) || (from === 8 && to === 7))
       ? networkScene.geometry(from, to) : null;
+    // A turn still in flight from the slide now chosen is being taken back.
+    const reversal = turn?.context?.from === to;
     if (turnController) window.deckTransaction('abort');
     turnController = new AbortController();
     // Slides 9–11 are one picture moving between them: its own motion plays both ways.
@@ -3057,7 +3098,7 @@
     const context = Object.freeze({ generation: ++generation, from, to, dir,
       direct: from === null || !stepped,
       intro: from === null && to === 0 && !location.hash && !motionOff,
-      rest: motionOff || (superseded && !stepped) || (dir < 0 && !reversePair), back, signal: turnController.signal,
+      rest: motionOff || (superseded && !stepped) || (dir < 0 && !reversePair), back, reversal, signal: turnController.signal,
       now: window.deckNow, isCurrent: () => window.deckNav === context && !context.signal.aborted,
       get terminal() { return terminal; },
       isTransitionCurrent: () => context.isCurrent() && !terminal,
@@ -3167,6 +3208,9 @@
     initialized = true;
     // Only the slide on screen can be tabbed into or read out; the others are inert until they come on.
     slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.inert = k !== i; s.removeAttribute('data-settled'); s.removeAttribute('data-deck-failed'); });
+    // The slide being left stays opaque for its hand-off, granted with the class flip so that no style read by a
+    // scene in between can start its fade.
+    if (!context.direct && !superseded && !motionOff && from !== null && from !== to) context.present(slides[from], 'dt-leaving');
     if (!(i === 0 && document.documentElement.classList.contains('dt-intro'))) warmMedia(slides[i]);
     warmMedia(slides[i + 1]);
     count.textContent = `${i + 1} / ${slides.length}`;

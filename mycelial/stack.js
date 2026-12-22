@@ -1046,13 +1046,13 @@
     if (avatar.style.visibility) wrong.push('avatar hidden');
     return wrong;
   };
+  // Answers whether the picture is whole afterwards: nothing was wrong, or landing at rest put it right.
   const heal = (ctx, why) => {
     const wrong = restFaults();
     if (!wrong.length) return true;
     metrics.heals++;
     reportFault('state', new Error(`${why}: ${wrong.join('; ')}`), ctx);
-    landAtRest(ctx);
-    return false;
+    return landAtRest(ctx) && !restFaults().length;
   };
   // A frame that throws never ends the picture: the stack lands at rest at once, every time. The loop is started
   // again twice in a visit; after that the picture stands still, and flags and planes open their cards without a clock.
@@ -1105,7 +1105,6 @@
     // put anything back.
     build = null; loopRetired = false; frameFaults = 0; frameRecoveredFor = null;
     try { clearGhosts(); clearResidue(ctx); } catch (error) { reportFault('enter', error, ctx); }
-    if (slide.scrollTop) slide.scrollTop = 0; // a short screen scrolls this slide; it is entered from its top
     entryFinished = false;
     syncPreviewPolicy();
     if (document.getElementById('overview')?.classList.contains('on') || (window.deckStill?.() && !motionOff())) { pendingCtx = ctx; return promise; }
@@ -1118,11 +1117,15 @@
     running = true; paused = false; playRequest = null;
     try {
       window.warmDeckMedia?.(slide);
+      const rest = motionOff() || ctx.rest || ctx.direct;
+      // The product moves at once; the slide must not fade in under it. Before layout() reads styles, or the
+      // slide's own fade starts only to be cut.
+      if (!rest) slide.classList.add('st-arrive');
+      if (slide.scrollTop) slide.scrollTop = 0; // a short screen scrolls this slide; it is entered from its top
       layout();
-      slide.classList.remove('st-arrive');
       softenNet(ctx, true);
       flags.forEach((f) => { f.tabIndex = 0; });
-      if (motionOff() || ctx.rest || ctx.direct) {
+      if (rest) {
         landAtRest(ctx);
         if (view.mobile) show(0);
         entryFinished = true; entryCompletion?.(ctx, 'completed');
@@ -1130,8 +1133,6 @@
         if (!motionOff()) { amb = { t: now() }; tourFrom(0, now() + (wide() ? REST_WIDE * 1000 : 0)); play(); wake(); }
         return;
       }
-      // The product moves at once; the slide must not fade in under it.
-      slide.classList.add('st-arrive');
       window.deckLater(() => { if (current(ctx)) slide.classList.remove('st-arrive'); }, 900, ctx);
       if (!window.deckStackPosterOnly?.()) try { video.currentTime = 2; } catch { /* not loaded */ }
       begin(true, true); play(); wake();
@@ -1520,6 +1521,8 @@
     if (ctx.from !== 5 || ctx.to !== 4 || !ctx.back || motionOff() || !entryFinished) {
       activeCtx = ctx;
       stop(ctx);
+      // A step back without a fold still holds the slide opaque while its words are gathered.
+      if (ctx.back && !motionOff()) ctx.present(slide, 'dt-leaving');
       // Keep the settled pixels available to Pays' legacy snapshot reader.
       // The controller retires this slide's paint after the outgoing fade.
       return undefined;
@@ -1534,14 +1537,17 @@
   const sceneRestore = (ctx) => {
     if (collapseSource?.ctx === ctx) { collapseSource.settle('completed', 'cancelled'); collapseSource.copy.remove(); collapseSource.flight.release(); collapseSource = null; }
     if (build?.back && build.ctx === ctx) endFold();
-    if (ctx.to === 5 && activeCtx === ctx && (build || !entryFinished)) {
-      landAtRest(ctx);
+    const arriving = ctx.to === 5 && activeCtx === ctx;
+    let whole = true; // false tells the controller the settled picture could not be given back
+    if (arriving && (build || !entryFinished)) {
+      const landed = landAtRest(ctx);
       if (!amb && !motionOff()) { amb = { t: now() }; tourFrom(0, now() + (wide() ? REST_WIDE * 1000 : 0)); }
       entryFinished = true; entryCompletion?.(ctx, 'completed');
-    } else if (ctx.to === 5 && activeCtx === ctx) heal(ctx, 'restore');
-    if (ctx.to === 5 && activeCtx === ctx) softenNet(ctx, true);
+      whole = landed && !restFaults().length;
+    } else if (arriving) whole = heal(ctx, 'restore');
+    if (arriving) softenNet(ctx, true);
     releaseFoldText();
-    return true;
+    return whole;
   };
   const sceneResize = (ctx) => {
     if (!stackFlight) resetStackFlight();
@@ -1550,13 +1556,15 @@
       if (!box.width || !box.height) return false;
       syncPreviewPolicy();
       layout(); softenNet(ctx, true); settleAll(); stepHead();
+      // A window that has just become a phone's keeps a card open, as the rest picture does.
+      if (view.mobile && openI < 0 && entryFinished && !build) show(0);
       if (openI >= 0 && geo && !view.mobile) cards[openI].style.top = `${geo.place[openI].top.toFixed(1)}px`;
       arrangeFlags(0);
       if (running && !paused) wake();
     }
     return true;
   };
-  window.deckRegisterScene?.([5], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
+  window.deckRegisterScene?.([5], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize, atRest: () => restFaults() });
   // Whenever the controller closes a turn or a layout on this slide, the settled picture is checked against what it
   // must be, and a loop that should be running and has no frame asked for is given one.
   window.addEventListener('deck-transaction', (event) => {
