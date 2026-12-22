@@ -6,6 +6,7 @@ try {
   const page = await browser.newPage();
   const base = process.env.TEST_URL || 'http://localhost:8137';
   await page.route('**/__purpose-fit', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html>
+    <link rel="stylesheet" href="/tokens.css">
     <link rel="stylesheet" href="/hero.css"><link rel="stylesheet" href="/journey/site.css">
     <link rel="stylesheet" href="/mycelial.css"><div class="j-copy"><div class="j-block pos-bottomleft" data-chapter="final"
     style="opacity:1;visibility:visible"><h2 class="j-h"></h2><p class="j-sub"></p></div></div>` }));

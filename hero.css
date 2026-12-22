@@ -12,20 +12,6 @@
        Rem-based copy, measures, panels and spacing follow the same scale
        as the fixed-size controls without resizing the WebGL canvas. */
     font-size: calc(100% * var(--journey-scale, 1));
-    --ui-unit: calc(1px * var(--journey-scale, 1));
-    --gold:        #d9a441;
-    --gold-bright: #f0c877;
-    --parchment:   #f2ebdd;
-    --ink:         #f2ebdd;
-    --muted:       #c9bfa8;
-    --bg:          #141008;
-    /* THE SCENE'S EMPTY FRAME, as it actually reaches the screen: the clear
-       colour 0x1c160b after the film grade's lift + low-light amber gain,
-       ACES and sRGB (journey/lens.js, organism/renderer.js). The page wears
-       it from the first paint so the WebGL canvas lands on its own colour
-       instead of re-tinting the frame when it arrives — see GRADE_LIFT in
-       organism/hero-spores.js, which derives the same number. */
-    --scene-bg:    #110a03;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }

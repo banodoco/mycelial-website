@@ -10,7 +10,7 @@ test('both desktop labels fade when the open tree returns to Purpose', async t =
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  for (const path of ['journey/site.css', 'mycelial.css']) await page.addStyleTag({ path });
+  for (const path of ['tokens.css', 'journey/site.css', 'mycelial.css']) await page.addStyleTag({ path });
   // The tree stays open (label progress 1) while the two children are gathered.
   // The return can release the labels before the camera ticket is retired.
   const samples = await page.evaluate(() => {
@@ -50,7 +50,7 @@ test('top-row labels keep their camera-paced fade during a Purpose arrival', asy
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  for (const path of ['journey/site.css', 'mycelial.css']) await page.addStyleTag({ path });
+  for (const path of ['tokens.css', 'journey/site.css', 'mycelial.css']) await page.addStyleTag({ path });
   const samples = await page.evaluate(() => {
     const rail = document.createElement('nav');
     rail.dataset.layout = 'chapter';

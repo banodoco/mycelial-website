@@ -59,17 +59,6 @@
   src: url(./assets/fonts/mycelial/dm-sans-medium.woff2) format('woff2');
 }
 
-:root {
-  --gold: #f6b652;
-  --gold-bright: #f6ca8a;
-  --corner-gold: #f0c47a;
-  --parchment: #f7ebd7;
-  --ink: #f7ebd7;
-  --muted: #c9baa4;
-  --bg: #0b0704;
-  --mycelial-display: 'Cormorant Garamond', Georgia, serif;
-  --mycelial-body: 'DM Sans', Arial, sans-serif;
-}
 body, button, input, select, textarea { font-family: var(--mycelial-body); }
 ::selection { background: #f6b652; color: #0b0704; }
 /* A single generous signature; it remains the home control during travel. */
@@ -248,7 +237,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   text-shadow: none;
 }
 .j-sub { font-family: var(--mycelial-body); font-size: .8125rem; line-height: 2; letter-spacing: .2em; text-transform: uppercase; }
-.j-rail-name, .j-menu-kicker { font-family: var(--mycelial-body); letter-spacing: .16em; }
+.j-menu-kicker { font-family: var(--mycelial-body); letter-spacing: .16em; }
 .j-manifesto-panel h1 { color: var(--parchment); font-size: clamp(3rem, 5vw, 5rem); }
 .j-manifesto .j-manifesto-line {
   font-family: var(--mycelial-body);
@@ -450,12 +439,12 @@ body:has(.mycelial-secondary-name) h2 { font-family: var(--mycelial-display); }
   letter-spacing: .2em;
 }
 .j-rail .j-rail-slot .j-rail-name {
-  font-family: var(--mycelial-body) !important;
-  font-size: calc(10 * var(--ui-unit, 1px)) !important;
-  letter-spacing: .16em !important;
+  font-size: calc(10 * var(--ui-unit, 1px));
+  letter-spacing: .16em;
 }
+.j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name,
 .j-rail .j-rail-slot:is([data-chapter="inspire"], [data-chapter="equip"], [data-chapter="connect"]) .j-rail-name {
-  font-size: calc(9 * var(--ui-unit, 1px)) !important;
+  font-size: calc(9 * var(--ui-unit, 1px));
 }
 body:has(.mycelial-secondary-name) .sub:not([data-src="manifesto.body"]) {
   font-family: var(--mycelial-body);
@@ -594,7 +583,7 @@ body .j-manifesto .j-manifesto-panel { translate: none; }
 /* Portrait phones use the displayed-frame fade in rail.js. */
 @media (min-width: 621px), (orientation: landscape) {
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
-  opacity: var(--purpose-child-label-u, 0) !important;
+  opacity: var(--purpose-child-label-u, 0);
   transition: opacity 1.1s ease-in-out, color .35s ease;
 }
 /* Follow the camera directly while the branches first open. Returning from
@@ -608,21 +597,21 @@ body .j-manifesto .j-manifesto-panel { translate: none; }
 /* The gathered tree persists across sibling travel; labels answer deliberate hover. */
 body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 .j-rail.j-rail-purpose-gathering .j-rail-purpose-child .j-rail-name {
-  opacity: 0 !important;
+  opacity: 0;
   transition-duration: .35s;
 }
 /* Touch browsers retain :hover after a tap. Only a real hover-capable
    pointer may reopen these labels; keyboard focus remains explicit. */
 @media (hover: hover) and (pointer: fine) {
   .j-rail:not(.j-rail-purpose-travelling) .j-rail-slot.j-rail-purpose-child .j-rail-item:hover .j-rail-name {
-    opacity: 1 !important;
+    opacity: 1;
   }
 }
 .j-rail:not(.j-rail-purpose-travelling) .j-rail-slot.j-rail-purpose-child .j-rail-item:focus-visible .j-rail-name {
-  opacity: 1 !important;
+  opacity: 1;
 }
 .j-rail.j-rail-purpose-travelling:not(.j-rail-purpose-arriving) .j-rail-slot.j-rail-purpose-child .j-rail-name {
-  opacity: 0 !important;
+  opacity: 0;
   transition-duration: .35s;
 }
 
@@ -921,8 +910,8 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name {
     /* Keep the longest label inside the edge on 320px screens. */
     left: calc(50% + clamp(14px, 50vw - 146px, var(--item-d) / 2 + 7px));
-    top: 50% !important;
-    bottom: auto !important;
+    top: 50%;
+    bottom: auto;
     transform: translateY(-50%);
   }
 }
@@ -1341,9 +1330,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   filter: drop-shadow(0 1px 2px #090501) drop-shadow(0 0 4px #090501);
 }
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
-  font-family: var(--mycelial-body) !important;
-  font-size: calc(9 * var(--ui-unit, 1px)) !important;
-  letter-spacing: clamp(.075em, 1vw - 2.55px, .12em) !important;
+  letter-spacing: clamp(.075em, 1vw - 2.55px, .12em);
   text-shadow: 0 1px 2px #090501, 0 0 5px #090501;
 }
 /* Bright caps can pass directly behind either label. Fade this local

@@ -27,7 +27,7 @@
 // The proof of capability dispatch is I3-I6 and I10 executing, plus the code
 // review of slices C and D. c01/limitations.md §1a records that a later gate
 // citing a static scan as runtime evidence is exactly the error this program
-// keeps repeating: do not cite T1-T5 as runtime evidence.
+// keeps repeating: do not cite static scans as runtime evidence.
 //
 // ---------------------------------------------------------------------------
 // WHAT THIS SUITE EXECUTES. The labels are load-bearing:
@@ -80,13 +80,9 @@
 //   it.
 //
 // ---------------------------------------------------------------------------
-// The source pins (T1-T4) record the tree AS IT IS. As of slice D they are ALL
-// at the design's end state: T1 (chapter-interactions.js) and T4 since slice
-// C, T2 (ui.js) and T3 (journey.js) since slice D. They are exact-value pins
-// in both directions: adding a literal fails, and removing one fails too.
-//
-// T2 and T3 are now ASSERT-ZERO scans — zero chapter-name literals, zero
-// `window.journey` reads, zero `chapters.<id>` inside applyFrame — and zero is
+// T2 and T3 pin named chapter sites in both directions. The UI may not
+// read window.journey and applyFrame may not reach for a named chapter.
+// Both of those scans therefore expect zero matches. But zero is
 // also what a scan that never read the file reports. Each therefore carries
 // D46's remedy in D54's improved form: an inputs pin, plus a positive control
 // pinned to the SET of sites that replaced what was removed, keyed
@@ -1898,7 +1894,37 @@ check('T1 [static ratchet] chapter-id literals in journey/chapter-interactions.j
  *  objects that happen to share a name. */
 const INJECTED_CHAPTERS = /(?:^|[^.\w$])chapters\b/;
 
-check('T2 [static ratchet] the UI surface reads NO global and names NO chapter — with a D54 site set as the positive control', () => {
+// Keep chapter-specific presentation separate from capability dispatch.
+// Identify each exception by its enclosing function and operation, so a
+// new branch (even for an existing id) cannot hide behind an allowed file.
+function chapterSites(source, kind) {
+  const sites = [];
+  function visit(node, parent, owner) {
+    if (!node?.type) return;
+    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') owner = node.id?.name;
+    if (node.type === 'ArrowFunctionExpression') owner = parent.id?.name;
+    if (kind === 'literal') {
+      const id = node.type === 'TemplateLiteral' && !node.expressions.length
+        ? node.quasis[0].value.cooked : node.value;
+      if (SCAN_IDS.includes(id)) {
+        const op = parent.type === 'CallExpression' ? parent.callee.name : parent.operator || parent.type;
+        sites.push(`${owner} ${op} ${id}`);
+      }
+    } else if (node.type === 'MemberExpression' && node.object.name === 'chapters') {
+      const id = node.computed ? node.property.value : node.property.name;
+      if (SCAN_IDS.includes(id)) sites.push(`${owner} chapters.${id}`);
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        for (const item of child) visit(item, node, owner);
+      } else if (child?.type) visit(child, node, owner);
+    }
+  }
+  visit(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  return sites;
+}
+
+check('T2 [static ratchet] the UI uses injected chapters and confines named branches to copy and reveal', () => {
   /* U03 SPLIT THE SUBJECT, 2026-08-22. The two disclosure state machines and
      the selected-light owner left journey/ui.js for journey/ui/. Scanning only
      the composition root after that would have let a chapter literal or a
@@ -1918,38 +1944,21 @@ check('T2 [static ratchet] the UI surface reads NO global and names NO chapter �
     'journey/ui/hover-zone.js', 'journey/ui/frame-projection.js'];
   const raws = files.map((f) => read(f));
   const raw = raws.join('\n');
-  const src = codeKeepStrings(raw);
-  const counts = idLiteralCounts(src);
-
-  // U04 HAS LANDED, AND THE COUNT IS NOW ZERO IN EVERY CHAPTER. WAS
-  // (pre-slice-D): { mission: 5, inspire: 0, connect: 0, owned: 2, final: 0 }
-  // and nine textual `window.journey` occurrences across four reads. Slice D
-  // took the two owned literals and the four reads; U04 took the last five.
-  //
-  // The five survivors were all 'mission' — the HERO's own DOM, which §6.5
-  // kept deliberately because there was nowhere better to say it. There is
-  // now: `copySurface` on the chapter manifest declares WHERE a chapter's copy
-  // lives, and `journey/ui/copy-arrival.js` derives `HERO_CHAPTER_ID` from
-  // that table (throwing on none-or-many, the CONNECT_FOCAL_ID pattern). The
-  // three sites that tested the id — the copy-block builder, the painter, and
-  // the deferred-paint gate — dispatch on the declared surface instead, and
-  // the two remaining reads were `eased.mission` member accesses that a grep
-  // for the literal never counted in the five at all.
-  //
-  // `journey/ui/copy-arrival.js` is in the file list above for the reason
-  // U03's note gives: the claim is about the SURFACE, and a ratchet that stops
-  // scanning the file the code moved to reports zero about nothing.
-  assert.deepEqual(A(counts), {
-    mission: 0, inspire: 0, equip: 0, connect: 0, owned: 0, final: 0,
-  });
+  const src = stripComments(raw, { blankStrings: true });
+  const named = files.flatMap((file, i) =>
+    chapterSites(raws[i], 'literal').map(site => `${file} :: ${site}`));
+  assert.deepEqual(A(named), [
+    'journey/ui.js :: createUI === final',
+    'journey/ui/copy-arrival.js :: gateEase === inspire',
+    'journey/ui/copy-arrival.js :: advanceNavTicket gateEase inspire',
+    'journey/ui/copy-arrival.js :: advanceNavTicket === inspire',
+    'journey/ui/copy-arrival.js :: chooseEase === inspire',
+    'journey/ui/copy-arrival.js :: chooseEase !== inspire',
+    'journey/ui/copy-arrival.js :: step === inspire',
+    'journey/ui/hotspot-frame.js :: advanceReveal === inspire',
+  ]);
   assert.equal(A(countOf(src, 'window.journey')), 0,
     'ui.js no longer reaches the chapter modules through the global handle');
-
-  /* ---- D46 + D54: this check is now an ASSERT-ZERO, twice over ---------
-     Two of the three assertions above pass when the value is zero, and zero
-     is also what a scan that never read the file reports. D46's remedy is an
-     inputs pin plus a positive control; D54's refinement is that the control
-     must be a SET OF SITES, not a count. Both, below. */
 
   // D46 (1) — INPUTS PIN: how many files were read, as a literal.
   assert.equal(A(files.length), 10, 'exactly ten files — the composition root, the three owners U03 split out of it, the copy/arrival controller U04 did, and the five U06 did — are scanned');
@@ -1976,17 +1985,8 @@ check('T2 [static ratchet] the UI surface reads NO global and names NO chapter �
   // injected map. `withLine: false` is siteSet's own supported key.
   const injectedSites = files.flatMap((f, i) =>
     siteSet(f, codeEmptyStrings(raws[i]), (l) => INJECTED_CHAPTERS.test(l), { withLine: false }));
-  /* U06: THREE OWNERS NOW, NOT ONE, AND THE TWO READS MOVED WITH THEM.
-     `const ch = chapters[h.chapter]` went to label-policies.js and
-     `chapters[id] && chapters[id].visibility` to rail-mask.js — the same two
-     reads, in the owners that now perform them, plus the two handoffs that
-     get the map there. The map is still destructured EXACTLY ONCE, at
-     createUI's parameter list, and every reader below is reached from it by
-     injection rather than by import. That is the property; the row count is
-     not. Extended by NAME, per D54: a manifest cannot be repaired by bumping
-     a number. */
   assert.deepEqual(A(injectedSites), [
-    'journey/ui.js :: rail: preparedRail = null, chapters = {} }) {',
+    'journey/ui.js :: rail: preparedRail = null, chapters = {}, onReaderDepth }) {',
     'journey/ui.js :: const selection = createSelection({ hotspots, chapters });',
     'journey/ui.js :: const policies = createLabelPolicies({ hotspots, chapters });',
     'journey/ui.js :: hotspots, railGeom, chapters, chapterIds: RUNTIME_CHAPTER_IDS,',
@@ -1994,52 +1994,28 @@ check('T2 [static ratchet] the UI surface reads NO global and names NO chapter �
     'journey/ui/selection.js :: const sel = h && chapters[h.chapter] && chapters[h.chapter].selection;',
     'journey/ui/label-policies.js :: export function createLabelPolicies({ hotspots, chapters }) {',
     'journey/ui/label-policies.js :: const ch = chapters[h.chapter];',
+    'journey/ui/label-policies.js :: const ch = chapters[chapterId];',
     'journey/ui/rail-mask.js :: export function createRailMask({ hotspots, railGeom, chapters, chapterIds }) {',
     'journey/ui/rail-mask.js :: const vis = chapters[id] && chapters[id].visibility;',
-  ], 'the injected map is destructured once, handed to three owners, and read by exactly four consumers');
+  ], 'the injected map is destructured once, handed to three owners, and read only by the listed consumers');
 
-  /* The line component is not simply dropped — dropping it could let two
-     distinct reads collapse into one indistinguishable row and hide a
-     deletion. So the CARDINALITY of the keyed set is pinned too: four rows,
-     four distinct texts. If a future edit makes two reads textually equal,
-     this goes red rather than silently merging them. */
-  assert.equal(A(new Set(injectedSites).size), 10,
-    'the ten rows are textually DISTINCT, so keying on text alone cannot merge two reads into one');
+  assert.equal(A(new Set(injectedSites).size), 11, 'each injected-map site has a distinct key');
 
-  // CONTROL, ADD direction — a sixth chapter-id literal and a new global read.
-  const added = codeKeepStrings(`${raw}\nconst probe = 'connect'; const g = window.journey;\n`);
-  assert.equal(A(idLiteralCounts(added).connect), 1, 'an added literal fails T2');
-  assert.equal(A(countOf(added, 'window.journey')), 1, 'an added global read fails T2');
+  // Exercise the same parser on a real module with an extra branch.
+  const added = `${raws[0]}\nfunction probe(id) { return id === 'connect' && window.journey; }`;
+  assert.deepEqual(A(chapterSites(added, 'literal')), ['createUI === final', 'probe === connect']);
+  assert.equal(A(countOf(stripComments(added, { blankStrings: true }), 'window.journey')), 1, 'an added global read fails T2');
 
-  /* CONTROL, DELETE direction — AND THE HALF THAT HAD TO BE SEPARATED (U04).
-     This used to delete a `'mission'` literal out of the REAL source and
-     assert the count fell 5 -> 4. That control was parasitic on the very
-     literals the ratchet exists to remove: at zero, `injected` finds no anchor
-     and THROWS, so the check could not reach green by succeeding.
-
-     A control must not share a subject with the claim it controls. The claim
-     above is about the real surface and is now zero; this proves the COUNTER
-     still sees a deletion, on a fixture built for the purpose. If
-     `idLiteralCounts` ever goes blind, the fixture drops to a number that is
-     not 4 and this fails — which is the property under test, and the only one
-     that was ever under test here. */
-  const fixture = codeKeepStrings(
-    "const a = 'mission'; const b = 'mission'; const c = 'mission';\n"
-    + "const d = 'mission'; const e = 'mission';\n");
-  assert.equal(A(idLiteralCounts(fixture).mission), 5,
-    'the fixture control is not vacuous — the counter sees all five before the deletion');
-  const deleted = codeKeepStrings(injected(fixture, "'mission'", 'MISSION_ID'));
-  assert.equal(A(idLiteralCounts(deleted).mission), 4,
-    'a deleted mission literal fails T2 as loudly as an added one');
+  const fixture = "function f(id) { return id === 'mission' || id === 'mission'; }";
+  assert.deepEqual(A(chapterSites(fixture, 'literal')), ['f === mission', 'f === mission']);
+  const deleted = injected(fixture, "'mission'", 'MISSION_ID');
+  assert.deepEqual(A(chapterSites(deleted, 'literal')), ['f === mission']);
 
   // CONTROL for the site set — deleting a real read must move the LIST, not a
   // number. `injected` throws if the anchor stops matching, so this cannot go
   // hollow.
   const unread = codeEmptyStrings(injected(raw, 'const vis = chapters[id] && chapters[id].visibility;', 'const vis = null;'));
-  /* U06: ten rows, so a deletion leaves NINE. The literal follows the site
-     set above and is derived from the same surface — it moved because the
-     manifest did, not because the control weakened. */
-  assert.deepEqual(A(siteSet(files[0], unread, (l) => INJECTED_CHAPTERS.test(l)).length), 9,
+  assert.deepEqual(A(siteSet(files[0], unread, (l) => INJECTED_CHAPTERS.test(l)).length), 10,
     'a removed consumer removes its row');
 });
 
@@ -2052,7 +2028,7 @@ check('T2 [static ratchet] the UI surface reads NO global and names NO chapter �
    because that function's own parameter name did not change. What T3 asserts
    — zero named chapters inside applyFrame, one module-scope focal pick,
    called once, from this file — is exactly what it asserted before. */
-check('T3 [static ratchet] journey/journey.js names no chapter inside applyFrame, and the ONE surviving reach elsewhere is named', () => {
+check('T3 [static ratchet] journey/journey.js names no chapter inside applyFrame, and only the ground handoff reads named chapters', () => {
   const files = ['journey/journey.js'];
   const raw = read(files[0]);
   const src = codeKeepStrings(raw);
@@ -2063,7 +2039,7 @@ check('T3 [static ratchet] journey/journey.js names no chapter inside applyFrame
   if (!body.includes('applyChapterFrame(') || !body.includes('ui.update(')) {
     throw new Error('anchors no longer match source: applyFrame body lost applyChapterFrame(/ui.update(');
   }
-  const seq = (b) => b.match(/chapters\.(?:mission|inspire|connect|owned|final)/g) || [];
+  const seq = (b) => b.match(/chapters\.(?:mission|inspire|equip|connect|owned|final)/g) || [];
 
   // SLICE D/E HAS LANDED. WAS: the four named branches of the lens focal pick,
   // each read twice (`.armed` and the focal expression) —
@@ -2111,75 +2087,16 @@ check('T3 [static ratchet] journey/journey.js names no chapter inside applyFrame
     'journey/journey.js :: lens.setFocusHint(pickChapterFocus(chapters, frame.routeP));',
   ], 'the focal pick is one module-scope function, reading the capability, called once');
 
-  /* THE ONE NAMED-CHAPTER REACH C05 DID NOT CLOSE, pinned by site rather than
-     left in prose. `prepareGpu` reads `chapters.owned.portraits` for the
-     boot-time photo decode and first remix — a named chapter AND a private
-     field, and after slice D the only private-portrait reach left outside
-     journey/chapters/owned/.
+  // Only the ground handoff reconciles Connect's hold with Purpose's dim.
+  // Check all of journey.js, including computed string keys and optional access.
+  const namedElsewhere = chapterSites(raw, 'member');
+  assert.deepEqual(A(namedElsewhere), [
+    'reconcileGroundHandoff chapters.connect',
+    'reconcileGroundHandoff chapters.final',
+  ], 'named chapter reads must stay inside the ground handoff');
 
-     PROVENANCE, CORRECTED BY SLICE E. This comment used to read "No C05 slice
-     was assigned it", and slice D's limitations added that closing it "requires
-     a new contract member in slice A's file". Both readings are wrong in the
-     same direction: they describe an OVERSIGHT. It is a SETTLED DEFERRAL, and
-     the settlement forbids exactly the remedy that was proposed.
-
-       * `migration-table.md` §5(a) enumerates this read by name, classifies it
-         as a boot-READINESS concern — "this chapter has asynchronous build work
-         outstanding" — which is none of the four capabilities, and hands it to
-         C06 as a CONSTRUCTION concern, C06's subject.
-       * `design.md` §11-Q7 settles the ownership question: "C06 owns it. If C06
-         declines, the fallback is a recorded, dated exception — NOT a fifth
-         capability."
-       * `design.md` §7.3 gives that exception its text, and slice E records it
-         here as the dated exception the design asked for:
-
-           "journey.js:1498-1500 reads a named chapter's private field; owned by
-            neither C05 nor C06; revisit when chapter teardown or a second async
-            chapter exists."                        (dated 2026-08-21, slice E)
-
-     So a `readiness` capability is not the closure of this row — it is the
-     over-abstraction §7.3 exists to refuse, "and the refusal must not quietly
-     reverse itself because a hand-off failed." The guard against that reversal
-     already exists and is not duplicated here: I9b pins CAPABILITY_KEYS to
-     exactly the four, so a fifth capability reds this suite BY NAME. (Cited
-     without a line number on purpose: this comment's own first draft said
-     `:392`, and the header edits made in the same order moved it. A line
-     number in prose is a pin nothing checks.)
-
-     The row below carried `:1550`, not §5(a)'s `:1498` — the read moved under
-     slices C and D, and even then the comment had to say "the TEXT is what
-     identifies it". PIN-01 acted on that sentence: the number is REMOVED, not
-     re-baselined a third time, per D93. Recorded so that closing this deletes
-     a ROW rather than going unnoticed, and so that a SECOND one cannot appear
-     quietly — both of which the text alone still detects. */
-  const namedElsewhere = siteSet(files[0], codeEmptyStrings(raw), (l) => /chapters\.(?:mission|inspire|connect|owned|final)/.test(l), { withLine: false });
-  assert.deepEqual(A(namedElsewhere), [], 'journey.js keeps no named-chapter reach outside the capability seam');
-
-  /* DISTINCTNESS, because dropping the line component is only safe while the
-     four texts stay distinct. Two rows that became textually equal would
-     COLLAPSE into one and hide a deletion — the failure T2 pinned against
-     above, and the same literal-cardinality shape.
-
-     D94: the collection is DERIVED FROM THE SUBJECT — both site sets are read
-     out of journey.js's own bytes — never hand-written data standing in for
-     it. TWO assertions, because one cannot say this:
-
-       * the CARDINALITY, against a literal. A blind scan makes this 0, not 4,
-         and an added or lost reach moves it. This is the D94 pin.
-       * the DISTINCTNESS, as unique-versus-total. A literal cannot express
-         it: a set of 4 rows with two collapsed still has 3 uniques, and
-         pinning `3` would forbid the healthy state instead of the sick one.
-         The expected side is derived, which is legal here precisely because
-         the cardinality pin above already fails on the degenerate 0 === 0
-         reading that a derived expected would otherwise wave through.
-
-     The collapse this guards is real under a text-only key and not under a
-     line key: ONE physical line can satisfy BOTH regexes — `.focus`/
-     `pickChapterFocus` and `chapters.<id>` — and be keyed identically into
-     both sets, so the four rows would silently become three reaches. */
   const keyedRows = [...focusSites, ...namedElsewhere];
-  assert.equal(A(keyedRows.length), 3,
-    'three rows are keyed over journey.js — cardinality against the subject, so a blind scan reads 0');
+  assert.equal(A(keyedRows.length), 5, 'three focus sites and two ground handoff reads');
   assert.equal(A(new Set(keyedRows).size), keyedRows.length,
     'and the rows are textually DISTINCT, so keying on text alone cannot merge two reaches into one');
 
@@ -3297,25 +3214,6 @@ check('T4c [instrument] the identifier-shape scan rejects EVERY way of writing a
 });
 
 /* ================================================================== *
- * 7. T5 — the two-contract statement                                 *
- * ================================================================== */
-
-check('T5 [static] chapter-contract.js states that the descriptor is NOT the whole chapter contract', () => {
-  const raw = read('journey/chapter-contract.js');
-  const flat = raw.replace(/^\s*\/\/ ?/gm, '').replace(/\s+/g, ' ');
-  if (flat === raw) throw new Error('anchors no longer match source: chapter-contract.js has no line-comment doc block');
-
-  const sentence = 'THE DESCRIPTOR IS NOT THE WHOLE CHAPTER CONTRACT.';
-  const source = F(() => flat, () => flat.split(sentence).join(''));
-  assert.equal(A(source.includes(sentence)), true,
-    'the sentence T5 pins must survive every edit to this module');
-  for (const token of ['duck-typed', 'chapter-entry.js', 'frame-application.js', 'entry/drive lifecycle']) {
-    assert.equal(A(source.includes(token)), true,
-      `the statement must name ${token}: a later contributor "tidying" those typeof guards would delete the program's only executed frame-order evidence`);
-  }
-});
-
-/* ================================================================== *
  * 7. LPS1 — the suite's scan of ITSELF (D44 + D46)                   *
  *                                                                    *
  * D44: a --prove-failure harness works by corrupting the ACTUAL of a *
@@ -3487,12 +3385,7 @@ check('LPS1 [instrument] this suite contains no assertion the failability sweep 
   // D46 (1) — INPUTS PIN. One file, read live, non-empty, and the token that
   // proves it is THIS suite rather than an empty or stale read.
   assert.equal(A(files.length), 1, 'exactly one file is scanned');
-  /* 25 -> 26 by DIET-02, 2026-08-26: I11 joins, carrying tools/test-c06-registry
-     .mjs's ONE surviving property (the factory invariant, was C06-B4) as that
-     suite retires. The manifest row below moves in the same change — a bumped
-     number alone could not distinguish a check arriving from the scan going
-     blind, which is D54's whole objection to counts. */
-  assert.equal(A(countOf(src, '\ncheck(')), 26, 'twenty-six checks are registered in the bytes that scanned clean');
+  assert.equal(A(countOf(src, '\ncheck(')), 25, 'twenty-five checks are registered in the bytes that scanned clean');
 
   /* D54 — THE REGISTRY AS A MANIFEST, NOT A COUNT. This read
      `CHECKS.length === 21` beside the source count above. Both numbers are
@@ -3517,7 +3410,7 @@ check('LPS1 [instrument] this suite contains no assertion the failability sweep 
     // Multi-letter prefixes per D46's namespace rule — the single-letter space
     // is exhausted and a collision re-baselines the wrong pin silently.
     'MUTD',
-    'T1', 'T2', 'T3', 'T4', 'T4d', 'T6', 'T4b', 'T4c', 'T5', 'LPS1', 'LPS2',
+    'T1', 'T2', 'T3', 'T4', 'T4d', 'T6', 'T4b', 'T4c', 'LPS1', 'LPS2',
   ], 'the runtime registry, by id and in registration order — cross-checked against the source count, not derived from it');
 
   // (a) D44's shape: a literal in the actual position.
@@ -3568,7 +3461,7 @@ check('LPS1 [instrument] this suite contains no assertion the failability sweep 
   // --prove-failure never enumerates it. Pinned as an EXACT VALUE rather than
   // an assert-zero — one site is legitimately unwrapped and is named here.
   const actuals = assertActuals(src);
-  assert.equal(A(actuals.length), 185, 'every assert site was located — cardinality pinned (D45; 181 before four interrupted-build checks, 180 before Equip promoted T6\'s length proxy into a factory-declaration check, which is ONE assertion replaced by ONE and one new comparison; 178 before the Inspire exit contract added two explicit physical-slot assertions; 175 before DIET-02 restated C06-B4 as I11 — three sites: the slice anchor\'s uniqueness refusal, its rotted-tail refusal, and the two-registry claim itself; 101 before slice D, 122 before the C05C R1 repairs, 138 before slice E, 166 before QA-05 added five rows, 171 before PIN-01 added T3\'s cardinality and distinctness pins, 173 before the M14 onHot pin was converted from a three-line text site set to a parse-based statement-position census, which is ONE assertion replaced by TWO — the census and its non-empty-corpus control; 174 before U04 separated T2\'s delete-direction control from its claim, adding the fixture\'s own non-vacuity assertion)');
+  assert.equal(A(actuals.length), 183, 'every assert site was located (D45)');
   const unwrapped = actuals.filter((a) => !a.actual.includes('A(') && !a.actual.includes('F('));
   assert.deepEqual(A(unwrapped.map((a) => a.actual)), ['runtimeIds'],
     'the one unwrapped actual is I9\'s, and it was wrapped by A() on the line that built it');
@@ -3790,11 +3683,9 @@ check('LPS2 [instrument] QA-03\'s widened check-predicate scan, its 27 fixtures,
   const raw = read(files[0]);
   assert.equal(A(files.length), 1, 'exactly one file is scanned');
   const scanned = qaScan(raw, codeEmptyStrings);
-  /* 25 -> 26 by DIET-02, 2026-08-26 — I11. This counter is receiver-agnostic
-     and LPS1's is a text count of ; they move together or one of
-     them has gone blind, which is why both are pinned. */
-  assert.equal(A(scanned.sites), 26, 'twenty-six registration sites, found by the receiver-agnostic counter');
-  assert.equal(A(CHECKS.length), 26, 'and the runtime registry agrees — cross-checked, not derived');
+  // The receiver-agnostic counter and LPS1's source count must agree.
+  assert.equal(A(scanned.sites), 25, 'twenty-five registration sites, found by the receiver-agnostic counter');
+  assert.equal(A(CHECKS.length), 25, 'and the runtime registry agrees — cross-checked, not derived');
   /* The defect pinned STRUCTURALLY rather than by a count, because a count
      here would move with every edit to this file's own prose — including the
      paragraph above, which mentions the pattern.

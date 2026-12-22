@@ -1,15 +1,6 @@
-/* ownership.css — the ownership page's own stylesheet. The page is a
-   normally-scrolling document (the homepage is overflow:hidden) but shares
-   the homepage's tokens, atmosphere, corner-tick frames, and nav marks —
-   the design language is imported by hand because the page owns its styles
-   and must not link hero.css. */
+/* Page-specific styles for the normally scrolling ownership document.
+   tokens.css supplies the shared palette and typography. */
 :root {
-  --gold:        #d9a441;
-  --gold-bright: #f0c877;
-  --parchment:   #f2ebdd;
-  --ink:         #f2ebdd;
-  --muted:       #c9bfa8;
-  --bg:          #141008;
   --hairline:    rgba(217, 164, 65, 0.22);
   --panel:       rgba(242, 235, 221, 0.035);
 }

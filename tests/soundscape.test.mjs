@@ -87,7 +87,7 @@ test('menu, title and sound button fade in together on entry', async t => {
   const page = await browser.newPage();
   const base = process.env.TEST_URL || 'http://localhost:8137/';
   await page.goto(new URL('/flags.js', base).href);
-  for (const path of ['hero.css', 'journey/site.css', 'mycelial.css'])
+  for (const path of ['tokens.css', 'hero.css', 'journey/site.css', 'mycelial.css'])
     await page.addStyleTag({ url: new URL(path, base).href });
   await page.evaluate(async () => {
     const { attachSoundscape } = await import('/journey/audio/soundscape.js');

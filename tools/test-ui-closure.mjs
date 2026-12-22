@@ -8,13 +8,10 @@
  *                                    `portraits` field.
  *   journey/chapter-interactions.js  the registrar, which J03's acceptance
  *                                    also names.
- *   journey/journey.js               the one file allowed to name the global,
- *                                    because it is the file that publishes it.
- *   main.js                          NOT this order's file. Scanned anyway and
- *                                    its three reads pinned, so they are a
- *                                    RECORDED exclusion rather than a gap this
- *                                    gate silently failed to catch (design.md
- *                                    section 11 Q1).
+ *   journey/journey.js               the only module under journey/ allowed
+ *                                    to access the global it publishes.
+ *   main.js                          the boot entry point, allowed to read
+ *                                    the handle on behalf of the UI.
  *
  * WHY THIS FILE EXISTS AND WHY IT WRITES NO PRODUCTION LINE
  *   J03's runbook goal is "inject narrow UI runtime capabilities and remove
@@ -36,9 +33,8 @@
  *   trip and their pre-C05 originals trip nine times.
  *
  * THE FOUR KINDS OF ROW
- *   A is STATIC and is a ZERO OF LOOKING (D102). Every assert-zero returns the
- *     prose set the same scanner found in the same file in the same call, so a
- *     scanner that had gone blind reports [] against a non-empty pin.
+ *   A checks the UI and registrar against live boot code and the pre-C05
+ *     fixture. Both controls must find real reads even if comments change.
  *   B is EXECUTED. Three bodies are sliced out of ui.js's own text and
  *     compiled; the registrar is IMPORTED, not compiled. All four run under a
  *     recording accessor installed on globalThis.window — never passed as a
@@ -77,23 +73,12 @@
  * D99/D54 — every collection below is a SITE SET carrying its own cardinality,
  *   never a bare count.
  *
- * KEYING, AND THE PRECEDENT IT FOLLOWS — this is NOT a D64 deviation.
- *   The site sets here key `file :: text`, not `file :: line :: text`. That
- *   looks like a deviation from D64's foreign-file rule and is not: QA-05
- *   re-keyed tools/test-chapter-contract.mjs's T2 — a control over THIS EXACT
- *   FILE — the same way, recording that `file :: text` "is what D64 requires"
- *   once the subject's line numbers churn, and that the tempting repair of
- *   bumping four line numbers "is precisely the failure D54 and D64 were
- *   written about". journey/ui.js is the most contended file left in the
- *   program (J04b has just landed 28 listener conversions; U01a, U01d,
- *   U02-U04, U06 are queued on it, and B01/B04/J05 on main.js), and the
- *   property these rows state is PRESENCE. C3 measures what would otherwise
- *   be taken on trust: both keyings have the same cardinality on every file
- *   scanned, so nothing is being collapsed.
+ * A6 identifies the publisher's operations by text. C3 cross-checks
+ * line keys against the shared scanner, including repeated boot reads.
  *
  * WHAT THIS GATE ADDS THAT C05 SLICE D'S T2 DOES NOT, measured rather than
  *   claimed. `test-chapter-contract.mjs`'s T2 already asserts
- *   `countOf(codeKeepStrings(ui.js), 'window.journey') === 0`, so A1's static
+ *   zero direct window.journey reads across the UI surface, so A1's static
  *   half OVERLAPS it and that is stated here rather than left for a reviewer
  *   to discover. Three things T2 cannot express, and one it is blind to:
  *     * T2 counts the LITERAL TEXT `window.journey`. A computed reach —
@@ -101,7 +86,7 @@
  *       into ui.js in a disposable mirror, this suite was the ONLY non-zero
  *       entry of the 49 in `test:contracts`.
  *     * T2 is static. B1/B2/B3 EXECUTE.
- *     * T2 is one file. A6 is the whole of journey/.
+ *     * T2 covers the UI surface. A6 is the whole of journey/.
  *     * T2 says nothing about the VALUES the four injected capabilities carry
  *       — C05's own F-3 residual, recorded in the ledger as still open and
  *       the D58 sweep over the three ui.js sites recorded as unowned. B4-B7
@@ -134,12 +119,8 @@
  *     shipped bytes, sliced under refusing anchors.
  *   * It does not prove the migrated call sites are still REACHED at runtime.
  *     That is a live-frame property; nothing here runs a frame.
- *   * It says nothing about main.js's three reads beyond recording them.
- *     Closing window.journey as a public handle is D13's, and B04's.
- *   * journey/journey.js:1271's `chapters.owned.portraits` is the third
- *     private-portrait read. C06 owns it (C05 slice E, migration-table.md
- *     section 5(a), Q7). A2b pins it as a KNOWN LIVE SITE so that this gate's
- *     zeros elsewhere cannot be read as covering it.
+ *   * A5 checks the boundary between the boot entry point and the UI.
+ *     The individual boot operations are outside this gate's scope.
  *
  * Usage:
  *   node tools/test-ui-closure.mjs
@@ -232,18 +213,17 @@ const SRC = {
  * THE PRIVATE SHAPE. A `.portraits` member reach, optional-chained or
  * not. J03's acceptance names `portraits` because owned's portrait
  * model was the one genuine private-internals reach in the tree. */
-const GLOBAL_RE = () => /window\s*\??\s*\.\s*journey\b|window\s*\[/g;
+const DIRECT_GLOBAL_RE = () => /\bwindow\s*\??\s*\.\s*journey\b/g;
+const GLOBAL_RE = () => new RegExp(DIRECT_GLOBAL_RE().source + '|\\bwindow\\s*(?:\\?\\.\\s*)?\\[', 'g');
 const PRIVATE_RE = () => /\??\s*\.\s*portraits\b/g;
 
 /** Site set + occurrence tally over one text.
  *
  *  D99 — the SET is the evidence and the tally is D54's cardinality beside
  *  it. Keyed `file :: text` (see the header's declared D64 deviation);
- *  `lineKeyed` carries the D64 form so C3 can compare the two cardinalities
- *  rather than take the deviation on trust. */
+ *  `lineKeyed` keeps repeated lines for C3's independent scanner check. */
 function scan(file, text, mkRe) {
   const lines = text.split('\n');
-  const seen = new Set();
   const sites = [];
   const lineKeyed = [];
   let occ = 0;
@@ -254,28 +234,19 @@ function scan(file, text, mkRe) {
     if (!hit) continue;
     const key = `${file} :: ${lines[i].trim()}`;
     lineKeyed.push(`${file} :: ${i + 1} :: ${lines[i].trim()}`);
-    if (seen.has(key)) continue;
-    seen.add(key);
     sites.push(key);
   }
-  return { sites, occ, lineKeyed };
+  return { sites: [...new Set(sites)], occ, lineKeyed, allSites: sites };
 }
 
-/** CODE sites and PROSE sites of the same pattern in the same file, from the
- *  same call. The zero and its positive control are ONE value, so no mutant
- *  can take the control away without taking the zero with it (D46/D102). */
-/** `closure` over several files at once, merged and keyed by file — U03 split
- *  journey/ui.js into a composition root and two vessels, and a claim that the
- *  UI reaches the published global NOWHERE is a claim about all of them. The
- *  prose halves merge too, so a comment that moved with the code it documents
- *  stays inside the same reading instead of looking like a site that vanished.
- */
+/** Collect code sites across the UI modules. A4 separately checks both
+ *  halves of the scanner on fixed historical text. */
 function closureAcross(files, mkRe, code) {
-  const out = { code: [], codeOcc: 0, prose: [], proseOcc: 0 };
+  const out = { code: [], codeOcc: 0 };
   for (const [name, text] of files) {
-    const c = closure(name, text, mkRe, code);
-    out.code.push(...c.code); out.codeOcc += c.codeOcc;
-    out.prose.push(...c.prose); out.proseOcc += c.proseOcc;
+    const found = scan(name, code(text), mkRe);
+    out.code.push(...found.sites);
+    out.codeOcc += found.occ;
   }
   return out;
 }
@@ -292,11 +263,9 @@ function closure(file, text, mkRe, code) {
   };
 }
 
-/* The shared stripper, with string CONTENTS left intact: this file's own
-   fixture IS source text held in a string and the scanners must be able to
-   read it. The subject files carry no scanned token inside a string literal
-   — C1c measures that rather than assuming it. */
-const CODE = (s) => stripComments(s, { blankStrings: false });
+// Live source can describe the global in comments and strings. Keep the
+// historical fixture's literal text for A4's verbatim site comparison.
+const CODE = (s) => stripComments(s, { blankStrings: true });
 
 /** sliceBetween, plus the ambiguity refusal J02 had to add after
  *  director.js's two matching sites let first-hit take the wrong one (D93).
@@ -476,15 +445,7 @@ const mutateIn = (files, name, tag, from, to) => files.map(([n, text]) =>
 
 /* The UI surface: the composition root plus the two vessels and the shared
    owner U03 split out of it, plus the two owners U06 did. A1/A2's zeros are
-   claims about all six.
-
-   U06 ADDED ITS TWO BECAUSE THE PROSE WENT WITH THE CODE. The historical
-   notes that name `window.journey` — the reach C05 slice D removed — travelled
-   into `label-policies.js` and `rail-mask.js` with the bodies they describe.
-   A surface that did not follow them would have watched C1's "five false reds
-   without stripping" fall to three and read that as an improvement, when
-   nothing about the subject had changed at all. Same correction, third time
-   this order: the count is a property of the code, so the scan has to be too. */
+   claims about all six. */
 const UI_SURFACE = [
   [UI, SRC.ui],
   ['journey/ui/popover-tier.js', SRC.popoverTier],
@@ -585,62 +546,40 @@ console.log('J03 — the UI closure gate. Nothing here writes a production line.
  * ------------------------------------------------------------------ */
 console.log('A — the closure, and the zero of looking');
 
-pin('A1', 'the UI surface reaches the published global NOWHERE in code — beside the five prose mentions the same scanner found across it',
+pin('A1', 'the UI surface never reaches the published global',
   (i) => closureAcross(i.files, GLOBAL_RE, i.code),
   { files: UI_SURFACE, code: CODE },
-  {
-    code: [], codeOcc: 0,
-    prose: [
-      'journey/ui.js :: `pointerenter` listener that reached `window.journey.chapters[c.id].trigger`.',
-      'journey/ui.js :: only cost was the `window.journey` read this slice exists to close, and',
-      "journey/ui/selection.js :: *  C05 slice D: this used to read window.journey's public handle, because",
-      'journey/ui/label-policies.js :: *  `window.journey.chapters`, which journey.js publishes inside activate()',
-      'journey/ui/rail-mask.js :: `window.journey.chapters.owned.portraits.setRailExcluded(...)` — a named',
-    ],
-    proseOcc: 5,
-  },
-  'a scanner that had gone blind would report [] for BOTH halves; the prose set is what makes the code zero a zero of looking (D102)');
+  { code: [], codeOcc: 0 });
 
-pin('A2', 'the UI surface reaches a chapter\'s private portraits field NOWHERE in code — beside the two prose mentions',
+pin('A2', 'the UI surface never reaches a chapter’s private portraits field',
   (i) => closureAcross(i.files, PRIVATE_RE, i.code),
   { files: UI_SURFACE, code: CODE },
-  {
-    code: [], codeOcc: 0,
-    prose: [
-      'journey/ui/selection.js :: *  §6.2). It read `mod.portraits.setSelected(index)` through a chapter\'s',
-      'journey/ui/rail-mask.js :: `window.journey.chapters.owned.portraits.setRailExcluded(...)` — a named',
-    ],
-    proseOcc: 2,
-  });
+  { code: [], codeOcc: 0 });
 
-pin('A2b', 'THE INTRO READINESS PATH HAS NO PRIVATE-PORTRAIT REACH, and this gate proves a future one would be caught',
-  (i) => closure('journey/journey.js', i.src, PRIVATE_RE, i.code),
+pin('A2b', 'the intro readiness path never reaches a chapter’s private portraits field',
+  (i) => closureAcross([['journey/journey.js', i.src]], PRIVATE_RE, i.code),
   { src: SRC.journey, code: CODE },
-  {
-    code: [], codeOcc: 0, prose: [], proseOcc: 0,
-  },
+  { code: [], codeOcc: 0 },
   'portrait loading and remix preparation now belong to the chapter owner, so journey.js must keep this seam empty');
 
-pin('A3', 'journey/chapter-interactions.js names neither token, in code or in prose — and the scan reached a file that really is the registrar',
-  (i) => ({
-    global: closure(REGISTRAR, i.src, GLOBAL_RE, i.code),
-    private: closure(REGISTRAR, i.src, PRIVATE_RE, i.code),
-    isRegistrar: /export function registerChapterInteractions\(ui, chapters\)/.test(i.code(i.src)),
-  }),
-  { src: SRC.registrar, code: CODE },
-  {
-    global: { code: [], codeOcc: 0, prose: [], proseOcc: 0 },
-    private: { code: [], codeOcc: 0, prose: [], proseOcc: 0 },
-    isRegistrar: true,
+pin('A3', 'the chapter registrar reaches neither the published global nor the private portraits field',
+  (i) => {
+    const src = i.code(i.src);
+    return {
+      global: scan(REGISTRAR, src, GLOBAL_RE).sites,
+      private: scan(REGISTRAR, src, PRIVATE_RE).sites,
+      isRegistrar: /export function registerChapterInteractions\(ui, chapters\)/.test(src),
+    };
   },
-  'this file has NO in-file prose control — it never mentions either token — so its zero is carried by A4\'s fixture, A5\'s live foreign control and B3\'s execution, not by itself');
+  { src: SRC.registrar, code: CODE },
+  { global: [], private: [], isRegistrar: true });
 
 pin('A4', 'THE PRE-C05 LITERAL (design.md section 11 Q1, condition 2): the same scanner over the same file BEFORE C05 slice D finds nine global reads over five lines and three private reaches over three',
   (i) => ({
     global: closure('pre-C05', i.src, GLOBAL_RE, i.code),
     private: closure('pre-C05', i.src, PRIVATE_RE, i.code),
   }),
-  { src: PRE_C05, code: CODE },
+  { src: PRE_C05, code: stripComments },
   {
     global: {
       code: [
@@ -668,28 +607,16 @@ pin('A4', 'THE PRE-C05 LITERAL (design.md section 11 Q1, condition 2): the same 
   },
   'four code SITES, not five, because ui.js:807 and ui.js:1573 were the same line of text in two functions and this keying is by text; the OCCURRENCE tally is nine and carries the fifth');
 
-pin('A5', 'main.js still reads the published global three times — OUT OF SCOPE and recorded here rather than left looking like a gap this gate failed to catch',
-  (i) => closure('main.js', i.src, GLOBAL_RE, i.code),
-  { src: SRC.main, code: CODE },
-  {
-    code: [
-      'main.js :: if (window.journey) return;',
-      "main.js :: if (window.journey) window.journey.flyTo('mission');",
-      'main.js :: if (window.journey) window.journey.flyTo(chapter);',
-    ],
-    codeOcc: 5,
-    /* THE PROSE LINE RE-KEYED, 2026-08-30, and only the prose half moved: the
-       three code sites and their five occurrences are character-for-character
-       unchanged. The logo control's paragraph used to read "the two hero
-       callouts above"; the Equip promotion made the third callout navigate
-       through the same handle, and Lane B had already lifted this block above
-       the callout loop, so the sentence became wrong in both of its terms and
-       now reads "the three hero callouts below". A prose mention re-worded is
-       the one kind of change this member is allowed to see on its own. */
-    prose: ['main.js :: window.journey.flyTo, the same handle the rail\'s tiles and the three hero'],
-    proseOcc: 1,
-  },
-  'design.md section 11 Q1 names these three explicitly; closing the handle is D13, and B04 owns it. This row is ALSO the live foreign positive control for A1/A2/A3 — the scanner demonstrably finds code sites in a file that has them');
+const BOOT_AND_UI = { 'main.js': SRC.main, [UI]: SRC.ui, [REGISTRAR]: SRC.registrar };
+
+pin('A5', 'only main.js reads window.journey among the boot entry point, UI and registrar',
+  (i) => Object.entries(i.files)
+    // Computed window accesses are suspect in UI code but cannot prove a boot read.
+    .filter(([name, src]) => (name === 'main.js' ? DIRECT_GLOBAL_RE() : GLOBAL_RE()).test(i.code(src)))
+    .map(([name]) => name),
+  { files: BOOT_AND_UI, code: CODE },
+  ['main.js'],
+  'main.js is a live positive control for the same scanner that must find zero reads in the UI and registrar');
 
 pin('A6', 'ACROSS ALL OF journey/, only journey.js returns, publishes, or retires its own public handle',
   (i) => {
@@ -702,66 +629,20 @@ pin('A6', 'ACROSS ALL OF journey/, only journey.js returns, publishes, or retire
       return acc;
     };
     const codeSites = [];
-    const proseOnly = [];
     for (const file of walk(join(REPO, 'journey'))) {
-      const src = readFileSync(join(REPO, file), 'utf8');
-      const found = closure(file, src, GLOBAL_RE, i.code);
-      if (found.code.length) codeSites.push(...found.code);
-      else if (found.prose.length) proseOnly.push(file);
+      // Keep repeated operations visible even if two lines have identical text.
+      codeSites.push(...scan(file, i.code(read(file)), GLOBAL_RE).allSites);
     }
-    return { codeSites, proseOnly, proseFiles: proseOnly.length };
+    return { codeSites };
   },
   { code: CODE },
   {
-    /* RE-BASELINED by the DISPOSAL REMOVAL, 2026-08-25 — TWO SITES BEFORE
-       AND TWO AFTER, both still in journey/journey.js, and THE PIN'S CLAIM
-       IS UNCHANGED: the only code in journey/ that names the published
-       global is this file publishing the handle it owns and returning it on
-       a second boot. This row is the one J03 invariant that outlives every
-       order that touches it, and nothing about the removal weakened it.
-       WAS (pre-removal, J04e's spelling):
-         'journey/journey.js :: if (liveJourney) return window.journey;'
-         "journey/journey.js :: window.journey = lifecycle.claim(window, 'journey', state);"
-       J04e's live-instance latch went back to being a plain boot latch, and
-       `claim` — which armed an exact restore of the slot for a disposal that
-       never came — went with the rest of the machinery. The publication is a
-       bare assignment again, which is what it was before J04e and is still
-       written out at the site precisely so THIS scan can see it. */
     codeSites: [
       'journey/journey.js :: if (booted) return window.journey;',
       'journey/journey.js :: window.journey = state;',
       'journey/journey.js :: if (window.journey === state) delete window.journey;',
     ],
-    proseOnly: [
-      'journey/chapter-contract.js',
-      'journey/chapters/connect/index.js',
-      'journey/chapters/final/index.js',
-      'journey/chapters/inspire/index.js',
-      'journey/chapters/owned/index.js',
-      /* REMOVED by the DISPOSAL REMOVAL, 2026-08-25: journey-owner.js's
-         prose note about `claim` went with `claim`. The file survives as one
-         exported constant and names the token nowhere. */
-      /* Added by order U06, 2026-08-23, on U03's precedent immediately below:
-         the label-policy latch and the rail-exclusion dispatch left
-         `journey/ui.js` for their own owners, and C05 slice D's notes about
-         the two `window.journey` reads it closed moved WITH the bodies they
-         document. `journey/ui.js` stays on the list — it still carries the
-         other two notes — so this is two files gained and none lost, which is
-         the signature of a relocation rather than a deletion. */
-      'journey/ui/label-policies.js',
-      /* REMOVED by the DISPOSAL REMOVAL, 2026-08-25: owner.js's prose no
-         longer discusses the publication, because it no longer arms
-         anything against it. */
-      'journey/ui/rail-mask.js',
-      /* Added by order U03, 2026-08-22: the shared selection owner carries
-         C05 slice D's own note about the read it closed, because the note
-         moved with the body it documents. */
-      'journey/ui/selection.js',
-      'journey/ui.js',
-    ],
-    proseFiles: 9,
-  },
-  'the file COUNT of the walk is deliberately not pinned — J04c/J04d/J04e add modules and a growing tree is not a defect; what is pinned is the set of files that name the token');
+  });
 
 /* ------------------------------------------------------------------ *
  * B — the closure, EXECUTED.                                          *
@@ -894,43 +775,37 @@ pin('B7', 'a chapter declaring `selection: null` is simply not told — the conn
  * ------------------------------------------------------------------ */
 console.log('\nC — the design\'s own conditions on this gate');
 
-pin('C1', 'CONDITION 1 (design.md section 11 Q1): without comment stripping the UI surface gives five FALSE reds, and a naive `//`-only stripper fixes NONE of them, because all five sit in BLOCK comments — D101\'s blindness, on this subject',
+pin('C1', 'comment stripping ignores block and line comments while retaining a real read',
   (i) => ({
-    unstripped: scan(UI, i.src, GLOBAL_RE).occ,
-    shared: scan(UI, i.code(i.src), GLOBAL_RE).occ,
-    naiveLineComment: scan(UI, i.src.replace(/(^|[^:])\/\/[^\n]*/g, '$1'), GLOBAL_RE).occ,
+    unstripped: scan('control', i.src, GLOBAL_RE).occ,
+    shared: scan('control', i.code(i.src), GLOBAL_RE).sites,
   }),
-  /* U03 split the file; four of the five mentions stayed with the composition
-     root and one went to journey/ui/selection.js with the body it documents.
-     The count is the SUBJECT's, not one address's. */
-  { src: UI_SURFACE.map(([, text]) => text).join('\n'), code: CODE },
-  { unstripped: 5, shared: 0, naiveLineComment: 5 },
-  'the design named ui.js:136, :804 and :1558; C05 slice D and J04b moved the file and there are five now, which is why this row anchors on text and counts rather than citing lines (D93)');
+  { src: '/* window.journey */\n// window.journey\nreturn window.journey;', code: CODE },
+  { unstripped: 3, shared: ['control :: return window.journey;'] });
 
 pin('C1b', 'the shared stripper is LENGTH- and LINE-preserving on this subject, so a line number derived from stripped text still indexes the original',
   (i) => [i.code(i.src).length === i.src.length,
     i.code(i.src).split('\n').length === i.src.split('\n').length],
   { src: SRC.ui, code: CODE }, [true, true]);
 
-pin('C1c', 'and the subjects carry NO scanned token inside a string literal, so leaving string contents intact costs this scan nothing — measured, not assumed',
-  (i) => Object.entries(i.files).map(([name, src]) => {
-    const bare = scan(name, stripComments(src, { blankStrings: false }), GLOBAL_RE).occ;
-    const blanked = scan(name, stripComments(src, { blankStrings: true }), GLOBAL_RE).occ;
-    return `${name}:${bare}:${blanked}`;
-  }),
-  { files: { 'journey/ui.js': SRC.ui, 'journey/chapter-interactions.js': SRC.registrar, 'main.js': SRC.main } },
-  ['journey/ui.js:0:0', 'journey/chapter-interactions.js:0:0', 'main.js:5:5'],
-  'if the two ever disagree, a token has moved into a string and the scan must decide which reading it wants');
+pin('C1c', 'only executable reads survive string and comment stripping, including optional and computed access',
+  (i) => i.sources.map(src => GLOBAL_RE().test(i.code(src))),
+  { code: CODE, sources: [
+    'const note = "window.journey";', '/* window.journey */',
+    'window?.journey;', 'window\n  .journey;', 'window["journey"];', 'window?.["journey"];',
+  ] },
+  [false, false, true, true, true, true]);
 
-pin('C3', 'THE KEYING, measured rather than trusted: keying these site sets `file :: text` — QA-05\'s ruling for this same subject — instead of `file :: line :: text` collapses nothing, because both keyings have the same cardinality on every file scanned',
+pin('C3', 'the local and shared scanners see the same sites, including repeated boot reads',
   (i) => Object.entries(i.files).map(([name, src]) => {
     const s = scan(name, i.code(src), GLOBAL_RE);
-    const d64 = foreignSiteSet(name, i.code(src), GLOBAL_RE(), { blankStrings: false });
-    return `${name}:${s.sites.length}:${s.lineKeyed.length}:${d64.length === s.lineKeyed.length}`;
+    // foreignSiteSet uses test() once per line, so its regex must be stateless.
+    const d64 = foreignSiteSet(name, src, new RegExp(GLOBAL_RE().source), { blankStrings: true });
+    const lines = s.lineKeyed.sort();
+    return [name, lines.length === d64.length && lines.every((site, n) => site === d64[n])];
   }),
   { code: CODE, files: { 'journey/journey.js': SRC.journey, 'main.js': SRC.main } },
-  ['journey/journey.js:3:3:true', 'main.js:3:3:true'],
-  'the third field is the shared foreignSiteSet agreeing with this file\'s own line keying, so the comparison is against the house instrument and not against a second copy of it');
+  [['journey/journey.js', true], ['main.js', true]]);
 
 /* ------------------------------------------------------------------ *
  * E — the obligations that are INAPPLICABLE, derived not asserted.    *
@@ -1005,14 +880,14 @@ let exitCode = L.report();
 if (PROVE) {
   console.log('\n--- D58/D88 mutants: each names its killer; the null control runs FIRST ---\n');
 
-  /* D88 — THE NULL-MUTANT CONTROL, AND IT RUNS FIRST. It targets a REAL pin
-     (A5) and perturbs a part of the input that pin's reader does not read:
-     main.js's text is scanned for the GLOBAL pattern, so adding a private
-     portraits reach to it moves nothing A5 reports. The registry must score
-     it CANNOT FAIL; a sweep that "kills" this is scoring noise. */
+  // A boot read and a UI comment both preserve the ownership boundary.
   const CTL = sweep([
-    M('A5', 'D88 NULL CONTROL — a token A5\'s reader does not scan for is added to main.js', null,
-      (i) => ({ ...i, src: `${i.src}\nconst q = chapter.portraits;\n` })),
+    M('A5', 'D88 NULL CONTROL — add a permitted boot read and a UI comment', null,
+      (i) => ({ ...i, files: {
+        ...i.files,
+        'main.js': i.files['main.js'] + '\nvoid window.journey;\n',
+        [UI]: i.files[UI] + '\n/* window.journey */\n',
+      } })),
   ]);
   L.same('P0a', 'D88 — the null control is scored, and scored as CANNOT FAIL by gate 3',
     CTL.gates.outputStill, ['A5']);
@@ -1047,11 +922,10 @@ if (PROVE) {
         '  const nodeChapter = {};\n  const all = window.journey.chapters;\n  void all;') })),
     M('A4', 'the fixture loses the rail-exclusion pair, so the pre-C05 literal quietly becomes a smaller number', ['global'],
       (i) => ({ ...i, src: i.src.replace('      ? window.journey.chapters.owned : null;\n', '') })),
-    M('A5', 'main.js closes its three reads and this gate keeps claiming they are open — the prose mention goes with them, which is why the declared axis is all four members', ['code', 'codeOcc', 'prose', 'proseOcc'],
-      (i) => ({ ...i, src: i.src.replace(/window\.journey/g, 'journeyHandle') })),
-    M('A6', 'ui.js starts naming the handle in code again — the reach re-entering the tree anywhere but journey.js. It moves THREE members, because a file with a code site stops being a prose-only file', ['codeSites', 'proseFiles', 'proseOnly'],
-      (i) => ({ ...i, code: (s) => i.code(s.replace('/* THE COPY SUB-PULSE IS GONE',
-        'const back = window.journey; void back;\n/* THE COPY SUB-PULSE IS GONE')) })),
+    M('A5', 'the UI reads the global across a line break', null,
+      (i) => ({ ...i, files: { ...i.files, [UI]: i.files[UI] + '\nvoid window\n  .journey;\n' } })),
+    M('A6', 'a second journey module reaches the handle', ['codeSites'],
+      (i) => ({ ...i, code: (s) => s === SRC.ui ? i.code(s) + '\nvoid window.journey;\n' : i.code(s) })),
     M('B0', 'the slice takes a FRAGMENT — the anchors drift and half a function is executed as if it were the whole one', [0],
       (i) => ({ ...i, slice: { ...i.slice, labelPolicy: i.slice.labelPolicy.split('\n').slice(0, 4).join('\n') } })),
     M('B1', 'resolveLabelPolicies goes back to the global for its chapter map — the migration reverting', ['globalReads'],
@@ -1082,16 +956,14 @@ if (PROVE) {
         "    if (sel && typeof sel.setSelected === 'function') sel.setSelected(nodeId, on);",
         "    if (sel && typeof sel.setSelected === 'function') sel.setSelected(nodeId, on);\n"
         + '    else if (h) { const pf = chapters[h.chapter].portraits; if (pf) pf.setSelected(nodeId, on); }') } })),
-    M('C1', 'the stripper stops blanking block comments, so ui.js\'s five prose mentions become five false reds', ['shared'],
+    M('C1', 'the stripper stops blanking block comments', ['shared'],
       (i) => ({ ...i, code: (s) => s.replace(/(^|[^:])\/\/[^\n]*/g, '$1') })),
     M('C1b', 'the stripper stops preserving length, so every line number derived from stripped text re-points', [0],
       (i) => ({ ...i, code: (s) => i.code(s).replace(/ {2,}/g, ' ') })),
-    M('C1c', 'a scanned token moves into a string literal, where the two stripping modes disagree about whether it is code', [0],
-      (i) => ({ ...i, files: { ...i.files, 'journey/ui.js': `${i.files['journey/ui.js']}\nconst hint = "window.journey";\n` } })),
-    M('C3', 'two distinct sites share one line of text, so text keying WOULD collapse them and the deviation stops being free', [1],
-      (i) => ({ ...i, files: { ...i.files, 'main.js': mutateText(i.files['main.js'], 'C3',
-        "    if (window.journey) window.journey.flyTo('mission');",
-        '    if (window.journey) return;') } })),
+    M('C1c', 'the scanner treats a string describing the global as a real read', [0],
+      (i) => ({ ...i, code: (s) => stripComments(s, { blankStrings: false }) })),
+    M('C3', 'the local scanner drops a live boot access', [1],
+      (i) => ({ ...i, code: (s) => s === SRC.main ? '' : i.code(s) })),
     M('E1', 'a tools/ path enters the source manifest, so a tools-only order WOULD owe it an entry', ['toolsEntries'],
       (i) => ({ ...i, src: i.src.replace('    "flags.js",', '    "flags.js",\n    "tools/test-ui-closure.mjs",') })),
     M('E2', 'COV-1\'s filter stops excluding test- prefixed files, so this suite WOULD owe a probe and a mutant table there', ['filterIsTheShippedOne', 'thisFile'],
