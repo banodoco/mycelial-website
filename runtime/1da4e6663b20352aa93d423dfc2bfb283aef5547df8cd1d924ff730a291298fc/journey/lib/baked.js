@@ -1,0 +1,1 @@
+import{BakedManifestError,bakeDumpDone,fetchBakedAssets,geometry,isBaked,payload,ready,registerGeometry,registerPayload,validateBakedManifest}from"../../_build/shared/J7APDEF3.js";import"../../_build/shared/PGVZOWEA.js";export{BakedManifestError,bakeDumpDone,fetchBakedAssets,geometry,isBaked,payload,ready,registerGeometry,registerPayload,validateBakedManifest};

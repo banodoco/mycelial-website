@@ -882,8 +882,12 @@ const blockPaint = new WeakMap();
        defensive: it is how the rail says "I am not the hero's gate here"
        (DEFECT-01 #2). The PAINTED value is unchanged — an ungated frame still
        shows the hero at its own band opacity — but the shelf can now tell an
-       absent authority from a permissive one. */
-    const gating = Number.isFinite(railHeroGate);
+       absent authority from a permissive one.
+       A Manifesto -> Mission descent owns its own full-approach hero copy
+       curve (`manifestoHeroReturn` in chooseEase); rail.js converts Final ->
+       Mission into a synthetic bookend wrap for the dot, which would otherwise
+       re-engage the late u/0.05 gate and rate-cap hero copy past touchdown. */
+    const gating = !(railFlight && railFlight.manifestoHeroReturn) && !railWrap && Number.isFinite(railHeroGate);
     const heroGate = gating ? railHeroGate : 1;
     const shelf = advanceHeroShelf(heroGate, eased[HERO_CHAPTER_ID], gating,
       heroEnvelopeLive());
