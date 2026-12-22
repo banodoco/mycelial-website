@@ -64,8 +64,65 @@
     const text = Math.round(s9.countVal).toLocaleString('en-US');
     if (communityCount && communityCount.textContent !== text) communityCount.textContent = text;
   };
-  const setCommunityUnderline = (value) => {
+  // Keep the live em (including its radial ink) intact. Only measure at the
+  // start of a sweep or on reflow; the existing progress drives all the bars.
+  const stripeText = hosts[0].querySelector('em.fw-community-stripe');
+  let stripeLayer = null;
+  const measureCommunityUnderline = (copyRect) => {
+    if (!stripeText) return;
+    const col = colOf(hosts[0]);
+    const range = document.createRange();
+    range.selectNodeContents(stripeText);
+    const lines = [];
+    for (const r of range.getClientRects()) {
+      if (!r.width || !r.height) continue;
+      const mid = (r.top + r.bottom) / 2;
+      const line = lines.find((b) => Math.abs(b.mid - mid) < r.height * 0.4);
+      if (line) {
+        line.left = Math.min(line.left, r.left);
+        line.right = Math.max(line.right, r.right);
+        line.bottom = Math.max(line.bottom, r.bottom);
+      } else lines.push({ mid, left: r.left, right: r.right, bottom: r.bottom });
+    }
+    if (!lines.length) {
+      stripeLayer?.remove();
+      stripeLayer = null;
+      hosts[0].classList.remove('fw-stripe-js');
+      return;
+    }
+    const box = copyRect || col.getBoundingClientRect();
+    const { fontSize, paddingBottom } = getComputedStyle(stripeText);
+    // The old background was positioned against the padded inline fragment;
+    // a text Range stops at the unpadded bottom instead.
+    const padding = parseFloat(paddingBottom);
+    if (!stripeLayer) {
+      stripeLayer = document.createElement('div');
+      stripeLayer.className = 'fw-stripe-lines';
+      stripeLayer.setAttribute('aria-hidden', 'true');
+      col.appendChild(stripeLayer);
+    }
+    stripeLayer.style.fontSize = fontSize;
+    let length = 0;
+    for (const [i, line] of lines.entries()) {
+      let bar = stripeLayer.children[i];
+      if (!bar) {
+        bar = stripeLayer.appendChild(document.createElement('span'));
+        bar.setAttribute('aria-hidden', 'true');
+      }
+      const width = line.right - line.left;
+      bar.style.left = `${line.left - box.left}px`;
+      bar.style.setProperty('--fw-stripe-bottom', `${line.bottom + padding - box.top}px`);
+      bar.style.setProperty('--fw-stripe-start', `${length}px`);
+      bar.style.setProperty('--fw-stripe-width', `${width}px`);
+      length += width;
+    }
+    while (stripeLayer.childElementCount > lines.length) stripeLayer.lastElementChild.remove();
+    stripeLayer.style.setProperty('--fw-stripe-length', `${length}px`);
+    hosts[0].classList.add('fw-stripe-js');
+  };
+  const setCommunityUnderline = (value, remeasure = false) => {
     const v = clamp(value);
+    if (v > 0 && (remeasure || !s9.underline || !stripeLayer)) measureCommunityUnderline();
     s9.underline = v;
     const text = v <= 0 ? '0' : v >= 1 ? '1' : v.toFixed(4);
     if (hosts[0].style.getPropertyValue('--fw-underline-p') !== text) {
@@ -82,7 +139,7 @@
     s9.done = true;
     s9.orbitReady = true;
     s9.orbitStart = T.motes;
-    setCommunityUnderline(1);
+    setCommunityUnderline(1, true);
     setCommunityCount(COUNT_TO);
   };
   const armSlide9Legend = (ctx) => {
@@ -558,6 +615,7 @@
     // Each slide fits its own picture: 10's is the bigger one, the wheel grown with the initiatives round it.
     stages = [build(0, fit(0)), build(1, fit(1)), build(2, fit(2))];
     const copyRect = colOf(hosts[0]).getBoundingClientRect();
+    if (activeStage === 0 && s9.underline > 0) measureCommunityUnderline(copyRect);
     const slide9Top = short ? 8 : tall ? 20 : Math.max(24, 0.035 * H);
     scopeViewport = {
       width: W, height: H, short,
@@ -1024,6 +1082,7 @@
   let seatIn = null, seatAt = null; // the mink's seat: its middle in her card (unscaled), and on screen this frame
   // A face that arrives late changes the type's size: measure again then.
   document.fonts?.addEventListener?.('loadingdone', () => {
+    if (activeStage === 0 && s9.underline > 0) measureCommunityUnderline();
     for (const key in labels) lsz.set(labels[key], [labels[key].offsetWidth, labels[key].offsetHeight]);
     dirty.fill(true); fullW = 0; lastPlaceKey = null; prepared = false;
     if (!running && begun && cur && activeStage >= 0 && entryCtx?.isCurrent()) frame();

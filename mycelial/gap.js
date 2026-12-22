@@ -124,7 +124,7 @@
   sky.setAttribute('aria-hidden', 'true');
   document.body.appendChild(sky);
   const g = sky.getContext('2d');
-  let flights = [], flying = false, timers = [], forwardRaf = 0, visitCtx = null, forwardGeneration = 0;
+  let flights = [], flying = false, exitTimer = null, forwardRaf = 0, visitCtx = null, forwardGeneration = 0;
   // The settled chart is DOM. Allocate its full-screen flight surface only
   // while either direction is actually drawing, keeping the node for reuse.
   const show = (on) => {
@@ -139,14 +139,13 @@
     if (keepCanvas) g?.clearRect(0, 0, innerWidth, innerHeight);
     else show(false);
   };
-  const idleSoon = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 100));
   const MORPH = 0.5; // seconds from landing to the settled logo
 
   // keepRuns: tools running off to slide 4 finish their runs.
   const reset = (keepRuns = false) => {
     retireForward(Boolean(backs.length || backRaf || departRaf));
-    timers.forEach(window.deckCancelLater);
-    timers = [];
+    window.deckCancelLater(exitTimer);
+    exitTimer = null;
     root.classList.remove('is-drawn', 'is-labelled');
     tools.forEach((el) => { el.classList.remove('is-in', 'is-open', 'is-hovered'); el.style.removeProperty('--m'); });
     if (!keepRuns) settle();
@@ -154,7 +153,6 @@
     empty.classList.remove('is-open');
     focus(null);
   };
-  const later = (ms, f) => timers.push(window.deckLater(f, ms));
   const size = () => {
     const dpr = Math.min(2, devicePixelRatio || 1);
     const width = Math.round(innerWidth * dpr), height = Math.round(innerHeight * dpr);
@@ -170,19 +168,40 @@
     return { x1: r.left + r.width / 2, y1: r.top + r.height / 2 - dy, r1: r.width / 2 + 1.5 }; // the orb covers the ring too
   };
   const tint = (el) => rgb(getComputedStyle(el).getPropertyValue('--c').trim() || '#e0ab5e');
-  let flightTime = 0, flightLast = 0, flightStretch = 1;
   // Stretch the generated flight itself: its randomized endpoint still gains exactly half a second.
   const stretchFlight = (ctx) => {
+    if (ctx.from !== 1 || ctx.to !== 2 || ctx.direct || ctx.rest) return 1;
     const end = Math.max(0, ...flights.map((f) => f.delay + f.dur + (f.dot ? MORPH : 0)));
-    flightStretch = ctx?.from === 1 && ctx.to === 2 && !ctx.direct && !ctx.rest && end > 0 ? (end + 0.5) / end : 1;
+    return end > 0 ? (end + 0.5) / end : 1;
   };
-  const fire = (ctx) => {
-    flightTime = 0; flightLast = window.deckNow?.() ?? performance.now();
-    if (!flying) {
-      flying = true; show(true);
-      const generation = ++forwardGeneration;
-      forwardRaf = requestAnimationFrame((t) => fly(t, ctx, generation));
-    }
+  // Only the flight advances the chart. A timer can run while paint is stalled,
+  // or lose to the final frame and leave the captions to a completion callback.
+  const fire = (ctx, drawAt, labelAt) => {
+    const generation = ++forwardGeneration, stretch = stretchFlight(ctx);
+    const start = window.deckNow();
+    let drawn = false, labelled = false;
+    const step = () => {
+      if (generation !== forwardGeneration || ctx !== visitCtx || !ctx.isTransitionCurrent()) return;
+      const t = (window.deckNow() - start) / (1000 * stretch);
+      if (!drawn && t >= drawAt) {
+        root.classList.add('is-drawn');
+        drawn = true;
+      } else if (!labelled && t >= labelAt) {
+        root.classList.add('is-labelled');
+        labelled = true;
+      }
+      fly(t);
+      if (flights.length || !labelled) forwardRaf = requestAnimationFrame(step);
+      else {
+        forwardRaf = 0;
+        flying = false;
+        if (!backs.length) show(false);
+        entryFinish?.(ctx, 'completed');
+      }
+    };
+    flying = true;
+    show(true);
+    forwardRaf = requestAnimationFrame(step);
   };
 
   // Without the field to fly from: the axes draw, then the tools bloom one by one.
@@ -196,10 +215,7 @@
       flights.push({ el, ...p, x0: p.x1, y0: p.y1, cx: p.x1, cy: p.y1, r0: 1, c0: tint(el), c1: tint(el),
         delay: lead + 0.45 + i * 0.03, dur: 0.42, dot: true });
     });
-    stretchFlight(ctx);
-    later(150 * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-drawn'); });
-    later((900 + lead * 1000) * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-labelled'); });
-    fire(ctx);
+    fire(ctx, 0.15, 0.9 + lead);
   };
 
   // From the field: its dots become the tools, its dust becomes the axes.
@@ -239,10 +255,7 @@
         r0: 1.1, r1: 1.1, c0: rgb(d.color), c1: [224, 171, 94], delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false,
       });
     }
-    stretchFlight(ctx);
-    later(950 * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-drawn'); });
-    later(1500 * flightStretch, () => { if (ctx?.isTransitionCurrent?.()) root.classList.add('is-labelled'); });
-    fire(ctx);
+    fire(ctx, 0.95, 1.5);
   };
 
   const smooth = (k) => k * k * (3 - 2 * k);
@@ -268,13 +281,7 @@
     const c = f.c0.map((v, j) => Math.round(v + (f.c1[j] - v) * (f.dot ? w : e)));
     return { x, y, r, c };
   };
-  const fly = (now, ctx = visitCtx, generation = forwardGeneration) => {
-    if (generation !== forwardGeneration || ctx !== visitCtx || !ctx?.isTransitionCurrent?.()) return;
-    forwardRaf = 0;
-    const clock = window.deckNow?.() ?? now;
-    flightTime += Math.max(0, (clock - (flightLast || clock)) / 1000) / flightStretch;
-    flightLast = clock;
-    const t = flightTime;
+  const fly = (t) => {
     g?.clearRect(0, 0, innerWidth, innerHeight);
     const drawn = t > 0.95; // once the axes start drawing, the settled dust fades into them
     flights = flights.filter((f) => {
@@ -297,8 +304,6 @@
       orb(x, y, r, c, a, f.dot ? a * 0.35 : 0);
       return true;
     });
-    if (flights.length) forwardRaf = requestAnimationFrame((t) => fly(t, ctx, generation));
-    else { g?.clearRect(0, 0, innerWidth, innerHeight); flying = false; if (!backs.length) show(false); entryFinish?.(ctx, 'completed'); }
   };
 
   // ---- Leaving for slide 4, and coming back ---------------------------------
@@ -584,13 +589,8 @@
     el.getAnimations().forEach((a) => { if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.cancel(); });
     ['opacity', 'visibility', 'transition', 'animation'].forEach((p) => el.style.removeProperty(p));
   });
-  const frameUp = () => {
-    root.classList.add('is-drawn', 'is-labelled');
-    if (!pack) root.classList.remove('is-away');
-  };
   const sceneEnter = (ctx) => {
     const promise = completion(ctx, (fn) => { entryFinish = fn; }, () => { retireForward(); if (awaiting === ctx) settle(); if (waiting) { waiting.disconnect(); waiting = null; } });
-    promise.then((result) => { if (result === 'completed' && ctx.isCurrent() && slide.classList.contains('on')) frameUp(); });
     visitCtx = ctx;
     cleanFrame();
     const ringBack = expected?.ctx === ctx ? expected : null; // core.js is about to fly the ring home
@@ -610,7 +610,7 @@
     // The neighbouring scene can measure before the network starts its turn.
     if ((ctx.to === 3 && !ctx.direct && !ctx.rest && !motionOff()) || (ctx.to === 1 && ctx.back)) ctx.present(slide, 'dt-leaving');
     if (ctx.to === 1 && field?.snapshot && ctx.back && !motionOff() && tools.every((el) => el.classList.contains('is-in'))) {
-      timers.forEach(window.deckCancelLater); timers = []; retireForward(true);
+      retireForward(true);
       const promise = completion(ctx, (fn) => { reverseFinish = fn; }, () => endDepart());
       depart(ctx);
       return promise;
@@ -620,7 +620,7 @@
     if (ctx.to === 3 && !ctx.direct && !ctx.rest && !motionOff() && !homing) run(ctx);
     // A direct navigation can settle before this departure tail has elapsed.
     // Keep the cleanup visit-owned, just like the motion it retires.
-    timers.push(window.deckLater(() => { if (!slide.classList.contains('on')) reset(true); }, 700, ctx));
+    exitTimer = window.deckLater(() => { if (!slide.classList.contains('on')) reset(true); }, 700, ctx);
   };
   // On a first load the Mycelial mark plays first (dot-transitions.js): the tools bloom once it has landed.
   const html = document.documentElement;
@@ -641,7 +641,8 @@
     if (backs.length || backRaf || departRaf) endDepart();
     if (waiting) { waiting.disconnect(); waiting = null; }
     retireForward(Boolean(backs.length || backRaf || departRaf));
-    timers.forEach(window.deckCancelLater); timers = [];
+    window.deckCancelLater(exitTimer);
+    exitTimer = null;
     if (ctx.to !== 2) { reset(); return true; }
     settle();
     // Flight endpoints were measured in the old viewport. Finish at the new
@@ -663,7 +664,6 @@
   // which the italic Cormorant subset does not carry). Do that work once per page load while the viewer is still on
   // slide 2 (as flywheel.js does for its wheel): every logo decoded, the captions' face loaded, and the captions'
   // exact text painted once in a near-transparent copy that is removed again.
-  let readyAhead = false, readyAheadBusy = false, primer = null;
   const captionFaces = () => {
     const faces = new Map();
     root.querySelectorAll('.gp-ax, .gp-zone').forEach((el) => {
@@ -672,12 +672,11 @@
     });
     return faces;
   };
-  const loadFaces = () => Promise.all([...captionFaces()].map(([font, text]) => document.fonts.load(font, text).catch(() => {})));
-  const paintAhead = () => new Promise((resolve) => {
-    if (motionOff() || primer) { resolve(); return; }
-    primer = document.createElement('div');
+  const paintAhead = () => {
+    if (motionOff()) return;
+    const primer = document.createElement('div');
     primer.setAttribute('aria-hidden', 'true');
-    primer.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none;opacity:.02;will-change:opacity;white-space:nowrap;';
+    primer.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;opacity:.02;will-change:opacity;white-space:nowrap;';
     root.querySelectorAll('.gp-ax, .gp-zone').forEach((el) => {
       const copy = el.cloneNode(true);
       copy.removeAttribute('style');
@@ -685,20 +684,16 @@
       primer.appendChild(copy);
     });
     document.body.appendChild(primer);
-    requestAnimationFrame(() => requestAnimationFrame(() => { primer?.remove(); primer = null; resolve(); }));
-  });
-  const prepareAhead = () => {
-    if (readyAhead || readyAheadBusy) return;
-    readyAheadBusy = true;
-    const imgs = tools.map((el) => el.querySelector('img')).filter((img) => img && img.getAttribute('src'));
-    loadFaces().then(() => Promise.all(imgs.map((img) => (img.decode ? img.decode().catch(() => {}) : null))))
-      .then(paintAhead).catch(() => {}).then(() => { readyAheadBusy = false; readyAhead = imgs.length === tools.filter((el) => el.querySelector('img')).length; });
+    requestAnimationFrame(() => requestAnimationFrame(() => primer.remove()));
   };
-  // Once slide 2 is at rest (and for a direct load on slide 2 or 3, when it settles): in a quiet moment, so slide 2's own
-  // reveal is never competing with it. The slide's pictures arrive when it is the next slide; if they are not in yet, a later settle tries again.
-  const readySoon = () => setTimeout(() => idleSoon(() => { if (fieldSlide?.classList.contains('on') || slide.classList.contains('on')) prepareAhead(); }), 400);
-  const settledWatch = new MutationObserver(() => { if ((fieldSlide?.hasAttribute('data-settled') || slide.hasAttribute('data-settled')) && !readyAhead) readySoon(); });
-  [fieldSlide, slide].filter(Boolean).forEach((s) => settledWatch.observe(s, { attributes: true, attributeFilter: ['data-settled', 'class'] }));
-  if (fieldSlide?.hasAttribute('data-settled') || slide.hasAttribute('data-settled')) readySoon();
+  // The controller promotes the chart's image sources as slide 2 enters, even
+  // if the viewer steps again before it settles. A slow logo must not hold up text.
+  const prepareAhead = () => {
+    for (const img of root.querySelectorAll('.gp-dot img[src]')) img.decode?.().catch(() => {});
+    if (document.fonts?.load) {
+      Promise.allSettled([...captionFaces()].map(([font, text]) => document.fonts.load(font, text))).then(paintAhead);
+    } else paintAhead();
+  };
+  slide.addEventListener('deck-pictures', () => queueMicrotask(prepareAhead), { once: true });
   window.deckRegisterScene?.([2], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
 })();
