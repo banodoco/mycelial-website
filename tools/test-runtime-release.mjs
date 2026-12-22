@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import vm from 'node:vm';
-import { buildRuntimeRelease, collectRuntime, runtimeBootstrap, verifyRetainedReleases } from './build-runtime-release.mjs';
+import { buildRuntimeRelease, collectRuntime, MAX_RETAINED_RELEASES, runtimeBootstrap, verifyRetainedReleases } from './build-runtime-release.mjs';
 
 // esbuild resolves macOS's /var symlink when reporting output paths.
-const root = mkdtempSync(join(realpathSync(tmpdir()), 'banodoco-runtime-'));
+const scratch = mkdtempSync(join(realpathSync(tmpdir()), 'banodoco-runtime-'));
+const root = join(scratch, 'site');
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const write = (path, data) => {
   mkdirSync(resolve(root, path, '..'), { recursive: true });
@@ -105,17 +106,32 @@ try {
   writeFileSync(join(root, 'runtime-history.json'), JSON.stringify({ version: 1, releases: history.releases.slice(1) }));
   assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
   writeFileSync(join(root, 'runtime-history.json'), JSON.stringify(history));
+  const originalMain = output('main.js');
   write('main.js', 'import missing from "./absent.js";');
   assert.throws(() => collectRuntime(root), /ENOENT/);
   write('main.js', 'import("../outside.js");');
   assert.throws(() => collectRuntime(root), /escapes source/);
   write('main.js', 'import(window.moduleName);');
   assert.throws(() => collectRuntime(root), /Nonliteral/);
+  write('main.js', originalMain);
   const originalA = readFileSync(join(root, a.base, 'shared.js'));
   write(join(a.base, 'shared.js'), 'tampered');
   assert.throws(() => verifyRetainedReleases(root), /Modified immutable/);
   write(join(a.base, 'shared.js'), originalA);
+  const manifestPath = join(a.base, 'manifest.json');
+  const originalManifest = output(manifestPath);
+  write(manifestPath, originalManifest + ' ');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /manifest differs/);
+  write(manifestPath, originalManifest);
+  write(join(a.base, 'extra.js'), '// unlisted');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /Unexpected runtime file/);
+  rmSync(join(root, a.base, 'extra.js'));
   console.log('PASS runtime release: source graph closure, missing/escaping imports, stale check, retained A after B, immutable bytes, entry/Three mapping, ?rt= override (prefix, invalid, unknown) and history');
+
+  // Keep the original A/B fixture intact for the HTTP and browser checks.
+  const copy = join(scratch, 'retention');
+  cpSync(root, copy, { recursive: true });
+  testRetention(copy, a, b, history);
 
   const { spawn } = await import('node:child_process');
   const { createServer } = await import('node:http');
@@ -240,4 +256,38 @@ try {
     } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
   }
   assert.ok(runtimeBootstrap('./').includes('const base = "./";'));
-} finally { rmSync(root, { recursive: true, force: true }); }
+} finally { rmSync(scratch, { recursive: true, force: true }); }
+
+function testRetention(root, a, b, history) {
+  const write = (path, data) => writeFileSync(join(root, path), data);
+  const output = path => readFileSync(join(root, path), 'utf8');
+  // Extend the A/B fixture to eight distinct snapshots, keeping a copy of A for a rollback.
+  assert.equal(MAX_RETAINED_RELEASES, 6);
+  cpSync(join(root, a.base), join(root, 'saved-A'), { recursive: true });
+  const hashes = [a.hash, b.hash];
+  for (const value of 'CDEFGH') {
+    write('shared.js', `export const value='${value}';`);
+    hashes.push(buildRuntimeRelease({ root }).hash);
+  }
+  function assertWindow(expected, current) {
+    assert.deepEqual(readdirSync(join(root, 'runtime')).sort(), [...expected].sort());
+    const releases = JSON.parse(output('runtime-history.json')).releases;
+    assert.deepEqual(releases.map(r => r.hash), expected);
+    const bootstrap = output('runtime-release.js');
+    for (const hash of hashes) assert.equal(bootstrap.includes(hash), expected.includes(hash), hash);
+    assert.equal(buildRuntimeRelease({ root, check: true }).hash, current);
+  }
+  assertWindow(hashes.slice(2), hashes[7]);
+  write('runtime-release.js', output('runtime-release.js') + ' ');
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /stale/);
+  cpSync(join(root, 'saved-A'), join(root, a.base), { recursive: true });
+  assert.throws(() => buildRuntimeRelease({ root, check: true }), /Too many runtime releases/);
+  assert.equal(readdirSync(join(root, 'runtime')).length, 7);
+  write('runtime-history.json', JSON.stringify({ ...history, releases: [
+    history.releases[0], ...JSON.parse(output('runtime-history.json')).releases,
+  ] }));
+  write('shared.js', "/*! legal */ /* remove */ export const value = 'A';");
+  assert.equal(buildRuntimeRelease({ root }).hash, a.hash);
+  assertWindow([a.hash, ...hashes.slice(3)], a.hash);
+  console.log('PASS retention: eight builds, six retained, stale bootstrap, oversized window and rollback');
+}
