@@ -1261,8 +1261,8 @@
   }
   /* Slides 10 and 11: our four initiatives as small versions of the homepage's cards, on their own layer above the
      slides so their links can be clicked (flywheel.js places them and lets them take clicks only while they're out). */
-  .fw-cards { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .5s ease; }
-  html[data-ver="f"] .fw-cards.is-on { opacity: 1; }
+  .fw-cards { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; visibility: hidden; }
+  html[data-ver="f"] .fw-cards.is-on { opacity: 1; visibility: visible; }
   .fw-card { position: absolute; left: 0; top: 0; opacity: 0; transform-origin: 50% 50%; border-radius: 7px; overflow: hidden; will-change: transform, opacity;
     background: #14100cf2; border: 1px solid #f0c8772e; box-shadow: 0 0 34px #e0ab5e14, 0 14px 40px #000c; }
   .fw-media { position: relative; display: block; aspect-ratio: 16 / 8.6; overflow: hidden; background: #0b0907; border-bottom: 1px solid #f0c87722; }
@@ -1436,8 +1436,10 @@
   html[data-ver="f"] .fw-raise.on:has(.fw-ask.is-open) > .split > :first-child { opacity: .2; }
   /* The halo's icons pass under an open card too, where a flattened halo (a phone on its side) puts them in its way;
      they need no clicks meanwhile (a tap outside only closes the card), and come back up once it has faded. */
-  html[data-ver="f"] .fw-cards { transition: opacity .5s ease, z-index 0s linear .2s; }
-  html[data-ver="f"]:has(.fw-raise.on .fw-ask.is-open) .fw-cards { z-index: -1; transition: opacity .5s ease, z-index 0s; }
+  /* Off, the layer is also hidden (not merely clear) once its fade has played; it shows at once as the fade starts. */
+  html[data-ver="f"] .fw-cards { transition: opacity .5s ease, z-index 0s linear .2s, visibility 0s linear .5s; }
+  html[data-ver="f"] .fw-cards.is-on { transition: opacity .5s ease, z-index 0s linear .2s, visibility 0s; }
+  html[data-ver="f"]:has(.fw-raise.on .fw-ask.is-open) .fw-cards.is-on { z-index: -1; transition: opacity .5s ease, z-index 0s, visibility 0s; }
   .fw-ask-card { position: absolute; left: 50%; bottom: calc(100% + 14px); box-sizing: border-box; width: 22rem; padding: 1rem 1.1rem 1.05rem;
     translate: calc(-50% + var(--shift, 0px)) 0; text-align: left; white-space: normal;
     background: #14100c; border: 1px solid #f0c8772e; border-radius: 7px; box-shadow: 0 0 34px #e0ab5e14, 0 14px 40px #000c;
@@ -1859,7 +1861,10 @@
     /* 1 and 3: the picture takes the room left under the text (whatever the browser's bars leave), never running
        under the footer. */
     .vc-host > .split, .gap-host > .split { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; }
-    .gap-host .vis { flex: 1 1 0; min-height: 0; container-type: size; justify-content: center; }
+    /* The chart never collapses: where the words leave it less than this (a very short screen, or large text), slide 3
+       scrolls instead. */
+    .gap-host > .split { flex-shrink: 0; }
+    .gap-host .vis { flex: 1 1 0; min-height: min(7rem, 70vw); container-type: size; justify-content: center; }
     .vc-host > .split > .vc-copy { width: 100%; }
     /* Keep all three lenses on the same line count without padding the inline menu word. */
     .vc-host .split h1 { max-width: 15em; }
@@ -2994,11 +2999,27 @@
     if (turn) turn.watchdogDeadline = Date.now() + delay;
     return setTimeout(() => recoverExpiredTurn(context), delay);
   };
+  /* resize-guard:begin. A pinch zoom changes only the visual viewport: the page below it has not moved, and the
+     layout viewport (innerWidth/innerHeight) is what a relayout is about, so a pinch-only event is not a layout
+     change. tests/visible-view.test.mjs runs this block. */
   // Safari, and Chrome on a phone, report a resize while the page loads with nothing changed; only a real
   // change lays out again (one that lands during the opening would cut it short).
   const viewSize = () => `${innerWidth}x${innerHeight} ${Math.round(window.visualViewport?.width || 0)}x${Math.round(window.visualViewport?.height || 0)}`;
+  const layoutSize = () => `${innerWidth}x${innerHeight}`;
+  // The layout viewport as last laid out: the first word of the view size laid out for the settled slide.
+  const pinchedOnly = () => {
+    const vv = window.visualViewport;
+    return !!vv && (vv.scale || 1) > 1.01 && layoutSize() === laidOut.split(' ')[0];
+  };
   let laidOut = viewSize();
   const scheduleResize = () => {
+    // A pinch has nothing to lay out: ignoring it keeps the turn's animation and emits no transaction about nothing.
+    // It must also drop a debounce an earlier unzoomed change left pending, or that timer fires mid-pinch.
+    if (pinchedOnly()) {
+      clearTimeout(resizeTimer);
+      resizeTimer = 0;
+      return;
+    }
     if (viewSize() !== laidOut) layoutGeneration++;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(layoutViewport, 120);
@@ -3010,6 +3031,8 @@
   const RESIZE_HOLD = 6000;
   let resizeHeldSince = 0;
   const layoutViewport = () => {
+    // A pinch that began after the debounce was scheduled must not lay out either.
+    if (pinchedOnly()) { resizeHeldSince = 0; return; }
     const size = viewSize();
     if (size === laidOut) { resizeHeldSince = 0; return; }
     const heightOnly = parseInt(laidOut, 10) === innerWidth;
@@ -3022,6 +3045,7 @@
   };
   addEventListener('resize', scheduleResize);
   window.visualViewport?.addEventListener('resize', scheduleResize);
+  /* resize-guard:end */
 
   if (window.__deckDebug) Object.defineProperty(window.__deckDebug, 'controller', { get: () => {
     const context = turn?.context || window.deckNav;
@@ -3059,6 +3083,9 @@
     if (ov.classList.contains('on')) toggleOv(false);
     const from = initialized ? i : null;
     const dir = from === null ? 0 : Math.sign(to - from);
+    // A slide is entered from its top (a short screen scrolls it), reset before it comes on and before anything
+    // measures it. The slide being left keeps its scroll: its hand-off reads it where it is.
+    if (slides[to].scrollTop) slides[to].scrollTop = 0;
     // Read handoff geometry before changing slide classes or scene styles.
     const handoffGeometry = stepped && ((from === 7 && to === 8) || (from === 8 && to === 7))
       ? networkScene.geometry(from, to) : null;
@@ -3394,7 +3421,7 @@
     } else {
       const selected = selectedOnMouseup || !!getSelection()?.toString().trim();
       selectedOnMouseup = false;
-      if (e.target.closest?.('.lens-trigger, .lens-next, #lens-menu, .world, .workflow-box')) return;
+      if (e.target.closest?.('.lens-trigger, .lens-next, #lens-menu, .world, .workflow-box, .vc-globe-status')) return;
       if (!selected) step(e.clientX < innerWidth / 3 ? -1 : 1);
     }
   };
@@ -3608,7 +3635,7 @@
   };
   const fonts = document.fonts;
   if (!fonts?.load) { launch(false); return; }
-  deadline = setTimeout(() => launch(false), 8000);
+  deadline = setTimeout(() => launch(false), 2500);
   try {
     const needed = [
       fonts.load('400 22px "DM Sans"', 'MYCELIAL'),

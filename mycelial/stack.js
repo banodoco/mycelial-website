@@ -152,7 +152,8 @@
   carry.appendChild(carryPic);
   // on: carrying; A: the picture's rect in slide 5's player (px, as its copy is laid out); P: the plane's picture box
   // in the plane's own content (its px); a: the layer's opacity; back: the plane's frame, on its way back to slide 5.
-  const cy = { on: false, A: null, nw: 0, nh: 0, P: null, a: 1, back: false };
+  const cy = { on: false, A: null, nw: 0, nh: 0, P: null, a: 1, back: false, paint: null };
+  carryCv.addEventListener('contextrestored', () => cy.paint?.()); // the carried frame, from its source again
   const cv = document.createElement('canvas');
   cv.className = 'st-threads';
   const g = context2D(cv);
@@ -167,6 +168,9 @@
   const guideCv = document.createElement('canvas'), guideG = context2D(guideCv);
   guideCv.className = 'st-guide';
   let threadsDirty = true, threadSig = '', guideShown = false;
+  // Whatever the artwork's canvas and its cache hold is to be drawn again from the scene's state.
+  const staleThreads = () => { baseReady = false; baseFailed = false; drawFaults = 0; threadsDirty = true; };
+  const lostSurfaces = new Set(); // visible canvases whose pixels the browser has taken and not yet given back
   const metrics = { frames: 0, baseDraws: 0, cacheHits: 0, threadDraws: 0, threadSkips: 0, guideDraws: 0, frameRecoveries: 0, heals: 0 };
   const reportFault = (phase, error, ctx = activeCtx) => window.deckReportSceneFault?.('stack', phase, error, ctx);
   // The flags (buttons, so keyboard users can reach them) and the cards they unfold into.
@@ -449,7 +453,7 @@
     if (cv.width !== pixelW) cv.width = pixelW;
     if (cv.height !== pixelH) cv.height = pixelH;
     if (guideCv.width !== GUIDE * dpr) guideCv.width = guideCv.height = GUIDE * dpr;
-    baseReady = false; baseFailed = false; drawFaults = 0; threadsDirty = true;
+    staleThreads();
     metrics.layouts = (metrics.layouts || 0) + 1;
   };
 
@@ -467,14 +471,14 @@
   // alpha), not built as a new gradient for every bead in every frame.
   const glow = document.createElement('canvas');
   glow.width = glow.height = 128;
-  {
+  const paintGlow = () => {
     const sg = context2D(glow);
-    if (sg) {
-      const rg = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
-      rg.addColorStop(0, 'rgba(255,226,170,0.55)'); rg.addColorStop(1, 'rgba(255,217,145,0)');
-      sg.fillStyle = rg; sg.fillRect(0, 0, 128, 128);
-    }
-  }
+    if (!sg) return;
+    const rg = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(255,226,170,0.55)'); rg.addColorStop(1, 'rgba(255,217,145,0)');
+    sg.fillStyle = rg; sg.fillRect(0, 0, 128, 128);
+  };
+  paintGlow();
   const dot = (g, x, y, r, a) => {
     if (a <= 0.01) return;
     g.globalAlpha = a; g.drawImage(glow, x - r * 4, y - r * 4, r * 8, r * 8); g.globalAlpha = 1;
@@ -538,7 +542,7 @@
     if (!threadsDirty && sig === threadSig) { metrics.threadSkips++; return; }
     metrics.threadDraws++;
     prepareThreadContext(g);
-    if (baseG && !baseFailed && vis.sh === 1 && vis.rt === 1) {
+    if (baseG && !baseFailed && !baseG.isContextLost?.() && vis.sh === 1 && vis.rt === 1) {
       try {
         if (!baseReady) {
           if (baseCv.width !== cv.width) baseCv.width = cv.width;
@@ -601,17 +605,23 @@
     try { drawThreads(); drawGuide(); }
     catch (error) { baseReady = false; threadsDirty = true; drawFaults++; reportFault('threads', error); }
   };
-  const restoreCanvas = () => {
-    baseReady = false; baseFailed = false; drawFaults = 0; threadsDirty = true;
+  const restoreCanvas = (event) => {
+    lostSurfaces.delete(event.target);
+    staleThreads();
     if (current(activeCtx)) { draw(); wake(); }
   };
   cv.addEventListener('contextrestored', restoreCanvas);
   guideCv.addEventListener('contextrestored', restoreCanvas);
+  for (const canvas of [cv, guideCv]) canvas.addEventListener('contextlost', () => lostSurfaces.add(canvas));
+  // The cache and the beads' sprite are painted once and kept: a restored one is painted again, and what was drawn
+  // from it too.
+  baseCv.addEventListener('contextrestored', restoreCanvas);
+  glow.addEventListener('contextrestored', (event) => { paintGlow(); restoreCanvas(event); });
 
   // ---- States ------------------------------------------------------------------------------------
   let snapshotRelease = null;
   const endCarry = () => {
-    Object.assign(cy, { on: false, A: null, P: null, nw: 0, nh: 0, a: 1, back: false });
+    Object.assign(cy, { on: false, A: null, P: null, nw: 0, nh: 0, a: 1, back: false, paint: null });
     carry.remove(); carry.style.display = 'none'; carry.classList.remove('is-back');
     carryPic.style.removeProperty('width'); carryPic.style.removeProperty('height');
     carryCv.width = carryCv.height = 1; // detached snapshot no longer needs its backing pixels
@@ -619,6 +629,11 @@
   };
   const ghostCanvases = PL.map(() => []);
   const ghostScrolls = PL.map(() => null);
+  const ghostSources = new WeakMap(); // ghost canvas → the picture of slide 5's it copies
+  const paintGhost = (canvas) => {
+    const context = !canvas.dataset.carried && context2D(canvas); // a carried picture has left its copy
+    if (context) { context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(ghostSources.get(canvas), 0, 0); }
+  };
   const retireGhosts = () => ghosts.forEach((gh, i) => {
     if (!gh) return;
     ghostScrolls[i]?.disconnect(); ghostScrolls[i] = null;
@@ -693,7 +708,12 @@
       const clonePanel = (node) => {
         if (node.nodeName === 'CANVAS' || (node.nodeName === 'IMG' && node.complete && node.naturalWidth)) {
           const isImage = node.nodeName === 'IMG';
-          const pool = ghostCanvases[i], canvas = pool[canvasIndex] || (pool[canvasIndex] = document.createElement('canvas'));
+          const pool = ghostCanvases[i];
+          let canvas = pool[canvasIndex];
+          if (!canvas) {
+            const made = canvas = pool[canvasIndex] = document.createElement('canvas');
+            made.addEventListener('contextrestored', () => { if (made.width > 1) paintGhost(made); }); // not once retired
+          }
           canvasIndex++;
           for (const attr of [...canvas.attributes]) if (attr.name !== 'width' && attr.name !== 'height') canvas.removeAttribute(attr.name);
           for (const attr of node.attributes) if (attr.name !== 'width' && attr.name !== 'height') canvas.setAttribute(attr.name, attr.value);
@@ -705,8 +725,8 @@
             canvas.style.width = style.width; canvas.style.height = style.height;
             canvas.style.imageRendering = style.imageRendering;
           } else canvas.dataset.ghostCanvas = '';
-          const context = context2D(canvas);
-          if (context) { context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(node, 0, 0); }
+          ghostSources.set(canvas, node);
+          paintGhost(canvas);
           return canvas;
         }
         const clone = node.cloneNode(false);
@@ -760,7 +780,8 @@
     if (carryCv.width !== Math.round(dw)) carryCv.width = Math.round(dw);
     if (carryCv.height !== Math.round(dh)) carryCv.height = Math.round(dh);
     carryG.clearRect(0, 0, carryCv.width, carryCv.height);
-    try { carryG.drawImage(pic, dx, dy, dw, dh, 0, 0, carryCv.width, carryCv.height); }
+    cy.paint = () => carryG.drawImage(pic, dx, dy, dw, dh, 0, 0, carryCv.width, carryCv.height);
+    try { cy.paint(); }
     catch (error) { reportFault('preview-capture', error); endCarry(); return; }
     copy.getContext('2d').clearRect(0, 0, copy.width, copy.height); copy.dataset.carried = '1';
     const pe = planes[0].querySelector('.st-pic'), scr = pe.parentElement, n = (PL[0].w - 2) / (inners[0].offsetWidth || 1); // laid out unscaled
@@ -1012,7 +1033,7 @@
     cards.forEach((card) => { card.style.transition = ''; card.style.opacity = ''; card.style.visibility = ''; card.style.display = ''; });
     slide.classList.remove('st-arrive');
     forgetShown();
-    threadsDirty = true; baseReady = false; baseFailed = false; drawFaults = 0;
+    staleThreads();
   };
   // The settled stack: every plane in place and opaque, flags, leaders, threads and roots drawn, on a phone a card open.
   // It keeps an open card and the tour's place when there is one. Each step is tried by itself, so a fault in one
@@ -1044,12 +1065,14 @@
     cards.forEach((el, i) => { if (el.style.opacity) wrong.push(`card ${i} opacity ${el.style.opacity}`); });
     if (view.mobile && openI < 0 && amb) wrong.push('no card open');
     if (avatar.style.visibility) wrong.push('avatar hidden');
+    lostSurfaces.forEach((canvas) => wrong.push(`${canvas.className} surface lost`));
     return wrong;
   };
   // Answers whether the picture is whole afterwards: nothing was wrong, or landing at rest put it right.
   const heal = (ctx, why) => {
     const wrong = restFaults();
     if (!wrong.length) return true;
+    if (wrong.length === lostSurfaces.size) return false; // landing cannot mend a lost surface; its restore paints it
     metrics.heals++;
     reportFault('state', new Error(`${why}: ${wrong.join('; ')}`), ctx);
     return landAtRest(ctx) && !restFaults().length;
@@ -1185,8 +1208,9 @@
       b.src = snapFrom5(b.ctx);
       if (!b.src) { endFold(); return false; }
       if (cy.on && !window.deckStackPosterOnly?.() && video.readyState >= 2) { // folding back, the plane's own frame rides back (its film holds as it folds)
-        carryG?.clearRect(0, 0, carryCv.width, carryCv.height);
-        carryG?.drawImage(video, 0, 0, carryCv.width, carryCv.height);
+        cy.paint = () => carryG.drawImage(video, 0, 0, carryCv.width, carryCv.height);
+        carryG.clearRect(0, 0, carryCv.width, carryCv.height);
+        cy.paint();
         cy.back = true; carry.classList.add('is-back');
       } else if (cy.on) { endCarry(); delete ghosts[0].querySelector('.as-pic')?.dataset.carried; } // slide 5's picture stays on its copy
     }
@@ -1538,6 +1562,7 @@
     if (collapseSource?.ctx === ctx) { collapseSource.settle('completed', 'cancelled'); collapseSource.copy.remove(); collapseSource.flight.release(); collapseSource = null; }
     if (build?.back && build.ctx === ctx) endFold();
     const arriving = ctx.to === 5 && activeCtx === ctx;
+    if (arriving) staleThreads(); // nothing painted before is trusted: it is all drawn again below
     let whole = true; // false tells the controller the settled picture could not be given back
     if (arriving && (build || !entryFinished)) {
       const landed = landAtRest(ctx);
@@ -1545,7 +1570,7 @@
       entryFinished = true; entryCompletion?.(ctx, 'completed');
       whole = landed && !restFaults().length;
     } else if (arriving) whole = heal(ctx, 'restore');
-    if (arriving) softenNet(ctx, true);
+    if (arriving) { draw(); softenNet(ctx, true); }
     releaseFoldText();
     return whole;
   };

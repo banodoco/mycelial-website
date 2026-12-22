@@ -615,6 +615,11 @@
     }
     drawMarkLayer();
   };
+  // A restored context comes back blank, the screen's and the ground layer's alike: bake the settled threads again
+  // from their geometry (no resize need have happened) and repaint.
+  const repaintNet = () => { rebake(); draw(); };
+  net.addEventListener('contextrestored', repaintNet);
+  ground.addEventListener('contextrestored', repaintNet);
 
   // Runs only while something is growing, glowing or fading.
   const moving = () => (mark && (mark.trail || mark.folding !== undefined || mark.t < 1.6 || opening?.seat)) || blooms.length || nodes.some((n) => (n.keep || n.rest ? n.age < 3 : true))

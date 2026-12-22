@@ -396,7 +396,19 @@
       if (!running && begun) frame();
     },
   });
-  const setVisible = (on, cards = on) => { root.classList.toggle('is-on', on); cardsRoot.classList.toggle('is-on', cards); };
+  // The wheel's canvas is a full screen at up to 2× density. Once a departure from 9–11 has faded out its pixels are
+  // given back, and draw() sizes it again in the same task as the next paint. A newer claim keeps them.
+  let retireTimer = 0;
+  const retireSurface = () => {
+    window.deckCancelLater(retireTimer);
+    retireTimer = window.deckLater(() => {
+      if (activeStage < 0 && !unhanding) canvas.width = canvas.height = 1;
+    }, 700, null); // no visit's own: it must outlive the turn that left the wheel
+  };
+  const setVisible = (on, cards = on) => {
+    root.classList.toggle('is-on', on); cardsRoot.classList.toggle('is-on', cards);
+    if (!on) retireSurface();
+  };
 
   // A soft light, stamped wherever something glows.
   const glow = document.createElement('canvas');
@@ -593,8 +605,6 @@
     lastPlacedM = null;
     layoutVersion++;
     dpr = Math.min(2, devicePixelRatio || 1);
-    if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-    if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
     tall = W <= 760 && H > W;
     short = !tall && H <= 500;
     R = tall ? TALL : short ? SHORT : WIDE;
@@ -907,7 +917,13 @@
       a: (d.bright ? 1 : 0.75) * (1 - smooth(clamp((time - d.d - 1.1) / 0.4))) };
   };
   const draw = () => {
-    if (!g) return;
+    // Once the wheel is left, the canvas holds its last picture while the layer fades. Nothing paints it until it is
+    // claimed again, so a late card event cannot bring a released buffer back.
+    if (!g || (activeStage < 0 && !unhanding)) return;
+    // The buffer is sized where it is painted, so a released one is never shown empty.
+    const pixelW = Math.round(W * dpr), pixelH = Math.round(H * dpr);
+    if (canvas.width !== pixelW) canvas.width = pixelW;
+    if (canvas.height !== pixelH) canvas.height = pixelH;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     if (!cur || !begun) return;
@@ -1533,7 +1549,7 @@
   };
   const begin = (ctx, target) => {
     entryCtx = ctx;
-    if (!layout()) { finishOperation(ctx); return; }
+    if (!layout()) { finishOperation(ctx, 'failed'); return; }
     begun = true;
     m = target;
     lastM = -1;
@@ -1667,7 +1683,8 @@
     if (previous < 0 || !begun || ctx.direct) {
       reset();
       activeStage = target;
-      if (!prepared) layout(); prepared = false; m = target; settleCur();
+      if (!prepared && !layout()) { finishOperation(ctx, 'failed'); return done; }
+      prepared = false; m = target; settleCur();
       const snap = !ctx.direct && target === 0 && ctx.from === 7 && !motionOff() && window.AstridFlowers?.snapshot?.(ctx);
       if (snap) {
         handoff(snap, ctx);
@@ -1747,7 +1764,7 @@
       if (unhanding) endUnhand();
       else {
         stop();
-        root.classList.remove('is-on'); cardsRoot.classList.remove('is-on');
+        setVisible(false);
         html.classList.remove('fw-quiet'); cardsRoot.inert = true;
         window.AstridFlowers?.holdCore?.(false, reverseCtx);
         releaseText(ctx);
@@ -1784,7 +1801,7 @@
     if (ctx.to < 8 || ctx.to > 10) { cancelSlide9Legend(); if (unhanding) endUnhand(); return true; }
     activeStage = ctx.to - 8; entryCtx = ctx;
     if (activeStage === 0) snapSlide9Legend();
-    if (!layout()) return false;
+    if (!layout()) { releaseText(ctx); finishOperation(ctx, 'failed'); return false; }
     begun = true; morph = null; hand = null; m = activeStage;
     ta = Math.max(ta, T.chips + 1);
     if (m >= 1) { attach = { dir: 1, t0: ta - T.chips - 1 }; boost = 1; }

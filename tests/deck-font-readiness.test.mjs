@@ -62,7 +62,7 @@ test('font completion selects the latest URL instead of a stale initial slide', 
 
 test('hung fonts expose a stable fallback once and late success cannot restart or switch it', async () => {
   const f = fixture();
-  assert.equal([...f.timers.values()][0], 8000);
+  assert.equal([...f.timers.values()][0], 2500);
   f.expire();
   assert.deepEqual(f.visits, ['#1']);
   assert.equal(f.classes.has('dt-type-fallback'), true);

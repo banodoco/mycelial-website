@@ -513,15 +513,44 @@
   const tick = (ctx, now) => {
     raf = 0;
     if (!running || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
-    const clock = window.deckNow?.() ?? now;
-    const dt = Math.max(0, (clock - (last || clock)) / 1000);
-    last = clock;
-    // Keep the stack collapse and the reverse route at their existing pace.
-    const stretch = ctx.from === 5 && ctx.to === 6 && !ctx.direct && !ctx.rest && ta < END ? STACK_ARRIVAL_STRETCH : 1;
-    advance(dt / stretch, ctx);
-    draw();
-    checkFlightText(ctx);
+    try {
+      const clock = window.deckNow?.() ?? now;
+      const dt = Math.max(0, (clock - (last || clock)) / 1000);
+      last = clock;
+      // Keep the stack collapse and the reverse route at their existing pace.
+      const stretch = ctx.from === 5 && ctx.to === 6 && !ctx.direct && !ctx.rest && ta < END ? STACK_ARRIVAL_STRETCH : 1;
+      advance(dt / stretch, ctx);
+      draw();
+      checkFlightText(ctx);
+    } catch (error) { recoverFrame(ctx, error); return; }
     raf = requestAnimationFrame((t) => tick(ctx, t));
+  };
+  // The arrived picture, at once.
+  const landAtRest = (ctx) => {
+    entryCtx = ctx; fly = null; window.deckStackFlight?.ready(ctx);
+    timers.forEach(window.deckCancelLater); timers = [];
+    slide.classList.remove('pa-arrive');
+    ta = END + 0.2; root.classList.add('is-labelled');
+    document.documentElement.classList.add('pa-quiet');
+    if (!layout()) return false;
+    draw();
+    return true;
+  };
+  // A frame that throws lands the picture at rest and restarts its loop once; a second fault in the same visit
+  // retires the loop.
+  let faultedVisit = null, frameFaults = 0;
+  const recoverFrame = (ctx, error) => {
+    window.deckReportSceneFault?.('pays', 'frame', error, ctx);
+    running = false;
+    if (faultedVisit !== ctx) { faultedVisit = ctx; frameFaults = 0; }
+    frameFaults++;
+    pulses = []; waves = [];
+    let landed = false;
+    try { landed = landAtRest(ctx); }
+    catch (failure) { window.deckReportSceneFault?.('pays', 'recovery', failure, ctx); }
+    releaseFlightText();
+    entryFinish?.(ctx, landed ? 'completed' : 'failed');
+    if (landed && frameFaults < 2) start(ctx);
   };
   const start = (ctx = entryCtx) => { if (running || still || document.getElementById('overview')?.classList.contains('on') || window.deckStill?.()) return; entryCtx = ctx; running = true; last = window.deckNow?.() ?? performance.now(); raf = requestAnimationFrame((t) => tick(ctx, t)); };
   const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
@@ -546,7 +575,7 @@
     const returningCore = coreOwner === ctx && coreHeld;
     reset();
     if (returningCore) { coreOwner = ctx; coreHeld = true; }
-    if (!layout()) return;
+    if (!layout()) { entryFinish?.(ctx, 'failed'); return; }
     if (motionOff() || ctx?.rest || ctx?.direct) { ta = 9; nextPulse = ta + 0.3; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed'); if (!motionOff()) { document.documentElement.classList.add('pa-quiet'); start(ctx); } return; }
     ta = -0.2; nextPulse = FIRST;
     timers.push(window.deckLater(() => { if (ctx?.isCurrent?.() && slide.classList.contains('on')) document.documentElement.classList.add('pa-quiet'); }, 150, ctx));
@@ -684,6 +713,11 @@
       Promise.resolve(window.deckStackFlight?.collapsed(ctx)).then((result) => {
         if (!ctx.isTransitionCurrent() || result === 'cancelled') return;
         if (!flyIn(ctx)) { releaseFlightText(); window.deckStackFlight?.ready(ctx); begin(ctx); }
+      }).catch((error) => {
+        if (!ctx.isTransitionCurrent()) return;
+        window.deckReportSceneFault?.('pays', 'entry', error, ctx);
+        stop(); fly = null; releaseFlightText(); window.deckStackFlight?.ready(ctx);
+        entryFinish?.(ctx, 'failed');
       });
     } else begin(ctx);
     return promise;
@@ -716,13 +750,8 @@
       if (lens) draw();
     }
     if (ctx.to === 6 && (fly || ta < END)) {
-      entryCtx = ctx; fly = null; window.deckStackFlight?.ready(ctx);
-      timers.forEach(window.deckCancelLater); timers = [];
-      slide.classList.remove('pa-arrive');
-      ta = END + 0.2; root.classList.add('is-labelled');
-      document.documentElement.classList.add('pa-quiet');
-      if (!layout()) return false;
-      draw(); entryFinish?.(ctx, 'completed');
+      if (!landAtRest(ctx)) return false;
+      entryFinish?.(ctx, 'completed');
       if (!motionOff()) start(ctx);
     }
     releaseFlightText();

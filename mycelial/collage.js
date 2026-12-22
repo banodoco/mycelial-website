@@ -518,9 +518,29 @@
   const active = () => !root.inert && slide.classList.contains('on') && !overviewOpen() && !document.hidden;
   const held = () => paused() || drag || arrival || slide.classList.contains('vc-dissolve') || opening();
   const wake = () => { if (!raf && active()) raf = requestAnimationFrame(frame); };
+  // A frame that throws lands the ring where it was heading, in full light: the arrival is decoupled from the turn,
+  // so no watchdog would rescue one stopped part way. A second fault in a visit ends the ring's own turning.
+  let frameFaults = 0;
+  const recoverFrame = (error) => {
+    window.deckReportSceneFault?.('collage', 'frame', error);
+    frameFaults++;
+    cancelAnimationFrame(raf); raf = 0;
+    angle = wrap(arrival ? arrival.to : nearest(goal()));
+    arrival = turn = null; speed = 0; fades = [];
+    G.sigma = 1;
+    root.style.opacity = root.style.transition = floor.style.transform = '';
+    try {
+      pose();
+      if (active()) rest(waitForPreview(playing?.querySelector('video')));
+    } catch (failure) { window.deckReportSceneFault?.('collage', 'recovery', failure); }
+  };
   const frame = (t) => {
     raf = 0;
     if (!active()) return;
+    try { stepFrame(t); } catch (error) { recoverFrame(error); return; }
+    if (turn || drag || arrival || fades.length) raf = requestAnimationFrame(frame);
+  };
+  const stepFrame = (t) => {
     if (fades.length) stepFades(t);
     if (arrival) stepArrival(t);
     else if (turn) {
@@ -534,7 +554,6 @@
       }
     }
     pose();
-    if (turn || drag || arrival || fades.length) raf = requestAnimationFrame(frame);
   };
 
   // ---- Arriving --------------------------------------------------------------------------------------------------
@@ -554,8 +573,7 @@
     turn = null; speed = 0; angle = arrival.from;
     cancelRest();
     root.style.transition = 'none'; // the slide's own recede
-    stepArrival(arrival.t0);
-    pose();
+    try { stepArrival(arrival.t0); pose(); } catch (error) { recoverFrame(error); return; }
     wake();
   };
   const stepArrival = (t) => {
@@ -582,7 +600,7 @@
   // Settled: hold the front, then turn on by one, unless something holds it.
   const rest = (ms = DWELL) => {
     cancelRest();
-    if (still || !active() || held() || turn) return;
+    if (still || frameFaults > 1 || !active() || held() || turn) return;
     const generation = restGeneration, front = frontOf(angle);
     timer = setTimeout(() => {
       if (generation !== restGeneration) return;
@@ -727,6 +745,7 @@
   };
   root.frontFilm = () => frontOf(angle);
   const sceneEnter = (ctx) => {
+    frameFaults = 0;
     if (stale) relayout();
     if (!(ctx.from === 1 && ctx.back) && !opening()) {
       clearTimeout(parked); land();

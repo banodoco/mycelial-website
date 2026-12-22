@@ -25,7 +25,8 @@ window.installDeckWorkflow = function (root) {
     seOrigin = null,
     onForwardDone = null,
     switchSweep = null,
-    node0Ignited = false;
+    node0Ignited = false,
+    frameFaults = 0;
   // Successful attempts travel one step further, to the finished work.
   const stops = [0, 3000, 6200, 9000];
   const hold = 3300;
@@ -553,15 +554,15 @@ window.installDeckWorkflow = function (root) {
     artwork = [];
     seOrigin = null;
   }
-  function fireForwardDone() {
+  function fireForwardDone(result = 'completed') {
     const fn = onForwardDone;
     onForwardDone = null;
-    if (fn) fn();
+    if (fn) fn(result);
   }
   function unlockIfReady() {
     if (mode !== 'rest' || !copyDone || !visit?.isCurrent?.()) return;
     box.inert = false;
-    cycle = !still();
+    cycle = !still() && frameFaults < 2;
     wake();
   }
   function settle(quiet = false) {
@@ -705,23 +706,42 @@ window.installDeckWorkflow = function (root) {
   function visible() {
     return visit?.isCurrent?.() && !document.hidden && !document.querySelector('#overview.on') && !still();
   }
+  // A frame that throws lands the slide at rest, so the ring is never left masked nor a forward entry pending.
+  // The tour carries on once; a second fault in the same visit leaves the example still.
+  function recoverFrame(error) {
+    stop();
+    window.deckReportSceneFault?.('workflow', 'frame', error, visit);
+    if (++frameFaults > 1) cycle = false;
+    cancelSummaryAnim();
+    clearPulses();
+    try { settle(true); }
+    catch (failure) {
+      window.deckReportSceneFault?.('workflow', 'recovery', failure, visit);
+      cycle = false;
+      park();
+      fireForwardDone('failed');
+    }
+    wake();
+  }
   function tick() {
     frame = 0;
     if (!visible()) return;
-    const t = now(),
-      dt = Math.max(0, t - last);
-    last = t;
-    if (mode === 'enter') {
-      const elapsed = t - started;
-      if (elapsed < LANDING_DUR) drawLanding(elapsed);
-      else settle();
-    } else if (switchSweep) {
-      drawSwitchSweep(t);
-    } else if (cycle && pointed === -1 && focused === -1) {
-      caseTime += dt;
-      if (caseTime >= stops[end] + hold) change(1);
-      else updateStory();
-    }
+    try {
+      const t = now(),
+        dt = Math.max(0, t - last);
+      last = t;
+      if (mode === 'enter') {
+        const elapsed = t - started;
+        if (elapsed < LANDING_DUR) drawLanding(elapsed);
+        else settle();
+      } else if (switchSweep) {
+        drawSwitchSweep(t);
+      } else if (cycle && pointed === -1 && focused === -1) {
+        caseTime += dt;
+        if (caseTime >= stops[end] + hold) change(1);
+        else updateStory();
+      }
+    } catch (error) { recoverFrame(error); return; }
     if (!frame && (mode === 'enter' || switchSweep || cycle)) frame = requestAnimationFrame(tick);
   }
   function wake() {
@@ -736,6 +756,7 @@ window.installDeckWorkflow = function (root) {
     cancelSummaryAnim();
     clearPulses();
     node0Ignited = false;
+    frameFaults = 0;
     visit = context;
     started = now();
     onForwardDone = typeof onComplete === 'function' ? onComplete : null;
