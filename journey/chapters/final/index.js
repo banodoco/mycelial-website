@@ -1813,7 +1813,10 @@ export function* createFinal(sceneApi) {
      *  step with scroll.js. See the `gliding` branch in the animator. */
     setGliding(on) { gliding = !!on; },
     setBlending(on, _dstCamX, durS, destinationId, isWrap = false, play = 1) {
-      heroGroundDim.setFlight(on, isWrap);
+      // A Manifesto descent to Mission relights the floor as `stay` retires
+      // the field; a departure hold would defer that until after touchdown.
+      heroGroundDim.setFlight(on, isWrap
+        || (manifesto !== null && destinationId === 'mission'));
       const wasBlending = blending;
       blending = !!on;
       if (!blending) {

@@ -3064,6 +3064,44 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   top: auto !important;
   bottom: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px)) !important;
 }
+/* THE UP-BRANCH'S WORD SITS ABOVE ITS MARK, SO ITS HIT STRIP MIRRORS UP
+   (2026-12-22). Everything else on the rail seats its label below the mark
+   and gets the downward strip from `.j-rail-item::before`; Manifesto is the
+   one item whose word is authored above, where the generic strip would sit
+   over empty scene and never meet the word it exists to make pressable. The
+   strip is moved to the word's own side, at the same depth, so pressing the
+   Manifesto word lands on the Manifesto control exactly as pressing its icon
+   does. Ownership keeps the inherited downward strip (its word is below). */
+.j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-item {
+  /* The word is above, so the strip is above: it starts one label's line box
+     above the mark's top edge and runs down to it. */
+  --rail-hit-top: calc(50% - var(--item-d) / 2 - 4 * var(--ui-unit, 1px) - 1.4em);
+}
+/* ...AND ON A PORTRAIT PHONE BOTH BRANCH WORDS STAND BESIDE THEIR MARKS, so
+   their strips turn with them. mycelial.css (the skin) seats the words with
+   `left: calc(50% + clamp(14px, 50vw - 146px, var(--item-d)/2 + 7px))` and
+   `top: 50%` at exactly this media condition — the phone layout that keeps
+   the longest label inside a 320px edge. The strip has to cover the word
+   where the skin PUT it, not where the desktop seat would have: it starts at
+   the mark's right edge and reaches across the word's own measure, held to
+   one line's height. `--rail-hit-w` is generous (a 12rem column) because the
+   longest word ("Manifesto") has to clear at 320px; it is still a band, not
+   a blanket, and it is bounded by the label's own seat on the mark's side.
+   This mirrors the skin's own breakpoint, so the two can never disagree. */
+@media (max-width: 620px) and (orientation: portrait) {
+  /* Manifesto is named explicitly as well as through `.j-rail-purpose-child`:
+     its own above-the-mark override up the file is MORE specific than a bare
+     child rule, so without this second selector the up-branch would keep its
+     desktop seat on the one layout where the seat has moved. */
+  .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-item,
+  .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-item {
+    --rail-hit-left: calc(50% + var(--item-d) / 2);
+    --rail-hit-top: calc(50% - 1.1em);
+    --rail-hit-w: 12rem;
+    --rail-hit-h: 2.2em;
+    --rail-hit-tx: 0px;
+  }
+}
 
 /* The row's existing Purpose item is the sole parent in every state. This
    legacy duplicate stays mounted only so the DOM/lifecycle contract remains
@@ -3200,6 +3238,52 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    reason the ITEM's colour has no transition: the journey's half must not
    chase the ring a second time. Only the pointer's term has a clock. */
 @property --glyph-hot { syntax: "<number>"; inherits: false; initial-value: 0; }
+/* THE ITEM IS ONE HIT TARGET, ICON AND WORD TOGETHER (owner, 2026-12-22:
+   "hovering the text should look identical to hovering the icon, and
+   clicking the text should navigate like the icon"). The label is seated
+   BELOW the item's own box (`.j-rail-name` is absolutely positioned at
+   `50% + --item-d/2 + 4px`), so the item's rectangle never covered the word:
+   the word was `pointer-events: none` (a non-target decoration) and the
+   strip under the mark fell through to the canvas. Two faults, one cause.
+
+   `::before` grows the item's hit footprint to enclose the label's own seat,
+   so the pointer over the WORD is a pointer over the ITEM: `:hover` on the
+   item is true, `.at` resolves to the same slot, and a press anywhere over
+   the word activates the same control as a press over the mark. It PAINTS
+   nothing (no background, no border) and, critically, it is NOT a second
+   interactive node — the label keeps `pointer-events: none` and stays a
+   decoration, so nothing about focus, tab order or the accessibility tree
+   changes.
+
+   ITS SEAT IS THREE VARIABLES, because the word's seat is not one seat. On
+   desktop and tablet every label sits directly BELOW its mark, so the strip
+   is a downward band (`--rail-hit-top`/`--rail-hit-left`/`--rail-hit-h`
+   below). Two seats are exceptions and both are declared where the seat
+   itself is: Manifesto's word is authored ABOVE its mark (the one up-branch),
+   and on a portrait phone BOTH branch words stand BESIDE their marks — so
+   the strip follows the word it exists to cover rather than assuming a
+   direction. One rule, three honest seats, no per-item duplication. */
+.j-rail .j-rail-item {
+  /* The default seat: a band under the mark, spanning the label's own line
+     box (`1.4em` of the label's type) plus the 4px label air and a hair. */
+  --rail-hit-left: 50%;
+  --rail-hit-top: calc(50% + var(--item-d) / 2);
+  --rail-hit-w: max(100%, calc(var(--item-d) + 16 * var(--ui-unit, 1px)));
+  --rail-hit-h: calc(4 * var(--ui-unit, 1px) + 1.4em);
+  --rail-hit-tx: -50%;
+}
+.j-rail .j-rail-item::before {
+  content: "";
+  position: absolute;
+  left: var(--rail-hit-left);
+  top: var(--rail-hit-top);
+  width: var(--rail-hit-w);
+  height: var(--rail-hit-h);
+  transform: translateX(var(--rail-hit-tx));
+  background: none;
+  border: 0;
+  pointer-events: auto;
+}
 .j-rail .j-rail-item {
   position: relative;
   z-index: 3;
@@ -4304,10 +4388,30 @@ body.j-manifesto-open .j-manifesto {
           drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
           drop-shadow(0 0 15px rgba(240, 184, 78, 0.44));
 }
+/* THE WORD PRESSES IN WITH THE MARK (2026-12-22). The label is the same
+   control's other half now that the item owns the word's hit area (see THE
+   ITEM IS ONE HIT TARGET above), so it must answer the press identically —
+   the same 1px inward translate and 0.94 scale the mark takes, on the same
+   60 ms ease-out. The label's own `transform` is its centring
+   (`translateX(-50%)`), so the press rides the separate `translate`/`scale`
+   properties exactly as the mark's does: the two compose, so centring is
+   never rewritten and the label never jumps sideways on press. */
 .j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-name {
   color: var(--parchment);
   text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9), 0 0 10px rgba(248, 212, 128, 0.42);
-  transition-duration: 60ms;
+  translate: 0 1px;
+  scale: 0.94;
+  transition: color 60ms ease-out, opacity 60ms ease-out,
+              translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
+              scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+/* ...and the press moves the HIT strip with it, so the finger never slides
+   off the target it just pressed. */
+.j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active::before {
+  translate: 0 1px;
+  scale: 0.94;
+  transition: translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
+              scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 /* 2. Damped organic settle & warm lumen glow decay on click (.j-rail-engaged).
@@ -4370,6 +4474,22 @@ body.j-manifesto-open .j-manifesto {
 }
 .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym {
   animation: j-rail-engage-flash 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* THE WORD SETTLES WITH THE MARK (2026-12-22) — the damped spring-back the
+   press-in above is the first half of. Same 360 ms curve, same keyframes, so
+   icon and label are one object both entering and leaving the press. The word
+   carries no glyph flash: `j-rail-engage-flash` is a `drop-shadow` filter
+   authored for a 24px stroked symbol, and on 12px serif type it reads as a
+   smudge, not a lumen. The ink pulse already reaches the word through
+   `j-rail-engage-ink` on the item, which is the colour half of the same beat
+   — so the label's own settle is motion only, exactly as the requirement
+   asks ("the same press-in and settle on both icon and text together"). */
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-name,
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged::before {
+  animation: j-rail-engage-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-name {
+  transition-duration: 0ms;
 }
 
 /* Top-right menu switch: matching inward press-in & warm glow settle.
@@ -4468,8 +4588,15 @@ a.j-menu-row-link:active .j-menu-pict {
   .j-menu-mark,
   a.j-menu-row-link .j-menu-pict { transition: none !important; }
 
-  /* Instant warm colour & glow confirmation without scale or translate motion */
+  /* Instant warm colour & glow confirmation without scale or translate motion.
+     The word and its hit strip are named here with the mark (2026-12-22):
+     both carry the same press-in the row's icon does, and both switch off
+     with it, so reduced motion keeps the ink-and-glow confirmation and loses
+     the movement — the end state (untranslated, unscaled) is the resting
+     style either way. */
   .j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark,
+  .j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-name,
+  .j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active::before,
   .j-rail .j-rail-menu:active,
   .j-menu-x:active,
   .j-menu-links a:active,
@@ -4481,10 +4608,21 @@ a.j-menu-row-link:active .j-menu-pict {
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged,
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark,
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-name,
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged::before,
   .j-rail .j-rail-menu.j-rail-engaged,
   .j-rail .j-rail-menu.j-rail-engaged .j-sym-menu,
   .j-menu-links a.j-rail-engaged {
     animation: none !important;
+  }
+  /* ...and the press-in's own translate/scale clocks are switched off here
+     too, because the rule above only clears the properties' VALUES while a
+     press is held — the release still eases home on a 60ms clock unless the
+     transition is cut. The label's press rule names `translate`/`scale`
+     transitions of its own, so it needs its own line. */
+  .j-rail .j-rail-slot .j-rail-item .j-rail-name,
+  .j-rail .j-rail-slot .j-rail-item::before {
+    transition: none !important;
   }
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged,
   .j-rail .j-rail-menu.j-rail-engaged .j-sym-menu {
