@@ -717,6 +717,16 @@
 
   // ---- Coming and going -----------------------------------------------------------
   let ambientFrame = -1;
+  // The successor is scheduled before the paint, so one bad frame is painted over by the next. A second fault in
+  // the same visit retires the loop; an entry it was carrying has failed.
+  let faultedVisit = null, frameFaults = 0;
+  const recoverFrame = (ctx, error) => {
+    window.deckReportSceneFault?.('core', 'frame', error, ctx);
+    if (faultedVisit !== ctx) { faultedVisit = ctx; frameFaults = 0; }
+    if (++frameFaults < 2) return;
+    stop();
+    entryFinish?.(ctx, 'failed');
+  };
   const frameLoop = (id, ctx) => {
     const tick = (timestamp) => {
       frameRaf = 0;
@@ -730,8 +740,7 @@
       const now = window.deckNow?.() ?? performance.now();
       const dt = Math.max(0, (now - (last || now)) / 1000);
       last = now;
-      advance(dt, ctx);
-      draw();
+      try { advance(dt, ctx); draw(); } catch (error) { recoverFrame(ctx, error); }
     };
     frameRaf = requestAnimationFrame(tick);
   };
@@ -832,7 +841,8 @@
   const prepare = (fromGap, ctx) => {
     entryCtx = ctx;
     reset();
-    if (!layout()) { entryFinish?.(ctx, 'completed'); return; }
+    // Nothing was drawn: recovery treats this visit as interrupted, whatever an earlier one had reached.
+    if (!layout()) { ta = 0; entryFinish?.(ctx, 'failed'); return; }
     visits++;
     if (motionOff() || ctx.rest || ctx.direct) {
       ta = 0; settle(); draw(); entryFinish?.(ctx, 'completed');
@@ -885,26 +895,29 @@
     const u = unbuilding;
     if (!u) return;
     u.raf = 0;
-    const clock = window.deckNow?.() ?? now;
-    const dt = Math.max(0, (clock - (u.last || clock)) / 1000);
-    u.last = clock;
-    ta -= dt / pace;
-    if (labelled > 1 && ta < T.orbit + 0.3) { labelled = 1; root.classList.remove('is-community'); }
-    if (labelled > 0 && ta < 0.8) { labelled = 0; root.classList.remove('is-labelled'); }
-    if (!u.seeded && ta <= 0) { // the node lifts off as the ring, the arrival's flight played backwards
-      u.seeded = true;
-      html.classList.remove('ac-quiet');
-      reverseCtx.present(slide, 'dt-rewound', 'dt-rewind');
-      launch(true);
-      window.GapScurry?.home(reverseCtx, FLIGHT); // slide 3's tools keep time with its flight
-    }
-    if (u.seeded) {
-      u.at += dt;
-      if (!u.shown && u.at >= FLIGHT - 0.6) { u.shown = true; reverseCtx.present(gapSlide, '', 'dt-await'); } // the chart fades in as it arrives
-      const flying = seedEl ? seedEl.getAnimations({ subtree: true }) : []; // the engine hurries the seed with the turn
-      if (u.at >= FLIGHT + 0.05 && flying.every((a) => a.playState === 'finished')) { endUnbuild(); return; }
-    }
-    if (ta > -0.4) draw();
+    // A frame that throws ends the step back at its endpoint; slide 3's chart must not stay held behind a dead loop.
+    try {
+      const clock = window.deckNow?.() ?? now;
+      const dt = Math.max(0, (clock - (u.last || clock)) / 1000);
+      u.last = clock;
+      ta -= dt / pace;
+      if (labelled > 1 && ta < T.orbit + 0.3) { labelled = 1; root.classList.remove('is-community'); }
+      if (labelled > 0 && ta < 0.8) { labelled = 0; root.classList.remove('is-labelled'); }
+      if (!u.seeded && ta <= 0) { // the node lifts off as the ring, the arrival's flight played backwards
+        u.seeded = true;
+        html.classList.remove('ac-quiet');
+        reverseCtx.present(slide, 'dt-rewound', 'dt-rewind');
+        launch(true);
+        window.GapScurry?.home(reverseCtx, FLIGHT); // slide 3's tools keep time with its flight
+      }
+      if (u.seeded) {
+        u.at += dt;
+        if (!u.shown && u.at >= FLIGHT - 0.6) { u.shown = true; reverseCtx.present(gapSlide, '', 'dt-await'); } // the chart fades in as it arrives
+        const flying = seedEl ? seedEl.getAnimations({ subtree: true }) : []; // the engine hurries the seed with the turn
+        if (u.at >= FLIGHT + 0.05 && flying.every((a) => a.playState === 'finished')) { endUnbuild(); return; }
+      }
+      if (ta > -0.4) draw();
+    } catch (error) { window.deckReportSceneFault?.('core', 'unbuild', error, reverseCtx); endUnbuild(); return; }
     u.raf = requestAnimationFrame(unstep);
   };
   const endUnbuild = () => {
@@ -934,13 +947,25 @@
     leave();
     return undefined;
   };
+  // The ring's flight is the engine's animation, not the deck clock's: hold it while the deck is held.
+  const holdSeed = () => {
+    const held = document.hidden || document.getElementById('overview')?.classList.contains('on');
+    seedEl?.getAnimations({ subtree: true }).forEach((a) => {
+      if (held && a.playState === 'running') {
+        a.pause();
+        a.currentTime = a.currentTime; // commits the pause now, not at the next frame a hidden tab doesn't have
+      } else if (!held && a.playState === 'paused') a.play();
+    });
+  };
   const syncMotion = () => {
+    holdSeed();
     if (motionOff() && slide.classList.contains('on')) { stop(); settle(); draw(); entryFinish?.(entryCtx, 'completed'); }
     else if (document.getElementById('overview')?.classList.contains('on')) stop();
     else if (slide.classList.contains('on')) start();
   };
   window.addEventListener('deck-overview', syncMotion);
   window.addEventListener('deck-motion', syncMotion);
+  document.addEventListener('visibilitychange', holdSeed);
 
   const sceneResize = (ctx) => {
     if (unbuilding) endUnbuild();

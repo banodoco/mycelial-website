@@ -306,6 +306,25 @@
   const frame = (now, visitCtx = entryCtx) => {
     frameRaf = 0;
     if (!running || visitCtx !== entryCtx || !visitCtx?.isCurrent?.()) return;
+    try { paintFrame(now, visitCtx); } catch (error) { recoverFrame(visitCtx, error); }
+  };
+  // One bad frame is painted over by the next. A second fault in the same visit cancels the successor (scheduled
+  // before the paint) and lands the visit where it was going, so nothing stays held behind a failing loop.
+  let faultedVisit = null, frameFaults = 0;
+  const recoverFrame = (visitCtx, error) => {
+    window.deckReportSceneFault?.('scatter', 'frame', error, visitCtx);
+    if (faultedVisit !== visitCtx) { faultedVisit = visitCtx; frameFaults = 0; }
+    if (++frameFaults < 2) { scheduleFrame(); return; }
+    if (rewind) { endRewind(); return; }
+    const workflowOwns = workflowOwnedEntry; // stop() forgets it
+    stop();
+    motes = []; glide = 0; boost = 0; since = 9; settled = 1;
+    shift = { x: 0, y: 0, age: 9 };
+    collageSlide?.classList.remove('vc-dissolve');
+    slide.classList.remove('sf-arrive');
+    if (!workflowOwns) entryFinish?.(visitCtx, 'failed');
+  };
+  const paintFrame = (now, visitCtx) => {
     // Keep the entry clock for its original duration. Once the grid is in
     // charge, no hidden canvas or legacy label needs a parallel render loop.
     const gridOnly = window.FilamentField && !rewind;
@@ -937,7 +956,8 @@
     rewind = null;
     // Remove .vc-dissolve BEFORE endEmerge() so globe.active() stays true and spin glides uninterrupted.
     collageSlide.classList.remove('vc-dissolve');
-    r.globe?.endEmerge?.();
+    try { r.globe?.endEmerge?.(); } // the globe's own failure must not leave slide 1 held below
+    catch (error) { window.deckReportSceneFault?.('scatter', 'emerge', error, r.ctx); }
     r.ctx.present(collageSlide, '', 'dt-return dt-await');
     r.ctx.present(slide, 'dt-rewound', 'dt-rewind');
     for (const [o, x, y, z] of r.kept) { o.x = x; o.y = y; o.z = z; }
@@ -1005,8 +1025,8 @@
       : ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest';
     const useWorkflowClock = kind === 'enter-collage' && Boolean(window.FilamentField?.ownsForwardEntry) && !motionOff();
     workflowOwnedEntry = useWorkflowClock;
-    const onComplete = useWorkflowClock ? () => {
-      if (ctx.isCurrent?.()) entryFinish?.(ctx, 'completed');
+    const onComplete = useWorkflowClock ? (result) => {
+      if (ctx.isCurrent?.()) entryFinish?.(ctx, result);
     } : null;
     start(!ctx.rest, ctx);
     window.FilamentField?.enter(kind, ctx, onComplete);
@@ -1029,12 +1049,13 @@
   const sceneRestore = (ctx) => {
     if (rewind) endRewind();
     window.FilamentField?.restore(ctx);
-    if (ctx.to !== 1) return true;
+    // A return that failed part way must not leave slide 1 held for the field.
+    collageSlide?.classList.remove('vc-dissolve');
+    if (ctx.to !== 1) { stop(); return true; }
     if (motes.length || slide.classList.contains('sf-arrive')) {
       motes = []; glide = 0; boost = 0; since = 9; settled = 1;
       shift = { x: 0, y: 0, age: 9 };
     }
-    collageSlide?.classList.remove('vc-dissolve');
     slide.classList.remove('sf-arrive');
     aim();
     return true;

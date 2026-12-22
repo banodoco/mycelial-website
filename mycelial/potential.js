@@ -79,6 +79,42 @@
     hovered = false;
   const active = () =>
     slide.classList.contains('on') && !document.hidden && !document.querySelector('#overview.on');
+  // A globe that never arrives must not leave the lens controls looking dead. One polite line under the copy says
+  // so, with a retry; it clears on the next successful load or lens switch, and being positioned it moves nothing.
+  const status = document.createElement('p');
+  status.className = 'vc-globe-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
+  status.hidden = true;
+  status.style.cssText = 'position:absolute;top:calc(100% + .35rem);left:0;margin:0;max-width:44ch;padding:.25rem .55rem;' +
+    'border-radius:6px;background:rgba(8,7,6,.7);color:#e9dfc9;font:400 .85rem/1.35 system-ui,sans-serif;pointer-events:none';
+  const statusText = document.createElement('span');
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Retry';
+  retry.style.cssText = 'pointer-events:auto;margin-left:.5rem;padding:.05rem .45rem;border:1px solid currentColor;' +
+    'border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer';
+  let failedLens = 0;
+  const clearStatus = () => {
+    if (status.contains(document.activeElement)) trigger.focus({ preventScroll: true });
+    status.hidden = true;
+    statusText.textContent = '';
+  };
+  const showFailure = (n) => {
+    failedLens = n;
+    status.hidden = false;
+    statusText.textContent = 'The interactive globe couldn’t load.';
+  };
+  retry.onclick = (e) => {
+    // The notice lives inside the deck: a retry tap must never read as a tap on the slide and advance it.
+    e.stopPropagation();
+    loading = null; // A failed import cached nothing, so the retry really re-imports.
+    clearStatus();
+    choose(failedLens || lens + 1);
+  };
+  status.append(statusText, ' ', retry);
+  slide.querySelector('.vc-copy')?.append(status);
   const load = () => {
     if (!loading)
       loading = import('./globe.js')
@@ -522,7 +558,12 @@
   }
   async function choose(n) {
     const token = ++request;
-    if ((n && !(await load())) || token !== request || !active() || n === lens) return;
+    if (n && !(await load())) {
+      if (token === request && active()) showFailure(n);
+      return;
+    }
+    if (token !== request || !active() || n === lens) return;
+    clearStatus();
     cancelFlights();
     const old = lens;
     const crossesGallery = !old || !n;
@@ -572,6 +613,7 @@
       ++request;
       close();
       cancelFlights();
+      clearStatus();
     }
     globe?.sync();
   };

@@ -141,6 +141,22 @@
   };
   const MORPH = 0.5; // seconds from landing to the settled logo
 
+  // The overview and a hidden tab stop the deck clock, but script animations run on the document's own: the
+  // captions' fades and the runs are held with the deck, so nothing moves or finishes unseen.
+  const suspended = () => document.hidden || document.documentElement.classList.contains('deck-overview-open');
+  const withDeck = (a) => {
+    if (!suspended()) {
+      if (a.playState === 'paused') a.play();
+    } else if (a.playState === 'running') {
+      a.pause();
+      a.currentTime = a.currentTime; // holds it now, not at the next frame, which a hidden tab doesn't have
+    }
+    return a;
+  };
+  const syncSuspension = () => { captionFades.forEach(withDeck); runs.forEach(withDeck); };
+  document.addEventListener('visibilitychange', syncSuspension);
+  window.addEventListener('deck-overview', syncSuspension);
+
   const captions = [...root.querySelectorAll('.gp-ax, .gp-zone')];
   let captionFades = [];
   const clearCaptions = () => {
@@ -155,7 +171,7 @@
     // The controller already applies deck pace to every slide animation's playbackRate.
     const timing = { duration: ms, delay, easing: 'ease-in-out', fill: 'backwards' };
     const frames = [{ opacity: 0 }, { opacity: 1 }];
-    for (const el of captions) captionFades.push(el.animate(frames, timing));
+    for (const el of captions) captionFades.push(withDeck(el.animate(frames, timing)));
   };
 
   // keepRuns: tools running off to slide 4 finish their runs.
@@ -379,7 +395,7 @@
     awaiting = null;
     root.classList.remove('is-away');
     const fade = pack.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
-    runs.push(fade);
+    runs.push(withDeck(fade));
     ownPack(ctx, fade.finished);
   };
   const dash = (q) => (q < RAMP ? (q * q) / (2 * RAMP) : RAMP / 2 + (q - RAMP)) / (1 - RAMP / 2); // how far out
@@ -478,7 +494,7 @@
       if (back) frames.reverse();
       // Coming home the ripple is half as wide and each tool takes the rest of the time, walking rather than dashing.
       const delay = back ? (RUN - t0 - t1) * scale * 0.5 : t0, dur = back ? span - (RUN - t1) * scale * 0.5 : t1;
-      runs.push(c.animate(frames, { duration: dur * 1000, delay: delay * 1000, fill: 'both' }));
+      runs.push(withDeck(c.animate(frames, { duration: dur * 1000, delay: delay * 1000, fill: 'both' })));
     });
     document.body.appendChild(pack);
     root.classList.add('is-away');
@@ -677,6 +693,8 @@
   const atRest = (ctx) => {
     const faults = [];
     if (ctx && ctx.to !== 2) return faults;
+    const chart = root.getBoundingClientRect();
+    if (chart.width <= 0 || chart.height <= 0) faults.push('chart collapsed');
     if (!root.classList.contains('is-drawn')) faults.push('axes missing');
     if (!root.classList.contains('is-labelled')) faults.push('captions missing');
     if (root.classList.contains('is-away')) faults.push('tools hidden');

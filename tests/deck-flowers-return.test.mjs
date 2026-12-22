@@ -85,3 +85,110 @@ for (const scene of ['core', 'flowers']) {
     assert.equal(f.counts().draws, 153);
   });
 }
+
+const opening = section(flowers, '  const FONT_WAIT =', '  const quiet =');
+function pendingFonts() {
+  let fontsIn, deadline = null, on = true, live = true;
+  const disposers = [], started = [];
+  const ctx = { isCurrent: () => live, defer: fn => disposers.push(fn) };
+  const painted = [];
+  const f = expose(opening, {
+    html: { classList: { contains: () => false } }, slide: { classList: { contains: () => on } },
+    document: { fonts: { ready: new Promise(r => { fontsIn = r; }) } },
+    setTimeout: (fn, ms) => { deadline = { fn, ms }; return 1; }, clearTimeout: () => { deadline = null; },
+    entryCtx: null, layout: () => { painted.push('layout'); return true; },
+    draw() { painted.push('draw'); }, labels() { painted.push('labels'); },
+  }, '({ whenOpen, leave() { gen++; } })');
+  f.fn.whenOpen(ctx, c => { started.push(c); f.c.entryCtx = c; });
+  return { ...f, ctx, started, painted, disposers, deadline: () => deadline, live: v => live = v,
+    fonts: async () => { fontsIn(); await new Promise(r => setImmediate(r)); } };
+}
+
+test('stalled fonts start flowers at the deadline; late fonts repaint it once without replaying the entry', async () => {
+  const f = pendingFonts();
+  assert.equal(f.deadline().ms, 1000);
+  f.deadline().fn();
+  assert.deepEqual(f.started, [f.ctx]);
+  assert.deepEqual(f.painted, []);
+  await f.fonts();
+  assert.equal(f.started.length, 1);
+  assert.deepEqual(f.painted, ['layout', 'draw', 'labels']);
+});
+
+test('late fonts leave a visit that ended after the deadline alone', async () => {
+  const f = pendingFonts();
+  f.deadline().fn();
+  f.live(false);
+  await f.fonts();
+  assert.deepEqual(f.painted, []);
+});
+
+test('fonts that arrive first start flowers once and cancel the deadline', async () => {
+  const f = pendingFonts(), { fn } = f.deadline();
+  await f.fonts();
+  assert.equal(f.deadline(), null);
+  fn();
+  assert.equal(f.started.length, 1);
+  assert.deepEqual(f.painted, []);
+});
+
+for (const [name, end] of [['aborted', f => f.disposers.forEach(d => d())], ['superseded', f => f.fn.leave()], ['stale', f => f.live(false)]]) {
+  test(`neither fonts nor the deadline start an ${name} visit`, async () => {
+    const f = pendingFonts(), { fn } = f.deadline();
+    end(f);
+    fn();
+    await f.fonts();
+    assert.equal(f.started.length, 0);
+  });
+}
+
+const completion = section(flowers, '  let entryCtx = null, reverseCtx', '  // ---- Coming and going')
+  + section(flowers, '  const begin =', '  // From slide 7: carry');
+function entry({ laid = true, lost = false } = {}) {
+  const results = [], ctx = { isCurrent: () => true, direct: true };
+  const f = expose(completion, {
+    surfaceLost: lost, layout: () => laid, motionOff: () => true, ta: 0, END: 2.2,
+    root: { classList: { add() {} } }, draw() {}, labels() {}, start() {},
+  }, '({ begin, pend(ctx, resolve) { entryDone = { ctx, resolve }; } })');
+  f.fn.pend(ctx, v => results.push(v));
+  f.fn.begin(ctx);
+  return { ...f, results };
+}
+
+test('a flowers layout failure reports failed, never completed', () => {
+  assert.deepEqual(entry({ laid: false }).results, ['failed']);
+});
+test('a lost flowers surface holds its entry until the surface returns', () => {
+  assert.deepEqual(entry({ lost: true }).results, []);
+  assert.deepEqual(entry().results, ['completed']);
+});
+
+const rest = section(flowers, "  canvas.addEventListener('contextlost'", '  // A layout change invalidates')
+  + section(flowers, '  const atRest =', '  window.deckRegisterScene([7]');
+function resting() {
+  let on = true;
+  const handlers = {}, canvas = { width: 780, height: 1340, addEventListener: (type, fn) => { handlers[type] = fn; } };
+  const f = expose(rest, {
+    canvas, slide: { classList: { contains: () => on } }, surfaceLost: false, surfaceParked: false,
+    entryCtx: { isCurrent: () => true }, back7: null, from: null, ta: 3, off: 0, END: 2.2,
+    claimSurface() {}, draw() {}, labels() {}, finishEntry() {}, start() {}, stop() {},
+  }, 'atRest');
+  return { ...f, canvas, handlers, faults: () => [...f.fn()], on: v => on = v };
+}
+
+test('a settled flowers picture is faulted while its context is lost, and clean once restored', () => {
+  const f = resting();
+  assert.deepEqual(f.faults(), []);
+  f.handlers.contextlost();
+  assert.deepEqual(f.faults(), ['flowers canvas context lost']);
+  f.handlers.contextrestored();
+  assert.deepEqual(f.faults(), []);
+});
+
+test('a parked flowers bitmap is a fault only on screen', () => {
+  const f = resting();
+  f.c.surfaceParked = true; f.canvas.width = f.canvas.height = 1;
+  assert.deepEqual(f.faults(), ['flowers canvas collapsed']);
+  f.on(false);
+  assert.deepEqual(f.faults(), []);
+});

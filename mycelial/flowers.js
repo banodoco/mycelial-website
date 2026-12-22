@@ -662,7 +662,11 @@
   };
 
   let entryCtx = null, reverseCtx = null, entryDone = null, reverseDone = null;
-  const finishEntry = (ctx) => { if (entryDone?.ctx === ctx) { entryDone.resolve('completed'); entryDone = null; } };
+  // A lost surface has painted nothing, so the entry is not complete until the context is back and repainted.
+  const finishEntry = (ctx, result = 'completed') => {
+    if (entryDone?.ctx !== ctx || (result === 'completed' && surfaceLost)) return;
+    entryDone.resolve(result); entryDone = null;
+  };
   const advance = (dt, ctx = entryCtx) => { ta += dt; if (ta - off >= END) finishEntry(ctx); };
 
   // ---- Coming and going ----------------------------------------------------------------------------------------
@@ -735,10 +739,31 @@
     }
   };
   // Start once the fonts are in (everything is measured from the text) and, on a first load, once the Mycelial mark
-  // has landed and the slide shows. A visit that has since ended (gen moved on) never starts.
+  // has landed and the slide shows. A stalled font does not hold the slide: after FONT_WAIT it starts with what it
+  // has, and if the fonts then arrive during the same visit it measures and paints again where its clock stands. A
+  // visit that has since ended (gen moved on) never starts.
+  const FONT_WAIT = 1000;
   let waiting = null, gen = 0;
   const whenOpen = (ctx, fn) => {
-    const my = gen, go = () => document.fonts.ready.then(() => { if (my === gen && ctx?.isCurrent?.() && slide.classList.contains('on')) fn(ctx); });
+    const my = gen;
+    const go = () => {
+      let spent = false, early = false, timer = 0;
+      const live = () => ctx?.isCurrent?.() && slide.classList.contains('on');
+      const cancel = () => { spent = true; clearTimeout(timer); };
+      const run = () => {
+        if (spent) return false;
+        cancel();
+        if (my !== gen || !live()) return false;
+        fn(ctx);
+        return true;
+      };
+      timer = setTimeout(() => { early = run(); }, FONT_WAIT);
+      ctx.defer(cancel);
+      document.fonts.ready.then(() => {
+        if (!early) run();
+        else if (ctx === entryCtx && live() && layout()) { draw(); labels(); }
+      }, run);
+    };
     if (!html.classList.contains('dt-intro')) { go(); return; }
     if (waiting) waiting.disconnect();
     waiting = new MutationObserver(() => { if (!html.classList.contains('dt-intro')) { waiting.disconnect(); waiting = null; go(); } });
@@ -747,7 +772,7 @@
   const quiet = (ctx = entryCtx) => timers.push(window.deckLater(() => { if (ctx?.isCurrent?.() && slide.classList.contains('on')) html.classList.add('fl-quiet'); }, 120, ctx));
   const begin = (ctx = entryCtx) => {
     entryCtx = ctx;
-    if (!layout()) { finishEntry(ctx); return; }
+    if (!layout()) { finishEntry(ctx, 'failed'); return; }
     if (motionOff() || ctx?.rest || ctx?.direct) { ta = 40; root.classList.add('is-labelled'); draw(); labels(); finishEntry(ctx); if (!motionOff()) { html.classList.add('fl-quiet'); start(ctx); } return; }
     ta = -0.15;
     timers.push(window.deckLater(() => { if (ctx?.isCurrent?.()) root.classList.add('is-labelled'); }, 900, ctx));
@@ -757,7 +782,7 @@
   // From slide 7: carry its picture on.
   const handoff = (snap, ctx = entryCtx) => {
     entryCtx = ctx;
-    if (!layout()) { finishEntry(ctx); return; }
+    if (!layout()) { finishEntry(ctx, 'failed'); return; }
     const b = root.getBoundingClientRect(), v = (p) => ({ ...p, x: p.x - b.left, y: p.y - b.top });
     off = 0.9;
     // Slide 7 gives its mink's centre (else paints her at its lens centre + (4, 8) × its k); she eases to her place here.
@@ -935,8 +960,9 @@
       end7(); stop(); reset();
       const ctx = entryCtx;
       if (ctx?.isCurrent?.() && slide.classList.contains('on')) {
-        if (layout()) { ta = 40; root.classList.add('is-labelled'); draw(); labels(); }
-        finishEntry(ctx);
+        const laid = layout();
+        if (laid) { ta = 40; root.classList.add('is-labelled'); draw(); labels(); }
+        finishEntry(ctx, laid ? 'completed' : 'failed');
       }
     }
     else if (document.getElementById('overview')?.classList.contains('on')) { paused ||= running; end7(); stop(); }
@@ -950,10 +976,19 @@
   canvas.addEventListener('contextlost', () => { surfaceLost = true; stop(); });
   canvas.addEventListener('contextrestored', () => {
     surfaceLost = false;
+    // The bitmap comes back blank with no change of geometry to prompt a repaint. A parked one stays parked.
+    if (surfaceParked) return;
     const ctx = entryCtx;
-    if (!ctx?.isCurrent?.() || !slide.classList.contains('on')) return;
-    claimSurface(ctx);
-    try { draw(); labels(); start(ctx); } catch (error) { recoverFrame(ctx, error); }
+    const shown = !!ctx?.isCurrent?.() && slide.classList.contains('on');
+    try {
+      if (shown) claimSurface(ctx);
+      draw();
+      // A departing picture is only repainted; the visit on screen, or a step back in flight, also carries on.
+      if (!shown && !(back7 && ctx?.isCurrent?.())) return;
+      labels();
+      if (ta - off >= END) finishEntry(ctx);
+      if (from || ta !== 0) start(ctx); // (neither: still waiting to begin)
+    } catch (error) { recoverFrame(ctx, error); }
   });
   // A layout change invalidates the projected snapshot, not the retained
   // scene/time. Exit cleanup must not reset that model before prepareReturn.
@@ -972,7 +1007,7 @@
     if (from || ta < END) { from = null; off = 0; ta = END + 0.2; }
     root.classList.add('is-labelled');
     entryCtx = ctx;
-    if (!layout()) return false;
+    if (!layout() || surfaceLost) return false;
     draw(); labels(); finishEntry(ctx); start(ctx);
     return true;
   };
@@ -995,12 +1030,18 @@
       root.classList.add('is-labelled');
       html.classList.add('fl-quiet');
     }
-    if (!layout()) return false;
+    if (!layout() || surfaceLost) return false;
     draw(); labels(); start(ctx);
     finishEntry(ctx);
     return true;
   };
-  window.deckRegisterScene([7], { enter, exit, restore, resize });
+  // Read-only: what is wrong with the settled picture. Only a picture off screen may be parked.
+  const atRest = () => {
+    if (surfaceLost) return ['flowers canvas context lost'];
+    const collapsed = slide.classList.contains('on') && (surfaceParked || canvas.width <= 1 || canvas.height <= 1);
+    return collapsed ? ['flowers canvas collapsed'] : [];
+  };
+  window.deckRegisterScene([7], { enter, exit, restore, resize, atRest });
 
   // For slide 9: the core and the visible communities' people, in viewport pixels, so the wheel can grow out of them.
   // The most recent communities go first, then an even sample of the rest, at most HAND people in all.

@@ -160,6 +160,10 @@
     picKey = ''; // sizing a canvas clears it
   };
   new ResizeObserver((es) => { for (const e of es) { picCW = e.contentRect.width; picCH = e.contentRect.height; } }).observe(pic);
+  // A lost or restored context leaves the bitmap blank whatever the key says: forget what was drawn.
+  const forgetPic = () => { clearPicFade(); picKey = ''; };
+  pic.addEventListener('contextlost', forgetPic);
+  pic.addEventListener('contextrestored', () => { forgetPic(); drawPic(now()); });
   const drawPic = (t) => {
     if (!pg) return;
     const cw = picCW < 0 ? pic.clientWidth : picCW, ch = picCH < 0 ? pic.clientHeight : picCH;
@@ -849,6 +853,7 @@
   const restore = (ctx) => {
     if (ctx.to !== 4) return true;
     if (!root.getBoundingClientRect().width || !root.getBoundingClientRect().height) return false;
+    picKey = ''; // a restore repaints, whatever was last drawn
     drawPic(now()); softenNet(true, ctx);
     return true;
   };
