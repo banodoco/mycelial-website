@@ -159,7 +159,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
  * ==================================================================== */
 const MODULES = ['strip-comments.mjs', 'instrument-ledger.mjs', 'mutant-registry.mjs',
   'self-controls.mjs', 'stage-tree.mjs', 'dwell-oracle.mjs', 'pose-oracle.mjs',
-  'tempo-oracle.mjs', 'assertion-provenance.mjs'];
+  'tempo-oracle.mjs', 'transition-rubric-oracle.mjs', 'transition-measures.mjs', 'assertion-provenance.mjs'];
 const SOURCE = new Map(MODULES.map((m) => [m, readFileSync(join(TOOLS, m), 'utf8')]));
 const LOADED = new Map();
 
@@ -227,6 +227,28 @@ const AUDIT_DIRTY = fixture('audit-dirty.js', "check('a', n === 3);\ncheck('b', 
 const SAMPLE = 'const a = 1; // one\n/* two\n   three */\nconst b = `x${a /* four */}y`;\nconst c = "五";\n';
 
 const PROBES = {
+  'transition-rubric-oracle.mjs': m => {
+    const row = { leg: 'final>connect', viewport: '1440x900', headline: { onset: -1 },
+      items: [{ id: 'hivemind', element_onset: -0.5, label_onset: 0 }] };
+    const mission = { ...row, leg: 'owned>mission', items: [] };
+    const drift = m.evaluateParity(mission, { ...mission, viewport: '390x844', headline: { onset: -0.4 } });
+    return {
+      minimum: m.RUBRIC_LEGS.minimum.length,
+      split: m.evaluateLeg(row).holds.some(h => h.startsWith('Δ1')),
+      drift: drift.verdict,
+      report: m.formatReport([{ ...row, ...drift }]).startsWith('HOLD  final>connect  1440x900'),
+      gallery: m.buildHtmlGallery([{ ...row, ...drift, files: { video: 'clip.mp4' } }]).includes('src="clip.mp4"'),
+    };
+  },
+  'transition-measures.mjs': m => {
+    const samples = [-600, 0, 1000, 2000, 5000, 6000].map((now, i) => ({
+      now, flight: { active: now >= 0 && now < 2000 }, camAz: i === 0 ? 3 : -3,
+      originCopy: [i === 0 ? 1 : 0], originScene: [], headlineOpacity: { origin: 0, dest: i < 2 ? 0 : i === 2 ? 0.05 : 0.5 },
+      items: [], pills: [],
+    }));
+    const r = m.measureLeg({ samples, click: 0, settle: 2000 }, 'equip>mission', '1440x900');
+    return { wrapped: Math.round(r.azimuth_delta_deg), onset: r.headline.onset, drop: r.outgoing.max_drop };
+  },
   'strip-comments.mjs': (m) => ({
     line: m.stripComments('const y = 1; // gone').includes('gone'),
     block: m.stripComments('const y = 1; /* gone */ const z = 2;').includes('gone'),
@@ -1080,6 +1102,8 @@ const PIN_ID = {
   'dwell-oracle.mjs': 'DO-P',
   'pose-oracle.mjs': 'PO-P',
   'tempo-oracle.mjs': 'TO-P',
+  'transition-rubric-oracle.mjs': 'TR-P',
+  'transition-measures.mjs': 'TM-P',
   'assertion-provenance.mjs': 'AP-P',
 };
 
@@ -1093,7 +1117,17 @@ const PO = 'pose-oracle.mjs';
 const TO = 'tempo-oracle.mjs';
 const AP = 'assertion-provenance.mjs';
 
+const TR = 'transition-rubric-oracle.mjs';
+const TM = 'transition-measures.mjs';
 const MUTANTS = [
+  ['TR1', TR, 'lockstep accepts a half-second split', ['split'],
+    ['s.band(Math.abs(delta), [0, 0.15, 0, 0.3]', 's.band(Math.abs(delta), [0, 0.15, 0, 0.6]']],
+  ['TR2', TR, 'parity ignores 600 ms drift', ['drift', 'report'],
+    ['s.band(drift, [0, 0.25, 0, 0.5]', 's.band(drift, [0, 0.25, 0, 0.7]']],
+  ['TM1', TM, 'camera wrap counted as an almost complete revolution', ['wrapped'],
+    ['Math.atan2(Math.sin(diff), Math.cos(diff))', 'diff']],
+  ['TM2', TM, 'threshold compares absolute brightness instead of settled brightness', ['onset'],
+    ['get(r) >= level * fraction', 'get(r) >= fraction']],
   /* --- strip-comments.mjs ------------------------------------------ */
   ['SC1', SC, 'the line-comment branch is disabled', ['interp', 'line'],
     ["    if (src.startsWith('//', i)) {", "    if (false && src.startsWith('//', i)) {"]],
@@ -1708,6 +1742,13 @@ const PO_EXPECTED = {
   cliOriginB: 'x',
 };
 
+pin('TR-P', 'transition rubric: timing, parity and reporting',
+  i => PROBES[TR](held(TR)(i)), { name: TR, src: SOURCE.get(TR) },
+  { minimum: 20, split: true, drift: 'HOLD', report: true, gallery: true });
+pin('TM-P', 'transition measures: angular unwrap, relative onset and departure',
+  i => PROBES[TM](held(TM)(i)), { name: TM, src: SOURCE.get(TM) },
+  { wrapped: 16, onset: -1, drop: 1 });
+
 pin('DO-P', 'dwell-oracle: every decision function, plus the page-driving half read as source',
   (i) => PROBES['dwell-oracle.mjs'](held('dwell-oracle.mjs')(i)),
   { name: 'dwell-oracle.mjs', src: SOURCE.get('dwell-oracle.mjs') }, DO_EXPECTED);
@@ -1984,6 +2025,15 @@ pin('AP-P', 'assertion-provenance: literal closure, the container-escape rule, t
      on the day it lands, which is the mechanism QA-07 found missing when a
      fifth registry was hand-written a few files away from the shared one. */
   const NOT_SHARED_INSTRUMENTS = {
+    'record-transitions.mjs': 'Playwright CLI and file output. The reducer and oracle are both subjects above.',
+    'transition-media.mjs': 'ffmpeg output for the recorder only. No suite imports this encoder.',
+    'transition-sampler.mjs': 'browser-only navigation and rAF capture for record-transitions.mjs',
+    'build-portrait-pool.mjs': 'runtime build step checked by runtime:check',
+    'build-runtime-release.mjs': 'release builder exercised by test-runtime-release.mjs',
+    'profile-journey.mjs': 'standalone Playwright profiler',
+    '_probe-live.mjs': 'local Playwright inspection script',
+    '_probe-proj.mjs': 'local Playwright projection inspection script',
+    '_probe-timeline.mjs': 'local Playwright timeline inspection script',
     'browser-smoke.mjs': 'the browser harness — its own suite is tools/test-browser-harness.mjs',
     'check-cycles.mjs': 'a gate step — its own suite is tools/test-check-cycles.mjs',
     'build-static-content.mjs': 'a build step — its own suite is tools/test-static-content.mjs',
@@ -2012,7 +2062,7 @@ pin('AP-P', 'assertion-provenance: literal closure, the container-escape rule, t
   const covered = new Set(MUTANTS.map((r) => r[1]));
   L.same('COV-2', 'D58 — every module carries at least one mutant of itself',
     MODULES.filter((m) => !covered.has(m)), []);
-  L.same('COV-3', 'D45 — the mutant table is the size this order built (iteration pin)', MUTANTS.length, 135);
+  L.same('COV-3', 'D45 — the mutant table is the size this order built (iteration pin)', MUTANTS.length, 139);
 }
 
 /* ---- D44 over this file's own source ----
@@ -2048,7 +2098,7 @@ if (PROVE) {
   }
   L.discard();
   L.same('QA08-M1', 'D58 — mutants that did not drive their declared probe keys red', out.bad, 0);
-  L.same('QA08-M2', 'D45 — every mutant ran (iteration pin)', out.total, 135);
+  L.same('QA08-M2', 'D45 — every mutant ran (iteration pin)', out.total, 139);
   L.same('QA08-M3', 'D58 — registered pins carrying no mutant', out.uncovered, []);
   L.same('QA08-M4', 'D70 — harness faults raised by a guard, named separately from a failed gate', out.faults, []);
   code = L.report() || code;

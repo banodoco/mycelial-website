@@ -584,7 +584,7 @@ body .j-manifesto .j-manifesto-panel { translate: none; }
 @media (min-width: 621px), (orientation: landscape) {
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
   opacity: var(--purpose-child-label-u, 0);
-  transition: opacity 1.1s ease-in-out, color .35s ease;
+  transition: opacity var(--rail-label-in, .45s) ease, color .35s ease;
 }
 /* Follow the camera directly while the branches first open. Returning from
    Ownership or Manifesto, the tree is already open and its label value is
@@ -598,21 +598,23 @@ body .j-manifesto .j-manifesto-panel { translate: none; }
 body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 .j-rail.j-rail-purpose-gathering .j-rail-purpose-child .j-rail-name {
   opacity: 0;
-  transition-duration: .35s;
+  transition-duration: var(--rail-label-out, .95s);
 }
 /* Touch browsers retain :hover after a tap. Only a real hover-capable
    pointer may reopen these labels; keyboard focus remains explicit. */
 @media (hover: hover) and (pointer: fine) {
   .j-rail:not(.j-rail-purpose-travelling) .j-rail-slot.j-rail-purpose-child .j-rail-item:hover .j-rail-name {
     opacity: 1;
+    transition-duration: var(--rail-label-in, .45s);
   }
 }
 .j-rail:not(.j-rail-purpose-travelling) .j-rail-slot.j-rail-purpose-child .j-rail-item:focus-visible .j-rail-name {
   opacity: 1;
+  transition-duration: var(--rail-label-in, .45s);
 }
 .j-rail.j-rail-purpose-travelling:not(.j-rail-purpose-arriving) .j-rail-slot.j-rail-purpose-child .j-rail-name {
   opacity: 0;
-  transition-duration: .35s;
+  transition-duration: var(--rail-label-out, .95s);
 }
 
 }

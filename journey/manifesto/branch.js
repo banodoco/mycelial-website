@@ -1170,6 +1170,45 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     retarget,
     update,
     get active() { return active; },
+    /** QA: both directions use the branch's camera clock, including pauses. */
+    flightClock() {
+      return this.returning
+        ? { elapsed: glideT, duration: glide?.seconds ?? 0 }
+        : { elapsed: Math.min(elapsed, cameraSeconds), duration: cameraSeconds, fromP: depart?.fromP };
+    },
+    /** QA: the outer word can already be opaque while its ink is invisible.
+     *  Keep first light (including the glow) separate from readable text. */
+    transitionTelemetry() {
+      const sample = { title: 0, words: [], sharp: [], accents: [], colony: field?.colonyProgress ?? 0 };
+      if (!active || root.hidden) return sample;
+      const computedOpacity = (el, pseudo) => Number(getComputedStyle(el, pseudo).opacity);
+      const panelGain = computedOpacity(panel);
+      function ink(el) {
+        const gain = panelGain * computedOpacity(el);
+        const base = el.querySelector('.j-manifesto-base');
+        if (!gain || !base) return [gain, gain];
+        const sharp = gain * computedOpacity(base);
+        const fx = el.querySelector('.j-manifesto-fx');
+        if (sharp === gain || getComputedStyle(fx).display === 'none') return [sharp, sharp];
+        return [Math.max(sharp, gain * computedOpacity(fx, '::before'), gain * computedOpacity(fx, '::after')), sharp];
+      }
+      // The h1 is clipped for assistive technology. The visible title is
+      // the home wordmark and its sliding window owns the opacity.
+      const signature = document.querySelector('.ui .logo .wordmark-window');
+      sample.title = signature ? computedOpacity(signature) : 0;
+      const accents = new Set(lineInk.flat().filter(word => word.accent).map(word => word.el));
+      for (const line of lineEls) {
+        const shown = !line.hidden && line.classList.contains('shown');
+        for (const el of line.querySelectorAll('.j-manifesto-word:not(.manifesto-note-marker)')) {
+          if (!/[\p{L}\p{N}]/u.test(el.textContent)) continue; // detached punctuation
+          if (accents.has(el)) sample.accents.push(sample.words.length);
+          const [light, sharp] = shown ? ink(el) : [0, 0];
+          sample.words.push(light);
+          sample.sharp.push(sharp);
+        }
+      }
+      return sample;
+    },
     get networkVisible() { return networkVisible; },
     get returning() { return active && direction < 0; },
     /** The navigation's clock for the way IN: the row and its dot travel to
@@ -1192,7 +1231,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       const a0 = ascentAt(beat * CAMERA_SECONDS / cameraSeconds, camera.aspect);
       return Math.max(0, Math.min(1, (ascentAt(u * CAMERA_SECONDS, camera.aspect) - a0) / (1 - a0)));
     },
-    /** ...and for the way OUT: the descent's own eased progress. */
+    /** ...and for the way OUT: the descent's own linear and eased progress. */
+    get returnLinear() {
+      if (!active) return 1;
+      if (direction >= 0) return 0;
+      return reduceMotion.matches ? 1 : glideK();
+    },
     get returnPhase() {
       if (!active) return 1;
       if (direction >= 0) return 0;

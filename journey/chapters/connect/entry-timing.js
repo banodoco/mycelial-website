@@ -1,20 +1,24 @@
-// Shift only the navigation light clock. Scroll, placement and the camera's
-// above-ground readiness test stay independent of the conducted schedule.
-export const CONNECT_ENTRY_DURATION_S = 3.4;
-export const CONNECT_LIGHT_LEAD_S = 1.55;
-const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
+import { trapEase } from '../../lib/ease.js';
 
-export function connectEntryLightProgress(f) {
-  // The first placement tick must stay dark; the shift is spent only once
-  // the real, camera-ready entry clock begins moving.
-  if (f <= 0) return 0;
-  if (f >= 1) return 1;
-  // frame-application hands us smootherstep(elapsed/duration). Undo it to
-  // shift actual seconds, then return to the same eased progress domain.
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 24; i++) {
-    const m = (lo + hi) / 2;
-    if (smoother(m) < f) lo = m; else hi = m;
-  }
-  return smoother(Math.min(1, (lo + hi) / 2 + CONNECT_LIGHT_LEAD_S / CONNECT_ENTRY_DURATION_S));
+// Navigation starts this clock on the final approach and lets the slower
+// ADOS front finish after landing. The climb out of Equip gets an extra
+// quarter second on top, subject to the same altitude and gaze checks.
+export const CONNECT_ENTRY_DURATION_S = 3.4;
+export const CONNECT_ENTRY_LEAD_S = 1.35;
+export const CONNECT_EQUIP_ENTRY_LEAD_S = CONNECT_ENTRY_LEAD_S + 0.25;
+export const CONNECT_OWNED_ENTRY_LEAD_S = CONNECT_ENTRY_LEAD_S + 0.33;
+export const CONNECT_BEAT_S = 0.70;
+
+export function connectEntryLeadS(fromChapterId) {
+  if (fromChapterId === 'equip') return CONNECT_EQUIP_ENTRY_LEAD_S;
+  if (fromChapterId === 'owned') return CONNECT_OWNED_ENTRY_LEAD_S;
+  return CONNECT_ENTRY_LEAD_S;
+}
+
+// Align the 10% crossing with the moving front. The 10–95% portion of
+// the trapezoid stays linear and takes ~0.57 s on every route.
+export function connectMarkerGain(age, onsetS) {
+  const ramp = 0.04;
+  const atTenPercent = ramp / 2 + 0.10 * (1 - ramp);
+  return trapEase((age - onsetS) / CONNECT_BEAT_S + atTenPercent, ramp);
 }

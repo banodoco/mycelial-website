@@ -493,7 +493,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
       // the placement loop.
       reveal: typeof reveal === 'function' ? reveal : null,
       revealDirect: !!revealDirect,
-      // Connect keeps its 72% scene-readiness floor, but the visible portion
+      // On scroll Connect keeps its 72% scene-readiness floor, but the visible portion
       // above that floor is the scene gate itself rather than a second UI
       // clock. Reverse scrubs therefore withdraw the marker in the same frame
       // as its core instead of leaving a fading pill behind a moving node.
@@ -1059,6 +1059,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
       cameraStateDisagree = false,
       railWrap = null,
       railFlight = null,
+      entryChapterId = null,
       travelP = p,
       departureOpacity = null,
     } = {}) {
@@ -1115,7 +1116,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
     const excluded = railMask.refresh({ geom });
 
     chips.place({
-      p, dt, detail, chapterId, railFlight,
+      p, dt, detail, chapterId, railFlight, entryChapterId,
       copyEase: copy.ease, excluded, geom, now: performance.now(),
     });
     zones.frame({ detail, copyEase: copy.ease, geom });

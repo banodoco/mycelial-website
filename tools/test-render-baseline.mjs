@@ -717,7 +717,9 @@ const flag = (n) => report.materialFlags.perFlag.find((f) => f.flag === n).siteC
    sprite's own literal plus the chapter's runtime `mat.opacity =` writes and
    the deck's non-material name matches the rows below name one by one. No
    material construction policy changed beyond the inspire sprite (M12). */
-wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 338);
+// Inspire now shares paintLip between snap and animation. Four opacity
+// and four visibility writes no longer appear twice in the source.
+wave('M1', 'material flag site total', report.materialFlags.totalFlagSiteCount, 330);
 /* M2 38 -> 39 (2026-12-22): ONE file moved, journey/chapters/inspire/index.js
    4 -> 5, and it is the new SpriteMaterial the chapter's deck now builds
    (`transparent: true`). Every other file's count is byte-identical. M3
@@ -1851,6 +1853,7 @@ const SOURCE_MANIFEST = [
        the apparatus fetched the macro entry instead. ONE entry was removed
        by a run reporting exactly one REMOVED row and no ADDED row. */
     "organism/hero-spores.js",
+    "organism/ignition.js",
     "organism/intro-clock.js",
     "organism/intro.js",
     "organism/macro-entry.js",
@@ -1872,6 +1875,7 @@ const SOURCE_MANIFEST = [
     "organism/random.js",
     "organism/renderer.js",
     "organism/shaders.js",
+    "organism/spore-territories.js",
     "organism/spores.js",
   ];
 waveManifest('X3', 'source inventory manifest',

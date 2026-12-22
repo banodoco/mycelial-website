@@ -4,6 +4,8 @@
 // formerly-closure state arrives through `ctx` (built in organism.js).
 import * as THREE from 'three';
 import { createCapFlow } from './spore-cap-flow.js';
+import { ignitionAge, ignitionLight, ignitionCrest } from './ignition.js';
+import { claimSpore } from './spore-territories.js';
 import { TKDBG } from '../flags.js';
 import { visibleSize } from '../visible-viewport.js';
 import { sporeBoundaryDistance, sporeLifetimeOpacity } from './spore-lifetime.js';
@@ -404,6 +406,7 @@ export function* buildSpores(ctx) {
     const material = sporePts.material;
     material.defines.SPORE_PLUME = 1;
     material.uniforms.uCapInverse = { value: capInverse };
+    material.uniforms.uQuiet = { value: 0 };
     material.uniforms.uCapShape = { value: new THREE.Vector3(ctx.CAP_R, ctx.CAP_Y, ctx.CAP_H) };
     scene.add(sporePts);
   }
@@ -799,6 +802,12 @@ export function* buildSpores(ctx) {
   const R_CORE_E = [0.14, 0.24, 0.20];  // hot-core grading inside the rise
   // Draw-on front soft width, in arc units (the chain is arc 0..1).
   const FRONT_W = 0.14;
+  const ROUTE_FRAC = 0.50, SKY_REACH = 5.4;
+  // Share of ambient light removed on a border while the beats play.
+  const VALLEY_DIM = 0.40;
+  // Borders dissolve over this last part of each exit's ignition, after its
+  // stream has peaked. The settled field has no borders.
+  const BLEND_FROM = 0.5;
   // Brightness: body gain + knot-pearl cadence gain (per-exit knot spec).
   // D27 re-split: the BODY is a modest lift (the lane's presence), and the
   // legible stream structure rides the CORE pearls — bright beads hugging
@@ -826,6 +835,8 @@ export function* buildSpores(ctx) {
   const SEG = 6;
   // Overlapping dim regions never fully erase a spore.
   const MAX_TOTAL_DIM = 0.85;
+  // Ambient light removed from the whole shed at quiet 1.
+  const QUIET_DIM = 0.65;
 
   // seat bookkeeping (watchdog contract with 'spore-drift' above)
   let frameNo = 0, lastDriveFrame = -1;
@@ -834,8 +845,9 @@ export function* buildSpores(ctx) {
   // ---- emphasis state ----
   let N = 0, inited = false, wasActive = false;
   let stagW, phA, twA;                    // per-dot static hashes
-  // the dimmer feed: cv = exchange, pw = plume brightness, sz = sprite swell
-  const feed = { cv: null, pw: null, sz: null, any: false };
+  // the dimmer feed: cv = exchange, pw = plume brightness, sz = sprite swell,
+  // keep = ambient light left on the borders between territories
+  const feed = { cv: null, pw: null, sz: null, keep: null, any: false };
 
   // ---- dim state (color/size mode) ----
   let colorBase = null, sizeBase = null, dimActive = false;
@@ -869,6 +881,7 @@ export function* buildSpores(ctx) {
     feed.cv = new Float32Array(N);
     feed.pw = new Float32Array(N);
     feed.sz = new Float32Array(N).fill(1);
+    feed.keep = new Float32Array(N).fill(1);
     inited = true;
     return true;
   }
@@ -877,10 +890,8 @@ export function* buildSpores(ctx) {
   // Per exit: a capsule chain in WORLD space with an arc parameter s in
   // [0, 1] running along the feed direction — source wedge, then (migrants)
   // the rim-walk chord, then the braided rise as 3 winding strands whose
-  // wobble breathes with tNow. Light only ever advances along s from the
-  // source (D16's no-self-ignition rule: visibility enters from the feed),
-  // and the wobble means the lit lanes themselves gently writhe — the
-  // braid's living motion carried by light alone.
+  // wobble breathes with tNow. The eff front spans the whole chain.
+  // Ignition advances separately from the lip along the rise.
   //
   // Arc spans: resident  src 0 -> 0.22, rise 0.22 -> 1
   //            migrants  src 0 -> 0.15, walk 0.15 -> 0.42, rise 0.42 -> 1
@@ -918,6 +929,14 @@ export function* buildSpores(ctx) {
   // ~0.25 + widest R1 0.55) with margin; 2.1 was sized for the old 1.10
   // starved-field catchments and let ~2x the dots into the fine scan.
   const R_BOUND = 1.45, R_BOUND2 = R_BOUND * R_BOUND;
+
+  // Reuse the second bounding capsule's world endpoints. Only moving
+  // fronts need an axis. The last two fields are scratch for one dot.
+  const wave = Array.from({ length: 3 }, () => ({
+    lipX: 0, lipY: 0, lipZ: 0, dirX: 0, dirY: 0, dirZ: 0,
+    routeWeight: 0, routeOffset: 0,
+  }));
+  const igniting = new Uint8Array(3);
 
   function xfPush(mEl, lx, ly, lz, out, o) {
     out[0][o] = mEl[0] * lx + mEl[4] * ly + mEl[8] * lz + mEl[12];
@@ -974,7 +993,8 @@ export function* buildSpores(ctx) {
     rtExits = activeExits;
   }
 
-  function buildRoutes(tNow, leanScale, mEl, activeExits) {
+  function buildRoutes(tNow, leanScale, mEl, activeExits, eff, lit, reducedMotion) {
+    let count = 0;
     if (rtExits !== activeExits) buildRouteStatics(activeExits);
     const { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ } = rt;
     const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
@@ -1069,15 +1089,54 @@ export function* buildSpores(ctx) {
       seg.bMinX[e] = mnX - R_BOUND; seg.bMaxX[e] = mxX + R_BOUND;
       seg.bMinY[e] = mnY - R_BOUND; seg.bMaxY[e] = mxY + R_BOUND;
       seg.bMinZ[e] = mnZ - R_BOUND; seg.bMaxZ[e] = mxZ + R_BOUND;
+      if (!reducedMotion && lit && eff[e] > 1e-4 && lit[e] > 0 && lit[e] < 1) {
+        igniting[count++] = e;
+        const b = e * 2 + 1, w = wave[e];
+        w.lipX = seg.bAx[b]; w.lipY = seg.bAy[b]; w.lipZ = seg.bAz[b];
+        const inv = Math.sqrt(seg.bIl2[b]);
+        w.dirX = seg.bDx[b] * inv; w.dirY = seg.bDy[b] * inv; w.dirZ = seg.bDz[b] * inv;
+      }
     }
+    return count;
   }
 
-  // SURGE (optional, per exit): a shimmering crystalline sparkle wave the
-  // driver sends outward along ONE exit's own stream on arrival. Locality
-  // is strictly scoped to that exit's near-rim stream (stage 2 / lip edge),
-  // using the already-seeded phA/twA hashes for organic per-spore glints.
-  // A null/zero surge leaves the settled ambient stream byte-identical.
-  const SURGE_GAIN = 2.35, SURGE_SIZE = 0.56;
+  // The passing crest is independent of the resting tubes' bounds
+  // and tip fade. Blend distances before sampling so a dot in both
+  // fields sees one pulse even where the three rise lengths differ.
+  // With territories, only the dot's owner may lift it, by its share.
+  function applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share) {
+    let crestPower = 0, crestSize = 0;
+    for (let j = 0; j < nIgniting; j++) {
+      const e = igniting[j], w = wave[e];
+      const route = w.routeWeight;
+      w.routeWeight = 0;
+      if (owner >= 0 && e !== owner) continue;
+      const vx = px - w.lipX, vy = py - w.lipY, vz = pz - w.lipZ;
+      const along = vx * w.dirX + vy * w.dirY + vz * w.dirZ;
+      let sky = 0;
+      if (along > -0.15) {
+        const radius = 0.85 + 0.64 * Math.max(0, Math.min(SKY_REACH, along));
+        const perp2 = vx * vx + vy * vy + vz * vz - along * along;
+        if (perp2 < radius * radius) {
+          const cone = 1 - ss(0.35 * radius, radius, Math.sqrt(Math.max(0, perp2)));
+          sky = cone * ss(-0.15, 0.35, along) * eff[e] * share;
+        }
+      }
+      if (sky === 0 && route === 0) continue;
+      const oSky = Math.max(0, Math.min(1, along / SKY_REACH));
+      const mix = route / (route + sky * (1 - route));
+      const offset = oSky + (w.routeOffset - oSky) * mix;
+      const crest = T * ignitionCrest(ignitionAge(lit[e], offset, 0, sw));
+      crestPower = Math.max(crestPower, crest * Math.max(3.5 * route, 3.2 * sky));
+      crestSize = Math.max(crestSize, crest * Math.max(0.45 * route, 0.48 * sky));
+    }
+    if (crestPower <= 0) return false;
+    // dim() adds pw after ambient dimming and scales the original amber
+    // palette. Leave cv alone so sky-only dots never replace ambient light.
+    feed.pw[i] += crestPower;
+    feed.sz[i] += crestSize;
+    return true;
+  }
 
   /** THE EMPHASIS — runs inside drive(), i.e. from the driver's own
    *  animator, AFTER 'spore-drift' integrated the buffer this frame.
@@ -1085,7 +1144,7 @@ export function* buildSpores(ctx) {
    *  read-only here, by design and by Hannah's own rule.
    *  eff: per-exit effective reveals; mw: the mushroom's matrixWorld;
    *  T: the TRANSFORM taste value (0..1). */
-  function emphasize(eff, tNow, mw, leanScale, transform, surge, routeExits = null, focus = null) {
+  function emphasize(eff, tNow, mw, leanScale, transform, lit, reducedMotion, routeExits, focus, territories) {
     const drive = eff[0] > 1e-4 || eff[1] > 1e-4 || eff[2] > 1e-4;
     if (!drive && !wasActive) { feed.any = false; return; }
     if (!inited && !initEmphasis()) { feed.any = false; return; }
@@ -1094,7 +1153,7 @@ export function* buildSpores(ctx) {
     const activeExits = (routeExits && routeExits.length === 3) ? routeExits : exits;
 
     const t0 = dbg ? performance.now() : 0;
-    const cv = feed.cv, pw = feed.pw, sz = feed.sz;
+    const cv = feed.cv, pw = feed.pw, sz = feed.sz, keep = feed.keep;
     if (!drive) {
       // going quiet: zero the feed so dim() restores, then release
       cv.fill(0); pw.fill(0); sz.fill(1);
@@ -1102,7 +1161,7 @@ export function* buildSpores(ctx) {
       wasActive = false;
       return;
     }
-    buildRoutes(tNow, leanScale, mw.elements, activeExits);
+    const nIgniting = buildRoutes(tNow, leanScale, mw.elements, activeExits, eff, lit, reducedMotion);
 
     const pos = sporePts.geometry.attributes.position.array;
     // per-exit front position along the arc, from the reveal — the draw-on
@@ -1129,7 +1188,15 @@ export function* buildSpores(ctx) {
     }
     const knotG = activeExits.map((exit) => exit.knot);
 
-    let anyOn = false;
+    // How firmly the territories divide the light: 1 until the streams have
+    // peaked, 0 once settled. Weighted by eff so a retiring exit, whose lit
+    // resets, cannot bring the borders back.
+    let divide = 0;
+    if (territories && lit && !reducedMotion) {
+      for (let e = 0; e < 3; e++) divide = Math.max(divide, eff[e] * (1 - ss(BLEND_FROM, 1, lit[e])));
+    }
+    const valley = VALLEY_DIM * T * divide * Math.min(eff[0], eff[1], eff[2]);
+    let anyOn = valley > 0;
     // ?tkdbg=1 — per-exit lane occupancy probe (QA): how many dots each
     // exit's chain is actually lighting, and how hard
     const dbgN = dbg ? [0, 0, 0] : null;
@@ -1138,10 +1205,20 @@ export function* buildSpores(ctx) {
       const i3 = i * 3;
       const px = pos[i3], py = pos[i3 + 1], pz = pos[i3 + 2];
       const sw = stagW[i];
-      let em = 0, emArc = 0, emCore = 0, emKnot = 0, emExit = -1, emStage = 0;
+      let owner = -1, share = 1;
+      if (divide > 0) {
+        share = claimSpore(territories, px, py, pz, sw);
+        owner = territories.owner;
+      }
+      keep[i] = 1 - valley * (1 - share);
+      let em = 0, emArc = 0, emCore = 0, emKnot = 0, emExit = -1;
       for (let e = 0; e < 3; e++) {
+        const hold = 1 - divide * (1 - (owner < 0 || e === owner ? share : 0));
+        if (hold <= 0) continue;
         const rev = eff[e];
         if (rev <= 1e-4) continue;
+        const x = lit?.[e] ?? 1;
+        if (x <= 0) continue;
         // per-dot arrival gate (pure in (eff, hash) — the schedule share)
         const gate = ss(0, CONV_RAMP, rev - sw * CONV_STAG);
         if (gate <= 0) continue;
@@ -1202,62 +1279,59 @@ export function* buildSpores(ctx) {
         // stage weight: the rise carries the stream read; the source wedge
         // sits half-occluded under the cap and must not spend the contrast
         const stW = bSt === 2 ? 1 : bSt === 1 ? 0.65 : 0.28;
-        const emE = wR * g * tip * gate * stW;
+        // Ignition starts at the release lip. The source and rim fill in
+        // later, without a crest. Gate each candidate before choosing the
+        // strongest exit so an unlit route cannot mask another's light.
+        let light = 1;
+        if (!reducedMotion && x < 1) {
+          if (bSt === 2) {
+            const o = (bArc - stSpec.sRise0) / (1 - stSpec.sRise0);
+            const w = wave[e];
+            w.routeOffset = o * ROUTE_FRAC;
+            w.routeWeight = wR * gate * stW * share;
+            light = ignitionLight(ignitionAge(x, w.routeOffset, 0, sw));
+          } else {
+            light = ss(0.6, 1, x);
+          }
+        }
+        const emE = wR * g * tip * gate * stW * light * hold;
         if (emE > em) {
-          em = emE; emArc = bArc; emKnot = knotG[e]; emExit = e; emStage = bSt;
+          em = emE; emArc = bArc; emKnot = knotG[e]; emExit = e;
           emCore = bSt === 2 ? 1 - ss(0, stSpec.rCore, bD) : 0;
         }
       }
       if (dbg && em > 0.05) { dbgN[emExit]++; dbgSum[emExit] += em; }
       if (em <= 0) {
         cv[i] = 0; pw[i] = 0; sz[i] = 1;
-        continue;
+      } else {
+        anyOn = true;
+        // knot-pearl cadence: a wave of light travelling along the lane
+        // toward the tip. The phase jitter is deliberately SMALL (±0.5 rad):
+        // the crests must stay spatially coherent along the lane — coherent
+        // light along a path is what makes a stream legible out of dust —
+        // while the jitter keeps each dot's own crossing particulate.
+        // D27: spatial frequency 26 (was 11) — the rise spans ~0.6 of arc, so
+        // ~2.5 crests ride each lane at any instant; a single travelling
+        // crest reads as a pulse, several at once read as a beaded stream.
+        const kn0 = 0.5 + 0.5 * Math.sin(emArc * 26.0 - tNow * 0.8 + (phA[i] - Math.PI) * 0.16);
+        const kn2 = kn0 * kn0;
+        const kn = kn2 * kn2;
+        // slow per-dot twinkle keeps the lit lane alive between crests
+        const twk = 0.82 + 0.18 * Math.sin(tNow * twA[i] + phA[i] * 3.1);
+        const c = em * T;
+        cv[i] = c;
+        const fGain = focus ? focus[emExit] : 1;
+        const boost = BOOST_E[emExit] * fGain;
+        // pw >= cv: the exchange never darkens a dot (conservation, monotone).
+        // The knot share is concentrated on the core (0.10 floor, was 0.35):
+        // off-core dots keep the lane's body lift but the pearls — the read —
+        // hug the spines.
+        pw[i] = c * (1
+          + GAIN_BODY * twk * boost
+          + GAIN_KNOT * kn * emKnot * boost * (0.10 + 0.90 * emCore) * pearlScale);
+        sz[i] = 1 + GAIN_SIZE * c * (0.20 + 0.80 * emCore) * (0.45 + 0.55 * kn);
       }
-      anyOn = true;
-      // knot-pearl cadence: a wave of light travelling along the lane
-      // toward the tip. The phase jitter is deliberately SMALL (±0.5 rad):
-      // the crests must stay spatially coherent along the lane — coherent
-      // light along a path is what makes a stream legible out of dust —
-      // while the jitter keeps each dot's own crossing particulate.
-      // D27: spatial frequency 26 (was 11) — the rise spans ~0.6 of arc, so
-      // ~2.5 crests ride each lane at any instant; a single travelling
-      // crest reads as a pulse, several at once read as a beaded stream.
-      const kn0 = 0.5 + 0.5 * Math.sin(emArc * 26.0 - tNow * 0.8 + (phA[i] - Math.PI) * 0.16);
-      const kn2 = kn0 * kn0;
-      const kn = kn2 * kn2;
-      // slow per-dot twinkle keeps the lit lane alive between crests
-      const twk = 0.82 + 0.18 * Math.sin(tNow * twA[i] + phA[i] * 3.1);
-      const c = em * T;
-      cv[i] = c;
-      const fGain = focus ? focus[emExit] : 1;
-      const boost = BOOST_E[emExit] * fGain;
-      // pw >= cv: the exchange never darkens a dot (conservation, monotone).
-      // The knot share is concentrated on the core (0.10 floor, was 0.35):
-      // off-core dots keep the lane's body lift but the pearls — the read —
-      // hug the spines.
-      pw[i] = c * (1
-        + GAIN_BODY * twk * boost
-        + GAIN_KNOT * kn * emKnot * boost * (0.10 + 0.90 * emCore) * pearlScale);
-      sz[i] = 1 + GAIN_SIZE * c * (0.20 + 0.80 * emCore) * (0.45 + 0.55 * kn);
-      // surge: one soft-edged bump in the WINNING exit's own arc coordinate.
-      // Locality is inherited from the lane capsules above — emExit/emArc
-      // name the chain that lit this dot, so no dot outside it is reachable.
-      // Zero amp writes nothing at all, which is what keeps the quiet path
-      // byte-exact through dim() -> restoreBase().
-      const sg = surge && surge[emExit];
-      if (sg && sg.amp > 0 && sg.width > 0 && (emStage === 2 || (emStage === 1 && emArc > 0.36))) {
-        const dArc = Math.abs(emArc - sg.front);
-        if (dArc < sg.width) {
-          const sur = sg.amp * (1 - ss(0, sg.width, dArc));
-          // Organic crystalline glint per spore riding the travelling crest:
-          // deterministic via phA/twA (zero extra RNG draws), catching bloom.
-          const sp0 = 0.5 + 0.5 * Math.sin(tNow * (8.5 + twA[i] * 5.0) + phA[i] * 7.0 - emArc * 22.0);
-          const sparkle = sp0 * sp0 * sp0;
-          const lift = sur * SURGE_GAIN * (0.50 + 1.50 * sparkle);
-          pw[i] = pw[i] * (1 + lift) + c * 1.65 * sur * (0.28 + 1.05 * sparkle);
-          sz[i] += SURGE_SIZE * sur * (0.38 + 1.02 * sparkle) * (0.55 + 0.45 * c);
-        }
-      }
+      if (nIgniting && applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share)) anyOn = true;
     }
     feed.any = anyOn;
     wasActive = true;
@@ -1291,12 +1365,13 @@ export function* buildSpores(ctx) {
   /** regions: [{ a, b, r0, r1, k }] — world-space capsule from a to b, full
    *  dim inside r0, feathered to untouched at r1, strength k (0..1, already
    *  scaled by the driver's reveal x taste).
+   *  hush: a floor under the dim of the whole shed (0..1).
    *  grad: { sx,sy,sz, d0,d1, k } distance-graded history dissolve. The
    *  per-dot exchange rides the emphasis feed:  F = f * (1 - cv) + pw
    *  — an emphasized dot swaps its ambient look for its plume look; the dim
-   *  channels apply to the unemphasized share only. Sizes ride feed.sz the
+   *  and valley channels apply to the unemphasized share only. Sizes ride feed.sz the
    *  same way. All channels ~0 restores the base colors AND sizes byte-exact. */
-  function dim(regions, grad) {
+  function dim(regions, grad, hush) {
     const tk = feed;
     let n = 0;
     if (regions) for (const rg of regions) {
@@ -1310,7 +1385,7 @@ export function* buildSpores(ctx) {
     }
     const gradOn = grad && grad.k > 0.004;
     const tkOn = tk && tk.any && tk.cv;
-    if (n === 0 && !gradOn && !tkOn) { if (dimActive) restoreBase(); return; }
+    if (n === 0 && !gradOn && !tkOn && hush <= 0) { if (dimActive) restoreBase(); return; }
     if (!colorBase) colorBase = sporePts.geometry.attributes.color.array.slice(); // the ONE base copy
     if (!sizeBase) sizeBase = sporePts.geometry.attributes.psize.array.slice();
     dimActive = true;
@@ -1319,11 +1394,12 @@ export function* buildSpores(ctx) {
     const sAttr = sporePts.geometry.attributes.psize;
     const siz = sAttr.array;
     const pos = sporePts.geometry.attributes.position.array;
-    const tcv = tkOn ? tk.cv : null, tpw = tkOn ? tk.pw : null, tsz = tkOn ? tk.sz : null;
+    const tcv = tkOn ? tk.cv : null, tpw = tkOn ? tk.pw : null, tsz = tkOn ? tk.sz : null,
+          tkeep = tkOn ? tk.keep : null;
     let pi = 0;
     for (let i = 0; i < col.length; i += 3, pi++) {
       const x = pos[i], y = pos[i + 1], z = pos[i + 2];
-      let dimV = 0;
+      let dimV = hush;
       for (let j = 0; j < n; j++) {
         const px = x - ax[j], py = y - ay[j], pz = z - az[j];
         let t = (px * bx[j] + py * by[j] + pz * bz[j]) / ab2[j];
@@ -1355,6 +1431,7 @@ export function* buildSpores(ctx) {
       // through pw — so pw alone can open the branch.
       let szf = 1;
       if (tkOn) {
+        f *= tkeep[pi];
         const c = tcv[pi];
         const w = tpw[pi];
         if (c > 0.0005 || w > 0.0005) { f = f * (1 - c) + w; szf = tsz[pi]; }
@@ -1376,6 +1453,7 @@ export function* buildSpores(ctx) {
     // byte-exact from the one base copy.
     wasActive = false;
     feed.any = false;
+    sporePts.material.uniforms.uQuiet.value = 0;
     if (dimActive) restoreBase();
   }
 
@@ -1385,19 +1463,21 @@ export function* buildSpores(ctx) {
    *  registerDrift). The emphasis runs first, then the color/size pass reads
    *  its per-dot feed — same frame, one call. */
   const seat = {
-    /** surge — optional, `[ {amp, front, width} | null, x3 ]`, one entry per
-     *  exit slot, stated in that exit's chain arc coordinate s in 0..1:
-     *  `front` is the bump centre, `width` its half-width (soft edges),
-     *  `amp` its strength (<= 1). Brightness only, on the dots that exit is
-     *  already lighting. Omitted, null, or amp 0 writes nothing and is a
-     *  byte-exact no-op; the seat stays a pure function of this payload. */
+    /** lit — ignition progress (0..1) per exit slot. Omitted or null
+     *  means fully settled. Reduced motion lights each exit immediately
+     *  when its progress becomes positive. eff still controls departure.
+     *  territories — from createTerritories(). While the exits ignite, each
+     *  dot answers to at most one of them. The borders dissolve as they settle.
+     *  quiet — 0..1, hushes all ambient dust, and any landing wave still
+     *  revealing it, so the next ignition is the first light seen. */
     drive({ eff, time, matrixWorld, leanScale = 1, transform = 1,
-            regions = null, grad = null, surge = null,
-            routeExits = null, focus = null }) {
+            regions = null, grad = null, lit = null, reducedMotion = false,
+            routeExits = null, focus = null, territories = null, quiet = 0 }) {
       if (!system.driver) return;   // released seat: the handle is inert
       lastDriveFrame = frameNo;
-      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, surge, routeExits, focus);
-      dim(regions, grad);
+      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, lit, reducedMotion, routeExits, focus, territories);
+      sporePts.material.uniforms.uQuiet.value = quiet;
+      dim(regions, grad, QUIET_DIM * quiet * transform);
     },
     /** Warm-up (D25, kept): allocate the per-dot emphasis state at page
      *  load instead of on the first mid-scroll frame that needs it. Pure

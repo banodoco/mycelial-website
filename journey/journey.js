@@ -386,7 +386,7 @@ const DRAMATIC_LEG = Object.freeze({
   // 145 deg arc prices at ~2.71 s (turn 1.50 + 145/120) rather than the
   // sampled skim's ~2.87 s. Ceiling 4.40 -> 4.10 so the leg is still priced
   // by its own rubric and never clamped by the ordinary 3.10 s band.
-  'final>connect': { extraSeconds: 1.04, maxSeconds: 4.10 },
+  'final>connect': { extraSeconds: 0.54, maxSeconds: 4.10 },
   'final>inspire': { extraSeconds: 1.32, maxSeconds: 3.20 },   // 1.80 + 1.32 -> ~3.12 s
   'inspire>final': { extraSeconds: 1.32, maxSeconds: 3.20 },   // the same move mirrored
   'final>equip': { extraSeconds: 0.42, maxSeconds: 4.05 },     // 3.583 + 0.42 -> ~4.00 s
@@ -892,9 +892,11 @@ export function boot(opts = {}) {
     const phase = passage.kind === 'open'
       ? manifestoBranch.openPhase : manifestoBranch.returnPhase;
     passage.ticket.phase = phase;
-    // Connect's strands and hub glows dissolve in flight time. Follow the
-    // branch clock through pauses, preparation and slow frames as the rail does.
-    if (passage.kind === 'open') passage.ticket.linear = manifestoBranch.openLinear;
+    // Connect's strands and hub glows dissolve in flight time on the way in,
+    // and open on the approach clock on the way out. Follow the branch clock
+    // through pauses, preparation and slow frames as the rail does.
+    passage.ticket.linear = passage.kind === 'open'
+      ? manifestoBranch.openLinear : manifestoBranch.returnLinear;
     if (passage.look) {
       for (const k in passage.look) {
         passage.look[k] = passage.look0[k] + (passage.look1[k] - passage.look0[k]) * phase;
@@ -952,6 +954,7 @@ export function boot(opts = {}) {
     // Purpose's pose, and the departure must start from what was on screen.
     const cam = sceneApi.camera, fog = sceneApi.scene.fog;
     const departFrom = {
+      fromP: journey.progress,
       position: cam.position.clone(), target: sceneApi.controls.target.clone(), fov: cam.fov, roll: cam.userData.journeyRoll || 0,
       fogNear: fog ? fog.near : undefined, fogFar: fog ? fog.far : undefined,
     };
@@ -998,7 +1001,9 @@ export function boot(opts = {}) {
       manifestoBranch.returnTo(landed, { land });
     } else {
       manifestoBranch.retarget(landed, { land, home: toPurpose });
-      placeForPassage(chapterId, 'leave', land.position.x, manifestoBranch.returnSeconds);
+      const seconds = manifestoBranch.returnSeconds;
+      placeForPassage(chapterId, 'leave', land.position.x, seconds);
+      manifestoPassage.ticket.dur = seconds;
     }
     manifestoPassage.target = chapterId;
   }
@@ -1659,9 +1664,9 @@ export function boot(opts = {}) {
               maxSeconds: overtaken
                 ? undefined : DRAMATIC_LEG[`${fromChapterId}>${chapterId}`]?.maxSeconds,
             });
-      // The copy layer prices its arrival in seconds (copy-arrival.js), so
-      // the ordinary ticket declares how long its flight is.
-      if (transition.railFlight) transition.railFlight.dur = dur;
+      // Pair the camera stepper's elapsed seconds with the actual flight duration.
+      if (wrapTicket) wrapTicket.dur = dur;
+      else if (transition.railFlight) transition.railFlight.dur = dur;
       /* THE INTERRUPT'S MOMENTUM (2026-09-02). A replacement leg used to open
          at zero azimuth velocity: the camera was sweeping, and a fresh
          smootherstep starts flat, so an overtaking click dropped the rate to
@@ -2113,6 +2118,7 @@ export function boot(opts = {}) {
       { cameraStateDisagree: transition.cameraStateDisagree,
         railWrap: transition.railWrap,
         railFlight: transition.railFlight,
+        entryChapterId: transition.chapterEntry?.id,
         travelP: frame.presentedP,
         departureOpacity }));
     sceneApi.soundscape?.present(ch.id, ui.hotspots, manifestoBranch, frame.dt);
@@ -2336,6 +2342,36 @@ export function boot(opts = {}) {
      *  per body), or null. The budget A/Bs read this rather than counting
      *  scene children by hand. */
     counts(id) { const c = chapters[id]; return (c && c.counts) || null; },
+    /** QA only. Snapshot the presented frame on demand, never in the
+     *  animator. Direct flights park logical p at the destination on click. */
+    transitionTelemetry() {
+      const p = journey.progress;
+      const { x, z } = sceneApi.camera.position;
+      const { blend, railWrap, railFlight, chapterEntry } = transition;
+      const ticket = railWrap || railFlight;
+      const flight = {
+        from: chapterAt(railWrap?.homeP ?? railFlight?.fromP ?? p).id,
+        to: chapterAt(ticket?.targetP ?? p).id,
+        elapsed: blend?.t ?? null, duration: blend?.dur ?? null,
+        phase: ticket?.phase ?? 1, active: !!blend,
+      };
+      // The short rail ticket retires while the Manifesto camera still climbs.
+      if (manifestoBranch.active) {
+        const returning = manifestoBranch.returning;
+        const clock = manifestoBranch.flightClock();
+        flight.from = returning ? 'manifesto' : chapterAt(clock.fromP ?? p).id;
+        flight.to = returning ? manifestoPassage?.target ?? chapterAt(p).id : 'manifesto';
+        flight.elapsed = clock.elapsed;
+        flight.duration = clock.duration;
+        flight.phase = returning ? manifestoBranch.returnPhase : manifestoBranch.progress;
+        flight.active = returning || flight.phase < 1;
+      }
+      const result = { p, camAz: Math.atan2(x, z), flight, manifesto: manifestoBranch.transitionTelemetry() };
+      for (const [id, chapter] of Object.entries(chapters)) {
+        result[id] = chapter.transitionTelemetry(chapterEntry?.id === id ? chapterEntry.t : null);
+      }
+      return result;
+    },
     /** QA: one-line audit of everything a sample point should assert. */
     debugState() {
       const p = journey.progress;

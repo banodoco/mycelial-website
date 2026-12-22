@@ -12,54 +12,11 @@
  * wrap has a budget of ZERO, and it reds if the mechanism comes back or if
  * either clock moves so that the budget reopens.
  *
- * WHICH CLOCK, AND WHY IT CHANGED. Until 2026-08-26 the beat was measured
- * against the SCROLL arrival clock — COPY_IN_K and the settle gate, which need
- * 1049 ms from a landing frame to breathe a chapter to nine tenths. That was
- * the right clock for the mechanism the beat was authored for, a QUEUED
- * DEPARTURE that left a landed rest on a timer. Owner report #26 retired that
- * mechanism outright ("So you didn't fix it? This is when scrolling
- * through"), leaving the wrap as the beat's only subject — and the wrap does
- * not use that clock at all. The WRAP is a nav jump, and a jump's copy is
- * timed against the CAMERA on a wall-clock envelope armed at the END of the
- * jump (journey.js hands `ui.armCopyEntry(chapterId, dur)` the lap's live
- * duration; copy-arrival.js places the destination at `dur * COPY_JUMP_LEAD`
- * and finishes it at `dur + COPY_JUMP_COPY_TAIL_S`). Measured on the wrap's
- * own terms the budget came out at zero, and a constant whose only value is
- * zero, read by a conjunct that is always true, is not a guard.
- *
- * THE ARITHMETIC, AND WHY THE ANSWER IS ZERO (evidence
- * docs/code-health/evidence/2026-08-21-elegance-run-01/wrap-beat/). The beat is
- * spent BEFORE the wrap fires; the wrap's whole handover is spent AFTER it, the
- * destination waiting out `lead` before its first pixel while the rest being
- * left releases across that same `lead` — one handover, not two animations with
- * a hole between them. Measured from the frame the wrap fires, 1280x800, frame
- * pacing the trust criterion, 0 of 16 trials excluded:
- *
- *     destination first painted    2498 ms forward, 2435 ms backward
- *     destination at copyEase 0.9  3894 ms forward, 3900 ms backward
- *     rest being LEFT still painted for 1526 ms after the wrap fires
- *                                  (minimum over 24 clean trials)
- *
- * A beat prepended to that buys none of it — it cannot advance an envelope that
- * has not been armed yet — and the rest the wrap leaves is already shown for
- * 477 ms LONGER than a whole scroll arrival takes. The budget is zero, and C3
- * derives it rather than declaring it.
- *
- * AMENDED 2026-09-01, ON THE CEREMONIAL SEAM. The owner's confirmed seam form
- * (both wraps one full turn plus the step home, +/-426.9 deg, the wrap law's
- * 4.00 s base through the mission|final speed row: 5333 ms delivered) forced
- * a re-measure, and the re-measure exposed that the in-flight paint model
- * above had rotted: the destination's visible opacity during the lap is the
- * WRAP TICKET CROSSFADE on the camera blend's own eased phase (chooseEase's
- * railWrap branch, NAV_COPY_FADE_PHASE), not the armCopyEntry envelope —
- * which still exists, still prices --j-in (how the lap is read off the page),
- * and still owns the settle after a landing. Model re-derived at wrapEase;
- * every figure below re-measured on the ceremonial laps (evidence
- * banodoco-brief-v16/evidence/r4-grammar/loop-ceremony/). The conclusion the
- * file exists for is unchanged and stronger: the whole handover is keyed to
- * the lap's own phase, armed at the fire, so a pre-departure hold still buys
- * nothing, and the longer lap widens every margin (source shown 2077 ms vs a
- * 1049 ms arrival).
+ * The departing rest fades with the camera's phase. The destination rises
+ * over the final 1.425 seconds of the ticket. Both clocks start when the wrap
+ * fires, so a hold before that frame cannot advance the destination. C2
+ * exercises both directions through the production painter, and C4/C5 check
+ * that the departing rest remains visible longer than a scroll arrival takes.
  *
  * WHAT THE BEAT CHARGED FOR THAT NOTHING, and it is not a delay. The beat
  * does not pause the gesture, it only shuts the wrap; the gesture keeps
@@ -89,11 +46,6 @@
  *
  * It is pure, DOM-free and deterministic: no browser, no clock, no flake.
  *
- * D63/provenance: every empirical input below carries the file it was
- * measured into. C2 is the pin that keeps the model honest — if this file's
- * arithmetic ever stops reproducing the recorded browser trace, every other
- * assertion here is arithmetic about nothing.
- *
  * DECLARED LIMIT OF THE MODEL. The lap is not derivable from a constant:
  * journey.js prices it by the arc the camera actually flies
  * (`WRAP_EXTRA_S * Math.min(len / 68, 1)`) and `len` is measured geometry. So
@@ -112,7 +64,9 @@ import {
   COPY_JUMP_LEAD, COPY_JUMP_COPY_TAIL_S,
 } from '../journey/constants/copy.js';
 import { navigationDurationSeconds } from '../journey/navigation-timing.js';
+import { blendPhase } from '../journey/camera-blend.js';
 import { smoothA } from '../journey/ui/bands.js';
+import { createCopyArrival } from '../journey/ui/copy-arrival.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -149,29 +103,13 @@ const WRAP_JIN_MS = 2950;
 const WRAP_LAP_MS = Math.round(
   (WRAP_JIN_MS - COPY_JUMP_COPY_TAIL_S * 1000) / (1 - COPY_JUMP_LEAD));
 
-/** Three points off the recorded wrap trace, proving this file's simulation is
- *  the page's behaviour and not a plausible-looking curve. Medians of 3 clean
- *  up-wrap trials (the destination block's painted opacity), 1280x800.
- *  Source: loop-ceremony/up-trace-ramp.json. */
-const WRAP_TRACE = [
-  { ms: 3600, ease: 0.317 },
-  { ms: 4000, ease: 0.741 },
-  { ms: 4400, ease: 0.954 },
-];
+// The intended closing window is independent of the lap length and camera easing.
+const WRAP_ARRIVAL_MS = 1425;
 
 /** What "the visitor saw the section" is taken to mean. Nine tenths of the
  *  chapter's own eased copy opacity — the site's single composition
  *  authority (journey/ui.js:1020). */
 const REST_COMPOSITION_TARGET = 0.9;
-/** HOW LONG THE WRAP KEEPS SHOWING THE REST IT IS LEAVING, from the frame the
- *  wrap fires to the frame the departing block's painted opacity falls under
- *  0.015. The MINIMUM over the clean trials is taken, so the pin is the
- *  pessimistic edge of the measurement rather than its mean. 2026-09-01: 6
- *  down-wrap trials on the ceremonial lap measured 2077-2092 ms; the ticket
- *  crossfade model puts the crossing at 2069 ms of the 5333 ms lap.
- *  Source: loop-ceremony/ceremony-window.json (was 1526 on the 2026-08-21
- *  page, wrap-beat/wrap-gate-beat0.json). */
-const WRAP_SRC_SHOWN_MS = 2077;
 /** THE FLOOR THE ARRIVAL WALL ALREADY HOLDS. Shortest landing-to-wrap over 24
  *  clean trials with the beat at zero: the second gesture has to be made, and
  *  to earn the stream test. Source: wrap-beat/wrap-gate-beat0.json. */
@@ -260,45 +198,48 @@ function msToCompose(target, k, {
   return null;
 }
 
-/** The WRAP entry, exactly as copy-arrival.js paints it while the wrap ticket
- *  is live (the `railWrap` branch of chooseEase): the camera blend's own
- *  eased phase — smootherstep of t/lap, written onto the ticket by
- *  camera-blend.js — crossfaded through NAV_COPY_FADE_PHASE, so the
- *  destination rises across the lap's closing fade window and the departure
- *  fades across its opening one.
- *
- *  RE-DERIVED 2026-09-01 (C1a's own instruction). The previous model here —
- *  wait out COPY_JUMP_LEAD of the lap, smootherstep over the remainder plus
- *  COPY_JUMP_COPY_TAIL_S — was the 2026-08-21 page, and its recorded trace
- *  points were from the same era, so C2 stayed green while the page moved
- *  underneath both: model and evidence agreed with each other, not with the
- *  page. The ceremonial-seam re-measure exposed the drift (fresh points sat
- *  0.1+ off the old model). The lead/tail pair still price the arrive
- *  envelope armCopyEntry builds (and --j-in with it, which is how the lap is
- *  read); the VISIBLE in-flight paint is the ticket crossfade, and that is
- *  what "the destination reaches copyEase 0.9" is a claim about. The phase
- *  is the blend's C2 smootherstep; the crossfade is smoothA — the same
- *  import the scroll model uses, which is bands.js's smoothstep. Verified
- *  against the fresh trace at C2 (max deviation 0.013 across the ramp). */
-function smoother(x) {
-  const f = Math.max(0, Math.min(1, x));
-  return f * f * f * (f * (f * 6 - 15) + 10);
-}
-function wrapEase(ms, { lapMs = WRAP_LAP_MS, fade = NAV_FADE } = {}) {
-  return smoothA((smoother(ms / lapMs) - (1 - fade)) / fade);
+/** Sample the actual style writes at 1 ms resolution, the same step as the
+ *  scroll model. The wrap is prepared before placement and priced after it. */
+function paintedWrap(dir, priced = true, lapMs = WRAP_LAP_MS) {
+  const mission = { style: {} };
+  const final = {
+    style: { setProperty() {} }, classList: { remove() {} },
+    querySelector() { return null; }, querySelectorAll() { return []; },
+  };
+  let docked = dir < 0;
+  const copy = createCopyArrival({
+    blocks: { final }, heroBlock: mission, actionRows: {},
+    rail: { setHeroEase: () => Number(docked) }, reduceMotion: { matches: false },
+  });
+  const forward = dir > 0;
+  const [source, destination] = forward ? [final, mission] : [mission, final];
+  const chapterId = forward ? 'mission' : 'final';
+  const travelP = forward ? 0 : 0.97;
+  const railWrap = { dir, phase: 0 };
+  copy.step({ chapterId: forward ? 'final' : 'mission', travelP: forward ? 0.97 : 0, dt: 0 });
+  copy.prepareCopyEntry(chapterId);
+  copy.step({ chapterId, travelP, railWrap, dt: 0 });
+  copy.armCopyEntry(chapterId, lapMs / 1000);
+  if (priced) railWrap.dur = lapMs / 1000;
+  const samples = [];
+  for (let ms = 0; ms <= lapMs; ms++) {
+    railWrap.phase = blendPhase(railWrap, ms / lapMs);
+    if (priced) railWrap.elapsed = ms / 1000;
+    docked = dir > 0 && ms >= lapMs - 270;
+    // The camera updates elapsed, then retires the ticket BEFORE the UI paints.
+    copy.step({ chapterId, travelP, railWrap: ms < lapMs ? railWrap : null, dt: ms ? 0.001 : 0 });
+    samples.push({ ms, phase: railWrap.phase, source: source.style.opacity,
+      ease: destination.style.opacity });
+  }
+  assert.equal(copy.arrivingChapter, null);
+  assert.equal(destination.style.opacity, 1, chapterId + ' reaches full opacity at retirement');
+  copy.step({ chapterId, travelP, dt: 1 / 60 });
+  assert.equal(destination.style.opacity, 1, chapterId + ' holds full opacity after retirement');
+  return samples;
 }
 
-/** Milliseconds after the wrap fires until the destination reaches `target`;
- *  monotone in ms, so the bisection is exact. */
-function msToWrapCompose(target, over = {}) {
-  let lo = 0;
-  let hi = 20_000;
-  if (wrapEase(hi, over) < target) return null;
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (wrapEase(mid, over) >= target) hi = mid; else lo = mid;
-  }
-  return hi;
+function wrapEase(ms, { lapMs = WRAP_LAP_MS, arrivalMs = WRAP_ARRIVAL_MS } = {}) {
+  return smoothA((ms - (lapMs - arrivalMs)) / arrivalMs);
 }
 
 /* ------------------------------------------------------------------ *
@@ -317,8 +258,7 @@ const CONST_SRC = read('journey/constants/scroll.js');
 const JOURNEY_SRC = read('journey/journey.js');
 const SMOOTH = smoothingRateFromSource(COPY_SRC);
 const LAP_CEILING_MS = wrapLapCeilingMsFromSource(JOURNEY_SRC);
-/** The ticket crossfade's window, read from source rather than copied — the
- *  one constant the re-derived wrapEase model turns on. */
+/** The departure still uses the opening share of camera phase. */
 const NAV_FADE = (() => {
   const m = COPY_SRC.match(/const NAV_COPY_FADE_PHASE = ([0-9.]+);/);
   return m ? Number(m[1]) : null;
@@ -342,22 +282,16 @@ assert.ok(WRAP_LAP_MS > 0 && WRAP_LAP_MS <= LAP_CEILING_MS,
   + `${LAP_CEILING_MS.toFixed(0)} ms. A lap outside the law is a stale measurement or a moved law — `
   + 're-measure on the page (wrap-beat/wrap-lap.mjs reads it off `--j-in`), do not widen this.');
 assert.ok(/if \(wrap\) guarded\('ui', \(\) => ui\.armCopyEntry\(chapterId, dur\)\);/.test(JOURNEY_SRC),
-  'C1a: the wrap no longer arms the copy-entry envelope, so the destination is not on the wall-clock '
-  + 'ticket this gate models. Whatever replaced it is the clock the beat is now answerable to: '
-  + 're-derive C2/C5 against it rather than re-anchoring this pattern.');
+  'C1a: the wrap no longer arms the copy-entry envelope measured by this test.');
+assert.ok(/wrapTicket\.dur = dur;/.test(JOURNEY_SRC), 'the camera must price the wrap ticket');
 assert.ok(typeof NAV_FADE === 'number' && NAV_FADE > 0 && NAV_FADE < 0.5,
-  'C1a: copy-arrival.js no longer declares `const NAV_COPY_FADE_PHASE = N;` in the form this gate '
-  + 'reads, or the crossfade window has grown past half the lap (the opening and closing fades '
-  + 'would overlap and the model\'s "one handover, no hole" framing stops holding) — re-derive the '
-  + 'wrapEase model before trusting anything below.');
-assert.ok(
-  /const phase = clamp01\(Number\(railWrap && railWrap\.phase\) \|\| 0\);/.test(COPY_SRC)
-  && /return smoothA\(\(phase - \(1 - NAV_COPY_FADE_PHASE\)\) \/ NAV_COPY_FADE_PHASE\);/.test(COPY_SRC),
-  'C1a: chooseEase no longer paints the wrap destination off the ticket\'s own phase through the '
-  + 'NAV_COPY_FADE_PHASE crossfade — the clause the re-derived wrapEase model describes (and the '
-  + 'structural reason no pre-departure hold can advance the destination: its paint is a pure '
-  + 'function of a phase that starts at the fire). Re-derive the model against whatever replaced '
-  + 'it; MUT-PHASE drives this pin red.');
+  'C1a: the wrap departure must fade within the opening half of camera travel.');
+
+const wraps = [paintedWrap(1), paintedWrap(-1)];
+// Preserve the original 0.015 departure cutoff and take the shorter of the two.
+const WRAP_SRC_SHOWN_MS = Math.min(...wraps.map(trace => trace.findIndex(p => p.source < 0.015)));
+const wrapComposeMs = Math.max(...wraps.map(trace =>
+  trace.findIndex(p => p.ease >= REST_COMPOSITION_TARGET)));
 
 /* C1b — THE COMMENT AND THE ARITHMETIC ARE THE SAME STATEMENT. Re-anchored
    2026-08-26 onto the wrap's four figures; the mechanism is unchanged from the
@@ -381,7 +315,7 @@ const DECLARED_IN_SOURCE = [
   ['the copyEase the destination reaches on the wrap',
    /destination at copyEase ([0-9.]+)/, REST_COMPOSITION_TARGET, 0.001],
   ['when the destination gets there',
-   /destination at copyEase [0-9.]+ ([0-9]+) ms forward/, null, BUDGET_TOL_MS],
+   /destination at copyEase [0-9.]+ ([0-9]+) ms forward/, wrapComposeMs, 0.001],
   ['how long the wrap keeps showing the rest it leaves',
    /still on screen[^0-9]{0,40}([0-9]+) ms after the wrap fires/, WRAP_SRC_SHOWN_MS, 0.001],
   ['the floor the arrival wall already holds',
@@ -416,13 +350,19 @@ assert.ok(!timedDeparture(SCROLL_SRC),
   + 'this is a deliberate reinstatement, the beat has a second subject again and the wrap arithmetic '
   + 'below is no longer the whole law: say so here and re-justify C3/C5 on the new departure.');
 
-/* C2 — THE MODEL IS THE PAGE: two points from the recorded WRAP trace, without
-   which everything below is arithmetic about nothing. */
-for (const { ms, ease } of WRAP_TRACE) {
-  const got = wrapEase(ms);
-  assert.ok(Math.abs(got - ease) <= 0.05,
-    `C2: at ${ms} ms after the wrap fires the page measured copyEase ${ease}, this file's model says `
-    + `${got.toFixed(3)} — the model has drifted off the page it claims to describe`);
+/* C2 — compare the independent seconds-based schedule with both painters.
+   Dropping the ticket clock (MUT-PHASE) restores the phase-only fallback. */
+const matchesArrival = ({ ms, ease }, over) => Math.abs(ease - wrapEase(ms, over)) < 1e-9;
+for (const trace of wraps) {
+  for (const sample of trace) {
+    const { ms, phase, source, ease } = sample;
+    // nextEase parks a departing block at zero below 0.001.
+    const departure = 1 - smoothA(phase / NAV_FADE);
+    assert.ok(Math.abs(source - (departure < 0.001 ? 0 : departure)) < 1e-9,
+      `C2: departure no longer follows the camera phase at ${ms} ms`);
+    assert.ok(matchesArrival(sample),
+      `C2: destination painted ${ease} at ${ms} ms, expected ${wrapEase(ms)}`);
+  }
 }
 
 /* C3 — THE LAW, AND IT IS THE ARRIVAL WALL'S ALONE NOW. Two conjuncts, each
@@ -453,7 +393,7 @@ assert.ok(realizedMs < WRAP_SWALLOW_MS,
 
 /* C4a — THE BUDGET, DERIVED AND DECLARED, AND THEY MUST AGREE. This is the
    quantity the retirement rests on: the wrap shows the rest it leaves for
-   2077 ms against a 1049 ms arrival, so there is 1028 ms to spare and nothing
+   1506 ms against a 1049 ms arrival, so there is 457 ms to spare and nothing
    at all for a pre-departure hold to add. Reopen it and the retirement below
    is no longer justified by this file's own arithmetic. Killers: M2c and M6,
    from either side of the subtraction. */
@@ -497,10 +437,8 @@ assert.ok(!retiredNamesLive(CONST_SRC) && !retiredNamesLive(SCROLL_SRC),
 /* C1c — the second half of C1b: every figure the shipped comment declares,
    checked against what this file computes. C1b proved the sentences are
    there; this proves they are still TRUE. */
-const wrapComposeMs = msToWrapCompose(REST_COMPOSITION_TARGET);
-for (const [what, re, expect, tol] of DECLARED_IN_SOURCE) {
+for (const [what, re, want, tol] of DECLARED_IN_SOURCE) {
   const got = declared(re);
-  const want = expect === null ? wrapComposeMs : expect;
   assert.ok(Math.abs(got - want) <= tol,
     `C1c: journey/constants/scroll.js declares ${got} for ${what}, but this file computes `
     + `${typeof want === 'number' && want > 10 ? want.toFixed(0) : want} (+/-${tol}). The comment and `
@@ -520,27 +458,9 @@ for (const [what, re, expect, tol] of DECLARED_IN_SOURCE) {
      the wrap shows the rest it LEAVES for longer than an arrival takes
                                                  srcShown > scrollArrival
 
-   Both ends are load-bearing and each has its own failure. The first is why
-   no beat can advance the destination by one millisecond — and under the
-   ticket crossfade it is structural twice over: the destination's paint is a
-   pure function of a phase that starts at zero on the fire frame, and the
-   fade window sits at the phase's far end. Its numeric half below is the
-   window's placement; its structural half is the crossfade source pin at
-   C1a, driven red by MUT-PHASE. The second is why no beat is needed to show
-   the departing rest either. Lose the first and a hold WOULD buy composition
-   and this file's framing is wrong; lose the second and the budget reopens
-   and C3's number has to move with it. */
-const msToWrapFirstPaint = (over = {}) => {
-  let lo = 0;
-  let hi = 20_000;
-  if (wrapEase(hi, over) < 0.001) return hi;
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (wrapEase(mid, over) >= 0.001) hi = mid; else lo = mid;
-  }
-  return hi;
-};
-const wrapEntryStartMs = msToWrapFirstPaint();
+   A hold before launch cannot advance the ticket. A shorter departure
+   could still reopen the budget, which is why C5 checks both ends. */
+const wrapEntryStartMs = Math.min(...wraps.map(trace => trace.findIndex(p => p.ease >= 0.001)));
 assert.ok(wrapEntryStartMs > 0,
   `C5: the wrap's copy entry now starts ${wrapEntryStartMs.toFixed(0)} ms after the wrap fires, so `
   + 'the destination is shown from the wrap frame and a pre-departure hold could genuinely advance '
@@ -552,6 +472,22 @@ assert.ok(WRAP_SRC_SHOWN_MS > scrollArrivalMs,
   + 'a hold before it has something to buy. This is the direction that reopens the budget: '
   + 're-measure the tail on the page and move DECLARED_BUDGET_MS with it.');
 
+// A shorter lap must keep the same closing window. Measure the painted
+// opacity across the last in-flight frame and the first resting frame.
+for (const dir of [1, -1]) {
+  const lap = 4900;
+  const trace = paintedWrap(dir, true, lap);
+  const at = threshold => trace.findIndex(p => p.ease >= threshold) - lap;
+  const route = dir > 0 ? 'final -> mission' : 'mission -> final';
+  assert.equal(trace[lap * 0.6].ease, 0, route + ' stays clear at 60%');
+  assert.equal(trace.findIndex(p => p.ease > 1e-12), lap - WRAP_ARRIVAL_MS + 1, route);
+  assert.ok(at(0.95) - at(0.1) >= 950 && at(0.95) - at(0.1) <= 1100, route);
+  assert.equal(at(1), 0, route + ' completes on the landing frame');
+  assert.ok(1 - trace.at(-2).ease < 0.000002, route + ' has no handoff pop');
+  if (!PROVE) console.log(`${route}: 10% at ${at(0.1)} ms, 95% at ${at(0.95)} ms, `
+    + `100% at ${at(1)} ms, final step ${1 - trace.at(-2).ease}`);
+}
+
 /* ------------------------------------------------------------------ *
  * Report
  * ------------------------------------------------------------------ */
@@ -559,8 +495,7 @@ if (!PROVE) {
   console.log('Rest composition: PASS');
   console.log(`  wrap lap ${WRAP_LAP_MS} ms (law tops out at ${LAP_CEILING_MS.toFixed(0)} ms); `
     + `destination waits ${wrapEntryStartMs.toFixed(0)} ms, reaches `
-    + `${REST_COMPOSITION_TARGET} at ${wrapComposeMs.toFixed(0)} ms `
-    + `(page measured ${WRAP_TRACE[WRAP_TRACE.length - 1].ms} ms)`);
+    + `${REST_COMPOSITION_TARGET} at ${wrapComposeMs.toFixed(0)} ms`);
   console.log(`  the wrap shows the rest it leaves for ${WRAP_SRC_SHOWN_MS} ms against a `
     + `${scrollArrivalMs.toFixed(0)} ms arrival, so the budget for a hold is `
     + `${budgetMs.toFixed(0)} ms (declared ${DECLARED_BUDGET_MS} +/-${BUDGET_TOL_MS})`);
@@ -568,8 +503,7 @@ if (!PROVE) {
     + `${realizedMs.toFixed(0)} ms on the arrival wall alone, inside `
     + `(0, ${WRAP_SWALLOW_MS}) where an ask is destroyed`);
   console.log(`  ${DECLARED_IN_SOURCE.length} declared figures in constants/scroll.js match; `
-    + `model reproduces the recorded wrap trace at `
-    + `${WRAP_TRACE.map((p) => `${p.ms}ms`).join('/')}; smoothing ${SMOOTH}/s read from source`);
+    + `both wrap painters match the schedule at 1 ms intervals; smoothing ${SMOOTH}/s read from source`);
   process.exit(0);
 }
 
@@ -589,8 +523,8 @@ const budgetUnder = (over) => Math.max(0,
 /* Each pin's killer is scored SEPARATELY. A mutant that reddens only C3 has
    proved C3 discriminates and said nothing about C5, and vice versa; scoring
    one function for both would let either pin rot behind the other. */
-const c2Fires = (over) => WRAP_TRACE.some(({ ms, ease }) =>
-  Math.abs(wrapEase(ms, over) - ease) > 0.05);
+const c2Fires = (over, traces = wraps) =>
+  traces.some(trace => trace.some(sample => !matchesArrival(sample, over)));
 const c3Fires = (over) => {
   const realized = 'floor' in over ? over.floor : WRAP_WALL_FLOOR_MS;
   const swallow = 'swallow' in over ? over.swallow : WRAP_SWALLOW_MS;
@@ -599,7 +533,7 @@ const c3Fires = (over) => {
 const c4Fires = (over) => Math.abs(budgetUnder(over) - DECLARED_BUDGET_MS) > BUDGET_TOL_MS;
 const c5Fires = (over) => {
   const src = 'src' in over ? over.src : WRAP_SRC_SHOWN_MS;
-  return !(msToWrapFirstPaint(over) > 0 && src > scrollArrivalUnder(over));
+  return !(wrapEntryStartMs > 0 && src > scrollArrivalUnder(over));
 };
 
 const MUTANTS = [
@@ -632,30 +566,18 @@ const MUTANTS = [
     + 'C3\'s lower end, and with the beat retired it is the whole separation',
     true, () => c3Fires({ floor: 0 })],
   ['M2c', 'the wrap stops covering its own departure (the rest it leaves is shown '
-    + '2077 -> 900 ms): the budget reopens to 149 ms, so C4a AND C5 both fire — the '
+    + '1506 -> 900 ms): the budget reopens to 149 ms, so C4a AND C5 both fire — the '
     + 'two pins are linked through the budget and this is where that shows',
     true, () => c4Fires({ src: 900 }) && c5Fires({ src: 900 })],
 
-  ['M3', 'the crossfade window widens to the whole lap (NAV_COPY_FADE_PHASE 0.32 '
-    + '-> 1): the destination rises from the wrap frame, C1a\'s window bound would '
-    + 'refuse it, and the model stops reproducing the recorded trace — C2 fires',
-    true, () => c2Fires({ fade: 1 })],
-  ['M4', 'the lap collapses (the measured lap -> 900 ms): the model no longer '
-    + 'reproduces the recorded wrap trace at any point',
+  ['M3', 'the destination fades in over the entire lap',
+    true, () => c2Fires({ arrivalMs: WRAP_LAP_MS })],
+  ['M4', 'the lap collapses to 900 ms',
     true, () => c2Fires({ lapMs: 900 })],
-  ['M5', 'the crossfade window collapses (NAV_COPY_FADE_PHASE 0.32 -> 0.05): the '
-    + 'destination pops in at the lap\'s very end, far later than the page recorded',
-    true, () => c2Fires({ fade: 0.05 })],
-  /* MUT-PHASE — the structural half of C5's first conjunct, a source mutant
-     like MUT-QUEUE: the wrap destination's paint stops reading the ticket's
-     phase (the crossfade clause rewritten onto the settle envelope), and the
-     C1a crossfade pin must stop matching. Nothing is written to disk. */
-  ['MUT-PHASE', 'the wrap destination is painted off the settle envelope instead of '
-    + 'the ticket\'s own phase — the C1a crossfade source pin must lose its anchor',
-    true, () => !/return smoothA\(\(phase - \(1 - NAV_COPY_FADE_PHASE\)\) \/ NAV_COPY_FADE_PHASE\);/
-      .test(COPY_SRC.replace(
-        'return smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);',
-        'return target * arriveE;'))],
+  ['M5', 'the destination pops in over the final 50 ms',
+    true, () => c2Fires({ arrivalMs: 50 })],
+  ['MUT-PHASE', 'the wrap loses its seconds clock and returns to a phase-only arrival',
+    true, () => c2Fires({}, [paintedWrap(1, false)])],
   ['M6', 'the SCROLL arrival clock slows (COPY_IN_K 2.4 -> 0.6): a chapter takes '
     + 'longer to compose than the wrap keeps it on screen, so the budget reopens',
     true, () => c4Fires({ k: 0.6 }) && c5Fires({ k: 0.6 })],
@@ -680,11 +602,11 @@ const MUTANTS = [
      printed, so the blind spot is on the record instead of being discovered
      later as a silent pass. COPY_SETTLE_LO 0.012 -> 0.004 moves the scroll
      arrival by 32 ms, which is inside BUDGET_TOL_MS and, at a budget clamped
-     at zero by a 1028 ms margin, moves nothing at all. If a future edit needs
+     at zero by a 457 ms margin, moves nothing at all. If a future edit needs
      the LOW end of the settle gate pinned, that needs a different instrument
      (the browser ring's per-frame `settled`), not a tighter tolerance here. */
   ['L1', 'DECLARED LIMIT — COPY_SETTLE_LO 0.012 -> 0.004 moves the scroll arrival '
-    + 'only 32 ms, and the budget is clamped at zero with 1028 ms of margin, so the '
+    + 'only 32 ms, and the budget is clamped at zero with 457 ms of margin, so the '
     + 'LOW end of the settle gate is outside what this law can see',
     false, () => c4Fires({ settleLo: 0.004 }) || c5Fires({ settleLo: 0.004 })],
 ];

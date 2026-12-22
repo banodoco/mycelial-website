@@ -138,7 +138,6 @@ import {
   railHandoffState,
   railHandoffVisual,
   railHandoffWrapVisual,
-  railPurposeWrapPresence,
   railWrapNavigationProgress,
   railWrapCoreLabelPresence,
   railWrapVisualChapter,
@@ -2709,9 +2708,18 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
       }
     }
     purposeVar('--purpose-label-fade', labelFade.toFixed(5));
-    // Child labels emerge with the last half of the tree's camera-paced arrival.
-    const childLabelU = Math.max(0, Math.min(1, (treeU - 0.5) / 0.5));
-    purposeVar('--purpose-child-label-u', (childLabelU * childLabelU * (3 - 2 * childLabelU)).toFixed(5));
+    /* THE CHILD LABELS ARRIVE ON THE SAME FADE AS EVERY OTHER ROW LABEL
+       (2026-12-22). This used to smoothstep treeU over 0.5 -> 1.0 and hand the
+       ramped result to a CSS opacity transition, so the two ease-in-out curves
+       compounded: a symmetric 1.1s transition chasing a value that only
+       finished at treeU = 1.0, well after the top-row labels had already
+       settled (PURPOSE_LABEL_TOP_AT). The ownership/manifesto names therefore
+       crawled in at roughly a quarter of the pace of the row labels the moment
+       before. Now the variable steps to 1 the instant the row labels finish
+       (treeU >= PURPOSE_LABEL_TOP_AT), so the stylesheet's own .45s ease drives
+       the reveal exactly like clicking Purpose -> Connect. */
+    const childLabelsOn = treeU >= PURPOSE_LABEL_TOP_AT;
+    purposeVar('--purpose-child-label-u', childLabelsOn ? '1' : '0');
     // Hairline and row packing share the indicator's horizontal front. CSS
     // consumes this open fraction directly; no wall clock chases the dot.
     purposeVar('--purpose-gather-open-u', (1 - horizontalGatherU).toFixed(5));
@@ -3022,8 +3030,6 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
       })
       : chapterAt(railP).id;
     const nowNext = chapterAt(p).id;
-    const nextLayout = visNow === 'mission' ? 'mission' : 'chapter';
-    if (root.dataset.layout !== nextLayout) root.dataset.layout = nextLayout;
 
     paintPurposeHandoff(nowNext, railFlight, handoffWrap);
 
@@ -3040,6 +3046,13 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
       flightFromId: railFlight ? chapterAt(railFlight.fromP).id : null,
       flightTargetId: railFlight ? chapterAt(railFlight.targetP).id : null,
     });
+    // Leaving Ownership directly for Intro keeps Intro/Purpose minor labels
+    // suppressed across the flight instead of popping up at chapter rest (0.48)
+    // and vanishing again on landing.
+    const nextLayout = (visNow === 'mission'
+      || (nowNext === 'mission' && nextHandoffState === RAIL_HANDOFF.OWNERSHIP_TRANSIT))
+      ? 'mission' : 'chapter';
+    if (root.dataset.layout !== nextLayout) root.dataset.layout = nextLayout;
     if (nextHandoffState !== handoffState) {
       handoffState = nextHandoffState;
       applyRailHandoffState({

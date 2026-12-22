@@ -12,4 +12,9 @@
   --mycelial-display: 'Cormorant Garamond', Georgia, serif;
   --mycelial-body: 'DM Sans', Arial, sans-serif;
   --ui-unit: calc(1px * var(--journey-scale, 1));
+  /* Rail label fades. `in` covers labels answering an active seat or hover;
+     `out` covers child labels gathered away as Purpose turns toward
+     Manifesto, Ownership or any other chapter. */
+  --rail-label-in: .45s;
+  --rail-label-out: .95s;
 }

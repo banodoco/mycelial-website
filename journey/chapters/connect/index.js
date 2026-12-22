@@ -62,7 +62,9 @@ import { railDock } from '../../layout/rail-geometry.js';
    see THE ARRIVAL IS PERFORMED at LIGHT_PACE_RATE. */
 import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
 import { createPlumeFade } from '../../plume-fade.js';
-import { CONNECT_ENTRY_DURATION_S, connectEntryLightProgress } from './entry-timing.js';
+import {
+  CONNECT_ENTRY_DURATION_S, CONNECT_BEAT_S, connectMarkerGain, connectEntryLeadS,
+} from './entry-timing.js';
 
 const smooth01 = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
 const sm = (a, b, x) => smooth01((x - a) / (b - a));
@@ -414,6 +416,16 @@ const frontEase = (x) => {
   return (1 - EASE_MIX) * x + EASE_MIX * smooth01(x);
 };
 
+// frontEase is strictly monotone on [0,1]; invert by bisection.
+function frontTimeAt(target) {
+  let lo = 0, hi = 1;
+  for (let n = 0; n < 48; n++) {
+    const m = (lo + hi) / 2;
+    if (frontEase(m) < target) lo = m; else hi = m;
+  }
+  return (lo + hi) / 2;
+}
+
 /* ================================================================
    THE DEPARTURE IS PERFORMED TOO — on machine-owned falls only
    (LIGHT-RETREAT, 2026-08-25)
@@ -535,9 +547,6 @@ const DISSOLVE_SHARE = 0.45;
 const DISSOLVE_MIN_S = 1.5;
 const DISSOLVE_MAX_SHARE = 0.6;
 
-// Purpose opens with one front. Scale its solo window with the entry duration.
-const PURPOSE_ENTRY_LEAD_S = 2.20;
-const PURPOSE_SOLO_S = 1.18;
 const QUIET_LEVEL = 0.22;
 
 /* ================================================================
@@ -919,8 +928,7 @@ export function createConnect(sceneApi) {
      perfectly aligned, but when I scroll in, it is misaligned."
 
      The asymmetry was the diagnosis. A nav jump replays the whole
-     progression on driveEntry's own clock (CONNECT_ENTRY_DURATION_S in
-     entry-timing.js — 2.6 s, with its 0.80 s conducted lead), so lights and
+     progression on driveEntry's own clock (entry-timing.js), so lights and
      chips move together; a scroll left the lights pure in p while the chips rode
      hotspot-frame.js's seconds-denominated beat floor — so a fast pass
      had the light land in ~130 ms per hub while its own label was still
@@ -977,22 +985,13 @@ export function createConnect(sceneApi) {
      the visitor already scrolled — the driveEntry philosophy: the show
      is owed, not skipped. */
   const LIGHT_PACE_RATE = (() => {
-    // frontEase is strictly monotone on [0,1]; invert by bisection.
-    const inv = (target) => {
-      let lo = 0, hi = 1;
-      for (let n = 0; n < 48; n++) {
-        const m = (lo + hi) / 2;
-        if (frontEase(m) < target) lo = m; else hi = m;
-      }
-      return (lo + hi) / 2;
-    };
     // Each hub's dot completes when its route's head reaches along + 0.03
     // (the same expression hubIgnite's window closes on).
     const dots = net.hubMeta.map((hm) => {
       const w = LIT_WIN[hm.route];
       const litAtDot = Math.min(1,
         (hm.along + 0.03) / U.uLitMax.value.getComponent(hm.route));
-      return w[0] + inv(litAtDot) * (w[1] - w[0]);
+      return w[0] + frontTimeAt(litAtDot) * (w[1] - w[0]);
     }).sort((a, b) => a - b);
     const minGap = Math.min(dots[1] - dots[0], dots[2] - dots[1]);
     // leg-t per second such that minGap plays in exactly beatGapMs.
@@ -1136,6 +1135,10 @@ export function createConnect(sceneApi) {
   // True between setBlending(true) and setBlending(false): a nav blend owns
   // p, so a fall in the conducted position is the machine's, not a gesture.
   let blendGoverned = false;
+  // beginEntry consumes the origin for the ground hold. Keep the chosen
+  // lead for the lifetime of the arrival.
+  let arrivalFromId = null;
+  let entryLeadS = connectEntryLeadS(null);
   // THE NETWORK DISSOLVES ON THE FLIGHT: the governed move's duration, and
   // the drawn amount the dissolve started from — latched by setBlending on a
   // move whose destination is not this chapter, null when none is running.
@@ -1192,9 +1195,7 @@ export function createConnect(sceneApi) {
   // before its first rendered frame, so even a downward-looking SOURCE camera
   // cannot expose an already-resolved bed while the local light clock resets.
   let entryReveal = 1;
-  let arrivalFromId = null;
-  let purposeArrival = false;
-  let entryBloom = 1;
+  let replaying = false;
   const hubIgnite = [0, 0, 0];
   const coreGlow = [0, 0, 0];
   // One envelope for the strands, glints and cores, including the last
@@ -1209,6 +1210,10 @@ export function createConnect(sceneApi) {
   /** The camera-pure resolve. Pure function of the live camera pose — see the
    *  block at the top of this file for the measured values that make it
    *  exactly zero on the protected frames. */
+  function entryReadyAt(y, gaze, phase) {
+    if (y <= 0 || gaze < ENTRY_CAMERA_READY) return false;
+    return !blendGoverned || (1 - (phase?.linear ?? 0)) * blendDurS <= entryLeadS;
+  }
   function resolveNow() {
     sceneApi.camera.getWorldDirection(_fwd);
     return sm(GAZE_HI, GAZE_LO, _fwd.y);
@@ -1234,11 +1239,13 @@ export function createConnect(sceneApi) {
     net.strandMat.uniforms.uFar.value = light.far;
     net.strandMat.uniforms.uTipW.value = light.tip;
     const tgtT = litTargetT();
-    if (dt === 0) litShownT = tgtT;
+    // Navigation is already paced in seconds. Applying the scroll speed
+    // limit as well would let the second front drift behind its beat.
+    if (replaying || dt === 0) litShownT = tgtT;
     else if (tgtT >= litShownT) litShownT = Math.min(tgtT, litShownT + dt * LIGHT_PACE_RATE);
     else if (blendGoverned) litShownT = Math.max(tgtT, litShownT - dt * LIGHT_RETREAT_RATE);
     else litShownT = tgtT;
-    stepAdos(litShownT, dt);
+    if (!replaying) stepAdos(litShownT, dt);
     applyFronts(litShownT);
 
     const k = Math.min(1, dt * 3.0);
@@ -1284,7 +1291,8 @@ export function createConnect(sceneApi) {
       return;
     }
     U.uTime.value = t;
-    U.uQuiet.value = QUIET_LEVEL * entryBloom;
+    // Keep the undergrowth dark until the first front is visibly underway.
+    U.uQuiet.value = QUIET_LEVEL * (replaying ? sm(0.10, 0.85, litR[LIGHT_ORDER[0]]) : 1);
     U.uLit.value.set(litR[0], litR[1], litR[2]);
     U.uHead.value.set(headR[0], headR[1], headR[2]);
 
@@ -1354,36 +1362,18 @@ export function createConnect(sceneApi) {
     U.uPartAmp.value = sm(0.9, 1.0, litMin);
     net.updateParticles(t);
 
-    /* ---- hub cores: they KINDLE as the light reaches them (the strands,
-       spokes and knot are already there quietly; the core glow is the
-       arrival) + hover ---- */
+    // On navigation driveEntry has already sampled each hub and its label.
+    // Scrubs keep the spatial ignition ramp as the front reaches the hub.
     for (let i = 0; i < net.hubMeta.length; i++) {
       const hm = net.hubMeta[i];
-      // THE KINDLE LANDS WITH ITS OWN TRAIL. `litR[route] * uLitMax[route]` IS
-      // the head's position on the global along axis (the same expression the
-      // strand shader uses), so the core comes up exactly as its own route's
-      // light reaches the hub — never on a neighbour's front, never on a clock.
-      // The window is the front's own ramp width, so the core swells over the
-      // same distance the trail takes to lift.
-      // THE KINDLE CARRIES A FLOOR (2026-08-07, with FRONT_SOFT 0.11 -> 0.32).
-      // The kindle window IS the front's own ramp width, which is what makes
-      // the core swell over exactly the distance its trail takes to lift — but
-      // ADOS's hub sits only 0.42 along-units from the base, so once the ramp
-      // is wider than about that, `hm.along - FRONT_SOFT` goes negative and the
-      // nearest core would already be kindling on the frame its front departs:
-      // a hub lit before its light left, which is the one thing this whole
-      // staging exists to prevent. The floor keeps the kindle inside the second
-      // half of the run on every route however wide the ramp gets, and it is
-      // INERT at any ramp narrow enough not to need it (at 0.32 it binds only
-      // on ADOS, by 0.076 of along; Hivemind and Discord are far enough out
-      // that the ramp alone still starts them late).
       const headAt = litR[hm.route] * U.uLitMax.value.getComponent(hm.route);
-      // The sound follows the travelling front before the hub itself lights.
+      // The sound follows the travelling front on both navigation and scroll.
       // Route continuations extend beyond the hub, so use its actual distance.
       if (dissolveDrawn === null && visualAmount > 0.02 && headAt > 0)
         sceneApi.soundscape?.trail(hm.id, headAt / hm.along, dt, hubX);
-      hubIgnite[i] = entryBloom * sm(Math.max(hm.along * 0.5, hm.along - FRONT_SOFT),
-                        hm.along + 0.03, headAt);
+      if (!replaying) {
+        hubIgnite[i] = sm(Math.max(hm.along * 0.5, hm.along - FRONT_SOFT), hm.along + 0.03, headAt);
+      }
       const core = net.cores[i];
       const a = amt[hm.id];
       // Resting identity raised (audit taste pass, 2026-08-04): each hub must
@@ -1446,15 +1436,19 @@ export function createConnect(sceneApi) {
      Hivemind's, so its slice fell from 38% to 32%. Measured on a nav click
      (uLit, 2% -> 98%): Hivemind 1.00 s, Discord 0.98 s, ADOS 0.73 s — the
      event the page exists for ran quickest. Re-weighting inside the window
-     barely moves it (x1.8 buys ~25% and takes it from the other two), so
-     ADOS's front gets its own performed position on top of litShownT: never
+     barely moves it (x1.8 buys ~25% and takes it from the other two).
+     On scroll ADOS gets its own performed position on top of litShownT: never
      ahead of it, falling with it instantly, and rising no faster than one
      full run per ADOS_MIN_S. Linear u, before frontEase, so the run keeps its
-     shape and only its tempo slows. 1.3 measures 1.23 s on the same click —
-     a beat longer than the other two (0.9 measured 0.83 s, 1.5 1.37 s); its
-     label lands ~0.18 s later. Its dot, core and chip all read litR, so they
-     wait for the light as before. */
+     shape and only its tempo slows. Navigation uses the same duration
+     directly in driveEntry so the front and marker share one clock. */
   const ADOS_MIN_S = 1.3;
+  // The first two fronts traverse (1 - overlap) of a window each beat.
+  // Start the slower ADOS tip ~60 ms earlier so all three cross 10% at
+  // the same point in their beat, without speeding up the ADOS run.
+  const onsetU = frontTimeAt(0.10);
+  const onsetS = onsetU * CONNECT_BEAT_S / (1 - LIGHT_OVERLAP);
+  const adosAdvanceS = onsetU * ADOS_MIN_S - onsetS;
   const ADOS_ROUTE = net.hubMeta.find((h) => h.id === FOCAL).route;
   let adosU = 0;
   function adosTargetU(legT) {
@@ -1519,10 +1513,8 @@ export function createConnect(sceneApi) {
    *  LIGHT_ORDER). The exact product the hub core's opacity rides
    *  (animator, `paintLight`), minus the hover term: the label stands
    *  up as its own dot kindles and never before the network is drawn at
-   *  all. hubIgnite is written by the animator only while the group is
-   *  visible, but the product is still safe on every hidden frame — a
-   *  frozen hubIgnite is multiplied by an amount/resolve pair that IS
-   *  current, and both are 0 exactly when the scene has nothing up. On a
+   *  all. Navigation writes hubIgnite on the beat, while scroll reads
+   *  the moving front. Both use the current drawn amount. On a
    *  departing flight the dissolve's drawn amount stands in for the product
    *  (THE NETWORK DISSOLVES ON THE FLIGHT), so the chips and cores leave
    *  with the paths instead of on the seam lag. */
@@ -1537,7 +1529,7 @@ export function createConnect(sceneApi) {
     group,
     counts,
     nodeIds: NODE_IDS,
-    // The UI retains its 72% readiness floor but maps the remaining marker
+    // On scroll the UI retains its 72% readiness floor but maps the remaining marker
     // opacity directly from nodeReveal(), so reverse scroll cannot leave a
     // time-eased label behind the core/ground placement.
     revealScrub: true,
@@ -1556,6 +1548,21 @@ export function createConnect(sceneApi) {
       amountTarget = on ? 1 : 0;
     },
     get armed() { return amountTarget > 0; },
+    /** QA in arrival order. The shader can hold the fronts during a
+     *  dissolve, so read the uniforms and their shared gain separately. */
+    transitionTelemetry(elapsed) {
+      const drawn = group.visible ? U.uAmount.value : 0;
+      // Use the published gaze. getWorldDirection in resolveNow would
+      // force a camera matrix update during inspection.
+      const { cameraPose, transitionPhase } = sceneApi.frame();
+      return {
+        uLit: LIGHT_ORDER.map(i => U.uLit.value.getComponent(i)),
+        hubIgnite: LIGHT_ORDER.map(i => hubIgnite[i]),
+        drawn, web: drawn * U.uQuiet.value,
+        entryReady: entryReadyAt(cameraPose.y, sm(GAZE_HI, GAZE_LO, cameraPose.fwdY), transitionPhase),
+        elapsed,
+      };
+    },
     setHot,
     nodeWorld,
     /** QA: prove every rendered ADOS layer consumes this chapter's one
@@ -1634,7 +1641,7 @@ export function createConnect(sceneApi) {
      *  exactly as shipped (M5 values). */
     drive(p) {
       entryReveal = 1;
-      entryBloom = 1;
+      replaying = false;
       // At rest the entry clock can finish before the paced ADOS front.
       // Let the animator hand off once the rendered dim catches up. Preserve
       // the claim on launch too, when drive runs before setBlending.
@@ -1662,12 +1669,13 @@ export function createConnect(sceneApi) {
      *  these hooks. */
     entryDuration: CONNECT_ENTRY_DURATION_S,
     beginEntry() {
+      entryLeadS = connectEntryLeadS(arrivalFromId);
       entryReveal = 0;
-      purposeArrival = arrivalFromId === 'final';
-      entryBloom = purposeArrival ? 0 : 1;
+      replaying = true;
+      hubIgnite.fill(0);
       // Owned is below the floor and Purpose already dims it more deeply.
       // Keep at least Connect's rest treatment until its fronts take over.
-      crossingGroundHold = purposeArrival || arrivalFromId === 'owned'
+      crossingGroundHold = arrivalFromId === 'final' || arrivalFromId === 'owned'
         ? 1 : Math.max(crossingGroundHold, purposeGroundHold);
       arrivalFromId = null;
       plumeFade.enter();   // driveEntry carries no p; a nav entry lands here
@@ -1683,26 +1691,21 @@ export function createConnect(sceneApi) {
       updateAdosExclusion();
     },
     entryReady() {
-      if (purposeArrival && blendGoverned) {
-        const phase = sceneApi.frame()?.transitionPhase;
-        if (phase && (1 - phase.linear) * blendDurS > PURPOSE_ENTRY_LEAD_S) return false;
-      }
-      return sceneApi.camera.position.y > 0 && resolveNow() >= ENTRY_CAMERA_READY;
+      return entryReadyAt(sceneApi.camera.position.y, resolveNow(), sceneApi.frame()?.transitionPhase);
     },
-    driveEntry(f, elapsed) {
-      if (purposeArrival) {
-        // Conduct the first route up to the exact start of the second.
-        // Keep the unlit web and all hubs dark until that same boundary.
-        const second = LIT_WIN[LIGHT_ORDER[1]][0];
-        entryReveal = sm(0, 0.32, elapsed);
-        entryBloom = sm(PURPOSE_SOLO_S, PURPOSE_SOLO_S + 0.42, elapsed);
-        litPureT = elapsed < PURPOSE_SOLO_S
-          ? LIGHT_LO + (second - LIGHT_LO) * elapsed / PURPOSE_SOLO_S
-          : second + (LIGHT_HI - second) * (elapsed - PURPOSE_SOLO_S)
-            / (CONNECT_ENTRY_DURATION_S - PURPOSE_SOLO_S);
-      } else {
-        entryReveal = sm(0, 0.12, f);
-        driveAt(SPAN_LO + (REST_P - SPAN_LO) * connectEntryLightProgress(f));
+    driveEntry(_f, elapsed) {
+      // Finish the shared fade by the first onset so multiplying the
+      // different tip and hub curves cannot shift their 10% crossings.
+      entryReveal = sm(0, onsetS, elapsed);
+      const beat = elapsed / CONNECT_BEAT_S;
+      const i = Math.min(Math.floor(beat), LIGHT_ORDER.length - 1);
+      const [start, end] = LIT_WIN[LIGHT_ORDER[i]];
+      const next = LIT_WIN[LIGHT_ORDER[i + 1]]?.[0] ?? end;
+      litPureT = start + (next - start) * Math.min(1, beat - i);
+      const adosAge = elapsed - (LIGHT_ORDER.length - 1) * CONNECT_BEAT_S + adosAdvanceS;
+      adosU = Math.max(0, Math.min(1, adosAge / ADOS_MIN_S));
+      for (let n = 0; n < LIGHT_ORDER.length; n++) {
+        hubIgnite[LIGHT_ORDER[n]] = connectMarkerGain(elapsed - n * CONNECT_BEAT_S, onsetS);
       }
       updateAdosExclusion();
     },
@@ -1721,7 +1724,7 @@ export function createConnect(sceneApi) {
       // A placement runs no entry clock, so nothing may leave the Purpose
       // arrival's hold latched for a later frame (THE RIDE HOME OPENS QUIET).
       arrivalFromId = null;
-      purposeArrival = false;
+      replaying = false;
       // The performed arrival settles with everything else on a placement:
       // the light stands exactly where the conducted schedule puts it, so a
       // deep link or capture renders the finished (or exactly-partial) state.
@@ -1873,7 +1876,7 @@ export function createConnect(sceneApi) {
       nodeRadius: null,
       labelPolicy: null,
       // The reveal-gate pair, one true at most. Connect scrubs: the UI
-      // keeps its 72% readiness floor but maps the remaining marker
+      // keeps its 72% readiness floor on scroll but maps the remaining marker
       // opacity straight off nodeReveal(), so reverse scroll cannot leave
       // a time-eased label behind the placement. This is the flag that
       // already lived at the root as `revealScrub: true`.

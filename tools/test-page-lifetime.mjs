@@ -1162,14 +1162,12 @@ pin('D1', 'THE ANTECEDENT: every module in the shipped graph has one bare specif
        one, widening the delta by one as it should. It is the only member the
        cutover removes from the scanned world; index.html's dropped
        early-worker <script> was never a scanned module. */
-    // Before the macro entry the source tree already contained 173 files
-    // and 182 referenced paths. The classic script adds one scanned file
-    // and no imports. Of the 178 files, 173 are module targets, with 13
-    // more targets outside the scanned directories.
-    referenced: 187,
+    // Inspire shares organism/ignition.js and organism/spore-territories.js
+    // with the spore renderer. Each is one new target and one scanned file.
+    referenced: 189,
     multiForm: [],
     cacheBusted: [],
-    scanned: 178,
+    scanned: 180,
   },
   'the empty multiForm set is a zero over a DISCOVERED world, not over a string: `referenced` and `scanned` are pinned beside it so a scan that read nothing reports 0/0 rather than a clean empty set (D102)');
 

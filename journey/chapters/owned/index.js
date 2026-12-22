@@ -1094,6 +1094,23 @@ export function* createOwned(sceneApi, content) {
     group,
     setReaderDepth,
     substrate, portraits, leg,          // QA / debug access
+    transitionTelemetry() {
+      const mesh = portraits.orbLayers[0];
+      const { uOpacity, uArrive, uArriveSpan } = mesh.material.uniforms;
+      const { aSwapD, aRailVis } = mesh.geometry.attributes;
+      const fade = group.visible && portraits.group.visible ? uOpacity.value : 0;
+      // The face colour (vArr) also passes through the earlier alpha gate
+      // (vArrR). The quad's four vertices share an offset and rail mask.
+      const span = Math.max(0.001, uArriveSpan.value);
+      const faces = portraits.nodes.map(({ i }) => {
+        const start = aSwapD.getX(i * 4) * (1 - span);
+        const v = THREE.MathUtils.smoothstep(uArrive.value, start + span * 0.3, start + span);
+        const rim = THREE.MathUtils.smoothstep(uArrive.value, start, start + span * 0.55);
+        return v * rim * fade * aRailVis.getX(i * 4);
+      });
+      const depth = leg.groundY(localEye.x, localEye.z) - localEye.y;
+      return { faces, depth, roots: group.visible ? frontMat.uniforms.uFade.value : 0 };
+    },
     counts: { substrate: substrate.counts, portraits: portraits.counts },
     // the routable contributor set — this fixes the grey-box reachability gap
     // where only 4 of 16 contributors were registered.

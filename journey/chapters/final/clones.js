@@ -290,7 +290,7 @@ export const drawWOf = (reveal) => {
 // crown -> rim -> gills -> stalk. Clamped strictly below index.js's REV_LIT
 // (0.95 + 0.16 = 1.110) so every body is strictly s >= 1 before uRevIn flips
 // 1 -> 0 and well under PULL_MAX = 1.12 (frozen Purpose rest frame untouched).
-const DEPART_W = 0.24;
+const DEPART_W = 0.36;
 const DEPART_LIT_CEIL = 1.106;
 const drawWOutOf = (reveal) =>
   Math.min(DEPART_W, Math.max(DRAW_W_LO, DEPART_LIT_CEIL - reveal));
@@ -766,15 +766,10 @@ export function createClones(sceneApi) {
           * smooth01((s - 0.60) / 0.22) * (1 - smooth01((s - 0.86) / 0.14));
         dep = 0.12 + FLICKER_A * g * (1 - take);
       } else {
-        // ---- DEPARTURE: serene anatomical reverse-retract (pure in s) ----
-        // uProg un-weaves crown -> rim -> gills -> stalk across the full [0, 1]
-        // span while luminance stays warm and legible through the dome/rim
-        // dissolve (d * (2 - d), C1-smooth at 0 and 1), then exhales softly to
-        // ember as the stalk folds back into the soil. No arrival bloom flash
-        // and no charge flicker. Matches arrival bit-for-bit at s <= 0 and
-        // s >= 1 so endpoint uRevIn flips and the frozen rest frame stay pure.
+        // Retract crown to stalk. Compute the fully lit colour first so
+        // the departure envelope below fades the ember and both pulses too.
         d = smooth01(s);
-        lum01 = d * (2 - d);
+        lum01 = 1;
         bloom = 1;
         dep = 0.12;
       }
@@ -787,6 +782,9 @@ export function createClones(sceneApi) {
       b += c.boost * frOn * Math.exp(-df * df * 260) * (0.30 + 0.60 * lum01);
       const dc = c.arc - ct;
       b += c.boost * ctOn * Math.exp(-dc * dc * 200) * 1.1;
+      // Blend one part smoothstep with two parts linear to limit the peak
+      // slope to 7/6. The whole gain reaches zero at the visibility cutoff.
+      if (!revIn) b *= (d + 2 * clamp01(s)) / 3;
       b *= (1 - dep) + dep * Math.sin(t * 0.9 + c.tw0);   // strand twinkle
       const v = eff * b * c.lum;
       if (Math.abs(v - c.v) > 1e-4) {
@@ -868,6 +866,17 @@ export function createClones(sceneApi) {
 
   return {
     group, add, update, cool, poke, ringing,
+    /** QA: the actual material gains relative to each body's luminance,
+     *  plus its anatomical draw progress. Sort a copy, never the live list. */
+    transitionTelemetry(visible) {
+      const ordered = [...list].sort((a, b) => a.revealIn - b.revealIn);
+      const phone = window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
+      return {
+        bodies: ordered.map(c => visible && c.root.visible ? clamp01(c.v / c.lum) : 0),
+        draw: ordered.map(c => visible && c.root.visible ? clamp01(c.prog) : 0),
+        omitted: ordered.flatMap((c, i) => phone && c.omitOnPhone ? [i] : []),
+      };
+    },
     /** Whether per-body variation survived the guard. ring.js reads it so the
      *  species band varies exactly when the clone band does — one field, one
      *  answer, never a near half that varies and a far half that does not. */
