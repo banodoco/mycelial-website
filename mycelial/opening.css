@@ -2,6 +2,12 @@
 .vc-copy .body {
   min-height: 2lh;
 }
+/* Only the narrowest measures need a third line for the Economic summary. */
+@media (max-width: 18rem), (orientation: landscape) and (max-height: 350px) and (max-width: 28rem) {
+  .vc-copy .body {
+    min-height: 3lh;
+  }
+}
 .lens-next {
   display: block;
   background: none;
@@ -29,6 +35,7 @@ html:not(.deck-motion-off) .vc-copy:not(.vc-spreading) .lens-next:is(:hover, :fo
 }
 .lens-trigger {
   position: relative;
+  white-space: nowrap;
   padding: 0;
   border: 0;
   background: none;

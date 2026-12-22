@@ -247,17 +247,156 @@ test('one click dismisses a note and reaches an explicit control, while the back
     assert.equal(click.stopped, dismissOnly);
   }
 });
-test('Space activates the focused control without preemptively closing it or advancing the deck', () => {
-  const f = demo(); f.addRows(1); f.tick(500);
-  const pin = f.pin(0, 'chat');
-  pin.emit('click');
-  const start = deckHtml.indexOf("  addEventListener('keydown', (e) => {", deckHtml.indexOf('window.installDeckProgress('));
+function navigation() {
+  const f = demo(), ov = new Element('div', 'overview'), steps = [];
+  const setup = '  setup();';
+  const start = deckHtml.indexOf(setup, deckHtml.indexOf('window.installDeckProgress('));
   const end = deckHtml.indexOf("  const deck = document.getElementById('deck');", start);
   assert.ok(start >= 0 && end > start);
-  const steps = [];
-  vm.runInNewContext(deckHtml.slice(start, end), {
-    window: f.window, addEventListener: f.window.addEventListener, step: direction => steps.push(direction),
+  Object.assign(f.slide, { scrollTop: 0, scrollHeight: 600, clientHeight: 600 });
+  vm.runInContext(deckHtml.slice(start + setup.length, end), Object.assign(f.context, {
+    addEventListener: f.window.addEventListener, step: direction => steps.push(direction),
+    booted: true, slides: [f.slide], i: 0, paused: () => ov.classList.contains('on'),
+  }));
+  const key = (key, extra) => f.dispatch('keydown', { key, target: f.slide, ...extra });
+  const wheel = (deltaY, extra) => f.dispatch('wheel', {
+    target: f.slide, timeStamp: f.window.deckNow(), cancelable: true, deltaX: 0, deltaY, deltaMode: 0, ...extra,
   });
+  return { ...f, ov, steps, key, wheel };
+}
+test('up and down step like left and right without overriding locally handled keys', () => {
+  const f = navigation();
+  for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp']) {
+    assert.equal(f.key(key).prevented, true, key);
+  }
+  f.key('ArrowDown', { defaultPrevented: true });
+  f.key('ArrowUp', { isComposing: true });
+  f.key('ArrowUp', { metaKey: true });
+  f.key('ArrowDown', { target: new Element('input') });
+  assert.deepEqual(f.steps, [1, -1, 1, -1, 1, -1]);
+});
+test('modified arrows and arrows in the film dialog leave the active overlay open', () => {
+  const f = navigation(), dialog = new Element('div', 'vc-box');
+  let open = true;
+  f.window.deckOverlay.register({ isOpen: () => open, contains: target => dialog.contains(target), close() { open = false; } });
+  for (const extra of [{ metaKey: true }, { target: dialog }]) {
+    assert.equal(f.key('ArrowDown', extra).prevented, false);
+    assert.equal(open, true);
+  }
+  assert.deepEqual(f.steps, []);
+});
+test('tiny opposite jitter during momentum does not unlock another step', () => {
+  const f = navigation();
+  f.wheel(80);
+  f.tick(30); f.wheel(-1);
+  f.tick(30); f.wheel(20);
+  assert.deepEqual(f.steps, [1]);
+  f.tick(20); f.wheel(-90);
+  assert.deepEqual(f.steps, [1, -1], 'a deliberate reversal can interrupt immediately');
+});
+test('successive trackpad pushes count even when the previous swipe is still coasting', () => {
+  const pushes = [
+    [8, 24, 53, 46, 31, 18, 11, 6, 3, 1],
+    [9, 28, 57, 39, 21, 12, 6, 3, 2, 1],
+    [18, 35, 55, 37, 21, 11, 5, 2],
+  ];
+  for (const dir of [1, -1]) {
+    const f = navigation(), expected = [];
+    for (const push of pushes) {
+      for (const delta of push) { f.tick(32); f.wheel(dir * delta); }
+      expected.push(dir);
+      assert.deepEqual(f.steps, expected);
+    }
+  }
+});
+test('a short pause after a fading swipe lets a new push step immediately', () => {
+  const f = navigation();
+  f.wheel(80);
+  for (const delta of [62, 39, 22, 10, 4, 1]) { f.tick(30); f.wheel(delta); }
+  f.tick(140); f.wheel(60);
+  assert.deepEqual(f.steps, [1, 1]);
+});
+test('a brief pause or rebound inside the guard cannot queue another turn', () => {
+  const f = navigation();
+  f.wheel(80);
+  f.tick(140); f.wheel(-1);
+  for (const delta of [50, 5, 12, 39, 38, 35, 29, 22]) { f.tick(20); f.wheel(delta); }
+  assert.deepEqual(f.steps, [1]);
+  f.tick(160); f.wheel(80);
+  assert.deepEqual(f.steps, [1, 1]);
+});
+test('a noisy swipe with a lone late spike still counts as one step', () => {
+  const f = navigation();
+  for (const delta of [12, 40, 76, 64, 32, 58, 33, 22, 19, 12, 14, 8, 6, 4, 3, 5, 2, 1, 42, 2, 1]) {
+    f.tick(24); f.wheel(delta);
+  }
+  assert.deepEqual(f.steps, [1]);
+});
+test('a slow momentum tail is not a series of separate wheel ticks', () => {
+  const f = navigation();
+  for (const delta of [72, 64, 56, 48, 42, 37, 33, 21, 11, 5, 2]) {
+    f.tick(65); f.wheel(delta);
+  }
+  assert.deepEqual(f.steps, [1]);
+});
+for (const [mode, deltaMode, delta] of [['pixel', 0, 100], ['line', 1, -3], ['page', 2, 1]]) {
+  test(`one ${mode}-mode burst steps once and spaced ticks still count`, () => {
+    const f = navigation();
+    for (let i = 0; i < 11; i++) { f.tick(50); f.wheel(delta, { deltaMode }); }
+    assert.deepEqual(f.steps, [Math.sign(delta)]);
+    for (let i = 0; i < 2; i++) { f.tick(300); f.wheel(delta, { deltaMode }); }
+    assert.deepEqual(f.steps, Array(3).fill(Math.sign(delta)));
+  });
+}
+test('a vertical scroll steps once through momentum and a deliberate reversal steps back', () => {
+  const f = navigation();
+  f.addRows(1); f.tick(500); f.pin(0, 'chat').emit('click');
+  f.wheel(4);
+  assert.equal(f.notes.isOpen(), true);
+  assert.deepEqual(f.steps, []);
+  for (let i = 0; i < 4; i++) { f.tick(50); f.wheel(4); }
+  assert.deepEqual(f.steps, [1], 'small trackpad deltas accumulate');
+  assert.equal(f.notes.isOpen(), false, 'accepted navigation dismisses the active note');
+  for (const delta of [24, 48, 30, 20, 10, 5, 2, 1]) {
+    f.tick(50); f.wheel(delta);
+  }
+  assert.deepEqual(f.steps, [1]);
+  f.tick(50); f.wheel(-90);
+  assert.deepEqual(f.steps, [1, -1]);
+  f.tick(500); f.wheel(-1, { deltaMode: 1 });
+  f.tick(500); f.wheel(1, { deltaMode: 2 });
+  assert.deepEqual(f.steps, [1, -1, -1, 1]);
+});
+test('scrolling to the edge of a tall slide requires a fresh gesture to navigate', () => {
+  const f = navigation();
+  f.slide.scrollHeight = 750;
+  assert.equal(f.wheel(160).prevented, false);
+  f.slide.scrollTop = 150;
+  f.tick(40); f.wheel(60);
+  assert.deepEqual(f.steps, []);
+  f.tick(500); f.wheel(90);
+  assert.deepEqual(f.steps, [1]);
+});
+test('horizontal gestures, zoom, chat scrolling and the open overview keep their own input', () => {
+  const f = navigation();
+  for (const extra of [{ deltaX: 160 }, { ctrlKey: true }, { defaultPrevented: true }, { target: f.msgs }]) {
+    f.tick(500);
+    assert.equal(f.wheel(90, extra).prevented, false);
+  }
+  f.ov.classList.add('on');
+  f.tick(500);
+  assert.equal(f.wheel(-90).prevented, false);
+  assert.equal(f.key('ArrowDown').prevented, false);
+  assert.deepEqual(f.steps, []);
+  f.ov.classList.remove('on');
+  f.tick(500); f.wheel(-90);
+  assert.deepEqual(f.steps, [-1]);
+});
+test('Space activates the focused control without preemptively closing it or advancing the deck', () => {
+  const f = navigation(), { steps } = f;
+  f.addRows(1); f.tick(500);
+  const pin = f.pin(0, 'chat');
+  pin.emit('click');
   const control = f.dispatch('keydown', { key: ' ', target: pin });
   assert.equal(control.prevented, false);
   assert.equal(f.notes.isOpen(), true);

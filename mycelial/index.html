@@ -509,10 +509,11 @@
   .gp-axes path { fill: none; stroke: #e0ab5e55; stroke-width: 0.2;
     stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1s cubic-bezier(.6, 0, .3, 1); }
   .gp.is-drawn .gp-axes path { stroke-dashoffset: 0; }
-  .gp-ax, .gp-zone { position: absolute; opacity: 0; transition: opacity .7s ease; pointer-events: none; white-space: nowrap;
+  .gp-ax, .gp-zone { position: absolute; opacity: 0; pointer-events: none; white-space: nowrap;
     font: italic 400 0.95rem "Cormorant Garamond", serif; color: #b8a98f99; }
   .gp-zone { font-size: 1.05rem; color: #b8a98f66; letter-spacing: .03em; }
-  .gp.is-labelled .gp-ax, .gp.is-labelled .gp-zone { opacity: 1; }
+  /* Fade in only: a reset must leave no outgoing fade running into the next flight. */
+  .gp.is-labelled .gp-ax, .gp.is-labelled .gp-zone { opacity: 1; transition: opacity .7s ease; }
   /* Each tool is a small disc: its own logo (assets/logos), ringed and haloed in its group's colour. The halo breathes
      on its own slow clock; in focus the disc lifts and glows, its name and note open and its neighbours ease away
      (gap.js). --m (0 → 1) is the orb-to-logo morph as each one lands. */
@@ -1144,19 +1145,24 @@
      matched to the inner community ring stroke in community-expansion.js, and slightly open Slide 9's
      leading so the underline sits clear of descenders and wrapped lines. */
   html[data-ver="f"] .fw-host:not(.fw-top, .fw-raise) h1 { line-height: 1.15; }
-  .fw-host h1 em.fw-community-stripe {
+  .fw-host h1 em.fw-community-stripe, .fw-host .fw-stripe-lines {
     --fw-stripe-dash: 7.5px;
     --fw-stripe-period: 12.5px;
     --fw-stripe-h: 2px;
-    --fw-stripe-y: calc(100% - 0.08em);
+    --fw-stripe-inset: 0.08em;
+  }
+  .fw-host h1 em.fw-community-stripe {
+    --fw-stripe-y: calc(100% - var(--fw-stripe-inset));
     --fw-stripe-vis: clamp(0, var(--fw-underline-p, 1) * 40, 1);
+    --fw-stripe-alpha: var(--fw-stripe-vis);
+    --fw-stripe-ink: var(--gild);
     padding: 0 0.06em 0.13em 0;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
     background-image:
-      var(--gild),
+      var(--fw-stripe-ink),
       repeating-linear-gradient(90deg,
-        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-vis))) 0 var(--fw-stripe-dash),
+        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-alpha))) 0 var(--fw-stripe-dash),
         transparent var(--fw-stripe-dash) var(--fw-stripe-period));
     background-repeat: no-repeat, no-repeat;
     background-position: 0 0, 0 var(--fw-stripe-y);
@@ -1166,18 +1172,31 @@
   }
   .fw-host .fw-spreading h1 em.fw-community-stripe {
     --fw-stripe-alpha: calc(clamp(0, (var(--fw-reveal-alpha, 0) - 0.38) / 0.52, 1) * var(--fw-stripe-vis));
-    background-image:
-      radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
-        rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px)),
-      repeating-linear-gradient(90deg,
-        rgb(236 197 126 / calc(0.92 * var(--fw-stripe-alpha))) 0 var(--fw-stripe-dash),
-        transparent var(--fw-stripe-dash) var(--fw-stripe-period));
+    --fw-stripe-ink: radial-gradient(circle at var(--fw-x, 0px) var(--fw-y, 0px),
+      rgb(var(--fw-ink)) var(--fw-inner, 0px), transparent var(--fw-outer, 0px));
     background-attachment: fixed, scroll;
-    background-repeat: no-repeat, no-repeat;
-    background-position: 0 0, 0 var(--fw-stripe-y);
-    background-size: 100% 100%, calc((100% - 0.06em) * var(--fw-underline-p, 1)) var(--fw-stripe-h);
-    -webkit-background-clip: text, border-box;
-    background-clip: text, border-box;
+  }
+  .fw-host.fw-stripe-js h1 em.fw-community-stripe {
+    background-image: var(--fw-stripe-ink);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  /* A zero-size origin keeps decorative lines out of the wheel's copy collision boxes. */
+  .fw-stripe-lines {
+    position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none;
+    opacity: var(--fw-reveal-alpha, 1);
+  }
+  .fw-host:not(.on, [data-deck-present]) .fw-stripe-lines { display: none; }
+  .fw-stripe-lines > span {
+    position: absolute;
+    top: calc(var(--fw-stripe-bottom) - var(--fw-stripe-inset) - var(--fw-stripe-h));
+    height: var(--fw-stripe-h);
+    /* One strip of length L: each fragment reveals clamp(p * L - prefix, 0, width). */
+    width: clamp(0px, var(--fw-underline-p, 1) * var(--fw-stripe-length) - var(--fw-stripe-start), var(--fw-stripe-width));
+    background: repeating-linear-gradient(90deg, rgb(236 197 126 / 0.92) 0 var(--fw-stripe-dash),
+      transparent var(--fw-stripe-dash) var(--fw-stripe-period)) no-repeat;
+    background-size: var(--fw-stripe-length) 100%;
+    background-position-x: calc(-1 * var(--fw-stripe-start));
   }
   /* The wheel's words keep a compositing layer of their own for as long as their slide is shown. Everywhere else the
      copy is already transformed (the idle drift) or positioned above its picture; here it was plain in-flow content
@@ -1447,7 +1466,7 @@
   @media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 501px) {
     html[data-ver="f"] .fw-host { padding-bottom: 84px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.4rem, 5.6vw, 1.8rem); max-width: 20ch; }
-    .fw-host h1 em.fw-community-stripe { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
+    .fw-host h1 em.fw-community-stripe, .fw-host .fw-stripe-lines { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
     html[data-ver="f"] .fw-raise { justify-content: center; padding: 60px 24px 80px; }
     html[data-ver="f"] .fw-top { padding: 52px 24px 0; }
     html[data-ver="f"] .fw-raise h1 { font-size: clamp(1.25rem, 5.6vw, 1.6rem); max-width: 8.6em; }
@@ -1507,7 +1526,9 @@
   }
   @media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 501px) {
     .gap-host .split { grid-template-columns: minmax(0, 1fr); }
-    .gap-host .split > :first-child { order: 0; text-align: left; }
+    .gap-host .split > :first-child { order: 0; text-align: right; }
+    .gap-host .split > :first-child h1, .gap-host .split > :first-child .body { margin-left: auto; margin-right: 0; }
+    .gap-host > .num, .gap-copy-content > .num { text-align: right; }
   }
   /* On a phone the discs are large for the chart: the corner names and "easy to use" step clear of them. */
   @media (max-width: 760px), (orientation: landscape) and (max-height: 500px) {
@@ -1817,6 +1838,9 @@
        under the footer. */
     .vc-host > .split, .gap-host > .split { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; }
     .gap-host .vis { flex: 1 1 0; min-height: 0; container-type: size; justify-content: center; }
+    .vc-host > .split > .vc-copy { width: 100%; }
+    /* Keep all three lenses on the same line count without padding the inline menu word. */
+    .vc-host .split h1 { max-width: 15em; }
     /* The ring runs edge to edge, its side films off the screen's edges. */
     .vc-host .vis { --ring-under: 1; position: relative; inset: auto; flex: 1 1 0; min-height: 0; margin: 0 -24px; padding: 4px 0 0; }
     .vc-host .vc-label { margin-top: 8px; }
@@ -1828,7 +1852,6 @@
   @media (max-width: 600px) and (orientation: portrait) and (max-height: 740px) {
     .slide.vc-host, .slide.gap-host { padding: 38px 18px 64px; }
     .vc-host > .split, .gap-host > .split { gap: 14px; }
-    .vc-host .vis { margin-inline: -18px; }
     .gap-host .split .body { margin-top: 10px; }
     .gap-host .gp { aspect-ratio: 1.14; width: min(100cqw, 114cqh); }
     .gap-host .gp-ax, .gap-host .gp-zone { font-size: .9rem; }
@@ -1849,6 +1872,8 @@
   /* Phone toolbars change height during entry. Keep the opening headline's
      line breaks tied to width while the carousel uses the remaining height. */
   @media (max-width: 600px) and (orientation: portrait) {
+    .slide.vc-host { padding-inline: 18px; }
+    .vc-host .vis { margin-inline: -18px; }
     .vc-host .split h1 { font-size: clamp(1.6rem, 6.8vw, 2.4rem); }
   }
   /* A phone on its side (or any short, wide window) keeps the wide compositions, drawn smaller: everything sits
@@ -1898,7 +1923,7 @@
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); }
     html[data-ver="f"] .fw-host { padding-bottom: 80px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); max-width: 30em; }
-    .fw-host h1 em.fw-community-stripe { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
+    .fw-host h1 em.fw-community-stripe, .fw-host .fw-stripe-lines { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
     .fw-stat { margin-top: .45rem; font-size: .9rem; line-height: 1.3; }
     html[data-ver="f"] .fw-top { padding-top: 26px; padding-bottom: 0; } /* room for the node over the label */
     html[data-ver="f"] .fw-raise { padding-top: 12px; padding-bottom: 66px; }
@@ -3241,16 +3266,66 @@
   };
   setup();
 
+  const localVerticalInput = (e) => paused() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+    e.target?.isContentEditable || !!e.target?.closest?.('input, textarea, select, video[controls], .vc-box, .as-msgs');
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || (e.key === ' ' && window.deckOverlay?.isControl(e.target))) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (localVerticalInput(e)) return;
+      window.deckOverlay?.dismissForNavigation(e);
+    }
     const mode = e.repeat ? 'replace' : 'push';
-    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1, mode); }
-    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1, mode); }
+    if (['ArrowRight', 'ArrowDown', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1, mode); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1, mode); }
     else if (e.key === 'Home') go(0, mode);
     else if (e.key === 'End') go(slides.length - 1, mode);
     else if (e.key === 'o' || e.key === 'O') toggleOv();
     else if (e.key === 'Escape') toggleOv(false);
   });
+
+  // One turn per gesture. A short same-direction guard absorbs wheel bursts
+  // without delaying a reversal or waiting for the slide to finish animating.
+  const WHEEL_GUARD_MS = 250, WHEEL_IDLE_MS = 130, WHEEL_THRESHOLD_PX = 20;
+  let wheel = { at: -Infinity, steppedAt: -Infinity };
+  addEventListener('wheel', (e) => {
+    if (!booted || e.defaultPrevented || !e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const dir = Math.sign(e.deltaY), amount = Math.abs(e.deltaY);
+    const guarded = e.timeStamp - wheel.steppedAt < WHEEL_GUARD_MS;
+    const local = localVerticalInput(e);
+    if (!guarded && e.timeStamp - wheel.at >= WHEEL_IDLE_MS) {
+      // Scrolling a tall slide to its edge never also turns the page.
+      const slide = slides[i];
+      const canScroll = dir > 0
+        ? slide.scrollTop + slide.clientHeight < slide.scrollHeight - 1
+        : slide.scrollTop > 1;
+      wheel = { local: local || canScroll, distance: 0, step: 0, steppedAt: -Infinity };
+    }
+    wheel.at = e.timeStamp;
+    if (wheel.local || local) return;
+    e.preventDefault();
+    if (dir === wheel.step) {
+      // When a trackpad keeps coasting, require a near-stop followed by
+      // two substantial samples. A single spike in the tail cannot turn.
+      wheel.distance = 0;
+      if (amount <= 6) wheel.released = true;
+      const pushed = e.deltaMode === 0 && wheel.released && wheel.previous >= 8 && amount >= WHEEL_THRESHOLD_PX;
+      wheel.previous = amount;
+      if (!pushed) return;
+      wheel.released = false;
+      if (guarded) return;
+    } else {
+      if (dir !== Math.sign(wheel.distance)) wheel.distance = 0;
+      wheel.distance += e.deltaY;
+      if (e.deltaMode === 0 && Math.abs(wheel.distance) < WHEEL_THRESHOLD_PX) return;
+    }
+    wheel.step = dir;
+    wheel.steppedAt = e.timeStamp;
+    wheel.previous = amount;
+    wheel.released = false;
+    window.deckOverlay?.dismissForNavigation(e);
+    step(dir);
+  }, { passive: false });
+
   const deck = document.getElementById('deck');
   let selectedOnMouseup = false;
   deck.addEventListener('mouseup', () => { selectedOnMouseup = !!getSelection()?.toString().trim(); });
@@ -3336,7 +3411,7 @@
     if (e.target.closest?.('button')) cancelNavNudge();
   }, true);
   addEventListener('keydown', (e) => {
-    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'o', 'O', 'Escape'].includes(e.key)) {
+    if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'o', 'O', 'Escape'].includes(e.key)) {
       cancelNavNudge();
     }
   }, true);
