@@ -884,6 +884,8 @@
   .st-host > .split { pointer-events: none; }
   .slide.st-host.on { z-index: 1; }
   .slide.st-arrive { transition: none; }
+  /* Retired, it is already hidden, so it fades nowhere: an immediate return would have to cancel that unseen fade. */
+  .slide.st-host:not(.on):not([data-deck-present]) { transition: none; }
   /* The picture and the words keep a layer each for the whole visit, so neither is promoted or demoted mid-turn. */
   html[data-ver="f"] .st-host:is(.on, [data-deck-present]) > .st,
   html[data-ver="f"] .st-host:is(.on, [data-deck-present]) > .split > :first-child { will-change: opacity; }
@@ -3679,6 +3681,8 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
     html[data-deck-debug-scroll] .slide { overflow:visible!important; }
     [data-deck-debug-lift] { position:relative!important; z-index:2147483000!important; will-change:transform!important; }
     html[data-deck-debug-chart] .gap-host > .split > .vis { will-change:auto!important; }
+    /* "host": slide 6's section held opaque, visible and on a layer of its own, with no fade. */
+    html[data-deck-debug-host] .slide.st-host.on { transition:none!important; opacity:1!important; visibility:visible!important; transform:translateZ(0)!important; will-change:transform!important; }
     /* Slide 6's stack. PROPOSED MITIGATION, NOT ENABLED: "st layer" gives the stack's root a compositing layer of its
        own, the hint that brought back the text of slides 9 to 11. It only applies here, under ?debug, when tapped. */
     .st[data-st-layer] { will-change: opacity; }
@@ -3726,7 +3730,8 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
     return list.filter((n) => getComputedStyle(n).opacity !== '0').slice(0, 4).map(name).join(' > ');
   };
   let bottom = false, lastNow, lastFrame = performance.now(), frames = [], snapshot;
-  button('↕', () => { bottom = !bottom; panel.style.top = bottom ? 'auto' : 'env(safe-area-inset-top)'; panel.style.bottom = bottom ? 'env(safe-area-inset-bottom)' : 'auto'; });
+  const dock = (low) => { bottom = low; panel.style.top = bottom ? 'auto' : 'env(safe-area-inset-top)'; panel.style.bottom = bottom ? 'env(safe-area-inset-bottom)' : 'auto'; };
+  button('↕', () => dock(!bottom));
   const info = button('info', () => {
     output.style.display = output.style.display === 'none' ? '' : 'none';
     info.textContent = output.style.display === 'none' ? 'info' : 'hide';
@@ -3755,11 +3760,39 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
     record('ink');
     copyColumn(document.querySelector('.slide.on'))?.toggleAttribute('data-deck-debug-ink');
   });
-  // The four below test where the text's compositing layer goes wrong; computed style and repaint are already cleared.
+  // The five below test where the text's compositing layer goes wrong; computed style and repaint are already cleared.
   // 'chart' takes away slide 3's chart layer, to compare the frame (axes and captions) with and without it.
-  for (const name of ['layers', 'slides', 'scroll', 'chart']) button(name, () => {
+  for (const name of ['layers', 'slides', 'scroll', 'chart', 'host']) button(name, () => {
     record(name);
     document.documentElement.toggleAttribute(`data-deck-debug-${name}`);
+  });
+  // Plain solid squares at three depths: the page, the deck and slide 6's section. The one that fails to paint
+  // tells which level is not composited.
+  const hostSlide = document.querySelector('.slide.st-host');
+  let probes = [];
+  const removeProbes = () => { probes.forEach((n) => n.remove()); probes = []; };
+  button('probe', () => {
+    record('probe');
+    if (probes.length) { removeProbes(); return; }
+    dock(true); // the buttons would cover the squares at the top of a phone
+    probes = [['B', document.body, 'fixed', 16, '#d00000', 2147483640], ['D', document.querySelector('.deck'), 'absolute', 56, '#007a00', 999999],
+      ['S', hostSlide, 'absolute', 96, '#0040d0', 999999]].map(([letter, parent, position, left, color, z]) => {
+      const square = document.createElement('div');
+      square.dataset.dbgProbe = letter; square.textContent = letter;
+      square.style.cssText = `position:${position};left:${left}px;top:8px;z-index:${z};width:32px;height:32px;margin:0;padding:0;` +
+        `background:${color};color:#fff;font:700 20px/32px monospace;text-align:center;pointer-events:none`;
+      parent.appendChild(square);
+      return square;
+    });
+  });
+  // Slide 6's section fades and turns by itself, above everything the stack's own log sees.
+  const hostTransitions = [];
+  for (const type of ['transitionrun', 'transitionstart', 'transitioncancel', 'transitionend']) hostSlide.addEventListener(type, (event) => {
+    if (event.target !== hostSlide || event.pseudoElement) return;
+    hostTransitions.push({ at: Math.round(performance.now()), type: type.slice(10), prop: event.propertyName,
+      elapsed: +event.elapsedTime.toFixed(3), slide: (debug.controller?.index ?? -1) + 1, classes: hostSlide.className,
+      present: hostSlide.hasAttribute('data-deck-present') });
+    if (hostTransitions.length > 24) hostTransitions.shift();
   });
   button('lift', () => {
     record('lift');
@@ -3767,10 +3800,11 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
   });
   button('reset', () => {
     record('reset');
-    for (const name of ['flat', 'font', 'ink', 'canvases', 'layers', 'slides', 'scroll', 'lift', 'chart']) {
+    for (const name of ['flat', 'font', 'ink', 'canvases', 'layers', 'slides', 'scroll', 'lift', 'chart', 'host']) {
       document.querySelectorAll(`[data-deck-debug-${name}]`).forEach(n => n.removeAttribute(`data-deck-debug-${name}`));
     }
     canvasesHidden = false;
+    removeProbes();
   });
   button('repaint', () => {
     // Test paint invalidation without changing font or ink. Recovery is not a root-cause proof.
@@ -3923,9 +3957,11 @@ if (new URLSearchParams(location.search).has('debug')) (() => {
         font: !!copyColumn(slide)?.hasAttribute('data-deck-debug-font'), ink: !!copyColumn(slide)?.hasAttribute('data-deck-debug-ink'), canvasesHidden,
         layers: document.documentElement.hasAttribute('data-deck-debug-layers'), slides: document.documentElement.hasAttribute('data-deck-debug-slides'),
         scroll: document.documentElement.hasAttribute('data-deck-debug-scroll'), lift: !!copyColumn(slide)?.hasAttribute('data-deck-debug-lift'),
-        chart: document.documentElement.hasAttribute('data-deck-debug-chart') },
+        chart: document.documentElement.hasAttribute('data-deck-debug-chart'),
+        host: document.documentElement.hasAttribute('data-deck-debug-host'), probe: probes.length > 0 },
       onTopOfH1: heavy ? hitsAt(slide?.querySelector('h1')) : 'not read (open the panel or copy the log)',
-      stack: heavy && slide?.matches('.st-host') ? debug.stack : null, stackSamples: stackSamples.slice(), sceneFaults: debug.sceneFaults || [],
+      stack: heavy && slide?.matches('.st-host') ? debug.stack : null, stackSamples: stackSamples.slice(), hostTransitions: hostTransitions.slice(),
+      sceneFaults: debug.sceneFaults || [],
       actions: taps.slice(), samples: samples.slice(), network: debug.network || null, ...cap };
     if (changed && snapshot.art) retain(demoVisits++ ? 'slide5 return' : 'slide5 entry');
     if (snapshot.art && snapshot.slide.settled && demoSettledGeneration !== c.generation) {
