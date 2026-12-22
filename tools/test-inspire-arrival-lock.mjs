@@ -1,31 +1,36 @@
 /* Drive the chapter and chip with the same ticket the copy layer sees. */
+import { inspireScene } from './fixtures/inspire-scene.mjs';
 import { readFileSync } from 'node:fs';
 import { EXITS, EXIT_SLOT } from '../inspire-exits.js';
-import { HOTSPOT_OUT_K, SNAP_DEAD_P } from '../journey/constants.js';
+import { HOTSPOT_OUT_K } from '../journey/constants.js';
 import assert from 'node:assert/strict';
 import { navigationSeconds, shortestDeltaDeg } from '../journey/navigation-timing.js';
 import { blendEase } from '../journey/camera-blend.js';
-import { chapterAt, restProgress } from '../journey/route.js';
+import { restProgress } from '../journey/route.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
 import {
-  HOTSPOT_ARRIVAL, INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_GAP_S,
+  HOTSPOT_ARRIVAL, INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_GAP_S, INSPIRE_IGNITE_S,
+  INSPIRE_ONSETS_S, INSPIRE_THIRD_EXTRA_S,
 } from '../journey/constants/copy.js';
-import { connectEntryLightProgress, CONNECT_ENTRY_DURATION_S, CONNECT_LIGHT_LEAD_S } from '../journey/chapters/connect/entry-timing.js';
 
 assert.equal(INSPIRE_COPY_VISIBLE, 0.20);
 assert.equal(INSPIRE_GAP_S, HOTSPOT_ARRIVAL.beatGapMs / 1000);
 assert.equal(INSPIRE_GAP_S, 0.54);
 assert.equal(INSPIRE_FORM_S, HOTSPOT_ARRIVAL.formMs / 1000);
 assert.equal(INSPIRE_FORM_S, 0.70);
-assert.equal(INSPIRE_CASCADE_S, 1.78);
+assert.equal(INSPIRE_IGNITE_S, 1.55);
+assert.equal(INSPIRE_THIRD_EXTRA_S, 0.22);
+assert.deepEqual([...INSPIRE_ONSETS_S], [0, 0.54, 1.30]);
+// The first two beats are untouched; only the third carries the extra breath.
+assert.equal(INSPIRE_ONSETS_S[0], 0);
+assert.equal(INSPIRE_ONSETS_S[1], INSPIRE_GAP_S);
+assert.equal(INSPIRE_ONSETS_S[2], 2 * INSPIRE_GAP_S + INSPIRE_THIRD_EXTRA_S);
+// Beat 3 still gets its whole INSPIRE_IGNITE_S between the last onset and the end.
+assert.equal(INSPIRE_CASCADE_S, 2.85);
+assert.equal(INSPIRE_CASCADE_S - INSPIRE_ONSETS_S[2], INSPIRE_IGNITE_S);
 const targetP = restProgress('inspire');
 // Exercise the real closures with fully visible rims and placeable chips.
-const chapter = readFileSync(new URL('../journey/chapters/inspire/index.js', import.meta.url), 'utf8');
 const ui = readFileSync(new URL('../journey/ui/hotspot-frame.js', import.meta.url), 'utf8');
-const cascade = new Function('exits', 'EXIT_SLOT', 'furnOf', 'chapterAt', 'restProgress', 'SNAP_DEAD_P', 'gate',
-  'INSPIRE_CASCADE_S', 'INSPIRE_FORM_S', 'INSPIRE_GAP_S',
-  chapter.slice(chapter.indexOf('  const LAND_ORDER'), chapter.indexOf('\n  }', chapter.indexOf('  function driveSurge(')) + 4)
-    + '; landGate = gate; return { landingReveal, driveSurge, surgeT, _surge };');
 const advanceReveal = new Function('HOTSPOT_OUT_K', ui.slice(ui.indexOf('  function advanceReveal('),
   ui.indexOf('\n  }', ui.indexOf('  function advanceReveal(')) + 4) + '; return advanceReveal;')(HOTSPOT_OUT_K);
 function fixture() {
@@ -33,17 +38,18 @@ function fixture() {
     rail: { setHeroEase() {} }, reduceMotion: { matches: false } });
 }
 function sceneFor(copy) {
-  return cascade(EXITS, EXIT_SLOT, () => 1, chapterAt, restProgress, SNAP_DEAD_P, () => copy.ease('inspire'),
-    INSPIRE_CASCADE_S, INSPIRE_FORM_S, INSPIRE_GAP_S);
+  const scene = inspireScene(() => copy.ease('inspire'));
+  scene.tick(0);
+  return scene;
 }
 // Probe the exact boundaries independently of display refresh and rounding
 // in the frame-by-frame clock. Each smoothstep starts at zero.
 const at = seconds => sceneFor({ ease: () => seconds / INSPIRE_CASCADE_S });
 for (const [order, slot] of [EXIT_SLOT.LEFT, EXIT_SLOT.CENTER, EXIT_SLOT.RIGHT].entries()) {
-  const start = order * INSPIRE_GAP_S;
-  assert.equal(at(start).landingReveal(slot), 0);
-  assert.ok(at(start + 1e-6).landingReveal(slot) > 0);
-  assert.equal(at(start + INSPIRE_FORM_S).landingReveal(slot), 1);
+  const start = INSPIRE_ONSETS_S[order];
+  assert.equal(at(start).chapter.nodeReveal(EXITS[slot].id), 0);
+  assert.ok(at(start + 1e-6).chapter.nodeReveal(EXITS[slot].id) > 0);
+  assert.equal(at(start + INSPIRE_FORM_S).chapter.nodeReveal(EXITS[slot].id), 1);
 }
 
 function ride(source, dur, hz = 120) {
@@ -63,21 +69,23 @@ function ride(source, dur, hz = 120) {
     // The first visible frame spends one step. Touchdown must neither
     // restart the cascade nor spend a second step on the same frame.
     const elapsed = heading === null ? 0 : t - heading + STEP;
-    scene.driveSurge(STEP, { stateP: targetP, transitionPhase: t <= dur ? ticket : null });
+    const { lit } = scene.tick(STEP);
     chips.forEach((chip, slot) => {
-      const reveal = scene.landingReveal(slot);
+      const reveal = scene.chapter.nodeReveal(EXITS[slot].id);
       if (reveal > 0 && !chip.a) {
-        assert.equal(scene.surgeT[slot], 0, 'spark launches on the first frame of the chip');
-        assert.ok(scene._surge[slot]);
+        assert.ok(lit[slot] > 0 && lit[slot] <= STEP / INSPIRE_IGNITE_S + 1e-12,
+          'the front launches on the first frame of the chip');
         starts.push({ id: EXITS[slot].id, t });
       }
-      if (!reveal) assert.equal(scene._surge[slot], null);
+      if (!reveal) assert.equal(lit[slot], 0);
       advanceReveal(chip, { want: reveal > 0, gate: reveal, departureOpacity: null, dt: STEP, now: t * 1000 });
       assert.equal(chip.a, reveal, 'no independent chip clock');
       // Equip's 700 ms smoothstep, including intermediate frames on both
       // sides of touchdown. A compressed fade or a second queue must fail.
       const order = [EXIT_SLOT.LEFT, EXIT_SLOT.CENTER, EXIT_SLOT.RIGHT].indexOf(slot);
-      const u = Math.max(0, Math.min(1, (elapsed - order * INSPIRE_GAP_S) / INSPIRE_FORM_S));
+      const x = Math.max(0, Math.min(1, (elapsed - INSPIRE_ONSETS_S[order]) / INSPIRE_IGNITE_S));
+      assert.ok(Math.abs(lit[slot] - x) < 1e-8, `${EXITS[slot].id} ignition at ${t}`);
+      const u = Math.max(0, Math.min(1, (elapsed - INSPIRE_ONSETS_S[order]) / INSPIRE_FORM_S));
       assert.ok(Math.abs(chip.a - u * u * (3 - 2 * u)) < 1e-8, `${EXITS[slot].id} formation at ${t}`);
     });
   }
@@ -97,8 +105,10 @@ function ride(source, dur, hz = 120) {
   // The continuous envelope above is exact. Observed starts fall on frames.
   for (let i = 1; i < starts.length; i++) {
     const gap = starts[i].t - starts[i - 1].t;
-    assert.ok(Math.abs(gap - INSPIRE_GAP_S) <= STEP + 1e-12, `${starts[i].id} gap was ${gap} at ${hz} Hz`);
+    const scheduled = INSPIRE_ONSETS_S[i] - INSPIRE_ONSETS_S[i - 1];
+    assert.ok(Math.abs(gap - scheduled) <= STEP + 1e-12, `${starts[i].id} gap was ${gap} at ${hz} Hz`);
   }
+  assert.deepEqual(scene.tick().lit, [1, 1, 1]);
   assert.ok(chips.every(chip => chip.a === 1), 'all chips finish');
   assert.ok(copy.ease('inspire') >= 0.999, 'arrival completes');
   return { source, dur, heading, starts };
@@ -130,6 +140,8 @@ assert.ok(back > 2.3 && back < 2.6, 'preserve the return tempo');
 const intro = ride('mission', dur);
 const reverse = ride('equip', 2.6);
 const short = ride('equip', 1.6);
+ride('connect', 2.6);
+ride('final', 3.12);
 for (const hz of [30, 60, 100]) {
   ride('mission', dur, hz);
   ride('equip', 2.6, hz);
@@ -157,8 +169,8 @@ for (const wrap of [false, true]) {
     copy.step({ chapterId, dt, travelP: wrap ? toP : fromP + (toP - fromP) * ticket.phase,
       railWrap: wrap ? ticket : null, railFlight: wrap ? null : ticket });
     assert.equal(copy.ease('inspire'), 0, 'no Inspire gate on fly-through or wrap');
-    assert.equal(scene.driveSurge(dt, { stateP: toP, transitionPhase: ticket }), false);
-    EXITS.forEach((_, slot) => assert.equal(scene.landingReveal(slot), 0));
+    assert.deepEqual(scene.tick(dt).lit, [0, 0, 0], 'no ignition on fly-through or wrap');
+    EXITS.forEach((_, slot) => assert.equal(scene.chapter.nodeReveal(EXITS[slot].id), 0));
   }
 }
 // Leaving at touchdown must not substitute the finished heading for
@@ -172,11 +184,12 @@ for (const id of ['equip', 'mission']) {
     ticket.elapsed = dur * frame / 60;
     ticket.phase = blendEase(frame / 60);
     copy.step({ chapterId: 'inspire', dt: dur / 60, travelP: targetP * ticket.phase, railFlight: ticket });
-    scene.driveSurge(dur / 60, { stateP: targetP, transitionPhase: ticket });
+    scene.tick(dur / 60);
   }
+  const earned = scene.tick().lit.slice();
   const partial = copy.ease('inspire');
   assert.ok(partial > 0 && partial < 1);
-  assert.equal(scene.landingReveal(EXIT_SLOT.RIGHT), 0);
+  assert.equal(scene.chapter.nodeReveal('tworp'), 0);
   const leaving = { fromP: targetP, targetP: restProgress(id), phase: 0, elapsed: 0, dur };
   copy.step({ chapterId: id, dt: 0, travelP: targetP, railFlight: leaving });
   assert.equal(copy.ease('inspire'), partial, 'interruption preserves the painted sequence');
@@ -185,27 +198,12 @@ for (const id of ['equip', 'mission']) {
     leaving.phase = blendEase(frame / 60);
     const travelP = targetP + (leaving.targetP - targetP) * leaving.phase;
     copy.step({ chapterId: id, dt: dur / 60, travelP, railFlight: leaving });
-    assert.equal(scene.driveSurge(dur / 60, { stateP: leaving.targetP, transitionPhase: leaving }), false);
-    assert.equal(scene.landingReveal(EXIT_SLOT.RIGHT), 0, 'no new chip on departure');
+    assert.deepEqual(scene.tick(dur / 60).lit, earned, 'departure never rewinds or advances ignition');
+    assert.equal(scene.chapter.nodeReveal('tworp'), 0, 'no new chip on departure');
   }
   assert.equal(copy.ease('inspire'), 0);
 }
 const placement = fixture();
 placement.step({ chapterId: 'inspire', dt: 0, travelP: targetP });
 assert.equal(placement.ease('inspire'), 1, 'direct placement stays settled');
-// Connect's lead is in wall-clock seconds, not a faster formation envelope.
-// Its input is frame-application's chapter-entry smootherstep (still the
-// quintic — NOT the camera blend's phase), so the shift is spent in that same
-// eased domain: undo it to real seconds, add the lead, re-ease.
-const entryEase = (x) => {
-  const u = Math.min(1, Math.max(0, x));
-  return u * u * u * (u * (u * 6 - 15) + 10);
-};
-assert.equal(connectEntryLightProgress(0), 0, 'waiting entry remains dark');
-assert.equal(connectEntryLightProgress(1), 1, 'entry settles at the same endpoint');
-for (const t of [0.25, 0.9, 1.4, 2.1, 2.5]) {
-  const shifted = connectEntryLightProgress(entryEase(t / CONNECT_ENTRY_DURATION_S));
-  const expected = entryEase(Math.min(1, (t + CONNECT_LIGHT_LEAD_S) / CONNECT_ENTRY_DURATION_S));
-  assert.ok(Math.abs(shifted - expected) < 1e-6, '500 ms lead, existing easing');
-}
 console.log('Chapter arrival timing: ok', JSON.stringify({ intro, reverse, short }));

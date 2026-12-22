@@ -116,7 +116,7 @@ nav {
   /* the document scrolls under the nav where the homepage had a scene,
      so the row fades softly into the background instead of floating
      over hard text edges */
-  background: linear-gradient(to bottom, rgba(20, 16, 8, 0.92), rgba(20, 16, 8, 0));
+  background: linear-gradient(to bottom, rgba(11, 7, 4, 0.92), rgba(11, 7, 4, 0));
 }
 .nav-cta { display: flex; gap: 0.7rem; }
 
@@ -286,14 +286,12 @@ main > section:last-of-type { padding-bottom: 7rem; }
   margin: 0.5rem 1.5rem 1.5rem 0;
 }
 .plate {
-  background: var(--parchment);
-  padding: 1rem;
+  border: 1px solid var(--hairline);
+  background: #1b1005a6;
+  padding: 1rem 1.25rem;
   border-radius: 2px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
 }
-.plate img { display: block; max-width: 100%; height: auto; }
-.plate img[hidden], .plate-key { display: none; }
-.plate img[hidden] + .plate-key {
+.plate-key {
   display: block;
   max-width: 16rem;
   margin: auto;
@@ -301,11 +299,6 @@ main > section:last-of-type { padding-bottom: 7rem; }
   text-align: center;
   color: var(--parchment);
   text-wrap: balance;
-}
-.plate:has(img[hidden]) {
-  border: 1px solid var(--hairline);
-  background: #1b1005a6;
-  box-shadow: none;
 }
 .plate-key b { color: var(--gold-bright); font-weight: 500; }
 .plate-frame figcaption {
@@ -327,7 +320,7 @@ main > section:last-of-type { padding-bottom: 7rem; }
 .acc-list summary {
   list-style: none;
   cursor: pointer;
-  font-family: "EB Garamond", Garamond, "Iowan Old Style", Georgia, serif;
+  font-family: var(--mycelial-body);
   font-size: 1.05rem;
   color: var(--parchment);
   padding: 1rem 0;

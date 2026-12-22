@@ -45,10 +45,9 @@
  *               end                       — spent, abandoned or overtaken
  *
  *    `phase` is the state, and `own` is the opacity authority. During
- *    `flight`, all chapter copy converges to zero and direction changes do
- *    crossfades the two real endpoints directly from camera phase. An
- *    envelope that has been disowned still exists (its inner keyframes are
- *    left to finish) but no longer drives `eased`.
+ *    `flight`, camera phase controls departure and the seconds left on the
+ *    ticket control arrival. Reversing the camera retraces both fades.
+ *    A disowned envelope can finish its inner keyframes without driving `eased`.
  *
  * A THIRD, SMALLER ONE: the hero's arrival shelf (`heroShelf`), a
  * progress-derived floor that lets Mission's copy arrive with the rail's
@@ -60,8 +59,8 @@
  * `step()` is handed its frame — `{ chapterId, dt, travelP, railWrap,
  * railFlight }` — rather than reaching for ambient state. That is the U04
  * requirement in Amendment 2 and it is also what makes the module testable:
- * every input to a frame is an argument, and the only things held across
- * frames are the three mode bindings above plus the eased opacities.
+ * every input to a frame is an argument. Inspire's cascade follows the
+ * visible heading and persists across navigation handoffs.
  *
  * S-1 APPLIES HERE: the production frame loop swallows throws, so a fault in
  * this module is silent permanent state loss rather than a visible error.
@@ -121,15 +120,11 @@ if (DEFERRED_IDS.length !== 1 || DEFERRED_IDS[0] !== HERO_CHAPTER_ID) {
     + `chapter; found [${DEFERRED_IDS.join(', ')}] against hero '${HERO_CHAPTER_ID}'`);
 }
 
-/* Every button-led camera move uses one balanced crossfade: departure over
-   the opening third, arrival over the closing third. Because both sides read
-   the same presented camera phase, a slower route automatically gives both
-   sides the same slower breath instead of keeping a short wall-clock pop. */
+// Wrap departures and legacy tickets without seconds use camera phase.
+// A priced wrap reserves its final seconds for the destination copy.
 const NAV_COPY_FADE_PHASE = 0.32;
-/* Ordinary tickets that declare their duration are priced in SECONDS
-   instead (journey/ui/bands.js, NAVIGATION COPY TIMING — both ends of the crossfade, one
-   schedule, shared with the hero furniture). The phase shares above remain
-   for tickets that declare none. */
+// A cubic smoothstep spends 0.95 s between 10% and 95% opacity.
+const WRAP_COPY_ARRIVAL_S = 1.425;
 // Departure owns the opening half of the presented flight. Keeping this
 // separate from the arrival window lets outgoing Intro copy breathe without
 // delaying the destination chapter's entrance.
@@ -171,8 +166,8 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
      the camera flight's continuously presented progress as `travelP`, so the
      ordinary scroll speed/settle rule below sees the flight. The dedicated
      arrival envelope remains responsible for the cyclic wrap, whose hidden
-     seam has no honest continuous `travelP`. The wrap ticket's camera phase
-     is its clock: source and destination use equal opening/closing thirds.
+     seam has no continuous `travelP`. Its ticket supplies both camera phase
+     and elapsed seconds.
 
      The fix is NOT a second opacity channel laid over the first. Two writers
      on one style is exactly how a jump ends up leaving a block half-faded by
@@ -185,9 +180,7 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
      dt = 0 frame before journey.js can tell us anything, and dt = 0 means
      "snap" — correctly, for a deep link or a capture. arm() undoes that one
      snap by restoring the last TRAVELLED frame's values, which leaves the
-     chapter we are leaving at the opacity it actually had. Once armed, every
-     button-led narrative surfaces now read the camera-phase crossfade, so the
-     source and destination spend equal portions of the same journey. */
+     chapter we are leaving at the opacity it actually had. */
   const easedPrev = { ...eased };
   // A wrap's duration is known only after its synchronous placeAt(), but its
   // transition must own those dt=0 frames too. This is the prepared state:
@@ -202,6 +195,7 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
    *  gate catches up. See the machine note at the top of the file;
    *  `advanceNavTicket` owns every write. */
   let nav = null;
+  let cascade = 0;
   let copyFrameDebug = null;
   let heroGatePrev = null;
   let heroShelf = 0;
@@ -214,14 +208,9 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
    *  null whenever a flight is not the current mode. */
   const flying = () => (nav && nav.kind === 'flying' ? nav : null);
   const gateEase = (id) => {
-    const value = eased[id] || 0;
+    if (id === 'inspire') return cascade;
     if (nav && nav.id === id && Number.isFinite(nav.gate)) return nav.gate;
-    // An interrupted cascade can trail the fully painted heading. Release
-    // only the progress it earned, or the next chip opens on the exit click.
-    if (id === 'inspire' && flying() && nav.departure[id] > 0) {
-      return nav.inspireFrom * clamp01(value / nav.departure[id]);
-    }
-    return value;
+    return eased[id] || 0;
   };
 
   /** Is an owned entry envelope the authority on the HERO's copy this frame?
@@ -389,9 +378,8 @@ const blockPaint = new WeakMap();
       for (const k in departure) eased[k] = departure[k];
       eased[id] = 0;
     }
-    // Capture the last TRAVELLED frame for the transition owner. Flight does
-    // not advance this envelope; chooseEase releases all narrative surfaces
-    // toward the same hidden state while the live wrap ticket exists.
+    // Keep the last travelled frame as the starting opacity for departures.
+    // During flight chooseEase reads the live wrap ticket.
     const from = {};
     for (const k in departure) if (k !== id) from[k] = departure[k];
     // `hold`: seconds this entrance has waited at its lead for the hero's gate
@@ -427,7 +415,7 @@ const blockPaint = new WeakMap();
   function cancelCopyEntry() { if (arrive) arrive.own = false; }
 
   /** Steering changes the camera/rail ticket, never copy on the input event.
-   *  The wrap's phase-derived crossfade is naturally reversible; the value is
+   *  The wrap's ticket-driven crossfade is naturally reversible; the value is
    *  still retained as part of the controller's one direction contract. */
   function setCopyEntryPlay(play) { if (arrive) arrive.play = play < 0 ? -1 : 1; }
 
@@ -472,15 +460,15 @@ const blockPaint = new WeakMap();
       // chapter above zero.
       nav = null;
     } else if (railFlight && railFlight !== (inAir ? inAir.ticket : null)) {
+      const gateFrom = gateEase(chapterId);
       nav = {
         kind: 'flying',
         ticket: railFlight,
         id: chapterId,
         from: chapterId ? eased[chapterId] || 0 : 0,
-        gateFrom: chapterId ? gateEase(chapterId) : 0,
-        gate: chapterId ? gateEase(chapterId) : 0,
+        gateFrom,
+        gate: gateFrom,
         departure: { ...eased },
-        inspireFrom: gateEase('inspire'),
       };
     } else if (!railFlight && inAir) {
       /* The last presented flight sample can land a few 1e-5 short of the
@@ -494,7 +482,7 @@ const blockPaint = new WeakMap();
         kind: 'carrying',
         id: inAir.id,
         floor: eased[inAir.id] || 0,
-        gate: Number.isFinite(inAir.gate) ? inAir.gate : eased[inAir.id] || 0,
+        gate: inAir.gate,
         atP: Number.isFinite(inAir.ticket.targetP) ? inAir.ticket.targetP : travelP,
         // the seconds-priced arrival keeps its own clock across touchdown
         clock: clock ? { t: clock.t, dur: clock.dur, from: inAir.from, lead: inAir.lead } : null,
@@ -515,18 +503,10 @@ const blockPaint = new WeakMap();
       clocked = a < 1;
       if (!clocked) nav.clock = null;
     }
-    const inspire = nav.id === 'inspire' && !reduceMotion.matches;
-    // A genuine placement, unlike a live camera touchdown, settles the
-    // authored arrival. Never strand a capture on a half-finished welcome.
-    if (inspire && dt === 0 && !inAir) { nav = null; return null; }
-    if (!inspire) {
-      nav.gate += (nav.floor - nav.gate) * Math.min(1, dt * COPY_IN_K * settled);
-    }
-    // Keep the completed heading at 1 while the cascade finishes. Otherwise
-    // returning the gate to the scroll ease can lose the last fraction.
-    const carried = { id: nav.id, floor: nav.floor, clocked: clocked || (inspire && nav.floor === 1) };
+    nav.gate += (nav.floor - nav.gate) * Math.min(1, dt * COPY_IN_K * settled);
+    const carried = { id: nav.id, floor: nav.floor, clocked };
     if (!clocked && bandTarget * travelHold >= nav.floor - 0.001
-        && nav.gate >= (inspire ? 1 : nav.floor - 0.001)) nav = null;
+        && nav.gate >= nav.floor - 0.001) nav = null;
     return carried;
   }
 
@@ -674,12 +654,10 @@ const blockPaint = new WeakMap();
           ? smoothA((phase - 0.4) / 0.55)
           : clock ? navCopyArrival(clock.t, clock.dur, inAir.lead)
             : smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);
-        if (id !== 'inspire' || reduceMotion.matches) {
-          const env = FLIGHT_ENVELOPES[COPY_SURFACES[id].flightLead];
-          const gateLead = smoothA((phase - env.onset) / (1 - env.onset));
-          const gateLanding = Math.max(inAir.gateFrom, env.land);
-          inAir.gate = inAir.gateFrom + (gateLanding - inAir.gateFrom) * gateLead;
-        }
+        const env = FLIGHT_ENVELOPES[COPY_SURFACES[id].flightLead];
+        const gateLead = smoothA((phase - env.onset) / (1 - env.onset));
+        const gateLanding = Math.max(inAir.gateFrom, env.land);
+        inAir.gate = inAir.gateFrom + (gateLanding - inAir.gateFrom) * gateLead;
         return inAir.from + (1 - inAir.from) * arrival;
       }
       const departure = Number(inAir.departure[id]) || 0;
@@ -687,20 +665,18 @@ const blockPaint = new WeakMap();
       return departure * (Number.isFinite(departureOpacity) ? departureOpacity
         : clock ? navCopyDeparture(clock.t, clock.dur) : copyDepartureOpacity(phase));
     }
-    /* A cyclic wrap has no meaningful intermediate section coordinate. Keep
-       every narrative surface on one camera-phase answer while its ticket is
-       live: the departure fades across the opening third of the lap and the
-       destination rises across the closing third. Reversing the same phase
-       retraces that crossfade, so neither endpoint can flash in the middle. */
+    // The camera phase leads elapsed time on the roundabout. Keep its
+    // opening fade, but count back from touchdown for the incoming words.
+    // Both clocks retrace the same samples when the visitor reverses.
     if (arrive && arrive.own && arrive.phase === 'flight') {
       if (dt === 0) return prev;
       const phase = clamp01(Number(railWrap && railWrap.phase) || 0);
       if (id === arrive.id) {
-        return smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);
+        const clock = ticketClock(railWrap);
+        return clock ? smoothA(1 - (clock.dur - clock.t) / WRAP_COPY_ARRIVAL_S)
+          : smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);
       }
-      const departure = id === arrive.id ? 0 : Number(arrive.from[id]) || 0;
-      // A ceremonial wrap keeps its established opening-third envelope; it
-      // has no ordinary route ticket to share with the hero field.
+      const departure = Number(arrive.from[id]) || 0;
       return departure * (1 - smoothA(phase / NAV_COPY_FADE_PHASE));
     }
     if (arrive && arrive.own && id === arrive.id) return target * arriveE;
@@ -775,14 +751,18 @@ const blockPaint = new WeakMap();
       chapterId, railWrap, railFlight, travelP, travelHold, dt, settled,
     });
 
-    /* The wrap ticket is the camera/section agreement signal and the copy
-       clock. Its opening and closing thirds crossfade the two real endpoints;
-       retirement therefore hands off at exactly the opacity the resting rule
-       expects. A replacement ordinary flight is an abandonment, not a
-       landing, and receives its own railFlight authority instead. */
-    if (arrive && arrive.own && arrive.phase === 'flight' && !railWrap) {
-      if (railFlight) endArrive();
-      else endArrive();
+    // The camera retires the wrap before publishing its last frame. Finish
+    // the cubic at 1 on landing, without leaving a tail for scroll easing.
+    // A replacement flight or a rewind keeps its own handoff.
+    if (arrive && arrive.own && arrive.phase === 'flight') {
+      if (railWrap) arrive.ticket = railWrap;
+      else {
+        const clock = ticketClock(arrive.ticket);
+        if (!railFlight && chapterId === arrive.id && clock && clock.t >= clock.dur) {
+          eased[arrive.id] = 1;
+        }
+        endArrive();
+      }
     }
 
     // Advance the jump entry before the loop reads it. A live wrap owns even
@@ -790,10 +770,6 @@ const blockPaint = new WeakMap();
     // without advancing time. Only a genuine placement without that ticket
     // may snap the copy. Scrolling into another chapter also ends the entry,
     // since the arrival it was timed against is then over.
-    /* The cyclic entrance begins only after the camera ticket has retired.
-       Mission remains the one DEFERRED surface: even after settlement, its
-       clock holds at zero until the rail's own docking gate opens. The gate is
-       read through `heroGatePrev`, never re-authored here. */
     const heroHeld = heroEnvelopeLive()
       && heroGatePrev !== null && heroGatePrev <= 0;
     if (arrive) {
@@ -843,6 +819,7 @@ const blockPaint = new WeakMap();
     }
 
     const copyBandsDebug = {};
+    const was = eased.inspire;
     for (const id in eased) {
       // `p` is parked at the destination during a direct click. `travelP` is
       // the coordinate the camera and horizontal rail are actually presenting
@@ -870,12 +847,20 @@ const blockPaint = new WeakMap();
       // frame.
       if (!COPY_SURFACES[id].deferred) paintCopy(id, s);
     }
-    // Read this frame's heading once for both flight and carry. Only an
-    // Inspire destination can advance the cascade, even when crossing its band.
-    if (nav && nav.id === 'inspire' && !reduceMotion.matches) {
-      nav.gate = eased.inspire >= INSPIRE_COPY_VISIBLE
-        ? clamp01(nav.gate + Math.max(0, dt) / INSPIRE_CASCADE_S)
-        : 0;
+    // Both scroll and click spend the same seconds once the heading appears.
+    // Release only the fraction already earned when that heading fades.
+    const shown = eased.inspire;
+    if (was === 0) cascade = 0;
+    if (reduceMotion.matches) {
+      cascade = shown >= INSPIRE_COPY_VISIBLE ? 1 : 0;
+    } else if (dt === 0 && !railFlight && !railWrap) {
+      cascade = shown;
+    } else if (shown === 0) {
+      cascade = 0;
+    } else if (shown < was) {
+      cascade *= shown / was;
+    } else if (chapterId === 'inspire' && shown >= INSPIRE_COPY_VISIBLE) {
+      cascade = Math.min(1, cascade + dt / INSPIRE_CASCADE_S);
     }
     const railHeroGate = rail.setHeroEase(eased[HERO_CHAPTER_ID]);
     /* The existing `Number.isFinite` fallback is now load-bearing rather than
@@ -917,6 +902,8 @@ const blockPaint = new WeakMap();
 
   return {
     step,
+    /** Restart the Inspire cascade independently of the visible heading. */
+    reset() { cascade = 0; },
     prepareCopyEntry,
     armCopyEntry,
     cancelCopyEntry,

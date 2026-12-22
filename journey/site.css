@@ -3915,7 +3915,7 @@ body.j-manifesto-open .j-manifesto {
   --purpose-label-rest: 0;
   opacity: 0;
   white-space: nowrap;
-  transition: opacity 0.45s ease, color 0.35s ease;
+  transition: opacity var(--rail-label-in, 0.45s) ease, color 0.35s ease;
   pointer-events: none;
 }
 /* Core labels are always visible; active or pointed-at lifts one to full.

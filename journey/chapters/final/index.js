@@ -729,61 +729,10 @@ export function* createFinal(sceneApi) {
      all ten goldens are unchanged by construction, not by measurement. */
   const RETIRE_SPAN = 0.62;   // of the move, for a departure that has room
 
-  /* ---- PURPOSE -> CONNECT LEAVES EARLY (2026-12-21, owner) -------------
-     Owner: "when we go into Connect [from Purpose], make sure that the
-     mushrooms close to the ground network disappear early so they're not
-     there when we scroll/glide into view."
-
-     THE OVERLAP, MEASURED. The ride home (`final>connect`, journey.js
-     DRAMATIC_LEG: ~3.75 s) departs on RETIRE_SPAN above — a 2.33 s fold-out —
-     while the destination's ground network is held at exactly 0 for the first
-     `PURPOSE_ARRIVAL_HOLD_S` (0.95 s) of its own entry clock and then rises
-     (connect/index.js, THE RIDE HOME OPENS QUIET). Live at 1440x900, the two
-     clocks run CONCURRENTLY from the flight's first frame, so for over a
-     second the epilogue's still-lit field sat on top of a ground network
-     rising underneath it:
-
-        t 1250 ms  final still lit (pull 0.753, uAmount 0.748); Connect's
-                   network now drawing (uAmount 0.0007, group.visible true)
-        t 1383 ms  final lit (pull 0.684);  Connect at 0.10
-        t 1533 ms  final lit (pull 0.608);  Connect at 0.81
-        t 1670 ms  final lit (pull 0.537);  Connect at 1.00  — the network is
-                   FULLY lit while two thirds of the epilogue field is still
-                   on screen
-        t 2540 ms  final finally dark (group.visible false)
-
-     So the epilogue's own lights outlived the arrival they were leaving for
-     by ~1.3 s, and the only bodies still burning in that window are the ones
-     the departure deal extinguishes LAST — the inner ring beside the hero
-     (ring.js `revealOut`: radial rank, outer perimeter first, inner ring
-     last). Those are exactly the bodies nearest the floor the network rises
-     on: the complaint, named by the composition.
-
-     THE FIX. A departure toward `connect` folds out on its OWN, shorter
-     window, fitted so the epilogue is dark before the destination's network
-     is worth looking at. `travelS` is the single lever (sampleLeg walks
-     `pull` from `from` to 0 over exactly `travelS` seconds on the ladder's
-     own cost curve), so nothing about the SHAPE moves — only the tempo.
-
-     WHY 0.30, NOT 0.34. The destination's gate lifts at 0.95 s and its
-     entryReveal saturates (`sm(0, 0.12, gate)`) by ~1.35 s; the drawn
-     network is imperceptible (< 0.01) until ~1.2 s. 0.30 x 3.75 s = 1.125 s
-     puts the last epilogue light out comfortably BEFORE the network is
-     legible, i.e. zero Purpose mushrooms over Connect's ground network with
-     no reliance on the network's own lead-in. It is also still WIDER than
-     the departure ladder's own clock (BAND_S ~ 1.1655 s), so the retire is
-     never compressed below the stagger it is carrying — every rung keeps its
-     authored ordering and relative spacing, one notch slower than the
-     full-band clock, never faster.
-
-     WHAT IT DOES NOT TOUCH. Arrivals (`destinationId === 'final'`), the
-     bookend wrap, `final>inspire` and `final>equip` all read RETIRE_SPAN
-     exactly as they did: the fraction is keyed on the ONE destination id.
-     The mid-flight reversal is smooth by construction — `armLeg` re-derives
-     `from` (and its boundary residuals) from the current `lit`, and a
-     reversal to `final` uses the arrival clock, which this constant never
-     reaches. */
-  const CONNECT_DEPART_FRAC = 0.30;   // of the move, Purpose -> Connect only
+  // The old 30% window compressed all 23 bodies into ~1.1 s. Connect
+  // now holds its network until the headline, leaving ~2 s for the ring
+  // to fold away in radial order, clear of the 60% departure deadline.
+  const CONNECT_DEPART_FRAC = 0.54;   // of the move, Purpose -> Connect only
 
   /* ---- §31. THE BED HAD NO DRIVER OF ITS OWN --------------------------
      (2026-08-14, Hannah: "in the loop from bottom to top and vice versa, the
@@ -1689,6 +1638,8 @@ export function* createFinal(sceneApi) {
        fairy ring that then vanished on touchdown. The baseline now fades with
        the descent instead; a Return to Purpose keeps it at 1. */
     get isPreparing() { return !!aerial.isPreparing; },
+    transitionTelemetry() { return ring.transitionTelemetry(group.visible); },
+    get colonyProgress() { return manifesto?.progress ?? 0; },
     /** HOW MUCH OF THIS CHAPTER'S FLOOR DIM IS ACTUALLY APPLIED (Arc C,
      *  2026-12-21 — BUG 1). Read by journey.js's ground-hand-off
      *  reconciliation: Connect holds its own suppression of the hero's ambient

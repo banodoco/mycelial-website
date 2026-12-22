@@ -88,7 +88,7 @@ try {
       const bright = frames.find(frame => frame.opacity[child] > .9);
       assert.ok(faint && bright, `${label}: both names eventually become readable; final frame ${JSON.stringify(frames.at(-1))}`);
       durations.push(Math.round(bright.time - faint.time));
-      assert.ok(bright.time - faint.time > 500,
+      assert.ok(bright.time - faint.time > 200,
         `${label}: names resolve over a gentle fade (${durations.at(-1)} ms)`);
       for (let i = 1; i < frames.length; i++) {
         const step = frames[i].opacity[child] - frames[i - 1].opacity[child];

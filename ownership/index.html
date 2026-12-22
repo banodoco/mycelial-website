@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="../assets/brand/apple-touch-icon.png?v=mycelial-3">
 <link rel="manifest" crossorigin="use-credentials" href="../site.webmanifest">
 <link rel="canonical" href="ORIGIN/ownership/">
-<meta name="theme-color" content="#141008">
+<meta name="theme-color" content="#0b0704">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mycelial">
 <meta property="og:title" content="Ownership — Mycelial">
@@ -30,9 +30,16 @@
 <!-- The page owns its styles: ownership.css, not hero.css. Tables and the
      ledger are built by ownership.js from data.js (built separately); this
      file is the markup, the copy, and the atmosphere layers. -->
+<link rel="preload" href="../assets/fonts/mycelial/cormorant-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../assets/fonts/mycelial/cormorant-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="./ownership.css">
 <link rel="stylesheet" href="../mycelial.css">
+<!-- The document ground is the same near-black the journey paints. Painted
+     here, in the head, so a direct or new-tab load never flashes white before
+     ownership.css arrives; the token itself still owns the value for every
+     other rule on the page. -->
+<style>html,body{background:#0b0704}</style>
 </head>
 <body>
   <!-- a11y: first focusable element; skips the fixed nav and the atmosphere
@@ -76,11 +83,11 @@
     <section>
       <div class="prose">
         <figure class="plate-frame plate-right">
-          <div class="plate"><img src="https://banodoco.s3.amazonaws.com/images/typical_startup_equity.webp" alt="Typical Startup Equity" loading="lazy"><span class="plate-key"><b>90%</b> founders · <b>10%</b> early employees</span></div>
+          <div class="plate"><span class="plate-key"><b>90%</b> founders · <b>10%</b> early employees</span></div>
           <figcaption>TYPICAL STARTUP EQUITY</figcaption>
         </figure>
         <figure class="plate-frame plate-right">
-          <div class="plate"><img src="https://banodoco.s3.amazonaws.com/images/open_source_native.webp" alt="Open Source Native" loading="lazy"><span class="plate-key"><b>100%</b> shared with contributors · <b>1%</b> per month</span></div>
+          <div class="plate"><span class="plate-key"><b>100%</b> shared with contributors · <b>1%</b> per month</span></div>
           <figcaption>OPEN SOURCE NATIVE</figcaption>
         </figure>
 
@@ -112,11 +119,11 @@
             <div class="acc-body">
               <p>Doing this will be costly and time-consuming - it'll become a priority as soon as we have the resources to do so - which will also hopefully be when people start to actually care!</p>
               <figure class="plate-frame plate-left">
-                <div class="plate"><img src="https://banodoco.s3.amazonaws.com/plan/structure.png" alt="Corporate Structure Example" loading="lazy"><span class="plate-key"><b>Foundation</b> initially owns the <b>LLC</b></span></div>
+                <div class="plate"><span class="plate-key"><b>Foundation</b> initially owns the <b>LLC</b></span></div>
                 <figcaption>EXAMPLE CORPORATE STRUCTURE</figcaption>
               </figure>
               <p>To achieve this, we'll likely have an entity that owns the "founder's" stock on behalf of the community and distributes realised gains at pre-agreed points - with investors investing into the LLC that the foundation starts with owning entirely. This will allow us to be an attractive investment due to having a conventional underlying corporate structure, while allowing us to distribute gains via the foundation in a way that's fair and transparent to everyone in the community.</p>
-              <p>While the actual implementation of this is uncertain, below is an example of what it might look like from a corporate structure perspective:</p>
+              <p>While the actual implementation of this is uncertain, above is an example of what it might look like from a corporate structure perspective:</p>
               <div class="clearfix"></div>
             </div>
           </details>
@@ -161,7 +168,6 @@
       <div class="prose">
         <h2>Grants, transfers, and ownership to date</h2>
         <p>As per the above, each month, 1% of the company will be split equally between contributors. Up until February 2024, the amount each month was split equally between all contributors. After this, instead of it being split equally, we'll split 0.25% to each major group - core, infrastructure builders, knowledge sharers, and artists. That means all the people listed in that group will get that 0.25% split between them.</p>
-        <p>How this is distributed will constantly evolve as we figure out the best model - but we hope to arrive at a consistent approach over the first 2 years that is fair and inspires the right kind of contributions.</p>
       </div>
 
       <div class="tabs" role="tablist" aria-label="Ownership data">

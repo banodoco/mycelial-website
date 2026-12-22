@@ -1950,10 +1950,7 @@ check('T2 [static ratchet] the UI uses injected chapters and confines named bran
   assert.deepEqual(A(named), [
     'journey/ui.js :: createUI === final',
     'journey/ui/copy-arrival.js :: gateEase === inspire',
-    'journey/ui/copy-arrival.js :: advanceNavTicket gateEase inspire',
-    'journey/ui/copy-arrival.js :: advanceNavTicket === inspire',
     'journey/ui/copy-arrival.js :: chooseEase === inspire',
-    'journey/ui/copy-arrival.js :: chooseEase !== inspire',
     'journey/ui/copy-arrival.js :: step === inspire',
     'journey/ui/hotspot-frame.js :: advanceReveal === inspire',
   ]);

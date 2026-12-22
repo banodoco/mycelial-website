@@ -813,23 +813,8 @@ export function* createFinalRing(sceneApi, uniforms) {
         // 24-rung multiset for index.js LADDER/BAND_S is bit-for-bit identical,
         // arrival revealIn is untouched, and zero extra RNG draws occur.
         //
-        // GROUND-NETWORK FOOTPRINT — CONSIDERED, AND DELIBERATELY NOT DEALT.
-        // (2026-12-21, the "Purpose -> Connect leaves early" ask.) The
-        // candidate fix was to weight the arc facing Connect's ground network
-        // (Connect @ 305 deg on the default ?arc=c turn, FINAL_ROT_Y +169.606
-        // deg, i.e. this chapter's OWN local +135.4 deg sector) to depart
-        // FIRST, so the foreground clears the floor earlier still. Measured and
-        // rejected: the overlap it would buy is already ZERO, and the fix for
-        // it lives one layer up — index.js CONNECT_DEPART_FRAC fits a
-        // Purpose -> Connect departure's whole fold-out INSIDE the
-        // destination's own ground-network hold, so the epilogue is dark
-        // before Connect's floor is legible (live 1440x900, Arc C: final
-        // group.visible -> false at ~1.29 s against the network's first
-        // non-zero frame). Re-dealing a SUBSET here would only bend the
-        // authored outer-perimeter -> inner-ring cascade for one destination,
-        // making the ladder conditionally two things, with no frame it
-        // improves. The deal therefore stays destination-blind and the rungs
-        // stay a function of the build alone.
+        // Purpose clears before Connect's network via CONNECT_DEPART_FRAC
+        // in index.js. Keep this radial order independent of the destination.
         const departBodies = [...bodies].sort((a, b) =>
           Math.hypot(a.rec.x, a.rec.z) - Math.hypot(b.rec.x, b.rec.z));
         departBodies.forEach((b, i) => { revealOut.set(b.rec, rungs[i]); });
@@ -1340,6 +1325,7 @@ export function* createFinalRing(sceneApi, uniforms) {
   return {
     group,
     update,
+    transitionTelemetry: clones.transitionTelemetry,
     /** Every fruiting body's soil seat, for canopy.js. Read once, at
      *  construction — members never move (world.js is deterministic and the
      *  field is scene-parented), so this is a build product, not state. */

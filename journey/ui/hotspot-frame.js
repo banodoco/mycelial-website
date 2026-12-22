@@ -64,7 +64,7 @@
  *     preview policyDone labelOnHover
  *   PER-FRAME, written by THIS MODULE and by nothing else:
  *     a armAt sup pillW pillH placeable layoutPlaceable pendX sx sy
- *     dodgeY dodgePrev hitRaw hitR padLast flipped holdAt holdOff
+ *     copyLift dodgeY dodgePrev hitRaw hitR padLast flipped holdAt holdOff
  *     beatAt beatA          — the performed beat's slot and phase; see
  *                             beatEnvelope
  *
@@ -91,6 +91,8 @@ import {
    regeneration of a fixture that also covers route, symbols, structure and
    navigation) to buy nothing. New constants belong to their domain module. */
 import { HOTSPOT_ARRIVAL } from '../constants/copy.js';
+
+const MIN_PILL_Y = 24;
 
 /** Carry a visible initiative marker through a direct-navigation departure.
  *
@@ -128,17 +130,17 @@ export function hotspotDepartureOpacity(h, {
 
 /** The initiative marker's three inner opacity channels.
  *
- * Arrival keeps the authored staged formation. During a direct departure the
+ * Connect replay and direct departures use one outer fade. On departure the
  * button itself is already fading on the source copy envelope, so applying
  * these curves again would multiply one fade by another: the label reached
  * effective zero while the chapter copy was still nearly half visible. Keep
  * the inner pieces opaque on that path and let the same formation values keep
  * driving their rise/scale in reverse underneath the one shared outer fade. */
-export function hotspotIconTabOpacity(u, departing = false) {
+export function hotspotIconTabOpacity(u, singleFade = false) {
   const icon = smoothA(clamp01(u / 0.62));
   const shell = smoothA(clamp01((u - 0.10) / 0.62));
   const label = smoothA(clamp01((u - 0.14) / 0.78));
-  return departing
+  return singleFade
     ? { icon: 1, shell: 1, label: 1 }
     : { icon, shell, label };
 }
@@ -175,11 +177,8 @@ function setVar(el, name, value) {
 
 export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
   const copyBounds = new Map();
-  const blockBoundsCache = new WeakMap();
   const chipSizes = new WeakMap();
   const observedChips = new WeakSet();
-  const observedBlocks = new WeakSet();
-  let fontsEpoch = 0;
   let fontsDirty = false;
   let lastViewKey = '';
   const chipObserver = typeof ResizeObserver === 'function'
@@ -202,29 +201,17 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       }
     })
     : null;
-  const blockObserver = typeof ResizeObserver === 'function'
-    ? new ResizeObserver((entries) => {
-      for (const entry of entries) blockBoundsCache.delete(entry.target);
-    })
-    : null;
   globalThis.document?.fonts?.ready?.then(() => { fontsDirty = true; });
 
-  function measureBlock(block, viewKey) {
-    if (blockObserver && !observedBlocks.has(block)) {
-      observedBlocks.add(block);
-      blockObserver.observe(block);
-    }
-    const lift = block.style?.getPropertyValue?.('--purpose-copy-lift') || '';
-    const key = `${viewKey}|${fontsEpoch}|${lift}`;
-    const cached = blockBoundsCache.get(block);
-    if (cached && cached.key === key) return cached.bounds;
+  function measureBlock(block) {
     const bounds = copyContentBounds(block.getBoundingClientRect(),
       globalThis.getComputedStyle?.(block));
-    if (bounds.right > bounds.left || bounds.bottom > bounds.top) {
-      blockBoundsCache.set(block, { key, bounds });
-    }
+    const heading = block.querySelector('.j-h');
+    if (heading) bounds.top = heading.getBoundingClientRect().top;
+    bounds.bottomCenter = block.classList.contains('pos-bottom');
     return bounds;
   }
+
   /** Hold a hovered chip's anchor still, and glide it home on release.
    *
    *  IT CANNOT DRIFT OUT OF ALIGNMENT WITH A LONG HOVER. The anchor's motion
@@ -285,29 +272,16 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     const vp = visibleSize();
     const { width, height } = vp;
     const viewKey = `${vp.left},${vp.top},${width}x${height}`;
-    const invalidated = fontsDirty || viewKey !== lastViewKey;
-    if (invalidated) {
-      if (fontsDirty) { fontsDirty = false; fontsEpoch += 1; }
+    if (fontsDirty || viewKey !== lastViewKey) {
+      fontsDirty = false;
       lastViewKey = viewKey;
-      for (const block of Object.values(blocks)) blockBoundsCache.delete(block);
       for (const h of hotspots) chipSizes.delete(h.btn);
     }
+    // A transform can move the block or its arriving heading without resizing
+    // either. Share one live measurement per visible block only within this frame.
     copyBounds.clear();
-    /* THE WARM PASS. On the first frame and on every invalidation (fonts
-       settled, viewport moved, a resize, a lift re-fit) every block is read,
-       VISIBLE OR NOT: a `visibility: hidden` copy block still has layout, so
-       its rect is as real as a shown one's — and this is the read half of
-       the frame, before any write. What it buys is the REVEAL itself. ui.js
-       runs `copy.step()` (which flips `visibility: visible` and the child
-       transforms) BEFORE `measure()`, so a live rect read here — and
-       `admits()` has one on its fallback path — lands on dirty style and
-       forces a synchronous layout on the exact frame a chapter's words
-       appear. Warm, that frame answers from cache instead, and the steady
-       state reads only the blocks whose key moved. */
     for (const block of Object.values(blocks)) {
-      if (block.style.visibility !== 'visible' && !invalidated) continue;
-      const bounds = measureBlock(block, viewKey);
-      if (block.style.visibility === 'visible') copyBounds.set(block, bounds);
+      if (block.style.visibility === 'visible') copyBounds.set(block, measureBlock(block));
     }
     const tabRadius = 11 * journeyScale(width, height);
     for (const h of hotspots) {
@@ -331,23 +305,21 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     }
   }
 
-  /** May this chip be drawn at the point it projects to? Three refusals, in
-   *  the order they have always been tested.
-   *
-   *  IT WRITES `h.sup` AND NOTHING ELSE. The suppression latch is the reason
-   *  this is a named function rather than a nested block: it carries
-   *  HYSTERESIS (enter at +8 px, leave at +26 px) because the organism's
-   *  ambient sway moves projections a few px per second and a single margin
-   *  made borderline labels strobe — so it has memory, and a thing with
-   *  memory deserves a name. */
-  function admits(h, v, sx, sy, excluded) {
+  /** Test the projection and reserve any lift above centered bottom copy.
+   *  Keep the original anchor for hit testing and apply the lift with the
+   *  other pill offsets in resolveDodge. */
+  function admits(h, v, sx, sy, excluded, arrivingTab) {
+    h.copyLift = 0;
     // Behind the camera, or too near the frame edge to be placeable.
     // A chip with a HIT PAD gets the wider bound: the old 0.92/0.90 was
     // sized for a pill that had to carry a readable label from its dot,
     // but a pad chip's target is the dot's own circle and the pill flips
     // or nudges around it. It mattered — Owned's arc reaches |ndc x| 0.912
     // by construction, 0.008 from silently having no hotspot at all.
-    const bx = h.radius ? 0.97 : 0.92;
+    // On the phone climb from Equip the first Connect hub lights just
+    // inside the right edge. Admit its tab with the hub, then fit the
+    // whole tab in resolveX. Waiting for 0.92 skips the start of its fade.
+    const bx = arrivingTab ? 1 : h.radius ? 0.97 : 0.92;
     const by = h.radius ? 0.94 : 0.9;
     if (v.z > 1 || Math.abs(v.x) > bx || Math.abs(v.y) > by) return false;
     // The WebGL portrait layers and their DOM control share the mask
@@ -357,25 +329,27 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     // union test is the same test the `h.chapter === 'owned' &&` guard
     // performed — and the set only ever contains nodes whose own chapter
     // declared a hit radius. §5.5.
-    const masked = excluded.has(h.id);
-    // The chapter's editorial copy owns its area of the frame: a hotspot that
-    // projects into it is suppressed rather than drawn on top of the text.
-    // Hit model stays honest — a suppressed hotspot is also removed from the
-    // tab order, so keyboard and pointer agree.
-    const cb = blocks[h.chapter];
-    if (!masked && cb && cb.style.visibility === 'visible') {
-      const r = copyBounds.get(cb) || measureBlock(cb, lastViewKey);
-      const m = h.sup ? 26 : 8;
-      h.sup = sx > r.left - m && sx < r.right + m && sy > r.top - m && sy < r.bottom + m;
-      if (h.sup) return false;
-    } else h.sup = false;
-    return !masked;
+    const r = copyBounds.get(blocks[h.chapter]);
+    const margin = h.sup ? 26 : 8;
+    h.sup = false;
+    if (excluded.has(h.id)) return false;
+    if (!r || sx <= r.left - margin || sx >= r.right + margin || sy >= r.bottom + margin) return true;
+
+    // A centered pill in the upper half belongs above the headline. Test
+    // clearance independently of the suppression latch so it can recover
+    // immediately after a camera swing through the lower half.
+    if (r.bottomCenter && h.iconTab && sy < (r.top + r.bottom) / 2) {
+      const limit = r.top - h.pillH / 2 - 10;
+      h.sup = limit < visibleSize().top + MIN_PILL_Y;
+      if (!h.sup) h.copyLift = Math.max(0, sy - limit);
+    } else h.sup = sy > r.top - margin;
+    return !h.sup;
   }
 
   /** Where one chip's world anchor lands on screen this frame, and whether it
    *  may be drawn there at all. Returns `{ want, w, sx, sy }`. */
-  function resolvePlacement(h, { geom, dt, gate, detail, reserveLayout, excluded, departing }) {
-    let want = gate > (h.revealDirect ? 0 : 0.72) && !detail;
+  function resolvePlacement(h, { geom, dt, gate, detail, reserveLayout, excluded, departing, arrivingTab }) {
+    let want = gate > (h.revealDirect || h.revealScrub ? 0 : 0.72) && !detail;
     let w = (want || reserveLayout) ? h.world() : null;
     w = want ? holdAnchor(h, w, dt) : w;
     let sx = 0, sy = 0;
@@ -390,7 +364,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       // updates while its opacity kept fading, pinning it to the screen.
       // Keep projecting through those boundaries; the viewport clips it.
       const visibleProjection = Number.isFinite(sx) && Number.isFinite(sy) && v.z <= 1;
-      if (!(departing ? visibleProjection : admits(h, v, sx, sy, excluded))) {
+      if (!(departing ? visibleProjection : admits(h, v, sx, sy, excluded, arrivingTab))) {
         w = null; sx = 0; sy = 0;
       }
     }
@@ -502,22 +476,10 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         h.armAt = null;
         h.a = h.chapter === 'inspire' ? gate : Math.min(gate, beatEnvelope(h, dt, now));
       } else if (h.revealScrub) {
-        /* Preserve Connect's authored 72% readiness floor while making the
-           marker above it a PURE function of the same node-light envelope.
-           No independent dt tail may outlive the core it annotates — and no
-           independent clock may trail it either (CONNECT-SYNC, 2026-08-23:
-           "when I navigate in, it's perfectly aligned, but when I scroll in,
-           it is misaligned"). DEFECT-01 #3's beat floor sat here as
-           `min(gate, beatEnvelope)` and ICON-ARRIVAL widened it to the whole
-           formation; on this chapter that separated the label from the dot
-           it is authored to be ONE OBJECT with. The tempo floor those
-           orders wanted still exists — it moved into the chapter's own
-           light drive (chapters/connect THE ARRIVAL IS PERFORMED), where it
-           paces dot and label together off one clock. So a scrubbed chip is
-           the gate, whole: up, down, at any speed, and dt = 0 needs no
-           special case because the gate itself is settled there. */
+        // Both the navigation beat and the scroll ramp are already eased;
+        // rate-cap only when a pill enters the viewport after its gate rose.
         h.armAt = null;
-        h.a = smoothA(clamp01((gate - 0.72) / 0.28));
+        h.a = dt === 0 ? gate : Math.min(gate, h.a + dt * 2.2);
       } else {
         if (h.armAt === null) h.armAt = now + ((h.labelOnHover || h.reveal) ? 0 : h.stagger * HOTSPOT_STAGGER_MS);
         if (dt === 0) h.a = 1;
@@ -535,7 +497,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
          the pre-existing whole-branch reset would have turned every card
          close into a ceremony). It is tested for every chip, not only the
          scrubbed ones: a field with one owner is cleared in one place. */
-      if (gate <= (h.revealDirect ? 0 : 0.72)) {
+      if (gate <= (h.revealDirect || h.revealScrub ? 0 : 0.72)) {
         h.beatAt = null;
         h.beatA = 0;
       }
@@ -569,8 +531,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       if (dt === 0) h.a = 0;
       else {
         const released = h.a + (0 - h.a) * Math.min(1, dt * HOTSPOT_OUT_K);
-        if (h.revealDirect) h.a = Math.min(released, gate);
-        else if (h.revealScrub) h.a = Math.min(released, smoothA(clamp01((gate - 0.72) / 0.28)));
+        if (h.revealDirect || h.revealScrub) h.a = Math.min(released, gate);
         else h.a = released;
         if (h.a < 0.02) h.a = 0;
       }
@@ -580,7 +541,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
   /** This chip's resolved translate-x, before the collision dodge. `tx` is
    *  the second of the two bindings that used to be `WIDE`; it is a local of
    *  twenty lines here. */
-  function resolveX(h, sx) {
+  function resolveX(h, sx, arrivingTab) {
     let tx;
     if (h.iconTab) {
       /* A centred tab changes the truthful local anchor from x=11 to the
@@ -607,8 +568,11 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     // 232px label anchored at x 160 of 375). Nudge it in, but never far:
     // past ~26px the dot stops reading as sitting on its node, and a
     // truthful dot with a clipped tail beats a chip pointing at nothing.
-    const lo = 15, hi = visibleSize().width - 4 - h.pillW + 11;
+    const { left, width } = visibleSize();
+    const inset = arrivingTab ? left : 0;
+    const lo = inset + 15, hi = inset + width - 4 - h.pillW + 11;
     const want2 = hi >= lo ? Math.min(Math.max(tx, lo), hi) : tx;
+    if (arrivingTab) return want2;
     tx += Math.max(-26, Math.min(26, want2 - tx));
     return tx;
   }
@@ -649,7 +613,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
    *  because dt = 0 snaps h.a to the settled gate and ten protected goldens
    *  freeze that frame. An overshoot term that does not vanish at u = 1, or
    *  a lead that leaves a ramp unfinished there, moves every capture. */
-  function paintIconTab(h, departing = false) {
+  function paintIconTab(h, singleFade = false) {
     const u = h.a;
     // 1. the mark: opacity and rise finish at u = 0.62 …
     const iconIn = smoothA(clamp01(u / 0.62));
@@ -668,7 +632,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     // for the pictograph and lets the name settle just before the final icon
     // breath, so all three movements overlap without becoming simultaneous.
     const labelIn = smoothA(clamp01((u - 0.14) / 0.78));
-    const opacity = hotspotIconTabOpacity(u, departing);
+    const opacity = hotspotIconTabOpacity(u, singleFade);
     setVar(h.btn, '--j-hot-shell-in', opacity.shell.toFixed(3));
     setVar(h.btn, '--j-hot-shell-y', `${((1 - shellIn) * 1.5).toFixed(2)}px`);
     setVar(h.btn, '--j-hot-shell-sx', shellSx.toFixed(3));
@@ -710,7 +674,8 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         resolved.push(h);
         continue;
       }
-      let dy = 0;
+      const lift = h.copyLift || 0;
+      let dy = lift;
       const x0 = h.pendX - 11, x1 = x0 + h.pillW;
       for (const f of resolved) {
         if (f.chapter !== h.chapter) continue;
@@ -719,8 +684,9 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         const fTop = f.sy - f.pinY - f.dodgeY;
         const myBot = h.sy - h.pinY - dy + h.pillH;
         const need = myBot + HOTSPOT_DODGE_GAP - fTop;
-        if (need > 0) dy = Math.min(dy + need, HOTSPOT_DODGE_MAX);
+        if (need > 0) dy = Math.min(dy + need, lift + HOTSPOT_DODGE_MAX);
       }
+      if (lift && !h.departureTicket) dy = Math.min(dy, h.sy - visibleSize().top - MIN_PILL_Y);
       h.dodgeY = dy;
       resolved.push(h);
     }
@@ -778,7 +744,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
    *  pad cap needs every other pad's centre — which is exactly why they are
    *  named functions here rather than trailing blocks of a long body. */
   function place({
-    p, dt, detail, chapterId, railFlight, copyEase, excluded, geom, now,
+    p, dt, detail, chapterId, railFlight, entryChapterId, copyEase, excluded, geom, now,
   }) {
     const { viewDepth, tanHalf } = geom;
 
@@ -811,9 +777,14 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
          path — a label that waits for the wheel to stop has already missed
          its light. */
       const copyGate = copyEase(h.chapter);
-      const gate = h.reveal
+      const sceneGate = h.reveal
         ? Math.min(h.reveal(), bandOpacity(p, h.revealBand))
         : copyGate;
+      // Scrubbing keeps the original last 28% of the spatial ignition.
+      // Navigation supplies a complete per-beat fade, even after landing.
+      const replaying = h.revealScrub && entryChapterId === h.chapter;
+      const arrivingTab = replaying && h.iconTab;
+      const gate = h.revealScrub && !replaying ? smoothA((sceneGate - 0.72) / 0.28) : sceneGate;
       const departureOpacity = hotspotDepartureOpacity(h, {
         currentChapterId: chapterId, railFlight, copyGate,
       });
@@ -836,7 +807,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       const reserveLayout = reservedLabelChapters.has(h.chapter) && !h.labelOnHover;
       const { want, w, sx, sy } = resolvePlacement(h, {
         geom, dt, gate: placementGate, detail, reserveLayout, excluded,
-        departing: departureOpacity !== null,
+        departing: departureOpacity !== null, arrivingTab,
       });
 
       // What the FRAME can place, cached for the index's reachability rule.
@@ -861,7 +832,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         && h.placedView !== viewKey) h.a = 0;
 
       if (h.layoutPlaceable) {
-        const tx = h.departureLayout ? sx + h.departureLayout.xOffset : resolveX(h, sx);
+        const tx = h.departureLayout ? sx + h.departureLayout.xOffset : resolveX(h, sx, arrivingTab);
         // The transform itself is written AFTER the loop, once every placed
         // pill's rect is known — see resolveDodge().
         h.pendX = tx;
@@ -880,7 +851,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         h.sx = sx; h.sy = sy;
       }
       const vis = departureOpacity !== null ? h.a > 0 && !!w : h.a > 0.015;
-      if (h.iconTab) paintIconTab(h, departureOpacity !== null);
+      if (h.iconTab) paintIconTab(h, replaying || departureOpacity !== null);
       const opStr = String(h.a);
       if (h.lastOp !== opStr) {
         h.lastOp = opStr;

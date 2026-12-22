@@ -132,16 +132,12 @@ export const COMMIT_BACK_CAP_VH = 0.9;  // viewport heights
 // beat's only subject; re-derived on the wrap's own arithmetic to 0; retired.
 //
 // WHY IT HAD NOTHING LEFT TO BUY, in the four figures the gate still reads out
-// of this block. A beat is spent BEFORE the wrap fires and the wrap's whole
-// copy handover is keyed to the lap's own phase after it, so no hold can
-// advance the destination by a millisecond: re-measured 2026-09-01 on the
-// ceremonial seam (+/-426.9 deg, 5333 ms laps; 1280x800, 6 down + 3 up clean
-// trials, banodoco-brief-v16/evidence/r4-grammar/loop-ceremony/), the
-// destination at copyEase 0.90 4234 ms forward (the crossfade model's figure;
-// the page's own crossing measured ~4290 ms), while the rest the wrap leaves
-// is still on screen for 2077 ms after the wrap fires — 1028 ms LONGER than a
-// whole scroll arrival takes. (The 2026-08-21 figures these replaced: 3894 and
-// 1526, on the pre-conversion 3904 ms lap.)
+// of this block. A beat is spent BEFORE the wrap fires. The incoming fade
+// counts back from touchdown, so a hold cannot advance it. On the 5333 ms
+// reference lap, test-rest-composition measures the destination at copyEase
+// 0.90 5054 ms forward. The departing rest follows the eased camera phase and
+// is still on screen for 1506 ms after the wrap fires, 457 ms longer than a
+// whole scroll arrival takes.
 // And the 900's price was not a delay but the gesture: with the
 // wrap shut the only road ahead is the end-hold, so the refused ask resolved
 // onto p 1.0 and was DESTROYED on 14 of 14 trials at a 150 ms ask. What the

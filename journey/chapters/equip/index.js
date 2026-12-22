@@ -388,6 +388,11 @@ export function createEquip(sceneApi) {
     }
   }
 
+  function entryReady() {
+    const p = camera.position;
+    return Math.hypot(p.x, p.z) < 8.0 && p.y > 0 && p.y < 2.6;
+  }
+
   return {
     /* ---- core (journey/chapter-contract.js) ---- */
     id: 'equip',
@@ -473,10 +478,7 @@ export function createEquip(sceneApi) {
      *  underground before the stalk is visible. These bounds hold across the
      *  portrait fold at 744x1133 and 430x932 — checked, because journey/
      *  portrait.js's dolly is what could have lifted the eye back out. */
-    entryReady() {
-      const p = camera.position;
-      return Math.hypot(p.x, p.z) < 8.0 && p.y > 0 && p.y < 2.6;
-    },
+    entryReady,
     /** Seconds. Long enough to carry both rings and the gap between them with
      *  room after the second, so the entry does not finish mid-answer. */
     entryDuration: ENTRY_DURATION_S,
@@ -561,6 +563,18 @@ export function createEquip(sceneApi) {
     },
 
     /* ---- QA surface (unknown root keys are deliberately allowed) ---- */
+    transitionTelemetry() {
+      const age = sceneApi.welcomeAges();
+      // welcomeAt in organism/shaders.js at the wavefront (d = speed *
+      // age), relative to each wave's own amplitude. Taps use another slot.
+      const ripple = NODES.map((id, i) => {
+        const t = age[i];
+        if (t <= 0 || t > 4) return 0;
+        const [speed, falloff] = PROFILE_OF[id];
+        return THREE.MathUtils.smoothstep(t, 0, 0.22) * Math.exp(-(1.15 + speed * falloff) * t);
+      });
+      return { ripple, age, entryReady: entryReady() };
+    },
     get introStage() { return stage; },
     get hot() { return hot; },
     get selected() { return selected; },

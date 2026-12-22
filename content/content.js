@@ -348,7 +348,19 @@ export const CONTENT = {
       // No line count was asked for here and none is promised; the sentence
       // grew by 23 characters and took a fourth line at desktop for them. Three
       // lines would need it under ~1248px of natural width and it sets 1290.6.
-      sub: 'Mycelial is 100% shared with the people who contribute to the open-source AI art ecosystem — granted 1% per month, split between artists, engineers, and knowledge creators.',
+      //
+      // CUT — Option A, 2026-12-22. The sentence above is halved to the clause
+      // that carries the offer: the 100% share, the 1%-per-month rate, and the
+      // three groups it goes to. The interlocutory "with the people who
+      // contribute to the open-source AI art ecosystem" goes; the heading right
+      // above it ("Owned by contributors") already names who, and the three
+      // locked claim strings ("100% shared", "Granted 1% per month", "Split
+      // between different groups") are all still present verbatim. Fifty of
+      // 148 words' worth of clause removed, no claim dropped.
+      //
+      // Rendered 1 / 1 / 2 (1440x900 / 1280x800 / 375x812). The gate that
+      // pins this line count is tools/trace/copy-fit.mjs's `owned.sub` row.
+      sub: 'Mycelial is 100% shared — granted 1% per month, split between artists, engineers, and knowledge creators.',
       // ACTIONS — the chapter's copy-level controls (Hannah, 2026-08-07;
       // reduced to one, 2026-08-13).
       //

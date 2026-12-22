@@ -2,13 +2,42 @@
 import { GRANTS, TRANSFERS, OWNERSHIP } from './data.js';
 import { PERSON } from '../content/contributors.js';
 
-export function initLedger(root) {
-  // Retain the comparison if a remotely hosted illustration is unavailable.
-  for (const image of root.querySelectorAll('.plate img')) {
-    if (image.complete) image.hidden = !image.naturalWidth;
-    else image.addEventListener('error', () => { image.hidden = true; }, { once: true });
-  }
+/* THE REASONS JOIN IS DEFERRED (2026-12-22).
+ *
+ * `content/contributors.js` names the canonical PERSON record, and it used to
+ * read the 410.7 KB `ownership/reasons.js` at module load to fill each
+ * person's `blurb`. That put the whole research module on the critical path of
+ * every page that touched a contributor — including opening this ledger, where
+ * the first paint showed the Grants tab and needed none of it.
+ *
+ * So the reasons are pulled in on demand: `hydrateReasons()` dynamically
+ * imports the module and writes each `blurb` back onto the frozen PERSON
+ * records. The Ownership tab and the Contributors tab both await it (their
+ * tables print the reason line as the cell's tooltip / body text), while the
+ * Grants tab — the one that paints first — never waits for it. On the journey
+ * the reader is opened from a hover-warmed reader, and on the standalone page
+ * the other tabs are a click away, so the import lands long before either tab
+ * can be asked for.
+ *
+ * PERSON records are SEALED, not frozen, for exactly this write (see the note
+ * at its definition): the only mutation is overwriting the existing `blurb`
+ * field with the researched line, so nothing is added and no key is swapped.
+ * `blurb` already holds the ROLE_BLURB fallback, so a record whose reason is
+ * missing simply keeps it. */
+let reasonsReady = null;
+function hydrateReasons() {
+  if (reasonsReady) return reasonsReady;
+  reasonsReady = (async () => {
+    const { REASONS } = await import('./reasons.js');
+    for (const key of Object.keys(PERSON)) {
+      const r = REASONS[key];
+      if (r && r.sentence) PERSON[key].blurb = r.sentence;
+    }
+  })();
+  return reasonsReady;
+}
 
+export function initLedger(root) {
   /* ============================================================
      TABS — two corner-tick buttons over a hairline. Clicking or
      arrow-keying (left/right/home/end) switches the panel; the
@@ -259,7 +288,11 @@ export function initLedger(root) {
   const contributorsFilter = root.getElementById('contributors-filter');
   const contributorsCount = root.getElementById('contributors-count');
 
-  function renderContributors() {
+  async function renderContributors() {
+    // The reason line is this tab's whole point, so wait for the deferred
+    // import — which is already in flight on the standalone page from the
+    // moment the module loaded, and instantly warm on the journey's reader.
+    await hydrateReasons();
     const q = contributorsFilter.value.toLowerCase();
     const entries = OWNERSHIP.map((o) => {
       const person = PERSON[o.username.toLowerCase()];
@@ -293,6 +326,11 @@ export function initLedger(root) {
   /* --- boot --- */
   renderGrants();
   applyGrantsVisibility();
-  renderOwnership();
+  // The first paint is Grants only — the reason line is not on screen yet, so
+  // the 410.7 KB module never blocks it. Both the Ownership table (whose
+  // contributor cell carries the reason as a tooltip) and the Contributors
+  // list need it, so they render once the deferred import resolves; on the
+  // journey the reader itself was hover-warmed, so it is already in hand.
+  hydrateReasons().then(renderOwnership);
   renderContributors();
 }

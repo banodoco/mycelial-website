@@ -3979,6 +3979,8 @@ const sceneApi = {
     welcomeUniforms[`uWelcomeP${slot}`].value.fromArray(profile);
     welcomeUniforms.uWelcomeT.value.setComponent(slot, -Math.max(0, delay));
   },
+  /** QA: signed shader ages, including the authored delay. */
+  welcomeAges() { return welcomeUniforms.uWelcomeT.value.toArray(); },
   /** Recompose the camera (panX/camY/camZ/targetY/fov). seconds=0 snaps; seconds>0 eases via a
    *  cancellable 'view-tween' animator — see the setView JSDoc above for full behavior. */
   setView,

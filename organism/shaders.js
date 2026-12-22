@@ -22,6 +22,7 @@ export const SPORE_WAVE_GLSL = `
       uniform vec2 uWin;
       uniform mat4 uCapInverse;
       uniform vec3 uCapShape; // radius, rim height, dome height
+      uniform float uQuiet;   // 0: the landing's wave, 1: one soft fade
       attribute float aSporeFade;
       varying float vDraw;
       float drawAt(vec3 p) {
@@ -55,7 +56,10 @@ export const SPORE_WAVE_GLSL = `
         float rise = mix(0.06, 0.115, phase);
         float light = smoothstep(0.0, rise, age);
         float crest = 1.0 - smoothstep(rise, 0.22, age);
-        return light * (1.0 + (0.8 + 0.25 * eddy) * crest);
+        // A visitor leaving early meets Inspire's own spore sequence next.
+        // Then the whole shed fades in softly, with no bright leading edge.
+        light = max(light, uQuiet * smoothstep(0.0, 1.0, progress));
+        return light * (1.0 + (0.8 + 0.25 * eddy) * crest * (1.0 - uQuiet));
       }
 `;
 

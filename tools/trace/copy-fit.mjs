@@ -34,7 +34,7 @@ const BUDGET = {
   'connect.heading': [1, 1, 2], // content.js + CONNECT MEASURE: "has always set one line"
   'connect.sub':     [2, 2, 4], // content.js: "two lines, not three"; SUB MEASURE: "four … at phone"
   'owned.heading':   [1, 1, 2], // content.js: "Rendered 2 / 1 / 2 lines -> 1 / 1 / 2"
-  'owned.sub':       [4, 4, 5], // content.js: "Rendered 3 / 3 / 5 -> 4 / 4 / 5" (recorded, not asked for)
+  'owned.sub':       [1, 1, 2], // content.js: cut by half 2026-12-22 -> "Rendered 1 / 1 / 2"
   'final.heading':   [2, 2, 4], // FINAL HEADING MEASURE + "four balanced lines" below 480px
   'final.sub':       [3, 3, 4], // Purpose desktop stanza: three balanced lines; natural four at phone
 };

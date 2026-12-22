@@ -76,8 +76,14 @@ import {
 } from '../../anatomy.js';
 import { EXITS, EXIT_SLOT, exitIndexOf } from '../../../inspire-exits.js';
 import { chapterAt, endOf, restProgress } from '../../route.js';
-import { INSPIRE_CASCADE_S, INSPIRE_FORM_S, INSPIRE_GAP_S } from '../../constants/copy.js';
-import { SNAP_DEAD_P } from '../../constants.js';
+import { poseAt } from '../../director.js';
+import {
+  INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_IGNITE_S, INSPIRE_ONSETS_S,
+} from '../../constants/copy.js';
+import { smooth01 } from '../../lib/ease.js';
+import { mediaQuery, REDUCE_MOTION } from '../../ui/media.js';
+import { ignitionFront, ignitionCrest } from '../../../organism/ignition.js';
+import { createTerritories } from '../../../organism/spore-territories.js';
 // Registration order for the three plumes, authored once in the schema.
 // structure.js imports nothing, so this adds no cycle.
 import { FIXED_HOTSPOTS } from '../../structure.js';
@@ -742,7 +748,7 @@ export function createInspire(sceneApi) {
     return x * x * (3 - 2 * x);
   }
   function linkFades() {
-    return [migOf(eff[1]), migOf(eff[2])];
+    return [migOf(eff[1]) * lit[1], migOf(eff[2]) * lit[2]];
   }
 
   /* ================================================================
@@ -786,6 +792,22 @@ export function createInspire(sceneApi) {
     }),
   ]);
   const desktopFocus = DESKTOP_EXITS.map((spec) => spec.restFocus);
+
+  const inspireRest = restProgress('inspire');
+  // Each rest frames the lips differently, so each has its own borders.
+  // They are view tangents from that rest's eye (see createTerritories).
+  const restFrom = (width, height) => {
+    const { pos, target } = poseAt(inspireRest, undefined, undefined, width / height, width);
+    return { eye: pos, target };
+  };
+  const desktopTerritories = createTerritories({
+    ...restFrom(1440, 900), gap: 0.002, feather: 0.014,
+    left: { x: -0.007, y: -0.151, bend: 6.7 }, right: { x: 0.105, y: -0.151, bend: 1.8 },
+  });
+  const phoneTerritories = createTerritories({
+    ...restFrom(390, 844), gap: 0.002, feather: 0.014,
+    left: { x: -0.056, y: -0.102, bend: 5.7 }, right: { x: 0.099, y: -0.114, bend: 2.4 },
+  });
 
   /* ================================================================
      5. ANAMORPHIC STREAK — ONE active exit only ([e] cycles)
@@ -845,37 +867,9 @@ export function createInspire(sceneApi) {
          current's arrival — so a lip never lights before the current that
          feeds it reaches it (no-self-ignition), all three are exactly 1
          at the Inspire rest, and all three are 0 outside the section.
-         PURE IN (eff, T): direct assignment, no temporal easing, so a
-         reverse scrub mirrors the forward one exactly (the reveal-is-a-
-         position rule in the animator). x T so the glows belong to the
-         taste dial's one reorganization like every other furniture channel.
-         DUALITY: the law lives in BOTH the animator's per-exit loop AND
-         snap() — snap() is the path every frozen capture and every ?p=
-         deep link takes (dt = 0 freezes the animator), so a law in one
-         place only would be missing from every still. See the note above
-         st.o in snap().
-         HELD STILL (2026-08-11, Hannah: the dots "should stay STABLE in
-         the one place, not move"). Two changes, one intent:
-           1. POSITION — the sprite parents to the SCENE, not the swaying
-              cap, at the lip's REST position (mushroomRestMatrix above,
-              the same anchor 851c77a pinned the chip dot to). Measured
-              before: 7.1x13.4 / 11.0x16.6 / 3.4x5.2 px of breeze wander
-              over 16 s at the rest — the ember drifted around the very
-              dot that names it.
-           2. BRIGHTNESS — no breathing term in either path (the animator
-              used to carry x(0.9 + 0.1 sin); snap() never did). The two
-              laws are now literally identical, and the ember holds one
-              level at the rest.
-         The life is not deleted, it is LEFT WHERE IT ALREADY LIVES: the
-         braids, wisps and the spore streams around the lip all shimmer
-         on their own clocks — the marker is the one thing that holds.
-         lipHolder mirrors group.visible every frame (animators still run
-         under freezeTime), so the seam gate keeps working.
-         2026-08-16: the REVEAL paragraph above gained a third factor —
-         the ember is now furnOf x the landing cascade (5c below), so it
-         ignites at the landing, in the cascade's order, rather than
-         riding the orbit's furniture ramp alone. furnOf keeps its duty:
-         no ember before the current that feeds it.
+         Each ember is anchored to the rest pose so it cannot wander
+         away from its chip in the breeze. The wave adds a single flare
+         as it passes the lip. At rest the glow holds steady.
      ================================================================ */
   const lipHolder = new THREE.Group();
   lipHolder.visible = false;
@@ -956,84 +950,95 @@ export function createInspire(sceneApi) {
          progresses"): the scene owns the cadence, the chips ride it,
          and ui.js skips its 150 ms queue for reveal chips because
          this cascade IS the stagger.
-         Navigation carries the same clock through touchdown.
-         Scrubs track the reversible copy gate. A settled placement
-         supplies 1, so every rim is fully lit on its first frame.
+         Clicks and scrolls share one clock, including across touchdown.
      ================================================================ */
+  // Onsets come from the authored schedule (copies/constants), not from the
+  // beatGapMs floor: beats 1 and 2 are one gap apart, beat 3 waits the extra
+  // breath. Pill and spore stream both read `onset`, so they cannot drift.
   const LAND_ORDER = [EXIT_SLOT.LEFT, EXIT_SLOT.CENTER, EXIT_SLOT.RIGHT];
-  const onset = exits.map((_, slot) => LAND_ORDER.indexOf(slot) * INSPIRE_GAP_S);
+  const onset = exits.map((_, slot) => INSPIRE_ONSETS_S[LAND_ORDER.indexOf(slot)]);
   let landGate = null;
-  // UI projection runs before the scene animator. Sample the live gate in
-  // both places so a chip never reads the previous frame's landing value.
-  function landingAmount(i) {
-    const g = landGate ? landGate() : 1;
-    const x = Math.max(0, Math.min(1, (g * INSPIRE_CASCADE_S - onset[i]) / INSPIRE_FORM_S));
-    return x * x * (3 - 2 * x);
-  }
-  function landingReveal(i) { return furnOf(i) * landingAmount(i); }
+  const reduceMotion = mediaQuery(REDUCE_MOTION);
+  const lit = [0, 0, 0];
 
-  /* A sequenced sparkle shimmer sweeps outward through each exit's OWN
-     near-rim spore stream as its marker arrives (Arca left -> ArtCompute
-     middle -> 2RP right). Triggered strictly from landingReveal so the wave
-     launches right at each item's arrival, briskly crosses its stream, and
-     settles cleanly back into the ambient 4,200 spores. Fresh entries reset
-     explicitly; snap placements stay settled. */
-  const SURGE_TRAVEL_S = 1.45;   // crisp outward sweep: clearly separates 1st -> 2nd -> 3rd
-  const SURGE_ATTACK_S = 0.20;   // rapid warm ignition as each item arrives
-  const SURGE_RELEASE_S = 0.65;  // graceful fade back to rest (holds full amp past 0.60s)
-  const SURGE_AMP = 1.0;         // the seat's own shimmer ceiling carries taste
-  const SURGE_HALF_W = 0.22;     // focused organic wave crest along that exit's stream
-  const SURGE_ARC0 = [0.22, 0.42, 0.42]; // per EXIT_SLOT: starts right at each exit's own near-rim lip
-  const surgeT = [-1, -1, -1];   // seconds since launch; < 0 = armed
-  const surgeSpec = [0, 1, 2].map(() => ({ amp: 0, front: 0, width: SURGE_HALF_W }));
-  const _surge = [null, null, null];
-  // A flight parks state at its destination, even on the route-faithful
-  // first leg (which has no beginEntry). A scrub instead approaches the
-  // rest continuously. Neither a passing azimuth nor a fading copy is intent.
-  const inspireRest = restProgress('inspire');
-  // Treat the scroll model's snap band as one position, not repeated visits.
-  const distanceToRest = p => Math.max(0, Math.abs(p - inspireRest) - SNAP_DEAD_P);
-  let lastDistance = Infinity;
-  let welcoming = false;
-  function driveSurge(dt, frame) {
-    if (!frame) return false; // chapter prepared before the journey boots
-    const wasWelcoming = welcoming;
-    const distance = distanceToRest(frame.stateP);
-    if (frame.transitionPhase) {
-      welcoming = frame.transitionPhase.targetP === inspireRest;
-    } else if (distance !== lastDistance) {
-      welcoming = distance < lastDistance && chapterAt(frame.stateP).id === 'inspire';
-    }
-    lastDistance = distance;
-    if (!welcoming) {
-      if (wasWelcoming) { surgeT.fill(-1); _surge.fill(null); }
-      return false;
-    }
-    let any = false;
-    for (let i = 0; i < 3; i++) {
-      // The copy gate can open before this rim is visible. Trigger from
-      // the same effective signal as its marker, never from the copy alone.
-      const a = landingReveal(i);
-      if (surgeT[i] >= 0) {
-        if (surgeT[i] < SURGE_TRAVEL_S) surgeT[i] += dt;
-      } else if (a > 0) {
-        // Only an explicit frozen placement is settled. A slow live frame
-        // can cross the entire reveal ramp and must still earn its welcome.
-        surgeT[i] = dt === 0 ? SURGE_TRAVEL_S : 0;
+  // UI projection precedes animation. Read the current copy clock in both
+  // passes, with separate durations for label formation and stream ignition.
+  function landingGate() { return landGate ? landGate() : 1; }
+  function landingReveal(i) {
+    return furnOf(i) * smooth01((landingGate() * INSPIRE_CASCADE_S - onset[i]) / INSPIRE_FORM_S);
+  }
+
+  // A flight sweeps the ambient stream past the lens before the camera
+  // position opens this chapter, and an early visitor leaves with the
+  // landing's own spore wave still to come. Either reads as a flash ahead of
+  // the first beat, so quieten the shed from takeoff. The last beat gives the
+  // light back.
+  const HUSH_S = 0.35;
+  let arriving = false, quiet = 0;
+  function approachHush(dt) {
+    const frame = sceneApi.frame?.();
+    const flight = frame?.transitionPhase;
+    if (flight) arriving = flight.targetP === inspireRest;
+    // Scrolling off mid-flight abandons the arrival.
+    else if (frame && chapterAt(frame.stateP).id !== 'inspire') arriving = false;
+    const settled = Math.min(lit[0], lit[1], lit[2]);
+    if (settled === 1) arriving = false;
+    quiet = THREE.MathUtils.clamp(quiet + (arriving ? dt : -dt) / HUSH_S, 0, 1);
+    // Reduced motion lights every exit at once, so only the clock eases it.
+    return smooth01(quiet) * (reduceMotion.matches ? 1 : 1 - smooth01(settled));
+  }
+
+  function updateIgnition(snap = false) {
+    const gate = landingGate();
+    for (let i = 0; i < lit.length; i++) {
+      if (eff[i] <= 1e-4) {
+        lit[i] = 0;
+      } else if (reduceMotion.matches) {
+        lit[i] = gate >= INSPIRE_COPY_VISIBLE ? 1 : 0;
+      } else {
+        // Pin the endpoint exactly (INSPIRE_CASCADE_S - 1.30 rounds just below 1.55).
+        // A placement outside the copy band still shows the settled stream.
+        const x = gate === 1 || (snap && gate === 0) ? 1
+          : THREE.MathUtils.clamp((gate * INSPIRE_CASCADE_S - onset[i]) / INSPIRE_IGNITE_S, 0, 1);
+        // Only eff retires a lit stream. A fading heading cannot rewind it.
+        lit[i] = snap ? x : Math.max(lit[i], x);
       }
-      const w = surgeT[i];
-      if (w < 0 || w >= SURGE_TRAVEL_S) { _surge[i] = null; continue; }
-      const raw = w / SURGE_TRAVEL_S;
-      const u = raw * (1.35 - 0.35 * raw * raw); // brisk rim launch, gentle outer glide
-      let up = w / SURGE_ATTACK_S; up = up > 1 ? 1 : up;
-      let dn = (SURGE_TRAVEL_S - w) / SURGE_RELEASE_S; dn = dn > 1 ? 1 : dn;
-      const spec = surgeSpec[i];
-      spec.front = SURGE_ARC0[i] + (1 + SURGE_HALF_W - SURGE_ARC0[i]) * u;
-      spec.amp = SURGE_AMP * a * (up * up * (3 - 2 * up)) * (dn * dn * (3 - 2 * dn));
-      _surge[i] = spec;
-      any = true;
     }
-    return any;
+  }
+
+  function paintLip(i, desktopMode, focused, anyFocus, T) {
+    const lg = lipGlows[i];
+    const lc = lipCores[i];
+    const facing = desktopMode ? lipFacing(desktopLips[i]) : lipFacing(lg, lg.glowNormal);
+    const rev = landingReveal(i);
+    // The lip is the unstaggered first point on the rise. Add its flash
+    // independently of the slower label fade or the peak is barely visible.
+    const pulse = reduceMotion.matches ? 0 : ignitionCrest(ignitionFront(lit[i]));
+    const flare = furnOf(i) * pulse;
+    if (desktopMode) {
+      const hoverBoost = focused ? 1 : 0;
+      const dimOther = anyFocus && !focused ? 0.68 : 1;
+      lg.sprite.position.copy(desktopLips[i].worldPos);
+      const haloScale = 0.44 + 0.26 * pulse + 0.10 * hoverBoost;
+      lg.sprite.scale.set(haloScale, haloScale, 1);
+      const lo = ((0.16 + 0.15 * hoverBoost) * rev + 0.34 * flare) * dimOther * T * facing;
+      lg.sprite.visible = lo > 0.01;
+      lg.mat.opacity = lo;
+      const coreScale = 0.14 + 0.11 * pulse + 0.04 * hoverBoost;
+      lc.sprite.scale.set(coreScale, coreScale, 1);
+      const co = ((0.34 + 0.24 * hoverBoost) * rev + 0.48 * flare) * dimOther * T * facing;
+      lc.sprite.visible = co > 0.01;
+      lc.mat.opacity = co;
+    } else {
+      lg.sprite.position.copy(lg.worldPos);
+      const mScale = 0.70 + 0.24 * pulse;
+      lg.sprite.scale.set(mScale, mScale, 1);
+      const lo = (0.22 * rev + 0.38 * flare) * T * facing;
+      lg.sprite.visible = lo > 0.01;
+      lg.mat.opacity = lo;
+      lc.sprite.visible = false;
+      lc.mat.opacity = 0;
+    }
   }
 
   let active = -1;   // HOVER channel: set by the journey's hotspot proxies
@@ -1081,10 +1086,8 @@ export function createInspire(sceneApi) {
   // particles co-locate with the hero curtain during arrival; longest for
   // ArtCompute, whose sector carries the hero's visible right-drift). Local
   // endpoints are authored once in cap space and pushed through the live
-  // mushroom matrix each frame so they ride cap bend + sway; per-region
-  // strength k = gain * that exit's EFFECTIVE reveal, so the dim grows
-  // exactly as, and exactly where, the structured plume brightens — and
-  // unwinds the same way in reverse.
+  // mushroom matrix each frame so they ride cap bend + sway. Only the rise
+  // corridors dim before ignition. The other regions follow the lit lanes.
   // The same-particle takeover and the shed dimmer are MODES OF THE SPORE
   // SYSTEM (merge doc §3), living in organism/spores.js behind the driver
   // seat. The chapter claims the seat once with its exit anatomy
@@ -1159,7 +1162,7 @@ export function createInspire(sceneApi) {
   })();
 
   // Desktop near-rim segmentation regions: gentle figure-ground surround plus
-  // two valleys between the three currents and two softer outer flanks.
+  // two soft outer flanks. The territories divide the streams as they ignite.
   const desktopShedRegions = (() => {
     const list = [];
     const lipAt = (az) => new THREE.Vector3(
@@ -1179,13 +1182,11 @@ export function createInspire(sceneApi) {
       );
       list.push({ exit: i, role: 0, la: lip, lb: top, r0: 0.62, r1: 1.75 });
     }
-    const valleySpecs = [
-      { az: 6.42, exit: EXIT_SLOT.LEFT, len: 4.2, r0: 0.22, r1: 0.72, role: 4 },
-      { az: 5.58, exit: EXIT_SLOT.RIGHT, len: 4.2, r0: 0.22, r1: 0.72, role: 4 },
+    const flankSpecs = [
       { az: 7.28, exit: EXIT_SLOT.LEFT, len: 3.4, r0: 0.24, r1: 0.90, role: 5 },
       { az: 4.72, exit: EXIT_SLOT.RIGHT, len: 3.4, r0: 0.24, r1: 0.90, role: 5 },
     ];
-    for (const v of valleySpecs) {
+    for (const v of flankSpecs) {
       const start = lipAt(v.az);
       const end = start.clone().addScaledVector(BREEZE, v.len);
       list.push({ exit: v.exit, role: v.role, la: start, lb: end, r0: v.r0, r1: v.r1 });
@@ -1300,13 +1301,16 @@ export function createInspire(sceneApi) {
   // never before, so no local structure suggests a local birth — and it draws
   // on lip-first (uFrom), spreading upstream from the arrival point. The
   // centre slot is the source itself and keeps its full-reveal drive. All three read
-  // exactly 1 at eff = 1. (Wisps are NOT furnOf-driven any more: their fade
-  // is eff itself, so their drawn tip tracks the live walking current out of
-  // the stream — see the animator.)
+  // exactly 1 at eff = 1. Wisps follow eff directly under the same ignition
+  // envelope as the destination furniture.
   function furnOf(i) {
     if (i === EXIT_SLOT.CENTER) return eff[EXIT_SLOT.CENTER];
     let x = (eff[i] - 0.55) / 0.45; x = x < 0 ? 0 : x > 1 ? 1 : x;
     return x * x * (3 - 2 * x);
+  }
+
+  function strandFade(i, material) {
+    return lit[i] * (material === exits[i].wispMat ? eff[i] : furnOf(i));
   }
 
   // LABEL ANCHORS: the LIT RELEASE LIP, held at its REST pose (2026-08-10).
@@ -1395,13 +1399,10 @@ export function createInspire(sceneApi) {
     return p.applyMatrix4(mushroomRestMatrix());
   }
 
-  /** Navigation supplies linear cascade progress, scrubs the reversible
-   *  copy ease. Unbound, the cascade runs open (QA harnesses). */
+  /** The UI supplies linear cascade progress. Unbound QA harnesses settle. */
   function bindLandingGate(fn) { landGate = typeof fn === 'function' ? fn : null; }
 
-  /** Per-node chip gate (5c) — literally the envelope the node's own ember
-   *  rides (land x furnOf, both 0..1), so the UI has no second threshold or
-   *  easing clock to drift behind the lit edge it names. */
+  /** The chip follows the steady component of its own ember. */
   function nodeReveal(id) {
     const i = exitIndexOf(id);
     return i < 0 ? 0 : landingReveal(i);
@@ -1496,11 +1497,10 @@ export function createInspire(sceneApi) {
     // `ex.fade = ex.target`. The scrub now agrees with the still instead of
     // lagging behind it.
     for (const ex of exits) ex.fade = ex.target;
-    // effective reveals: seam-gated fade x scroll-locked arrival ramp — the
-    // single value every visual channel (mats, shed dim, streaks,
-    // auto-active) reads from, so the whole handoff is continuous in p
+    // Position controls visibility and departure. The clock adds light only
+    // to exits whose visibility has opened.
     computeEff();
-    const surgeOn = driveSurge(dt, sceneApi.frame?.());
+    updateIgnition();
     let anyVisible = false;
     effActive = resolveActive();
     const desktopMode = !isPhonePortrait();
@@ -1524,12 +1524,11 @@ export function createInspire(sceneApi) {
     for (let i = 0; i < 3; i++) {
       const ex = exits[i];
       if (eff[i] > 0) anyVisible = true;
-      const fv = furnOf(i);
       for (const m of ex.mats) {
         // wisps draw on with eff itself — their tip tracks the live current
         // walking out of the stream (D16); destination furniture waits for
         // the current's arrival (furnOf) and lights lip-first (uFrom).
-        const fadeV = m === ex.wispMat ? eff[i] : fv;
+        const fadeV = strandFade(i, m);
         if (m.uniforms.uOpacity) {
           // taste dial: strand brightness x T, choreography via uFade intact
           m.uniforms.uFade.value = fadeV;
@@ -1553,55 +1552,21 @@ export function createInspire(sceneApi) {
       cohTarget[i] = ((i === active || i === selected) ? 1 : (i === effActive ? 0.35 : 0)) * T;
     }
 
-    // THE SHED IS EMPHASIZED, AND EMPHASIS HAS TWO SIDES (D26). Hannah,
-    // 2026-08-06: "there should be particles coming from EVERYWHERE, but
-    // they should just be MORE EMPHASIZED in three parts" — and 2026-08-09:
-    // "they shouldn't EVER switch positions based on a move — emphasis
-    // should just be changed." Under D26 the dots never leave the wind, so
-    // the three streams can no longer earn contrast from DENSITY (the old
-    // model emptied the sky by condensing every dot onto the braids). The
-    // only contrast left is lighting's own: the lanes brighten (the seat's
-    // per-dot feed) and the shed immediately AROUND them recedes a step —
-    // the same figure/ground move a stage light makes. So the region
-    // capsules return, re-purposed and re-weighted:
-    //   · the rise corridors carry most of it (the lanes live there);
-    //   · the origin wedge and walk corridors take a light touch;
-    //   · the downwind history capsules take the lightest — the far fan is
-    //     the opening view's own shed and must never read as deleted
-    //     (2026-08-06's "disappearance by name" stands).
-    // The 2026-08-06 trough (total luminance −30% mid-approach — "the
-    // particles that are there before kind of disappear") came from dims
-    // that LED the emphasis. These LAG it: k rides eff² x T, so the recede
-    // arrives after the lanes are already carrying light. The whole-shed
-    // hand-over retired (2026-08-06); grad stays 0. All channels are pure
-    // in (eff, T) — exactly reversible.
+    // Hush only the corridors on approach. The outer flanks, rim walks
+    // and the distant shed keep their late gate and wait for actual light.
     const mw = sceneApi.groups.mushroom.matrixWorld;
-    // D27: with the release arc feeding all three corridors, the valleys
-    // between the lit lanes are ambient dust at its own 0.6-0.9 luminance —
-    // the figure/ground recede is the only thing that can carve them (the
-    // old model carved them with DENSITY, by emptying the gaps). Deepened
-    // rise/downwind weights, still lagging eff² x T, still capped by
-    // MAX_TOTAL_DIM — the shed recedes a step; it never reads as deleted.
-    // D27 (second pass): with the lee filaments condensing real density
-    // into the lanes, the recede only needs to FINISH the valleys, not dig
-    // them — weights back near the D26 candidate's, and the drive is gated
-    // late (ss(0.55, 1, eff) x eff, not eff²): the dim must never lead the
-    // per-dot light, whose stagger opens across the whole reveal. Measured
-    // before this gate: total-light trough -19..-27% mid-transition (the
-    // 2026-08-06 offense class); after: see D27 in 07-chapter-inspire.md.
-    // 2026-08-09: rise 0.46 → 0.50 — with FIL_LAM softened the valleys
-    // need one more step of figure/ground from the recede (still late-
-    // gated, still capped; the shed recedes, it never reads as deleted).
     const DIM_ROLE = desktopMode
-      ? { 0: 0.42, 4: 0.64, 5: 0.38 }
+      ? { 0: 0.42, 5: 0.38 }
       : { 0: 0.54, 1: 0.25, 2: 0.24, 3: 0.22 }; // rise/wedge/downwind/walk
     const activeRegions = desktopMode ? desktopShedRegions : shedRegions;
     for (const rg of activeRegions) {
       rg.a.copy(rg.la).applyMatrix4(mw);
       rg.b.copy(rg.lb).applyMatrix4(mw);
       const ee = eff[rg.exit];
-      const smzl = ee < 0.55 ? 0 : ((ee - 0.55) / 0.45);
-      rg.k = DIM_ROLE[rg.role] * (smzl * smzl * (3 - 2 * smzl)) * ee * T;
+      const x = lit[rg.exit];
+      rg.k = rg.role === 0
+        ? (DIM_ROLE[0] + 0.23 * (1 - x)) * smooth01(ee) * T
+        : DIM_ROLE[rg.role] * smooth01((ee - 0.55) / 0.45) * ee * T * x;
     }
     const anyFocus = active >= 0 || selected >= 0;
     for (let i = 0; i < 3; i++) {
@@ -1614,22 +1579,19 @@ export function createInspire(sceneApi) {
     _grad.sx = _capC.x; _grad.sy = _capC.y; _grad.sz = _capC.z;
     _grad.d0 = sceneApi.consts.CAP_R * 1.2;
     _grad.d1 = sceneApi.consts.CAP_R * 2.6;
-    // D26: a MILD far-history recede (0.97-strength grad was 2026-08-06's
-    // "disappearance by name" and stays retired; 0.30, lagging the reveal
-    // like the region capsules, only asks the far fan to yield figure/ground
-    // to the lit lanes — the source and the near shed keep their light).
+    // Far history recedes only once all three lanes carry light.
     const effMin = Math.min(eff[0], eff[1], eff[2]);
-    const gz = effMin < 0.55 ? 0 : ((effMin - 0.55) / 0.45);
-    _grad.k = (desktopMode ? 0.18 : 0.24) * (gz * gz * (3 - 2 * gz)) * effMin * T;
+    const late = smooth01((effMin - 0.55) / 0.45);
+    _grad.k = (desktopMode ? 0.18 : 0.24) * late * effMin * T * Math.min(lit[0], lit[1], lit[2]);
     // Portrait ground-ribbon recede (see the claim block above): rides the
-    // same late gate as the far-history recede, so it is a pure function
+    // same late visibility gate as the far-history recede. It stays a function
     // of scroll position — reverse scrubs restore it on the same schedule,
     // and dt = 0 landings settle it in one frame like everything else.
     // set(0) releases the claim entirely off-portrait and off-chapter.
     portraitRibbonDim.set(
       (typeof window !== 'undefined'
         && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
-        ? gz * gz * (3 - 2 * gz) : 0);
+        ? late : 0);
     // The seat, driven (runs OUTSIDE the anyVisible gate so the release path
     // always executes): one call carries the whole frame's intent — the
     // system steers its own dots first, then its color pass reads the
@@ -1638,9 +1600,11 @@ export function createInspire(sceneApi) {
     sporeSeat.drive({
       eff, time: t, matrixWorld: mw, leanScale: uLean.value, transform: T,
       regions: activeRegions, grad: _grad,
-      surge: surgeOn ? _surge : null,
+      lit, reducedMotion: reduceMotion.matches,
       routeExits: desktopMode ? DESKTOP_EXITS : null,
       focus: desktopMode ? desktopFocus : null,
+      territories: desktopMode ? desktopTerritories : phoneTerritories,
+      quiet: approachHush(dt),
     });
 
     group.visible = anyVisible;
@@ -1685,7 +1649,7 @@ export function createInspire(sceneApi) {
       // streaks[i].localPos, a position, which exists whether or not it draws.
       // taste dial: the streak keeps a modest floor even at T = 0 — it is
       // the active label's living anchor (see stkScale above)
-      const want = (focused ? (desktopMode ? 0.30 : 0.42) : 0) * furnOf(i) * stkScale;
+      const want = (focused ? (desktopMode ? 0.30 : 0.42) : 0) * furnOf(i) * lit[i] * stkScale;
       st.o += (want - st.o) * Math.min(1, dt * 2.4);
       if (st.o < 0.02 && want === 0) st.o = 0;   // die cleanly, no lingering blade
       // a lens catching an exceptional source: slow breathing, slight shimmer
@@ -1695,50 +1659,7 @@ export function createInspire(sceneApi) {
       st.sprite.visible = st.o > 0.01;
       const w = (desktopMode ? 1.35 : 2.1) * (1 + 0.06 * Math.sin(t * 2.7 + i));
       st.sprite.scale.set(w, desktopMode ? 0.12 : 0.17, 1);
-      // RELEASE-LIP GLOW (5b) — the three lit points on the edge. The
-      // position half of the law (furnOf) stays pure and lag-free, so the
-      // reverse scrub mirrors the forward one exactly (the reveal-is-a-
-      // position rule above); x land (5c) is the one sanctioned clock — the
-      // landing cascade, eased like the chips' own arrival and snapped at
-      // dt = 0. MUST stay identical to snap()'s copy of it — snap() is the
-      // frozen-capture / ?p= path. HELD STILL (2026-08-11): the old
-      // x(0.9 + 0.1 sin) breathing is gone — the ember is the marker and
-      // the marker holds one level; the shimmer stays with the braids and
-      // streams around it. Animator and snap() compute the identical value.
-      const lg = lipGlows[i];
-      const lc = lipCores[i];
-      const welcome = _surge[i]?.amp || 0;
-      // Near-rim ember flares warmly at wave ignition, then eases back to calm
-      // rest as the sparkle wave travels outward along the spores.
-      const rimPulse = welcome > 0
-        ? welcome * Math.exp(-Math.max(0, surgeT[i]) * 1.65)
-        : 0;
-      const facing = desktopMode ? lipFacing(desktopLips[i]) : lipFacing(lg, lg.glowNormal);
-      const rev = landingReveal(i);
-      if (desktopMode) {
-        const hoverBoost = focused ? 1 : 0;
-        const dimOther = anyFocus && !focused ? 0.68 : 1;
-        lg.sprite.position.copy(desktopLips[i].worldPos);
-        const haloScale = 0.44 + 0.26 * rimPulse + 0.10 * hoverBoost;
-        lg.sprite.scale.set(haloScale, haloScale, 1);
-        const lo = (0.16 + 0.34 * rimPulse + 0.15 * hoverBoost) * dimOther * rev * T * facing;
-        lg.sprite.visible = lo > 0.01;
-        lg.mat.opacity = lo;
-        const coreScale = 0.14 + 0.11 * rimPulse + 0.04 * hoverBoost;
-        lc.sprite.scale.set(coreScale, coreScale, 1);
-        const co = (0.34 + 0.48 * rimPulse + 0.24 * hoverBoost) * dimOther * rev * T * facing;
-        lc.sprite.visible = co > 0.01;
-        lc.mat.opacity = co;
-      } else {
-        lg.sprite.position.copy(lg.worldPos);
-        const mScale = 0.70 + 0.24 * rimPulse;
-        lg.sprite.scale.set(mScale, mScale, 1);
-        const lo = (0.22 + 0.38 * rimPulse) * rev * T * facing;
-        lg.sprite.visible = lo > 0.01;
-        lg.mat.opacity = lo;
-        lc.sprite.visible = false;
-        lc.mat.opacity = 0;
-      }
+      paintLip(i, desktopMode, focused, anyFocus, T);
     }
   });
 
@@ -1751,11 +1672,13 @@ export function createInspire(sceneApi) {
     /** QA handle: the spore-system driver seat (per-dot conv/brightness
      *  feed; ?tkdbg adds perf + animator-order probes). */
     _sporeSeat: sporeSeat,
-    /** QA handle: the arrival shimmer's live state (5d) — per-exit seconds
-     *  since launch (< 0 = armed) and the specs as driven this frame. */
-    _surgeState() {
-      return { t: surgeT.slice(), land: exits.map((_, i) => landingAmount(i)),
-               specs: _surge.map((s) => s && { ...s }) };
+    /** QA in arrival order, independent of the physical plume slots. */
+    transitionTelemetry() {
+      return {
+        lit: LAND_ORDER.map(i => lit[i]),
+        eff: LAND_ORDER.map(i => eff[i]),
+        quiet: sceneApi.groups.spores.material.uniforms.uQuiet.value,
+      };
     },
     /** MASTER TASTE DIAL (see the block comment at module scope). Sets the
      *  live TRANSFORM scalar, clamped 0..1, via ../../dial.js — which
@@ -1785,12 +1708,8 @@ export function createInspire(sceneApi) {
       effActive = resolveActive();
       const T = tDial.value;        // taste dial: same scalings as the animator
       const stkScale = STREAK_FLOOR + (1 - STREAK_FLOOR) * T;
-      // landing cascade (5c): a frozen capture is a settled frame — every
-      // ember stands at its gate's own resolution, no clocks mid-flight
-      // (the animator's dt = 0 branch says the same thing).
-      lastDistance = distanceToRest(sceneApi.frame().stateP);
-      welcoming = lastDistance === 0;
-      surgeT.fill(welcoming ? SURGE_TRAVEL_S : -1); _surge.fill(null);
+      updateIgnition(true);
+      arriving = false; quiet = 0;
       const desktopMode = !isPhonePortrait();
       const furnGain = desktopMode ? 0 : 1;
       const anyFocus = active >= 0 || selected >= 0;
@@ -1805,42 +1724,12 @@ export function createInspire(sceneApi) {
         // (see the note there). snap() is the path every frozen capture and
         // every ?p= deep link takes, because dt = 0 freezes the animator's
         // easing, so a law that lives in both places has to be changed in both.
-        st.o = (focused ? (desktopMode ? 0.30 : 0.42) : 0) * furnOf(i) * stkScale;
+        st.o = (focused ? (desktopMode ? 0.30 : 0.42) : 0) * furnOf(i) * lit[i] * stkScale;
         st.sprite.position.copy(desktopMode ? desktopLips[i].localPos : st.localPos);
         st.sprite.visible = st.o > 0.01;
-        // release-lip glow (5b): the SAME law as the animator — since
-        // 2026-08-11 literally the same expression (the animator's breathing
-        // multiplier is gone; the ember holds one level, see 5b). x land (5c):
-        // the ember belongs to the landing cascade now.
-        const lg = lipGlows[i];
-        const lc = lipCores[i];
-        const facing = desktopMode ? lipFacing(desktopLips[i]) : lipFacing(lg, lg.glowNormal);
-        const rev = landingReveal(i);
-        if (desktopMode) {
-          const hoverBoost = focused ? 1 : 0;
-          const dimOther = anyFocus && !focused ? 0.68 : 1;
-          lg.sprite.position.copy(desktopLips[i].worldPos);
-          const haloScale = 0.44 + 0.10 * hoverBoost;
-          lg.sprite.scale.set(haloScale, haloScale, 1);
-          const lo = (0.16 + 0.15 * hoverBoost) * dimOther * rev * T * facing;
-          lg.sprite.visible = lo > 0.01;
-          lg.mat.opacity = lo;
-          const coreScale = 0.14 + 0.04 * hoverBoost;
-          lc.sprite.scale.set(coreScale, coreScale, 1);
-          const co = (0.34 + 0.24 * hoverBoost) * dimOther * rev * T * facing;
-          lc.sprite.visible = co > 0.01;
-          lc.mat.opacity = co;
-        } else {
-          lg.sprite.position.copy(lg.worldPos);
-          lg.sprite.scale.set(0.70, 0.70, 1);
-          const lo = 0.22 * rev * T * facing;
-          lg.sprite.visible = lo > 0.01;
-          lg.mat.opacity = lo;
-          lc.sprite.visible = false;
-          lc.mat.opacity = 0;
-        }
+        paintLip(i, desktopMode, focused, anyFocus, T);
         for (const m of exits[i].mats) {
-          const fadeV = m === exits[i].wispMat ? eff[i] : furnOf(i);
+          const fadeV = strandFade(i, m);
           if (m.uniforms.uOpacity) {
             m.uniforms.uFade.value = fadeV;
             m.uniforms.uOpacity.value = m.userData.baseOpacity * T * furnGain
@@ -1864,11 +1753,16 @@ export function createInspire(sceneApi) {
      *  rapid away/back cannot inherit finished Arca/ArtCompute/2RP markers. */
     beginEntry() {
       for (const ex of exits) { ex.target = 1; ex.fade = 1; }
-      // A fresh visit owns a fresh welcome, even if the previous one was interrupted.
-      surgeT.fill(-1); _surge.fill(null);
+      lit.fill(0);
     },
     /** T1 streaming seam: arm/retire the whole exit set. */
-    setArmed(on) { armed = !!on; if (!on) setReveal(0, 0, 0, 0); },
+    setArmed(on) {
+      armed = !!on;
+      if (!armed) {
+        setReveal(0, 0, 0, 0);
+        lit.fill(0);
+      }
+    },
     get armed() { return armed; },
     /** Per-frame reveal drive (migrated from journey.js's driveInspire, M4:
      *  the chapter owns its own choreography — merge doc rule 3). The three
