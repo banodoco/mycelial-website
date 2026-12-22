@@ -1705,9 +1705,14 @@
 
     // 1. Threads reach across the old text and draw it back into its node.
     context.present(prev, 'dt-leaving');
+    // A step that takes back the turn still in flight, or returns to a stack that already stands, returns to words
+    // that were on screen a moment ago. Unless a picture has to clear them first (a text hold), they are simply back,
+    // and the words being left go at once, rather than leaving the slide without its heading while a fresh reveal
+    // grows from nothing.
+    const restore = (context.reversal || window.deckStackStanding?.(context)) && !context.textDeadline;
     // Start the outgoing clock before measuring and initializing the next
     // slide, so expensive layout work counts towards the gather.
-    tweens.push(...gather(prev, from, context));
+    if (!restore) tweens.push(...gather(prev, from, context));
     current = next;
     const to = context.geometry?.anchor || anchorOf(next) || from;
     // The final mark shares the wheel's clock and starts at the same central
@@ -1721,7 +1726,14 @@
     const canOverlap = gentleFinal || (unwinding(context) && context.to >= 8);
     // The original hold also bounds recovery for the longer final reveal.
     const revealAt = Math.max(started + early, context.textDeadline);
-    const copyVisit = copy.hide(next, context, to, Math.max(0, revealAt - context.now()) + revealDuration(next, to, context) + 400);
+    let copyDone;
+    if (restore) {
+      copy.retire(prev, context);
+      copy.show(next, context);
+      copyDone = copy.completion(next);
+      const z = safeZone(() => lines(next), next);
+      if (z) zones.push(z);
+    } else copyDone = copy.hide(next, context, to, Math.max(0, revealAt - context.now()) + revealDuration(next, to, context) + 400).done;
     anchor = to;
     drift = { x: 0, y: 0 }; trail = { x: 0, y: 0 }; driftBlend = 0;
     // Other routes still grow the closing mark when the node arrives below.
@@ -1730,7 +1742,7 @@
     // its place has cleared, the node's travel running alongside; the turn is done once the text is whole
     // and the node has arrived.
     const reached = new Promise((r) => { landed = r; });
-    Promise.all([copyVisit.done, reached]).then((results) => {
+    Promise.all([copyDone, reached]).then((results) => {
       if (done || context.terminal || !context.isCurrent() || results.some((result) => result !== 'completed')) return;
       finish(); finishNetwork(context);
     });

@@ -241,6 +241,9 @@
   const FIRST = 1.9, EVERY = [1.3, 2.6], WAVE = { v: 520, band: 34, life: 2.4 };
   let ta = 0, running = false, raf = 0, last = 0, timers = [], entryCtx = null, reverseCtx = null;
   let entryFinish = null, reverseFinish = null;
+  // The visit whose picture has actually arrived. The step back flies only from that visit: the clock alone may be
+  // left over from an earlier one.
+  let arrivedVisit = null;
   let coreOwner = null;
   let coreHeld = false; // slide 8 is drawing the core (on its way out, or on its way back here): this picture leaves it out
   let pulses = [], waves = [], nextPulse = 0, lastFrom = -1, glintAt = -9;
@@ -493,7 +496,7 @@
 
   const advance = (dt, ctx = entryCtx) => {
     ta += dt;
-    if (ta >= END && !fly) entryFinish?.(ctx, 'completed');
+    if (ta >= END && !fly) { arrivedVisit = ctx; entryFinish?.(ctx, 'completed'); }
     if (ta < FIRST) return;
     // A builder publishes something; it reaches the core; a wave goes out to everyone.
     if (ta >= nextPulse && !(window.deckPace?.() > 1)) { // (none sets off while the entry is hurried on)
@@ -533,6 +536,7 @@
     ta = END + 0.2; root.classList.add('is-labelled');
     document.documentElement.classList.add('pa-quiet');
     if (!layout()) return false;
+    arrivedVisit = ctx;
     draw();
     return true;
   };
@@ -556,7 +560,7 @@
   const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
   const reset = () => {
     timers.forEach(window.deckCancelLater); timers = [];
-    pulses = []; waves = []; ta = 0; fly = null; growthLead = 0; glintAt = -9; coreHeld = false; coreOwner = null;
+    pulses = []; waves = []; ta = 0; fly = null; arrivedVisit = null; growthLead = 0; glintAt = -9; coreHeld = false; coreOwner = null;
     root.classList.remove('is-labelled');
     canvas.style.transition = ''; canvas.style.opacity = ''; Object.values(labels).forEach((el) => { el.style.opacity = ''; });
     // The departure fade has finished. The next entry restores the buffer
@@ -576,7 +580,7 @@
     reset();
     if (returningCore) { coreOwner = ctx; coreHeld = true; }
     if (!layout()) { entryFinish?.(ctx, 'failed'); return; }
-    if (motionOff() || ctx?.rest || ctx?.direct) { ta = 9; nextPulse = ta + 0.3; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed'); if (!motionOff()) { document.documentElement.classList.add('pa-quiet'); start(ctx); } return; }
+    if (motionOff() || ctx?.rest || ctx?.direct) { ta = 9; arrivedVisit = ctx; nextPulse = ta + 0.3; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed'); if (!motionOff()) { document.documentElement.classList.add('pa-quiet'); start(ctx); } return; }
     ta = -0.2; nextPulse = FIRST;
     timers.push(window.deckLater(() => { if (ctx?.isCurrent?.() && slide.classList.contains('on')) document.documentElement.classList.add('pa-quiet'); }, 150, ctx));
     timers.push(window.deckLater(() => { if (ctx?.isCurrent?.()) root.classList.add('is-labelled'); }, 1400, ctx));
@@ -701,12 +705,15 @@
     entryCtx = ctx;
     if (ctx.rest || ctx.direct) { begin(ctx); return promise; }
     if (ctx.from === 5) {
+      // This visit starts from nothing now, not when the stack has collapsed: a quick return cancels the last
+      // departure's delayed reset and would otherwise inherit its arrived picture.
+      reset();
       const path = flightGeometry();
       if (path && flightCrossesCopy(ctx, path, 0, 1)) {
         // The stack gathers up under her for its gathering's length; the pays clock then runs from FLIGHT_START to END.
         flightTextRelease = ctx.holdText(() => {
           stop(); fly = null; window.deckStackFlight?.ready(ctx);
-          ta = END + 0.2; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed');
+          ta = END + 0.2; arrivedVisit = ctx; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed');
         }, (gather() + END - FLIGHT_START + 0.75 + 0.3) * 1000);
         ctx.defer(releaseFlightText);
       }
@@ -723,7 +730,9 @@
     return promise;
   };
   const sceneExit = (ctx) => {
-    if (ctx.to === 5 && ctx.back && !motionOff() && !fly && lens && ta >= END) {
+    const arrived = arrivedVisit === entryCtx;
+    arrivedVisit = null;
+    if (ctx.to === 5 && ctx.back && !motionOff() && arrived && !fly && lens && ta >= END) {
       const promise = completion(ctx, (fn) => { reverseFinish = fn; }, () => endUnfly(ctx));
       const path = flightGeometry();
       if (path && (portraitFlow || flightCrossesCopy(ctx, path, 0, 1))) {

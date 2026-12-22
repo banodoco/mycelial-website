@@ -678,6 +678,11 @@
   // ---- Arriving ----------------------------------------------------------------------------------
   // build: { t0, from5, src } while the stack is assembling; ambient afterwards.
   let build = null, amb = null, activeCtx = null;
+  // A step back to slide 5 that takes back the stack's arrival, or cuts it short, is answered at once on the way here
+  // again: the stack stands, and never replays from the editor over words already read. leftEarly: the turn that cut a
+  // build short; its return counts when it is the very next turn, within BOUNCE_MS. standing: the visit that stands.
+  const BOUNCE_MS = 2500;
+  let leftEarly = null, standing = null;
   // From slide 5: a = each copied panel's fold (rendering, timeline, agent); low = effects and the runtime descending into place;
   // carry = slide 5's picture, landed on the top plane, dissolving into the plane's own film.
   // card: the top layer has landed, and its card opens as the words arrive, so the landing is never without one.
@@ -1124,6 +1129,10 @@
     if (!current(ctx) || ctx.to !== 5) return Promise.resolve('cancelled');
     const promise = makeCompletion(ctx, (fn) => { entryCompletion = fn; }, () => stop(ctx, true));
     activeCtx = ctx;
+    // ctx.reversal is the turn still in flight being taken back; a cut build's step back may have settled already.
+    standing = ctx.from === 4 && (ctx.reversal ||
+      (leftEarly?.generation === ctx.generation - 1 && performance.now() - leftEarly.at < BOUNCE_MS)) ? ctx : null;
+    leftEarly = null;
     // Entering establishes the whole picture from nothing: no earlier exit, finished or cut short, is trusted to have
     // put anything back.
     build = null; loopRetired = false; frameFaults = 0; frameRecoveredFor = null;
@@ -1140,10 +1149,15 @@
     running = true; paused = false; playRequest = null;
     try {
       window.warmDeckMedia?.(slide);
-      const rest = motionOff() || ctx.rest || ctx.direct;
-      // The product moves at once; the slide must not fade in under it. Before layout() reads styles, or the
-      // slide's own fade starts only to be cut.
-      if (!rest) slide.classList.add('st-arrive');
+      const rest = motionOff() || ctx.rest || ctx.direct || standing === ctx;
+      // The product moves at once, or already stands; the slide must not fade in under it. Before layout() reads
+      // styles, or the slide's own fade starts only to be cut.
+      if (!rest || standing === ctx) {
+        slide.classList.add('st-arrive');
+        window.deckLater(() => { if (current(ctx)) slide.classList.remove('st-arrive'); }, 900, ctx);
+      }
+      // A standing stack is whole on its first frame: slide 5's editor and notes must not fade out across it.
+      if (standing === ctx) ctx.present(slide5, 'dt-await');
       if (slide.scrollTop) slide.scrollTop = 0; // a short screen scrolls this slide; it is entered from its top
       layout();
       softenNet(ctx, true);
@@ -1156,7 +1170,6 @@
         if (!motionOff()) { amb = { t: now() }; tourFrom(0, now() + (wide() ? REST_WIDE * 1000 : 0)); play(); wake(); }
         return;
       }
-      window.deckLater(() => { if (current(ctx)) slide.classList.remove('st-arrive'); }, 900, ctx);
       if (!window.deckStackPosterOnly?.()) try { video.currentTime = 2; } catch { /* not loaded */ }
       begin(true, true); play(); wake();
     } catch (error) { recoverFrame(ctx, error); } // an entry that cannot start lands at rest like a frame that throws
@@ -1503,8 +1516,11 @@
     });
   };
   const sceneExit = (ctx) => {
+    if (ctx.from === 5 && ctx.to === 4 && !entryFinished) leftEarly = { generation: ctx.generation, at: performance.now() };
     if (ctx.from === 5 && ctx.to === 6 && !ctx.direct && !ctx.rest && !motionOff()) {
       activeCtx = ctx;
+      // Left mid-build, the planes may still be unseen behind slide 5's copies: the stack that gathers must be whole.
+      if (!entryFinished) landAtRest(ctx);
       stop(ctx, true);
       ctx.present(slide, 'dt-rewind dt-over');
       const rect = meet(flightGeometry(), ctx.copyRects()), flight = holdStackFlight(ctx, rect);
@@ -1589,6 +1605,8 @@
     }
     return true;
   };
+  // Scene hooks run before the network's: it asks whether this visit's picture already stands, to set its words too.
+  window.deckStackStanding = (ctx) => standing === ctx;
   window.deckRegisterScene?.([5], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize, atRest: () => restFaults() });
   // Whenever the controller closes a turn or a layout on this slide, the settled picture is checked against what it
   // must be, and a loop that should be running and has no frame asked for is given one.
