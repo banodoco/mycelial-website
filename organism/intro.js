@@ -272,9 +272,8 @@ export function* buildIntro(ctx) {
     : Math.min(1, Math.max(0, parseFloat(INTROAT) || 0));
   // This clock is local to the draw choreography. Its acceleration never
   // leaks into scroll, readiness, seam, tooling, or other scene clocks.
-  // Use the scene's frame delta (bounded at 50 ms), just like the camera.
-  // A slow frame cannot consume the next several stages of growth.
-  const growthStep = createGrowthStep();
+  // Follow scene dt except when growthStep confirms sustained slow frames.
+  let growthStep = createGrowthStep(ctx);
   let motionMs = 0;
   // The warm-up hold, a hidden tab or a lost context can suppress a draw
   // while animators still run. Only a completed post-start draw earns the
@@ -306,8 +305,6 @@ export function* buildIntro(ctx) {
      rewrites it and every derived reading — painted progress, growthSeconds,
      shells, the spore plume — follows from the one timeline. */
   let paused = false;
-  let lastFrameT = null;
-  let lastFrameDt = 0;
 
   function start() {
     /* `!(intro > 0)` rather than `intro <= 0`, and the asymmetry is the point:
@@ -375,25 +372,16 @@ export function* buildIntro(ctx) {
   }
 
   function drawFrame(t, dt) {
-    // The transport's own bookkeeping: `dt` is remembered so a resume after a
-    // long pause cannot hand growthStep a single giant interval (growthStep
-    // already bounds its own frame, but the *first* frame after a pause has
-    // no predecessor, and replaying the pause as elapsed time is exactly the
-    // jump a pause exists to prevent). PAINTED PROGRESS is `lived / intro`
-    // exactly as it always was: the restored choreography is the linear
-    // reference, so there is no curve to apply and the timing on screen is
-    // the timing of the measurement.
     const step = paused ? 0 : growthStep(t, dt, flying);
-    lastFrameT = t;
-    lastFrameDt = dt;
     if (!introClock.started) return;
     if (ctx.macroEntry) {
       if (paused || !painted) return;
       painted = false;
     }
-    // Discard stalls through the stage blend and pulse rise. Ease the
-    // budget back out for sustained low rates and accelerated navigation.
-    const limit = ctx.macroEntry ? .032 + .168 * THREE.MathUtils.smoothstep(liveSeconds, .45, 1) : Infinity;
+    // Keep the opening ramp for isolated hitches and camera flights. At a
+    // sustained low rate the 32 ms cap would stall the ramp's own clock.
+    const limit = !ctx.macroEntry ? Infinity : step > dt ? .2
+      : .032 + .168 * THREE.MathUtils.smoothstep(liveSeconds, .45, 1);
     motionMs += Math.min(step, limit) * 1000;
     liveSeconds = Math.min(liveSeconds + limit, introClock.elapsedMs() / 1000);
     applyGrowthAt(liveSeconds);
@@ -503,10 +491,8 @@ export function* buildIntro(ctx) {
   function resume() {
     if (!paused) return false;
     paused = false;
-    // Drop the pause interval: growthStep's next frame compares against `t`
-    // and would otherwise see the whole pause as one dt. Re-seeding it with
-    // the last observed frame makes the first resumed step an ordinary one.
-    growthStep(lastFrameT, lastFrameDt, flying);
+    // Measure cadence anew, even if the animator never ran during the pause.
+    growthStep = createGrowthStep(ctx);
     return true;
   }
   function isPaused() {

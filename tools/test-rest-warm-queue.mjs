@@ -36,12 +36,12 @@
 // 16 MB hover atlas, into the first seconds):
 //   W13 the first rest after the intro waits WARM_START_MS; input within
 //       WARM_INPUT_QUIET_MS waits
-//   W14 from the Intro only its neighbour until WARM_FAR_IDLE_MS of rest;
-//       a texture over WARM_LARGE_BYTES never at the Intro
+//   W14 Mission warms Inspire then Purpose across the wrap (including
+//       Owned), deferring the large hover atlas and all other stops
 //   W15 large textures only next to their chapter, each alone in a slice,
 //       never two within WARM_LARGE_GAP_MS
 //   W16 navigator.deviceMemory <= 4 or <= 4 cores = the conservative profile
-//       (adjacent only), named in warmReport().profile; 8 GB 8-core stays
+//       (neighbours then Purpose), named in warmReport().profile; 8 GB 8-core stays
 //       normal (Chrome caps deviceMemory at 8); ?warmprofile= overrides
 //       the profile conservative
 //   W18 ?nowarm=1: nothing runs, card media is not queued
@@ -76,7 +76,12 @@ let now = 0;
 const timers = [];
 const idles = [];
 let idleMode = 'idle';   // 'idle': 50 ms idle periods; 'starved': timeouts only
-const fakeSetTimeout = (fn, ms = 0) => { timers.push({ at: now + ms, fn }); return timers.length; };
+const fakeSetTimeout = (fn, ms = 0) => {
+  const timer = { at: now + ms, fn };
+  timers.push(timer);
+  return timer;
+};
+const fakeClearTimeout = timer => { timer.fn = () => {}; };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 async function advance(ms) {
   const until = now + ms;
@@ -172,7 +177,15 @@ const renderer = {
     has: (t) => props.has(t),
     get: (t) => { if (!props.has(t)) props.set(t, {}); return props.get(t); },
   },
-  compileAsync: (o) => { log.push(['compile', o.name]); return Promise.resolve(); },
+  compileAsync: (o) => {
+    assert(!probing, 'W12 the report compiles nothing');
+    for (const root of [].concat(o)) root.traverse(obj => {
+      assert(obj.visible, 'W3 the compile sees hidden clone roots');
+      for (const m of [].concat(obj.material || [])) renderer.properties.get(m).currentProgram = {};
+    });
+    log.push(['compile', o.name]);
+    return Promise.resolve();
+  },
   initTexture: (t) => { assert(!probing, 'W12 the report uploads nothing'); log.push(['tex', t.name, now]); if (t !== declined) renderer.properties.get(t).__version = t.version; now += UNIT_MS; },
   getRenderTarget: () => target,
   setRenderTarget: (t) => { target = t; },
@@ -233,14 +246,14 @@ const fakeNavigator = {};
 const pageErrors = [];
 const factory = new Function('sceneApi', 'chapters', 'transition', 'manifestoBranch', 'journey', 'chapterAt',
   'CHAPTER_IDS', 'compileForFrame', 'prepareGpuWarmup', 'window', 'performance',
-  'setTimeout', 'requestAnimationFrame', 'location', 'console', 'state', 'startCardWarming',
+  'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'location', 'console', 'state', 'startCardWarming',
   'navigator', 'NOWARM', 'WARM_PROFILE', 'reportPageError',
   'let startupFailed = false;\n' + slice
-  + '\nreturn { warmHiddenChapters, registerRestWarmTask, isAtRest, report: () => warmProbe && warmProbe() };');
+  + '\nreturn { warmHiddenChapters, promoteWarm, registerRestWarmTask, isAtRest, report: () => warmProbe && warmProbe() };');
 const q = factory(sceneApi, chapters, transition, manifestoBranch, journey, () => ({ id: progressId }),
   ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'],
   (api, o) => api.renderer.compileAsync(o), null,
-  { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }) }, { now: () => now }, fakeSetTimeout,
+  { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }) }, { now: () => now }, fakeSetTimeout, fakeClearTimeout,
   (fn) => fakeSetTimeout(fn, 16), { search: '' }, { warn() {}, info() {} }, state,
   /* the card-media warmer: records how journey.js wires it (P1 deferral) */
   (o) => { cardWarmCalls.push(o); for (let i = 0; i < 3; i++) o.enqueue(() => { cardJobs.push(i); log.push(['card', i]); }); },
@@ -330,7 +343,7 @@ assert.deepEqual(cardJobs, [0, 1, 2], 'W7 queued card-media jobs all ran, in ord
 // W12: nothing missing near here; the report says so and drew nothing.
 let rep = report();
 for (const id of ['connect', 'final', 'equip', 'inspire']) {
-  assert.deepEqual(rep.chapters[id].missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, `W12 ${id} lacks nothing`);
+  assert.deepEqual(rep.chapters[id].missing, { materials: 0, geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, `W12 ${id} lacks nothing`);
 }
 assert.equal(rep.chapters.owned.missing.textures, 0, 'W12 the version-0 texture is not counted as missing yet');
 assert(rep.warmed.textures >= 14 && rep.warmed.draws > 0 && rep.warmed.bytes > 5e6, 'W12 totals');
@@ -353,9 +366,16 @@ assert.equal(prewarmCalls, 3, 'W11 not during the flight');
 // W8: built after every scan so far — an object, and the image arriving.
 const lateObj = new Obj('final-late', { bytes: 4000 });
 groups.final.add(lateObj);
+// A hidden clone can share resident geometry yet introduce a new material.
+const lateClone = new Obj('final-clone', { visible: false, material: { isMaterial: true } });
+lateClone.geometry = hero.geometry;
+finalMany.add(lateClone);
+assert.equal(report().chapters.final.missing.materials, 1, 'W12 sees a late material on resident geometry');
 const drawsBefore = log.filter((e) => e[0] === 'draw').length;
 transition.blend = null;
 await advance(5000);
+assert.equal(report().chapters.final.missing.materials, 0, 'W8 late clone material compiled');
+assert.equal(lateClone.visible, false, 'W3 hidden clone restored after compile');
 assert.equal(taskRuns, 1, 'W6 runs once at its chapter rest');
 assert(log.findIndex((e) => e[0] === 'draw' && e[1].includes('final-late')) < log.findIndex((e) => e[0] === 'task'), 'W6 after the chapter\'s own units');
 // W11: at Purpose, prewarm runs with live pose (useAnchor:false) until done
@@ -381,7 +401,7 @@ transition.blend = { dur: 3 }; await advance(1000); transition.blend = null; awa
 assert.equal(prewarmCalls, 7, 'W11 asked again at the next Purpose rest, once, as it is already done');
 assert.equal(taskRuns, 1, 'one-shot tasks do not repeat');
 rep = report();
-assert.deepEqual(rep.chapters.owned.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W12 owned lacks nothing');
+assert.deepEqual(rep.chapters.owned.missing, { materials: 0, geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W12 owned lacks nothing');
 assert.deepEqual(rep.tasks, [], 'W12 no task pending');
 
 /* ---- W13-W19: the good citizen (2026-11, C2/C3) ------------------------
@@ -431,7 +451,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
     ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'], (a, o) => a.renderer.compileAsync(o), null,
     { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }),
       addEventListener: (type, fn, o) => { assert(o && o.passive && o.capture, 'W13 input is watched passively'); (S.listeners[type] ||= []).push(fn); } },
-    { now: () => now }, fakeSetTimeout,
+    { now: () => now }, fakeSetTimeout, fakeClearTimeout,
     (fn) => fakeSetTimeout(fn, 16), { search: '' }, { warn() {}, info() {} }, {},
     () => { S.cards++; }, nav, nowarm, profileFlag, (m) => pageErrors.push(m));
   S.q = qq; S.tr = tr;
@@ -458,25 +478,29 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   assert.equal(S.report().started, true);
 }
 
-// W14 NEED: from the Intro only its neighbour (Inspire) until the visitor
-// has idled WARM_FAR_IDLE_MS; far chapters after; the large textures never
-// at the Intro, however long it rests.
+// W14 Mission warms both neighbours before far stops. Only Purpose's
+// own large texture is eligible at Mission on the normal profile.
 {
   const S = scenario();
   await advance(WARM_FAR_IDLE_MS - 1000);
   assert(S.touched('inspire'), 'W14 the Intro\'s neighbour is warmed');
   // W20 THE PURPOSE KEPT: after a normal rest, the next hop finds its
   // destination resident (no upload left for the flight)
-  assert.deepEqual(S.report().chapters.inspire.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W20 a normal rest at the Intro leaves Inspire nothing to upload');
-  for (const id of ['equip', 'connect', 'final', 'owned']) assert.equal(S.touched(id), false, `W14 ${id} (far) waits`);
+  assert.deepEqual(S.report().chapters.inspire.missing, { materials: 0, geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W20 a normal rest at the Intro leaves Inspire nothing to upload');
+  assert.deepEqual(S.log.filter(e => e[0] === 'compile').map(e => e[1]), ['inspire', 'final', 'owned'],
+    'W14 forward neighbour then wrapped neighbour and its branch');
+  assert.deepEqual(S.report().chapters.final.missing, S.report().chapters.inspire.missing, 'W20 Purpose ready across wrap');
+  for (const id of ['equip', 'connect']) assert.equal(S.touched(id), false, `W14 ${id} (far) waits`);
   await advance(120000);
-  assert(S.touched('equip') && S.touched('owned'), 'W14 far chapters after a long idle (normal profile)');
+  assert(S.touched('equip') && S.touched('connect'), 'W14 far chapters after a long idle (normal profile)');
   const texs = S.log.filter((e) => e[0] === 'tex').map((e) => e[1]);
-  assert.equal(texs.includes('owned-big') || texs.includes('final-big'), false, 'W14 no large texture at the Intro');
+  assert(texs.includes('final-big') && !texs.includes('owned-big'), 'W14 only Purpose can warm large at Mission');
+  assert.equal(S.report().chapters.owned.missing.geometries, 1, 'W14 no implicit hover atlas upload via warm draw');
   assert.equal(S.report().profile.name, 'normal');
-  // W15 THE LARGE RULE: at Connect (Purpose's and Owned's neighbour) both
-  // large atlases are warmed, each alone in its slice, a second apart at least
-  await S.fly('connect');
+}
+// W15 A fresh rest at Connect warms both large atlases in separate slices.
+{
+  const S = scenario({ here: 'connect' });
   await advance(30000);
   const big = S.log.filter((e) => e[0] === 'tex' && /-big$/.test(e[1]));
   assert.equal(big.length, 2, 'W15 both large textures warmed next to their chapter');
@@ -484,7 +508,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   const solo = S.report().log.filter((e) => /^texture:(owned|final)/.test(e.what || '') && e.solo);
   assert(solo.length >= 2, 'W15 each large upload ran alone in its slice');
   for (const id of ['final', 'owned', 'equip']) {
-    assert.deepEqual(S.report().chapters[id].missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, `W20 a rest at Connect leaves ${id} nothing to upload`);
+    assert.deepEqual(S.report().chapters[id].missing, { materials: 0, geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, `W20 a rest at Connect leaves ${id} nothing to upload`);
   }
   // W19 THE RESCAN BACKS OFF: drained at rest, the walk of Purpose's
   // materials doubles its interval up to WARM_RESCAN_MAX_MS (it used to run
@@ -503,7 +527,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
 }
 
 // W16 THE DEVICE GATE: deviceMemory <= 4 or <= 4 cores selects the
-// conservative profile (adjacent chapters only); Chrome's 8 GB cap with >4
+// conservative profile (neighbours then Purpose); Chrome's 8 GB cap with >4
 // cores stays on normal so desktop Chrome is not permanently throttled.
 {
   const S8 = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 8 } });
@@ -512,7 +536,9 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   assert.deepEqual([S.report().profile.name, S.report().profile.why], ['conservative', 'deviceMemory 4'], 'W16 deviceMemory <= 4 selects conservative');
   await advance(150000);
   assert(S.touched('inspire'), 'W16 the neighbour is warmed');
-  for (const id of ['equip', 'connect', 'final', 'owned']) assert.equal(S.touched(id), false, `W16 conservative: ${id} never from the Intro`);
+  assert(S.touched('final') && S.touched('owned'), 'W16 wrap neighbour and branch warmed');
+  assert(!S.log.some(e => e[0] === 'tex' && e[1].endsWith('-big')), 'W16 no large uploads at Mission');
+  for (const id of ['equip', 'connect']) assert.equal(S.touched(id), false, `W16 conservative: ${id} never from the Intro`);
   const S4c = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 4 } });
   assert.deepEqual([S4c.report().profile.name, S4c.report().profile.why], ['conservative', '4 cores'], 'W16 <= 4 cores selects conservative');
   const forcedNormal = scenario({ nav: { deviceMemory: 4 }, profileFlag: 'normal' });
@@ -520,6 +546,36 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   const forcedCons = scenario({ nav: { deviceMemory: 8, hardwareConcurrency: 8 }, profileFlag: 'conservative' });
   assert.equal(forcedCons.report().profile.name, 'conservative', 'W16 ?warmprofile=conservative overrides the gate');
 }
+// Conservative far exception: Purpose follows both neighbours at Equip.
+{
+  const S = scenario({ here: 'equip', profileFlag: 'conservative' });
+  await advance(10000);
+  assert.deepEqual(S.log.filter(e => e[0] === 'compile').map(e => e[1]), ['equip', 'connect', 'inspire', 'final']);
+  assert(S.touched('final') && !S.touched('owned'));
+  assert.equal(S.report().chapters.final.missing.textures, 1, 'far Purpose atlas still waits');
+  assert.equal(S.report().chapters.final.missing.geometries, 1, 'draw using that atlas also waits');
+}
+
+// Exercise the rail's delegated press on both surfaces and wake a drained queue.
+{
+  const rail = readFileSync(new URL('../journey/rail.js', import.meta.url), 'utf8');
+  const intent = rail.slice(rail.indexOf('  const intentOn ='), rail.indexOf('\n  /*', rail.indexOf('  const intentOn =')));
+  const install = new Function('root', 'menu', 'itemsOwner', 'intentSink', 'navigationFailed', intent);
+  for (const surface of ['row', 'panel']) {
+    const S = scenario({ profileFlag: 'conservative' });
+    await advance(30000);
+    const row = {}, panel = {};
+    install(row, panel, { listen: (el, type, fn) => { el[type] = fn; } }, S.q.promoteWarm, false);
+    S.input('pointerdown');
+    const el = surface === 'row' ? row : panel;
+    el.pointerdown({ pointerType: 'touch', target: { closest: () => ({ getAttribute: () => '#/connect' }) } });
+    await advance(499);
+    assert(!S.touched('connect'), 'press respects input quiet');
+    await advance(500);
+    assert(S.touched('connect'), 'press wakes a drained queue even on conservative devices');
+  }
+}
+
 // Visibility guard: document.hidden pauses warming and reports 'hidden'
 {
   const savedDoc = globalThis.document;

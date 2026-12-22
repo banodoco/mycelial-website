@@ -53,6 +53,36 @@ import {
   purposeNavPocket,
 } from '../../layout/final-composition.js';
 
+/** Boot compiles one object per program, including descendants of hidden
+ *  clones. Three's default customProgramCacheKey only describes the compile
+ *  hook, so two ShaderMaterials can share it and have entirely different GLSL. */
+export function collectWarmPrograms(group) {
+  const seen = new Set();
+  const programs = new Set();
+  // Intern sources once so each clone's key stays small.
+  const sources = new Map();
+  function sourceId(source) {
+    if (!sources.has(source)) sources.set(source, sources.size);
+    return sources.get(source);
+  }
+  group.traverse((o) => {
+    if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite) || !o.material) return;
+    for (const m of [].concat(o.material)) {
+      if (!m) continue;
+      const key = JSON.stringify([
+        m.type, m.customProgramCacheKey?.(), sourceId(m.vertexShader), sourceId(m.fragmentShader),
+        m.defines, m.side, m.fog, m.vertexColors, !!m.map, m.transparent,
+        o.type, !!o.isInstancedMesh, !!o.instanceColor, !!o.morphTexture,
+        !!o.geometry?.isInstancedBufferGeometry, !!o.isSkinnedMesh,
+      ]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      programs.add(o);
+    }
+  });
+  return [...programs];
+}
+
 export function* createFinal(sceneApi) {
   const group = new THREE.Group();
   group.visible = false;
@@ -130,29 +160,7 @@ export function* createFinal(sceneApi) {
   // frame nothing per-frame.
   const canopy = createFinalCanopy(bedUniforms, ring.seats);
   group.add(canopy.group, ring.group, terrain.group, sky.group);
-  // Collect one representative object per distinct lazy `onBeforeCompile`
-  // program across Final's clones (`clones-materials.js`) and Manifesto's
-  // aerial colony (`colony.js`) so boot/entry warmup compiles all of them
-  // without walking all ~350 objects in `final.group`.
-  const warmPrograms = [];
-  {
-    const seenKeys = new Set();
-    for (const root of [ring.group, aerial.group]) {
-      root.traverse((o) => {
-        if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite) || !o.material) return;
-        for (const m of [].concat(o.material)) {
-          if (!m || typeof m.customProgramCacheKey !== 'function') continue;
-          const ck = m.customProgramCacheKey();
-          const hasHook = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
-          if (!hasHook && !ck) continue;
-          const k = `${m.type}:${ck}:${!!m.fog}:${!!m.vertexColors}:${!!m.map}:${!!m.transparent}`;
-          if (seenKeys.has(k)) continue;
-          seenKeys.add(k);
-          warmPrograms.push(o);
-        }
-      });
-    }
-  }
+  const warmPrograms = collectWarmPrograms(group);
 
   /* ---- bake recording site (2026-08-17) -------------------------------
      Final is baked ATOMICALLY. Every cross-module write is final here:

@@ -36,7 +36,7 @@ import { reportPageError } from '../page-error.js';
 import { visibleSize } from '../visible-viewport.js';
 import { startChapterEntry, snapChapterPlacements } from './chapter-entry.js';
 import { registerChapterInteractions } from './chapter-interactions.js';
-import { JOURNEY_CHAPTER_IDS, RUNTIME_CHAPTER_IDS } from './structure.js';
+import { RUNTIME_CHAPTER_IDS } from './structure.js';
 import { createChapterRegistry } from './chapter-registry.js';
 import { createFailureGuard } from './failure-guard.js';
 import { blendEase, blendEaseRate, blendPhase, blendPhaseRate } from './camera-blend.js';
@@ -2437,10 +2437,11 @@ export function boot(opts = {}) {
          slice. A draw is split to fit; a unit that cannot be split (a
          compile, one texture) may run, but alone in its own slice.
        · NEED: only the chapters next to the visitor on the rail (and the
-         one they are at). Far chapters wait until the visitor has moved,
-         or WARM_FAR_IDLE_MS of rest — and never on the conservative
-         profile. A texture over WARM_LARGE_BYTES is never warmed at the
-         Intro, only at its own chapter or a neighbour, one per slice, and
+         one they are at), then Purpose. Other far chapters wait for a
+         move or WARM_FAR_IDLE_MS of rest and require the normal profile.
+         At the Intro only Purpose on normal devices can upload large
+         textures. Elsewhere these uploads are
+         limited to the current chapter and neighbours, one per slice, and
          never within WARM_LARGE_GAP_MS of another (and not at all on a
          software rasteriser, where it can block indefinitely).
       · DEVICE: navigator.deviceMemory <= 4 (Chrome caps deviceMemory at 8
@@ -2469,7 +2470,7 @@ export function boot(opts = {}) {
   const WARM_LARGE_GAP_MS = 1000;
   const WARM_SLOW_UNIT_MS = 48;
   const WARM_BACKOFF_MAX_MS = 16000;
-  /* The conservative profile: adjacent chapters only, a slower cadence, and
+  /* The conservative profile: neighbours then Purpose, a slower cadence, and
      smaller warm draws. */
   const WARM_CONSERVATIVE = { drawBytes: 256 << 10, starveMs: 1000, starveBudgetMs: 4, far: false };
   const WARM_NORMAL = { drawBytes: WARM_DRAW_BYTES, starveMs: WARM_STARVE_MS, starveBudgetMs: WARM_STARVE_BUDGET_MS, far: true };
@@ -2518,11 +2519,10 @@ export function boot(opts = {}) {
   let warmProbe = null;
   /* THE VISITOR'S INTENT, and the one thing that may move a chapter to the
      FRONT of the warm queue (see intentPick below). The rail reports it the
-     moment a mark is hovered or focused — before the press, before the
-     flight, before the click is even a click — so the chapter the visitor is
-     reaching for is the chapter the queue prepares.
-     IT IS PURELY A PROMOTION AND NOTHING ELSE. It reorders; it does not
-     widen `eligible`, shorten the start delay, lift the input quiet, override
+     moment a mark is hovered, focused or pressed, before the click starts
+     a flight.
+     A named destination can outrank nearby chapters. It cannot
+     shorten the start delay, lift the input quiet, override
      the back-off, enlarge a slice's budget or relax the large-texture rules.
      Those are the machine's own limits and a hover is not a reason to spend
      more than the machine can afford.
@@ -2555,9 +2555,17 @@ export function boot(opts = {}) {
     const RAIL_ORDER = ['mission', 'inspire', 'equip', 'connect', 'final', 'owned'];
     const RAIL_POS = { mission: 0, inspire: 1, equip: 2, connect: 3, final: 4, owned: 4 };
     const pos = (id) => (id in RAIL_POS ? RAIL_POS[id] : Math.max(0, CHAPTER_IDS.indexOf(id)));
+    // Purpose precedes Mission across the wrap. Owned shares that stop.
+    const stops = RAIL_POS.final + 1;
+    const offset = (id, here) => {
+      const ahead = (pos(id) - here + stops) % stops;
+      return ahead > stops / 2 ? ahead - stops : ahead;
+    };
     // 0 here, 2 one stop ahead, 3 one stop back, ...; ties in rail order
-    const rankOf = (id, here) => Math.abs(pos(id) - here) * 2 + (pos(id) < here ? 1 : 0)
-      + Math.max(0, RAIL_ORDER.indexOf(id)) * 0.01;
+    const rankOf = (id, here) => {
+      const delta = offset(id, here);
+      return Math.abs(delta) * 2 + (delta < 0 ? 1 : 0) + Math.max(0, RAIL_ORDER.indexOf(id)) * 0.01;
+    };
     // a task for this chapter after the next stop's units; a general one
     // (card media) after both neighbours'
     const TASK_HERE_RANK = 2.5, TASK_ANY_RANK = 4.5;
@@ -2637,9 +2645,10 @@ export function boot(opts = {}) {
       const stack = Array.isArray(root) ? root.slice().reverse() : [root];
       while (stack.length) {
         const o = stack.pop();
-        if (fn(o)) return;
+        if (fn(o)) return true;
         for (let i = o.children.length - 1; i >= 0; i--) stack.push(o.children[i]);
       }
+      return false;
     };
     const bytesOf = (g) => {
       let bytes = g.index ? g.index.array.byteLength : 0;
@@ -2672,7 +2681,7 @@ export function boot(opts = {}) {
       return !props || !(props.has ? props.has(t) : true) || props.get(t).__version !== t.version;
     }
     const large = (t) => textureBytes(t) > WARM_LARGE_BYTES;
-    function staleTexture(group, largeOk = true) {
+    function staleTexture(group, deferred) {
       let found = null;
       walk(group, (o) => {
         for (const m of [].concat(o.material || [])) {
@@ -2682,7 +2691,8 @@ export function boot(opts = {}) {
             // a software rasteriser can block indefinitely inside one large
             // upload (portrait-remix.js): such a texture waits for first sight
             if (softwareGl && large(t)) { tried.set(t, t.version); continue; }
-            if (!largeOk && large(t)) continue;
+            // A draw would implicitly upload even a deferred texture.
+            if (deferred && large(t)) { deferred.add(o); continue; }
             found = t; return true;
           }
         }
@@ -2691,13 +2701,13 @@ export function boot(opts = {}) {
       return found;
     }
     /** The next ~WARM_DRAW_BYTES of geometry under `group` the GPU lacks. */
-    function drawBatch(group, cap = WARM_DRAW_BYTES) {
+    function drawBatch(group, cap, deferred) {
       const batch = [];
       let bytes = 0;
       const seen = new Set();
       walk(group, (o) => {
         const g = o.geometry;
-        if (!g || seen.has(g) || onGpu(g)) return false;
+        if (!g || seen.has(g) || onGpu(g) || deferred?.has(o)) return false;
         seen.add(g);
         const b = bytesOf(g);
         // an object over budget on its own is a unit of its own
@@ -2706,7 +2716,7 @@ export function boot(opts = {}) {
         bytes += b;
         return bytes >= cap || batch.length >= WARM_DRAW_OBJECTS;
       });
-      return batch.length ? { batch, bytes } : null;
+      return batch.length ? { batch, bytes, deferred } : null;
     }
     const textureBytes = (t) => ((t.image && t.image.width * t.image.height) || 0) * 4;
 
@@ -2748,16 +2758,28 @@ export function boot(opts = {}) {
       }
     }
 
+    // Clones share uploaded geometry, but a newly attached material still
+    // needs its own program. Three sets currentProgram during compile().
+    const missingProgram = (m) => m?.isMaterial && props?.has && (!props.has(m) || !props.get(m).currentProgram);
+    const needsCompile = (o) => Array.isArray(o.material)
+      ? o.material.some(missingProgram) : missingProgram(o.material);
+
     /** The next unit chapter `ch` really needs, or null once it lacks nothing. */
     function nextUnit(ch, { drawCap = P.drawBytes, largeOk = true } = {}) {
       if (!ch.compiled) return { kind: 'compile' };
       if (!ch.dirty) return null;
-      const t = staleTexture(ch.roots, largeOk);
+      // At most one compile per scan, even if a driver declines a program.
+      if (ch.checkMaterials) {
+        if (walk(ch.roots, needsCompile)) return { kind: 'compile' };
+        ch.checkMaterials = false;
+      }
+      const deferred = largeOk ? null : new Set();
+      const t = staleTexture(ch.roots, deferred);
       if (t) return { kind: 'texture', t, bytes: textureBytes(t) };
-      const b = drawBatch(ch.roots, drawCap);
+      const b = drawBatch(ch.roots, drawCap, deferred);
       if (b) return { kind: 'draw', ...b };
       // a large texture held back for later is still missing: stay dirty
-      if (!largeOk && staleTexture(ch.roots, true)) return null;
+      if (deferred?.size) return null;
       ch.dirty = false;
       return null;
     }
@@ -2766,6 +2788,7 @@ export function boot(opts = {}) {
       ch.units++;
       if (unit.kind === 'compile') {
         ch.compiled = true;
+        ch.checkMaterials = false;
         // Every hidden material variant, as at boot: reveal, compile, restore.
         const hidden = [];
         for (const root of ch.roots) {
@@ -2800,20 +2823,23 @@ export function boot(opts = {}) {
     warmProbe = () => {
       const chaptersOut = {};
       for (const [id, ch] of work) {
-        let geometries = 0, geometryBytes = 0, textures = 0, texBytes = 0;
+        let geometries = 0, geometryBytes = 0, textures = 0, texBytes = 0, materials = 0;
         const seen = new Set();
         for (const root of ch.roots) {
           root.traverse((o) => {
             const g = o.geometry;
             if (g && !seen.has(g)) { seen.add(g); if (!onGpu(g)) { geometries++; geometryBytes += bytesOf(g); } }
             for (const m of [].concat(o.material || [])) {
-              if (m) for (const t of texturesOf(m, [])) if (!seen.has(t)) { seen.add(t); if (stale(t)) { textures++; texBytes += textureBytes(t); } }
+              if (!m || seen.has(m)) continue;
+              seen.add(m);
+              if (missingProgram(m)) materials++;
+              for (const t of texturesOf(m, [])) if (!seen.has(t)) { seen.add(t); if (stale(t)) { textures++; texBytes += textureBytes(t); } }
             }
           });
         }
-        chaptersOut[id] = { compiled: ch.compiled, scanned: !ch.dirty, unitsRun: ch.units,
+        chaptersOut[id] = { compiled: ch.compiled && materials === 0, scanned: !ch.dirty, unitsRun: ch.units,
           warmed: { draws: ch.draws, bytes: ch.drawBytes, textures: ch.textures, textureBytes: ch.textureBytes },
-          missing: { geometries, bytes: geometryBytes, textures, textureBytes: texBytes } };
+          missing: { materials, geometries, bytes: geometryBytes, textures, textureBytes: texBytes } };
       }
       return {
         atRest: isAtRest(), restMs: restSince === null ? 0 : Math.round(performance.now() - restSince),
@@ -2828,12 +2854,17 @@ export function boot(opts = {}) {
       };
     };
 
-    /** The most urgent work from `hereId`: a chapter's unit, or a task. */
-    /** Which chapters this rest may touch (see A GOOD CITIZEN above). */
-    function eligible(id, hereId, restMs) {
-      const d = Math.abs(pos(id) - pos(hereId));
-      if (d <= 1) return true;
+    function eligible(id, here, restMs) {
+      // Even on conservative devices, prepare Purpose after the neighbours.
+      if (id === 'final' || Math.abs(offset(id, here)) <= 1) return true;
       return P.far && (moved || restMs >= WARM_FAR_IDLE_MS);
+    }
+    function largeOk(id, here) {
+      // Keep Owned's lazy hover atlas and conservative phones out of
+      // large uploads at Mission, even on explicit rail intent.
+      return performance.now() - lastLargeAt >= WARM_LARGE_GAP_MS
+        && Math.abs(offset(id, here)) <= 1
+        && (here !== RAIL_POS.mission || (id === 'final' && P === WARM_NORMAL));
     }
     /* A HOVERED OR FOCUSED CHAPTER OUTRANKS ADJACENCY. It is the one
        deliberate departure from `eligible` (A GOOD CITIZEN, above), and it
@@ -2847,16 +2878,12 @@ export function boot(opts = {}) {
        limits and a hover does not raise them. It is tried BEFORE the
        adjacency walk so that a chapter far away is not starved by a
        neighbour that is merely next door. */
-    function intentPick(hereId, restMs) {
+    function intentPick(here) {
       if (warmIntent === null) return null;
-      const here = pos(hereId);
-      const nowMs = performance.now();
       for (const id of INTENT_ROUTE[warmIntent] || []) {
         const ch = work.get(id);
         if (!ch || (ch.compiled && !ch.dirty)) continue;
-        const largeOk = nowMs - lastLargeAt >= WARM_LARGE_GAP_MS
-          && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
-        const unit = nextUnit(ch, { largeOk });
+        const unit = nextUnit(ch, { largeOk: largeOk(id, here) });
         // A NEGATIVE RANK cannot collide with rankOf()'s non-negative output,
         // so this entry always wins the slice it was picked for and no other
         // comparison in the loop has to know intent exists.
@@ -2874,26 +2901,21 @@ export function boot(opts = {}) {
      *  `{ defer: true }` when the budget ran out mid-scan. */
     function pick(hereId, room = () => true, restMs = Infinity) {
       const here = pos(hereId);
-      const nowMs = performance.now();
       let best = null;
       let walked = 0;
-      // large textures: not at the Intro, only next to their chapter, and
-      // never within WARM_LARGE_GAP_MS of the last one
-      const largeGapOk = nowMs - lastLargeAt >= WARM_LARGE_GAP_MS;
       /* INTENT FIRST, and the walk is skipped entirely when it lands: rank -1
          is below every rankOf() there is, so the loop below could not
          displace it, and walking to prove that would spend the slice's room
          on the chapters the visitor did NOT ask for. */
-      const intent = intentPick(hereId, restMs);
+      const intent = intentPick(here);
       if (!intent) {
         for (const [id, ch] of work) {
           if (ch.compiled && !ch.dirty) continue;
-          if (!eligible(id, hereId, restMs)) continue;
+          if (!eligible(id, here, restMs)) continue;
           const rank = rankOf(id, here);
           if (best && best.rank <= rank) continue;
           if (walked > 0 && ch.compiled && !room()) return best || { defer: true };
-          const largeOk = largeGapOk && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
-          const unit = nextUnit(ch, { largeOk });     // a clean scan drops out here
+          const unit = nextUnit(ch, { largeOk: largeOk(id, here) });
           if (ch.compiled || unit) walked++;
           if (unit) best = { rank, id, ch, unit };
         }
@@ -2927,13 +2949,14 @@ export function boot(opts = {}) {
        units lead. Everything else is its own chapter. */
     const INTENT_ROUTE = { owned: ['final', 'owned'], manifesto: ['final'] };
     for (const id of CHAPTER_IDS) if (!INTENT_ROUTE[id]) INTENT_ROUTE[id] = [id];
+    const markDirty = (ch) => { ch.dirty = true; ch.checkMaterials = true; };
     warmWake = (intent) => {
       for (const id of INTENT_ROUTE[intent] || []) {
         const ch = work.get(id);
         // Dirty, so a chapter already compiled is looked at again — this is
         // the visitor naming it, and the queue's own "compiled and clean"
         // skip is a statement about its OWN priorities, not theirs.
-        if (ch) ch.dirty = true;
+        if (ch) markDirty(ch);
       }
       // Cut the pending sleep and resume at the queue's ordinary cadence.
       // Not an immediate slice: `slice` still applies the input quiet, the
@@ -2941,7 +2964,7 @@ export function boot(opts = {}) {
       // unit the machine was not going to run anyway.
       if (laterTimer !== null) { clearTimeout(laterTimer); later(WARM_POLL_MS); }
     };
-    const markAllDirty = () => { for (const ch of work.values()) ch.dirty = true; };
+    const markAllDirty = () => { for (const ch of work.values()) markDirty(ch); };
 
     /** Estimated ms for a unit on this machine (Infinity: unknown, unsplittable). */
     const estimate = (unit) => (unit.kind === 'compile' ? Infinity
@@ -2987,7 +3010,7 @@ export function boot(opts = {}) {
           let est = estimate(next.unit);
           if (ran === 0 && next.unit.kind === 'draw' && est > left() && msPerByte.draw > 0) {
             const cap = Math.max(WARM_LEARN_BYTES / 2, Math.floor(Math.max(0, left()) / msPerByte.draw));
-            const b = drawBatch(next.ch.roots, Math.min(P.drawBytes, cap));
+            const b = drawBatch(next.ch.roots, Math.min(P.drawBytes, cap), next.unit.deferred);
             if (b) { next.unit = { kind: 'draw', ...b }; est = estimate(next.unit); }
           }
           const isLarge = next.unit.kind === 'texture' && next.unit.bytes > WARM_LARGE_BYTES;
@@ -3059,7 +3082,9 @@ export function boot(opts = {}) {
     // Drained: a cheap timer watches for a flight (which starts a new rest)
     // and, failing one, rescans after `wait`.
     function waitAtRest(since, wait = WARM_RESCAN_MS) {
-      setTimeout(() => {
+      // Rail intent can also wake a drained queue during rescan back-off.
+      laterTimer = setTimeout(() => {
+        laterTimer = null;
         if (startupFailed) return;
         if (busy() || hidden()) { restSince = null; skip(hidden() ? 'hidden' : restBlocker()); later(WARM_POLL_MS); }
         else if (performance.now() - since >= wait) idle(slice);

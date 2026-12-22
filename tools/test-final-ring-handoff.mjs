@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { installVendorResolver } from './render-report-lib.mjs';
 
 // Exercise the actual ring setter with its material-owned slots. The
 // regression was a visibility switch at full light, not a changed shader.
@@ -56,4 +57,48 @@ assert.equal(originalLight(false, 1, 1), 0, 'a retired ring contributes no extra
   assert.equal(seatAmount(true, .7, null, 1), .7, 'phones keep their aerial representation at Purpose');
   assert.match(owner, /sky\.setAerialSeatAmount\(progress === null \? 0 : seatAmount/, 'sky and colony agree at hand-back');
 }
-console.log('PASS ring handoff: continuous tissue/glow amplitude, zero-light hide, reversible/mobile endpoints, shared ownership preserved.');
+installVendorResolver();
+const THREE = await import('three');
+const { collectWarmPrograms } = await import('../journey/chapters/final/index.js');
+const { createClones } = await import('../journey/chapters/final/clones.js');
+const { makeStrandMat, makePointsMat, makeUniforms } = await import('../journey/chapters/final/world.js');
+
+// Use a real clone with one shell, including the hidden root and shell states.
+const stem = new THREE.Group().add(new THREE.Mesh());
+const mushroom = new THREE.Group();
+new THREE.Group().add(mushroom);
+const clones = createClones({ groups: { stem, mushroom } });
+const clone = clones.add({ x: 0, z: 0, gy: 0, s: 1, azFacing: 0, leanDir: 0, leanAmt: 0,
+  arc: 0, boost: 0, tw0: 0, phase: 0, amp: 0, reveal: .5, revealIn: .25, omitOnPhone: true });
+const uniforms = makeUniforms({});
+uniforms.uAmount.value = 1;
+function visibleAt(pull) {
+  uniforms.uPullRaw.value = pull;
+  clones.update(0, 0, uniforms);
+  return clone.root.visible;
+}
+assert.equal(visibleAt(.25), false);
+assert.equal(visibleAt(.251), true);
+globalThis.window = { innerWidth: 390, innerHeight: 844 };
+assert.equal(visibleAt(1), false, 'portrait omission survives reveal');
+delete globalThis.window;
+uniforms.uRevIn.value = 0;
+assert.equal(visibleAt(.501), true);
+assert.equal(visibleAt(.5), false, 'reverse scrub hides the whole clone at its departure threshold');
+assert.deepEqual(collectWarmPrograms(clones.group), clone.shells, 'hidden shells still compile');
+
+// Different uniforms reuse programs. Different source, side or instancing needs a representative.
+const strand = new THREE.LineSegments(undefined, makeStrandMat({}, 1));
+const points = new THREE.Points(undefined, makePointsMat({}, 1));
+const duplicate = new THREE.Points(undefined, makePointsMat({}, .2));
+const vertex = new THREE.Points(undefined, points.material.clone());
+vertex.material.vertexShader += '\n// distinct vertex';
+const fragment = new THREE.Points(undefined, points.material.clone());
+fragment.material.fragmentShader += '\n// distinct fragment';
+const back = new THREE.Points(undefined, points.material.clone());
+back.material.side = THREE.BackSide;
+const instanced = new THREE.Points(new THREE.InstancedBufferGeometry(), points.material);
+const variants = [strand, points, vertex, fragment, back, instanced];
+const group = new THREE.Group().add(...variants, duplicate);
+assert.deepEqual(collectWarmPrograms(group), variants);
+console.log('PASS ring handoff, reversible clone visibility and hidden program discovery.');

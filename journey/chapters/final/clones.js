@@ -743,9 +743,9 @@ export function createClones(sceneApi) {
     // Which deal is live (world.js uRevIn): the depth-dealt arrival rungs
     // while kindling out of the dark, the authored rungs on every departure.
     const revIn = uniforms.uRevIn.value > 0.5;
+    const phonePortrait = typeof window !== 'undefined'
+      && window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
     for (const c of list) {
-      c.root.visible = !(c.omitOnPhone && typeof window !== 'undefined'
-        && window.innerWidth <= 620 && window.innerHeight > window.innerWidth);
       // ---- this body's own arrival clock (§14: charge, take, settle) ----
       // s is pure in the pose: the camera-pure front, on this body's own
       // window. Everything below is a function of s (plus the shared
@@ -753,6 +753,8 @@ export function createClones(sceneApi) {
       // scrub runs the whole arrival backwards mirror-exact (D16).
       const s = revIn ? (pullRaw - c.revealIn) / c.drawWIn
                       : (pullRaw - c.reveal) / c.drawW;
+      // Skip every draw before this body's reveal, including on reverse scrubs.
+      c.root.visible = s > 0 && !(c.omitOnPhone && phonePortrait);
       let d, lum01, bloom, dep;
       if (revIn) {
         // ---- ARRIVAL: charge -> take -> settle (§14, unchanged) ----

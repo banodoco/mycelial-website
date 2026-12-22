@@ -20,12 +20,16 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DEFAULTS as tuning } from '../journey/boot/tune.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, '..');
 const THREE_URL = pathToFileURL(join(REPO_ROOT, 'vendor/three/three.module.js')).href;
 const FLAGS_URL = pathToFileURL(join(REPO_ROOT, 'flags.js')).href;
 const RUN_START_SHA = '742b8b8cfff7e1a64e6f80d81c51e26d86c759c7';
+// HEAD before the slow macro pacing change. Pin both clock and animator so
+// the comparison keeps detecting drift after the change lands.
+const MACRO_START_SHA = '7355a2e5651c5c32084c105a80cf8036eba0952e';
 const STAGE_ROOT = mkdtempSync(join(tmpdir(), 'intro-local-clock-'));
 process.on('exit', () => {
   try { rmSync(STAGE_ROOT, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -35,7 +39,7 @@ const CURRENT_SOURCE = readFileSync(join(REPO_ROOT, 'organism/intro.js'), 'utf8'
 const CLOCK_SOURCE = readFileSync(join(REPO_ROOT, 'organism/intro-clock.js'), 'utf8');
 // Compare smooth playback with the release immediately before frame pacing.
 // The historic pre-split commit was absent from the standalone website repo.
-const shipped = file => execFileSync('git', ['show', RUN_START_SHA + ':organism/' + file],
+const shipped = (file, sha = RUN_START_SHA) => execFileSync('git', ['show', sha + ':organism/' + file],
   { cwd: REPO_ROOT, encoding: 'utf8' });
 const BASELINE_SOURCE = shipped('intro.js');
 assert.notEqual(CURRENT_SOURCE, BASELINE_SOURCE, 'the behavior oracle differs from current');
@@ -469,6 +473,109 @@ const zeroBaseline = runScenario(baseline.setupIntro, { intro: 0 });
 assert.deepEqual(zeroCurrent.trace, zeroBaseline.trace, 'intro=0 behavior remains identical');
 assert.deepEqual(zeroCurrent.events[0], ['accelerate', false], 'intro=0 cannot accelerate');
 assertGlobalClockUntouched(zeroCurrent, 'intro=0');
+
+// Exercise the real plume uniform with the macro entry's paint barrier and
+// the scene's 50 ms dt clamp, up to the normal handoff's 7.6 s deadline.
+const organism = readFileSync(join(REPO_ROOT, 'organism/organism.js'), 'utf8');
+const sporeWriter = organism.match(/function writeSporeDrawAt\(s\) \{[\s\S]*?\n\}/)[0];
+const makeSporeWriter = new Function('introApi', 'intro', 'GROWTH', 'drawU', 'sporeDrawU',
+  'let sporeRevealSec = -1; return ' + sporeWriter);
+function makeMacro(module, warmup = 0) {
+  const scene = makeScene({ intro: tuning.growthDur, deferIntro: true });
+  scene.ctx.macroEntry = true;
+  const api = module.setupIntro(scene.ctx);
+  const spores = { value: 0 };
+  const paint = makeSporeWriter(api, scene.ctx.intro, module.GROWTH, scene.drawU, spores);
+  let t = 0;
+  function advance(dt) {
+    const previous = api.growthSeconds;
+    t += dt;
+    scene.animators.get('intro-draw')?.(t, Math.min(.05, dt));
+    paint(api.growthSeconds);
+    api.didRender();
+    return api.growthSeconds - previous;
+  }
+  for (let frame = 0; frame < 8 && warmup; frame++) advance(warmup);
+  assert.ok(api.start());
+  return { scene, api, spores, advance };
+}
+
+const macroBaseline = await loadIntro(shipped('intro.js', MACRO_START_SHA), 'macro-baseline',
+  shipped('intro-clock.js', MACRO_START_SHA));
+function macroTrace(module, fps, warm, hitch = false) {
+  const { scene, api, spores, advance } = makeMacro(module, warm ? 1 / fps : 0);
+  const trace = [];
+  for (let frame = 0; frame < 7.6 * fps; frame++) {
+    advance(hitch && frame === fps ? .2 : 1 / fps);
+    trace.push([...sample(scene), api.growthSeconds, api.growthProgress, spores.value]);
+  }
+  assert.ok(api.complete);
+  return trace;
+}
+for (const fps of [30, 45, 60, 75, 90, 120]) {
+  for (const warm of [false, true]) {
+    for (const hitch of fps === 60 ? [false, true] : [false]) {
+      const maxDelta = traceMaxDelta(macroTrace(current, fps, warm, hitch),
+        macroTrace(macroBaseline, fps, warm, hitch));
+      assert.equal(maxDelta, 0, `${fps} fps macro drift (warm=${warm}, hitch=${hitch})`);
+    }
+  }
+}
+
+for (const [dt, frames, gap] of [[.1, 16, .2], [.1, 16, 20], [.05, 13, 20], [.05, 14, .2]]) {
+  const { advance } = makeMacro(current);
+  for (let i = 0; i < frames; i++) {
+    const step = advance(dt);
+    if (dt === .05) assert.ok(step <= .032 + 1e-12, 'nominal 50 ms keeps the opening ramp');
+    if (dt === .1 && i === frames - 1) assert.ok(step > .09, 'steady 10 fps established');
+  }
+  const limit = dt === .05 ? .032 : .05;
+  assert.ok(advance(gap) <= limit + 1e-12, `${gap}s after ${frames} × ${dt}s must stay bounded`);
+  if (gap === 20) {
+    for (let i = 0; i < 2; i++) {
+      assert.ok(advance(.1) <= .05 + 1e-12, 'suspension resets cadence history');
+    }
+    assert.ok(advance(.1) > .09, 'three new slow intervals restore normal pacing');
+  }
+}
+
+{
+  const { api, advance } = makeMacro(current, .1);
+  advance(.1);
+  assert.ok(advance(.1) > .09);
+  api.pause();
+  assert.equal(advance(20), 0);
+  api.resume();
+  assert.ok(advance(.1) <= .05 + 1e-12, 'explicit resume discards pre-pause cadence');
+}
+
+const slowRates = Array.from({ length: 11 }, (_, i) => [5 + i]);
+for (const rates of [...slowRates, [5, 5, 10], [30], [60], [120]]) {
+  const fps = rates.join('/');
+  const { api, spores, advance } = makeMacro(current);
+  let t = 0, first = 0, full = 0;
+  let plume = 0;
+  const [start, end] = current.GROWTH.spores;
+  for (let frame = 0; ; frame++) {
+    const dt = 1 / rates[frame % rates.length];
+    t += dt;
+    if (t > 7.6 + 1e-12) break;
+    const step = advance(dt);
+    if (frame === 0) assert.equal(api.growthSeconds, 0);
+    assert.ok(step >= 0 && step <= dt + 1e-12);
+    // The full 4,200-point plume shares this reveal window. Clamp the final
+    // parked value (2) to its end before measuring the 2/3-speed reveal.
+    const next = Math.max(0, Math.min(end, spores.value) - start);
+    assert.ok(next >= plume && next - plume <= dt / (1.5 * tuning.growthDur) + 1e-12,
+      `${fps} fps must reveal the plume progressively, including its final frame`);
+    plume = next;
+    if (!first && plume > 0) first = t;
+    if (!full && spores.value === 2) full = t;
+  }
+  assert.ok(first > 0 && full > first, `${fps} fps must progressively reveal the plume by handoff`);
+  assert.ok(api.complete, `${fps} fps must finish the intro by handoff`);
+  console.log(`${fps} fps: spores start at ${first.toFixed(3)}s, full at ${full.toFixed(3)}s`);
+}
 
 {
   const environment = makeEnvironment();
