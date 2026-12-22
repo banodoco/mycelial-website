@@ -1,0 +1,15 @@
+:root {
+  --gold: #f6b652;
+  --gold-deep: #d9a441;
+  --gold-bright: #f6ca8a;
+  --corner-gold: #f0c47a;
+  --parchment: #f7ebd7;
+  --ink: #f7ebd7;
+  --muted: #c9baa4;
+  --bg: #0b0704;
+  /* Match the graded WebGL clear colour on first paint (see GRADE_LIFT in organism/hero-spores.js). */
+  --scene-bg: #110a03;
+  --mycelial-display: 'Cormorant Garamond', Georgia, serif;
+  --mycelial-body: 'DM Sans', Arial, sans-serif;
+  --ui-unit: calc(1px * var(--journey-scale, 1));
+}

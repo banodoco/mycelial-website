@@ -2601,10 +2601,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        by a hop when Inspire opened (owner, 2026-11). */
     --nav-hero-lift: 0px;
   }
-  .j-rail .j-rail-name,
-  .j-rail .j-rail-soon-note {
-    font-size: 0.72rem !important;
-  }
 }
 
 .j-rail {
@@ -3061,8 +3057,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    down-branch's sits below (the selected dot follows the same side). */
 .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-name,
 .j-rail .j-rail-slot.j-rail-purpose-child.j-rail-purpose-manifesto .j-rail-soon-note {
-  top: auto !important;
-  bottom: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px)) !important;
+  top: auto;
+  bottom: calc(50% + var(--item-d) / 2 + 4 * var(--ui-unit, 1px));
 }
 /* THE UP-BRANCH'S WORD SITS ABOVE ITS MARK, SO ITS HIT STRIP MIRRORS UP
    (2026-12-22). Everything else on the rail seats its label below the mark
@@ -3175,10 +3171,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   border-width: 1px;
   border-color: rgba(248, 208, 112, 0.95);
   box-shadow: 0 0 7px rgba(240, 190, 90, 0.28);
-}
-.j-rail.j-rail-handoff-ownership-tree .j-rail-purpose-ownership .j-rail-name {
-  color: var(--gold-bright);
-  opacity: 1;
 }
 
 /* This is the dedicated Purpose -> Ownership motion. It starts at the same
@@ -3895,19 +3887,8 @@ body.j-manifesto-open .j-manifesto {
 .j-rail .j-rail-slot.j-rail-minor .j-rail-item:is(:hover, :focus-visible) { opacity: 1; }
 
 /* ---- the labels --------------------------------------------------------
-   EDITORIAL, NOT UI (owner's design review, 2026-08-26: "The spaced
-   uppercase INSPIRE / EQUIP / CONNECT beneath circles feels like a product
-   dashboard rather than the editorial/organic world established by the
-   typography"). The word is set in the site's own serif voice, sentence
-   case, small and quiet, seated beneath its glyph.
-
-   WHO SHOWS A LABEL, AND WHEN — the two-tier hierarchy is carried by the
-   words as much as the sizes:
-     · the CORE THREE (Inspire / Equip / Connect) keep their labels at all
-       times, at partial presence; active, hover, focus or `.at` lifts one
-       to full, and the active word answers in gold.
-     · the BOOKENDS (Intro / Outro) stay visible but smaller and quieter,
-       so they frame the primary three without disappearing as controls. */
+   The rail sets the seat and fallback type. mycelial.css supplies the
+   theme's capitals and the Purpose branch's desktop fade. */
 .j-rail .j-rail-name {
   display: block;
   position: absolute;
@@ -3916,19 +3897,19 @@ body.j-manifesto-open .j-manifesto {
   bottom: auto;
   left: 50%;
   margin: 0;
-  padding: 0 !important;
+  padding: 0;
   transform: translateX(-50%);
-  border: 0 !important;
+  border: 0;
   border-radius: 0;
-  background: none !important;
-  box-shadow: none !important;
+  background: none;
+  box-shadow: none;
   color: var(--parchment);
-  font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif !important;
-  font-style: normal !important;
-  font-weight: 400 !important;
-  font-size: 0.76rem !important;
-  line-height: 1 !important;
-  letter-spacing: 0.02em !important;
+  font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 0.76rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
   text-transform: none;
   text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9);
   --purpose-label-rest: 0;
@@ -3939,34 +3920,31 @@ body.j-manifesto-open .j-manifesto {
 }
 /* Core labels are always visible; active or pointed-at lifts one to full.
    Bookend labels stay silent in the hero, where their ring and symbol carry
-   the click affordance, then appear in persistent navigation. */
+   the click affordance, then appear in persistent navigation. Scope these
+   rules to the row because both Purpose children also use minor slots.
+   :where() keeps the row boundary from changing state precedence. */
 .j-rail .j-rail-slot.j-rail-major .j-rail-name { --purpose-label-rest: 0.72; opacity: 0.72; }
-.j-rail .j-rail-slot.j-rail-minor .j-rail-name {
-  font-size: 0.66rem !important;
-  letter-spacing: 0.015em !important;
+.j-rail :where(.j-rail-list) > .j-rail-slot.j-rail-minor .j-rail-name {
+  font-size: 0.66rem;
+  letter-spacing: 0.015em;
 }
 .j-rail .j-rail-slot.active .j-rail-name { color: var(--gold-bright); }
-.j-rail .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-.j-rail .j-rail-slot.at .j-rail-item .j-rail-name {
+.j-rail :where(.j-rail-list) > :where(.j-rail-slot) .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
+.j-rail :where(.j-rail-list) > .j-rail-slot.at .j-rail-item .j-rail-name {
   --purpose-label-rest: 1;
   opacity: 1;
 }
 .j-rail .j-rail-slot.j-rail-major.active .j-rail-name { opacity: 1; }
-.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor .j-rail-name { --purpose-label-rest: 0.48; opacity: 0.48; }
-.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor.active .j-rail-name { opacity: 0.85; }
-.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor
-  .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-.j-rail[data-layout="chapter"] .j-rail-slot.j-rail-minor.at .j-rail-item .j-rail-name {
-  --purpose-label-rest: 1;
-  opacity: 1;
-}
-.j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor .j-rail-name {
+.j-rail[data-layout="chapter"] :where(.j-rail-list) > .j-rail-slot.j-rail-minor .j-rail-name { --purpose-label-rest: 0.48; opacity: 0.48; }
+.j-rail[data-layout="chapter"] :where(.j-rail-list) > .j-rail-slot.j-rail-minor.active .j-rail-name { opacity: 0.85; }
+.j-rail[data-layout="mission"] :where(.j-rail-list) > .j-rail-slot.j-rail-minor .j-rail-name {
   --purpose-label-rest: 0;
   opacity: 0;
 }
-.j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor
-  .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
-.j-rail[data-layout="mission"] .j-rail-slot.j-rail-minor.at .j-rail-item .j-rail-name {
+.j-rail:is([data-layout="chapter"], [data-layout="mission"]) :where(.j-rail-list)
+  > .j-rail-slot.j-rail-minor .j-rail-item:is(:hover, :focus-visible) .j-rail-name,
+.j-rail:is([data-layout="chapter"], [data-layout="mission"]) :where(.j-rail-list)
+  > .j-rail-slot.j-rail-minor.at .j-rail-item .j-rail-name {
   --purpose-label-rest: 1;
   opacity: 1;
 }
@@ -3974,21 +3952,13 @@ body.j-manifesto-open .j-manifesto {
    though their equal-sized circle uses the minor hit-box geometry. Their
    hierarchy comes from the branch, not from smaller or dimmer typography. */
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-item { opacity: 1; }
-.j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name,
-.j-rail .j-rail-slot.j-rail-purpose-child .j-rail-soon-note {
-  font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif !important;
-  font-size: 0.76rem !important;
-  line-height: 1 !important;
-  letter-spacing: 0.02em !important;
-}
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name {
   color: var(--parchment);
-  opacity: 1 !important;
+  opacity: 1;
 }
 .j-rail.j-rail-handoff-ownership-tree
   .j-rail-slot.j-rail-purpose-ownership .j-rail-name {
   color: var(--gold-bright);
-  opacity: 1;
 }
 /* THE LABEL ANSWERS THE POINTER WITH ITS GLYPH (owner, 2026-08-27: "when
    you hover over one of the items it should change the colour of the label
@@ -4040,6 +4010,9 @@ body.j-manifesto-open .j-manifesto {
   white-space: nowrap;
   transition: opacity 0.45s ease;
   pointer-events: none;
+}
+@media (orientation: portrait) and (max-width: 620px) {
+  .j-rail :where(.j-rail-list) .j-rail-soon-note { font-size: 0.72rem; }
 }
 .j-rail .j-rail-slot .j-rail-soon-item:is(:hover, :focus-visible) .j-rail-soon-note,
 .j-rail .j-rail-slot.at .j-rail-soon-item .j-rail-soon-note,
@@ -4159,9 +4132,6 @@ body.j-manifesto-open .j-manifesto {
     > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
     opacity: 0 !important;
     transition: none !important;
-  }
-  .j-rail .j-rail-purpose-manifesto .j-rail-name {
-    opacity: 1 !important;
   }
 }
 

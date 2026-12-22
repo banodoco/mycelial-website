@@ -1,10 +1,11 @@
 {
-  "compactStyles": ["hero.css", "journey/site.css", "journey/cards/cards.css", "mycelial.css"],
+  "compactStyles": ["tokens.css", "hero.css", "journey/site.css", "journey/cards/cards.css", "mycelial.css"],
   "files": [
     "404.html",
     "diag.js",
     "favicon.ico",
     "flags.js",
+    "tokens.css",
     "hero.css",
     "hero-deco.js",
     "hero-deco.css",
