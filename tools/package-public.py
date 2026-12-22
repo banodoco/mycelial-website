@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "deploy" / "public-files.json"
 REVISION_FILE = "release-revision.txt"
+DEFAULT_ORIGIN = "https://mycelial.works"
 
 # The only files ORIGIN substitution ever touches. Declared in DEPLOY.md's
 # "Artifact-only origin substitution" section: the three page heads plus
@@ -240,14 +241,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path,
                         help="new, empty directory to populate")
-    parser.add_argument("--origin", default=os.environ.get("PUBLIC_ORIGIN"),
-                        help="absolute deployment origin (defaults to PUBLIC_ORIGIN)")
+    parser.add_argument("--origin", help=f"absolute deployment origin (defaults to PUBLIC_ORIGIN or {DEFAULT_ORIGIN})")
     parser.add_argument("--revision", required=True,
                         help="opaque deployed revision written to release-revision.txt")
     args = parser.parse_args()
-    if not args.origin:
-        raise ValueError("origin is required (pass --origin or set PUBLIC_ORIGIN)")
-    origin = args.origin.rstrip("/")
+    origin = (args.origin or os.environ.get("PUBLIC_ORIGIN") or DEFAULT_ORIGIN).rstrip("/")
     if not origin.startswith(("https://", "http://")):
         raise ValueError("origin must be an absolute http(s) URL")
     revision = args.revision.strip()

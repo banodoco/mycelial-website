@@ -1,1 +1,0 @@
-import*as THREE from"three";const V=(x,y,z)=>new THREE.Vector3(x,y,z);export const CAMERA={keys:[{t:.18666666666666681,pos:V(-10.2,1.05,2.85),tgt:V(-3.976,.912,-2.013),fov:50},{t:.3666666666666669,pos:V(-12.3,1.85,2.78),tgt:V(-3.329,1.058,-1.791),fov:47.2},{t:.8,pos:V(-14.72,2.73,2.7),tgt:V(-3.06,.83,-1.94),fov:45.5,hold:true,note:"final-rest"}]};

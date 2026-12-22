@@ -1,35 +1,51 @@
-# Deploying glowshroom
+# Deploying Mycelial
 
 ## Mycelial Railway service
 
-This repository is the standalone Mycelial website service. Set these Railway
-variables before deploying:
+Railway uses the two-stage [Dockerfile](Dockerfile) configured in
+[railway.toml](railway.toml). The first stage runs `tools/package-public.py`
+to build and verify `/public`. The final Python 3.12 slim image copies only
+that directory from the build stage. Its default command starts
+`python3 serve.py` in `/public` on Railway's `PORT`. Leave the Railway start
+command unset so restarts use the packaged files directly.
 
-- `PUBLIC_ORIGIN=https://<your-service-domain>`
-- `DECK_ANGEL_KEYS=<comma-separated 12–128 character alphanumeric keys>`
+- At build time, an unset or empty `PUBLIC_ORIGIN` defaults to
+  `https://mycelial.works`. Set the absolute HTTPS origin in Railway at
+  build time and runtime. The server uses it to mark deck cookies secure.
+  Changing the packaged origin requires rebuilding the image.
+- Railway supplies `RAILWAY_GIT_COMMIT_SHA` at build time for
+  `release-revision.txt`. Local Docker builds default to `unknown`.
+- At runtime, set `DECK_ANGEL_KEYS` to a comma-separated list of 12–128
+  character alphanumeric keys. Keep these out of the image.
 
 Share a deck link as `<origin>/deck/angel?key=<key>`. Develop the deck in
 `mycelial/` as before; production maps it to `/deck/angel/` and keeps the
 source `/mycelial/` view for local development only.
 
-Railway needs only Python. Deployment packages the explicit public
-allowlist in **[deploy/public-files.json](deploy/public-files.json)**; the
-authoritative boundary and local inspection workflow are documented in
-**[PUBLIC-DEPLOY.md](PUBLIC-DEPLOY.md)**. For regenerating derived artifacts (geometry
-bake, favicons, captures) BEFORE shipping, see **[BUILDING.md](BUILDING.md)** —
-`tools/build.sh` (fast, no captures) or `tools/build.sh --with-captures` (full).
+[deploy/public-files.json](deploy/public-files.json) defines the public
+allowlist. See [PUBLIC-DEPLOY.md](PUBLIC-DEPLOY.md) for the deployment boundary
+and local inspection workflow.
 
-## Release command
+## Preparing a release
 
-The current Pages preview at `https://banodoco.github.io/Banodoco-website/`
-deploys `preview/true-union` directly. Before publishing changes to the runtime, contributor data or the four
-homepage stylesheets, run `npm ci` if dependencies changed, then
-`npm run runtime:build`, `npm run runtime:check` and
-`node tools/test-runtime-release.mjs --browser`. Stage the changed source,
+Work on a branch. If scene or content changes require new geometry, favicons
+or captures, follow [BUILDING.md](BUILDING.md) first. Use `tools/build.sh`
+or `tools/build.sh --with-captures`. Run `npm ci` if dependencies changed.
+
+Before publishing changes to runtime inputs, contributor data or the four
+homepage stylesheets, run
+
+```sh
+npm run runtime:build
+npm run runtime:check
+npm run test:runtime
+```
+
+Stage the changed source and all generated changes together, including
 `assets/contributor-portraits/pool.js`, `deploy/compact/`, `runtime-release.js`,
-`runtime-history.json` and any new `runtime/<sha256>/` directory. Keep every
-older release directory so cached entry maps and open tabs can load their
-original dependencies.
+`runtime-history.json` and additions and removals under `runtime/`.
+The builder's `MAX_RETAINED_RELEASES = 6` keeps the current snapshot and
+the previous five. Leave the contents of retained snapshots intact.
 
 The builder extracts only the four portrait fields used on the homepage.
 It compacts application JavaScript with esbuild before hashing the native
@@ -49,16 +65,16 @@ pre-push hook or custom hooks directory is configured. An existing hook
 should invoke this guard rather than be overwritten. The larger pre-commit
 hook is optional and is not installed by the snapshot builder.
 
-Stage `runtime-history.json` too: the builder appends each new snapshot to
-it (with its build time) and embeds the list in `runtime-release.js`, which
-is what lets the live page run an older retained build for bisecting:
-`?rt=<8-64 hex prefix>` selects that `runtime/<sha256>/` (only listed hashes,
-never another path) and shows a red badge with older/newer/live links;
-`?diag=1` (or `?diag=quiet`) loads the root-level `diag.js` flight recorder
-first. Both are inert without their parameter, and neither persists. Only
-the snapshot's module graph changes under `?rt=`; `index.html`, the root
-CSS and the root classic scripts are always the current ones. The owner's
-procedure is `docs/polish/hunt-howto.md`.
+The builder embeds the retained list from `runtime-history.json` in
+`runtime-release.js`. Use `?rt=<8-64 hex prefix>` to select a unique retained
+snapshot and show a red badge with older/newer/live links. A prefix outside
+the retained list falls back to the live build. For older pre-cleanup
+snapshots, check out the Git tag `archive/pre-cleanup-2026-12-22` in a
+separate worktree and run its release server locally. Only the module graph
+changes under `?rt=`. The HTML, root CSS and classic scripts come from the
+checkout being served. Use `?diag=1` or `?diag=quiet` to load the root-level
+`diag.js` flight recorder first. Neither parameter persists. See
+[the investigation guide](docs/polish/hunt-howto.md).
 
 For local development, `python3 serve.py` supplies `runtime-source.js` in
 place of the generated map, including for LAN clients. Source edits appear
@@ -68,32 +84,14 @@ default to release mode because they have no developer `tools/` directory.
 The HTML always retains a static door; bootstrap or entry failures also show
 a static exit and an explicit Reload action.
 
-The Railway release flow below is retained separately; it is not the Pages
-preview publication command.
-
-Run `tools/check.sh` for the read-only release gates, including public artifact
-allowlist and byte-roundtrip verification. Deployment is never a
-side effect of checking. The authorized end-to-end release flow is the
-separate `tools/release.sh` command, run from local `main`:
-
-```
-tools/release.sh --stage PATH [--stage PATH ...]
-```
-
-Every changed or untracked path intended for the release must be named with
-`--stage`; the command aborts if anything remains outside that reviewed set.
-It fetches and requires `origin/main` to be an ancestor (the one-time legacy
-history merge is already in main), then commits, pushes `main`, and polls
-production. Divergence aborts rather than discarding the remote tree. Each
-destructive boundary is confirmed.
-Before committing, it runs `npm run check` (lint, cycles, unit, contract, and
-static-content tests — no browser) and `tools/check.sh` (scene drift plus
-deploy artifact) against the reviewed tree, and aborts if either the staged
-diff or `HEAD` changes meanwhile. Neither step launches a browser scenario
-run: those live behind `npm run test:browser` / `check:browser` and are never
-invoked by the release flow. `--yes` authorizes them non-interactively;
-`--no-verify` skips only the final URL poll and does not make the command a
-dry run. Use `tools/release.sh --help` for the complete interface.
+Run `npm run check` and `tools/check.sh` for the local release checks,
+including the public artifact allowlist and byte-roundtrip verification.
+The required `runtime-freshness` workflow runs `npm run runtime:check`,
+including the owner and evidence checks in `npm run reasons:check`.
+Open a pull request against protected `main`. Confirm that the required
+`runtime-freshness` check passes and the PR is mergeable before merging.
+The legacy `tools/release.sh` script pushes directly to `main`, which the
+branch rules prohibit.
 
 ## Public boundary
 
@@ -132,89 +130,22 @@ and icon — self-contained otherwise, since hosts serve it at arbitrary
 depths) use the placeholder `ORIGIN`; robots.txt's `Sitemap:` line
 uses a relative path. `tools/package-public.py --origin ...` substitutes
 `ORIGIN` in exactly these five files — `PLACEHOLDER_FILES`, the declared
-set — inside the temporary public artifact, and fails if any placeholder
-survives them. It does **not** touch `ORIGIN` bytes anywhere else in the
-~224 selected files: several shipped comments happen to spell "ORIGINAL",
-and a broad, undeclared replace across the whole artifact would mangle
-those into `<origin>AL`. `verify()` enforces both halves — every other
-selected file must match its input (the checked compact output for the
-four stylesheets listed in `compactStyles`), and a
-placeholder file renamed out of the manifest's selection fails the build
-instead of shipping unsubstituted. The source checkout is never rewritten.
-Railway supplies `https://www.banodoco.ai`; local artifact inspection must
-pass an explicit origin. `robots.txt`'s `Sitemap:` line is deliberately
-relative (`./sitemap.xml`) precisely so it needs no edit if the deployment
-origin ever changes — nothing in `robots.txt` requires updating.
+set — inside the public artifact. The packager also replaces
+`__OG_IMAGE_URL__` in `mycelial/index.html` and `mycelial/gate.html` with
+the absolute deck preview URL. Verification rejects unresolved placeholders
+and checks every other selected file against its input, including compact CSS.
+The source checkout stays unchanged.
 
-## Railway operations (practical)
+## Verifying the Railway deployment
 
-Railway auto-deploys `main` on push (GitHub integration → Railpack → the
-packaging startCommand below). `tools/release.sh` (above) is the authorized
-way to reach that push — it stages only reviewed paths, runs `npm run check`
-and `tools/check.sh` against the exact staged tree, commits, pushes, and
-polls `release-revision.txt` for you. The commands below are for **watching**
-that deploy (or a push made by other means) land, not an alternate release
-procedure:
+After merging, check that Railway successfully deployed the merged commit.
+Compare the live revision marker with that commit's full SHA. Use the
+service's configured origin if different from the default.
 
-```bash
-railway status --json        # wait for status: SUCCESS
-curl -s https://www.banodoco.ai/release-revision.txt   # == pushed commit SHA
+```sh
+railway status --json
+curl -fsS https://mycelial.works/release-revision.txt
 ```
-
-**Manual bypass (not the authorized flow).** `git add -A` / commit / push
-directly to `main` also triggers the same Railway auto-deploy, but it skips
-everything `tools/release.sh` exists to enforce: no reviewed `--stage` set (so
-an accidental untracked file ships), no `npm run check`, no `tools/check.sh`,
-and no `origin/main`-is-an-ancestor divergence guard. `PREFLIGHT_DONE=1` on a
-manual commit only skips the pre-commit hook's own scene regression gate
-(the `organism/`/`journey/` capture + bake check in `tools/pre-commit`) — it
-does not run any of `tools/release.sh`'s checks in its place, unlike when
-`tools/release.sh` sets it (there, the checks already ran against this exact
-tree seconds earlier). Reserve this path for doc-only or otherwise
-non-scene-touching commits where re-running the full gate is genuinely not
-warranted; use `tools/release.sh` for anything else, and especially for
-anything touching `organism/`, `journey/`, or the deploy allowlist:
-
-```bash
-PREFLIGHT_DONE=1 git add -A
-PREFLIGHT_DONE=1 git commit -m "deploy"
-git push origin main
-```
-
-When scene/content changed, rebuild derived artifacts first (see
-BUILDING.md): `python3 tools/rebuild.py --with-captures`, then
-`python3 tools/build-meta.py` (captures feed the og cards — build-meta
-must run AFTER captures, or the pre-commit hook flags `og-home.jpg
-DRIFTED`; re-add and re-commit). `tools/release.sh` does this build step for
-you (`tools/build.sh` / `tools/build.sh --with-captures`); the manual path
-does not, so run it yourself first.
-
-### railway.toml contract (do not regress)
-
-- **No custom `[build] buildCommand`.** A custom buildCommand makes
-  Railpack skip provider detection (`providers: None` in the deploy
-  metadata) — the build image then has no python3 and the deploy fails at
-  build with zero instances. The current file uses the proven shape: no
-  buildCommand, and `[deploy] startCommand` does the packaging where
-  python IS provisioned:
-  `python3 tools/package-public.py /tmp/public --origin https://www.banodoco.ai
-  --revision ${RAILWAY_GIT_COMMIT_SHA:-unknown} && cd /tmp/public && exec
-  python3 serve.py`
-- The runtime image carries the full repo checkout, so packaging at start
-  is cheap (~1 s) and produces the same allowlisted artifact the local
-  flow verifies.
-- `requirements.txt` must stay at the repo root (it is what makes Railpack
-  detect the python provider).
-
-### Push gotchas
-
-- **"Everything up-to-date" but the remote is old** → you are on a feature
-  branch, not main. `git checkout main && git merge --ff-only <branch> &&
-  git push origin main`.
-- **The 1.1 GB history push is slow** (legacy React history is in main).
-  Let it finish; do not Ctrl-C. A later push of one commit is fast.
-- If `git push` dies silently mid-upload, `git push origin main` again —
-  objects are incremental and the retry is quick.
 
 ### Browser cache
 

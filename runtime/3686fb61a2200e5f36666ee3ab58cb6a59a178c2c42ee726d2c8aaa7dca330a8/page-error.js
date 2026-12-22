@@ -1,1 +1,0 @@
-export function reportPageError(message,error){const text=error?`${message}: ${error&&error.message||error}`:String(message);try{if(typeof window!=="undefined"&&typeof window.dispatchEvent==="function"&&typeof ErrorEvent==="function"){window.dispatchEvent(new ErrorEvent("error",{message:text,error}));return}}catch{}try{console.error(text)}catch{}}

@@ -205,7 +205,7 @@ class DeclaredPlaceholderUnitTests(unittest.TestCase):
 
 class PackagePublicEndToEndTests(unittest.TestCase):
     """Runs package-public.py as a real subprocess -- exactly how
-    railway.toml and tools/check.sh invoke it -- against a throwaway
+    Dockerfile and tools/check.sh invoke it -- against a throwaway
     fixture repository copied into a temp dir. Never touches the real
     deploy/public-files.json or this repository's own working tree."""
 
@@ -300,12 +300,17 @@ class PackagePublicEndToEndTests(unittest.TestCase):
         }
         (compact / "manifest.json").write_text(json.dumps(metadata), encoding="utf-8")
 
-    def _run(self, origin="https://example.test", revision="cafef00d"):
+    def _run(self, origin="https://example.test", revision="cafef00d", env=None):
         return subprocess.run(
             [sys.executable, str(self.fixture_root / "tools" / "package-public.py"),
              str(self.out_dir), "--origin", origin, "--revision", revision],
-            cwd=str(self.fixture_root), capture_output=True, text=True, timeout=30,
+            cwd=str(self.fixture_root), capture_output=True, text=True, timeout=30, env=env,
         )
+
+    def test_empty_build_origin_uses_public_default(self):
+        proc = self._run(origin="", env={**os.environ, "PUBLIC_ORIGIN": ""})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(b"https://mycelial.works", (self.out_dir / "index.html").read_bytes())
 
     def test_end_to_end_declared_files_substituted_verify_passes(self):
         proc = self._run()

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // build-reasons.js — merge researched batch results into ownership/reasons.js.
+// --check validates the committed modules without reading research inputs or writing files.
 //
 // Sources:
 //   - /tmp/results/batch-NN.json (researched sentences + evidence) for batches 2-74
@@ -62,11 +63,64 @@ function fallbackFor(username, hist) {
 
 // --- load owners ---
 const dataSrc = fs.readFileSync(path.join(ROOT, 'ownership', 'data.js'), 'utf8');
-const OWNERSHIP = [];
+const parsedOwners = [];
 const re = /Object\.freeze\(\{ username: '([^']+)', granted: ([0-9.]+), total: ([0-9.]+) \}\)/g;
 let m;
 while ((m = re.exec(dataSrc)) !== null) {
-  OWNERSHIP.push({ username: m[1], granted: parseFloat(m[2]), total: parseFloat(m[3]) });
+  parsedOwners.push({ username: m[1], granted: parseFloat(m[2]), total: parseFloat(m[3]) });
+}
+
+function requireFrozenObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.isFrozen(value)) {
+    throw new Error(`${label} must be a frozen object`);
+  }
+}
+
+function requireText(value, label) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`${label} must be a nonempty string`);
+  }
+}
+
+async function checkReasons() {
+  const { OWNERSHIP } = await import('../ownership/data.js');
+  const { REASONS } = await import('../ownership/reasons.js');
+  if (!Array.isArray(OWNERSHIP)) throw new Error('OWNERSHIP must be an array');
+  if (parsedOwners.length !== OWNERSHIP.length) {
+    throw new Error(`generator regex parsed ${parsedOwners.length} owners, but OWNERSHIP has ${OWNERSHIP.length}`);
+  }
+  requireFrozenObject(REASONS, 'REASONS');
+  const remaining = new Set(Object.keys(REASONS));
+  for (const [index, { username }] of OWNERSHIP.entries()) {
+    if (parsedOwners[index].username !== username) {
+      throw new Error(`generator regex disagrees with OWNERSHIP[${index}] (${username})`);
+    }
+    if (!remaining.delete(username)) {
+      if (Object.hasOwn(REASONS, username)) throw new Error(`duplicate owner: ${username}`);
+      throw new Error(`missing REASONS entry for ${username}`);
+    }
+    const entry = REASONS[username];
+    requireFrozenObject(entry, username);
+    requireText(entry.sentence, `${username}.sentence`);
+    if (!Array.isArray(entry.evidence)) throw new Error(`${username}.evidence must be an array`);
+    for (const [i, item] of entry.evidence.entries()) {
+      for (const field of ['message_id', 'channel', 'date', 'snippet']) {
+        requireText(item?.[field], `${username}.evidence[${i}].${field}`);
+      }
+    }
+  }
+  if (remaining.size) throw new Error(`orphaned REASONS entries: ${[...remaining].join(', ')}`);
+  console.log(`Validated ownership/reasons.js for ${OWNERSHIP.length} owners`);
+}
+
+if (process.argv.includes('--check')) {
+  try {
+    await checkReasons();
+  } catch (error) {
+    console.error(`Ownership reasons check failed (ownership/data.js and ownership/reasons.js): ${error.message}`);
+    process.exit(1);
+  }
+  process.exit(0);
 }
 
 // --- load researched results ---
@@ -90,7 +144,7 @@ const history = JSON.parse(fs.readFileSync(OWNER_HISTORY, 'utf8'));
 
 // --- build REASONS ---
 const entries = [];
-for (const owner of OWNERSHIP) {
+for (const owner of parsedOwners) {
   const key = owner.username.toLowerCase().trim();
   const r = researched.get(key);
   const hist = history[key];

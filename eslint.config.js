@@ -4,10 +4,8 @@ import globals from 'globals';
 const ignoredMaterial = [
   '**/node_modules/**',
   '.desloppify/**',
-  'archive/**',
   'assets/**',
   'docs/**',
-  'journey-v6-plan/**',
   'static/**',
   'vendor/**',
   'runtime/**',

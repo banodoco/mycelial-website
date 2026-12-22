@@ -753,8 +753,8 @@ console.log('\nD — one install per page module: the specifier census');
  *  file that lands tomorrow is scanned tomorrow. */
 function pageSources() {
   const out = [];
-  const skip = new Set(['node_modules', 'vendor', 'archive', 'docs', 'static', 'deploy',
-    '.git', 'journey-v6', 'journey-v6-plan', 'tools', 'content', 'ownership']);
+  const skip = new Set(['node_modules', 'vendor', 'docs', 'static', 'deploy',
+    '.git', 'journey-v6', 'tools', 'content', 'ownership']);
   const walk = (d) => {
     for (const e of readdirSync(d)) {
       if (skip.has(e)) continue;
