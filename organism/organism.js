@@ -1958,6 +1958,258 @@ await yieldBuildFrame();
 
 mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
 
+// ---- flat-top mycelial cross-cut interior ----
+// Visible only while the cap is still growing open (p ~ 0.39..0.84) when viewed
+// from above during early navigation. Sits on a flat horizontal cross-cut plane
+// right above the gill-bed floor (never vaulting upward into a second dome) and
+// fills the cut surface with wandering, branching, anastomosing mycelial hyphae.
+// Every vertex and midpoint is strictly inset (uT <= 0.90, y <= capTopPt - 0.102,
+// y >= capUnderY + 0.040) so zero lines ever protrude or bleed through once closed.
+{
+  await yieldBuildFrame();
+  // Private deterministic LCG so organism/random.js's shared seed-1337 stream
+  // stays bit-identical downstream.
+  let intSeed = 8421;
+  const intRand = () => {
+    intSeed = (intSeed * 1664525 + 1013904223) >>> 0;
+    return intSeed / 4294967296;
+  };
+  const intGauss = () => (intRand() + intRand() + intRand() + intRand() - 2) / 2;
+
+  const topBoundsAt = (x, z) => {
+    let uT = 0.5;
+    let aT = 0;
+    for (let it = 0; it < 3; it++) {
+      const dx = x + 0.15 * (1 - uT * uT);
+      aT = Math.atan2(z, dx);
+      uT = Math.hypot(dx, z) / rimRad(aT);
+    }
+    return { uT, aT, yHi: capTopPt(Math.min(1, uT), aT).y - 0.102 };
+  };
+  const underBoundsAt = (x, z) => {
+    let uU = 0.5;
+    let aU = 0;
+    for (let it = 0; it < 3; it++) {
+      const dx = x + 0.075 * (1 - uU * uU);
+      aU = Math.atan2(z, dx);
+      uU = Math.hypot(dx, z) / rimRad(aU);
+    }
+    return { uU, aU, yLo: capUnderY(Math.min(1, uU), aU) + 0.040 };
+  };
+
+  // Flat cross-cut plane: gently levels out the small throat dimple so the
+  // sliced top reads flat across the stipe-to-cap cut (zero inner dome bulge).
+  const evalFlat = (dx, dz, microY = 0) => {
+    const u = Math.hypot(dx, dz);
+    if (u > 0.892) return null;
+    const a = u > 1e-6 ? Math.atan2(dz, dx) : 0;
+    const r = u * rimRad(a);
+    const x = Math.cos(a) * r - 0.075 * (1 - u * u);
+    const z = Math.sin(a) * r;
+    const tb = topBoundsAt(x, z);
+    const ub = underBoundsAt(x, z);
+    if (tb.uT > 0.900 || ub.uU > 0.908 || tb.yHi <= ub.yLo + 0.008) return null;
+    const flatLift = 0.105 * Math.exp(-Math.pow(ub.uU / 0.21, 2));
+    const yRaw = ub.yLo + 0.008 + flatLift + microY;
+    const y = Math.max(ub.yLo, Math.min(tb.yHi, yRaw));
+    return new THREE.Vector3(x, y, z);
+  };
+
+  const keyLight = a => 0.90 + 0.10 * Math.cos(a - 2.3);
+  // Organic living clump/pocket field — gives natural mycelial density variation
+  const mycPatch = (ux, uz) => (
+    0.50 * Math.sin(ux * 5.7 + uz * 4.3 + 0.9)
+    + 0.32 * Math.cos(ux * 9.8 - uz * 8.1 - 1.4)
+    + 0.18 * Math.sin(ux * 15.1 + uz * 12.6 + 2.3)
+  );
+  // Keep the stipe center calm & interwoven rather than a bright bullseye
+  const centerCalm = u => 0.78 + 0.22 * THREE.MathUtils.smoothstep(u, 0.0, 0.24);
+  const edgeFade = u => 1 - 0.32 * THREE.MathUtils.smoothstep(u, 0.74, 0.89);
+
+  const ip = [], ic = [], it1 = [], it2 = [];
+  const pushSeg = (p, q, t1p, t1q, t2p, t2q, bp, bq) => {
+    if (!p || !q) return;
+    const mx = 0.5 * (p.x + q.x);
+    const my = 0.5 * (p.y + q.y);
+    const mz = 0.5 * (p.z + q.z);
+    const tb = topBoundsAt(mx, mz);
+    const ub = underBoundsAt(mx, mz);
+    if (tb.uT > 0.902 || ub.uU > 0.910 || my > tb.yHi || my < ub.yLo) return;
+    ip.push(p.x, p.y, p.z, q.x, q.y, q.z);
+    it1.push(t1p.x, t1p.y, t1p.z, t1q.x, t1q.y, t1q.z);
+    it2.push(t2p.x, t2p.y, t2p.z, t2q.x, t2q.y, t2q.z);
+    pushC(ic, bp);
+    pushC(ic, bq);
+  };
+  const tangVec = (a, span) => new THREE.Vector3(-Math.sin(a) * span, 0, Math.cos(a) * span);
+  const radVec = (a, span) => new THREE.Vector3(Math.cos(a) * span, 0, Math.sin(a) * span);
+
+  // Smooth 2D organic meander field steering wandering mycelial hyphae
+  const flowSteer = (ux, uz) => (
+    0.58 * Math.sin(ux * 4.9 - uz * 3.8 + 0.7)
+    + 0.34 * Math.cos(ux * 8.4 + uz * 7.2 - 1.3)
+    + 0.18 * Math.sin(uz * 12.1 - ux * 6.5 + 2.1)
+  );
+
+  // 1. Wandering, branching organic mycelial hyphae across the flat cut surface
+  {
+    const growHypha = (sx, sz, dir0, maxSteps, baseB, depth, microY) => {
+      let cx = sx, cz = sz, dir = dir0;
+      let prev = evalFlat(cx, cz, microY);
+      if (!prev) return;
+      const stepLen = 0.044;
+      for (let s = 1; s <= maxSteps; s++) {
+        const t = s / maxSteps;
+        const steer = 0.24 * flowSteer(cx, cz) + intGauss() * 0.16;
+        dir += steer;
+        const nx = cx + Math.cos(dir) * stepLen;
+        const nz = cz + Math.sin(dir) * stepLen;
+        const nu = Math.hypot(nx, nz);
+        if (nu > 0.875) break;
+        const cur = evalFlat(nx, nz, microY + 0.004 * Math.sin(s * 0.9));
+        if (!cur) break;
+        const na = Math.atan2(nz, nx);
+        const taper = (1 - 0.35 * t * t) * centerCalm(nu) * edgeFade(nu);
+        const patch = 0.88 + 0.16 * mycPatch(nx, nz);
+        const b = baseB * taper * patch * keyLight(na);
+        const tV = tangVec(dir, 0.09), rV = radVec(dir, 0.09);
+        pushSeg(prev, cur, tV, tV, rV, rV, b, b * 0.97);
+        // Natural dichotomous mycelial forks
+        if (depth < 2 && s >= 3 && s <= maxSteps - 3 && intRand() < (depth === 0 ? 0.19 : 0.11)) {
+          const sign = intRand() < 0.5 ? -1 : 1;
+          const forkDir = dir + sign * (0.48 + intRand() * 0.42);
+          const rem = Math.max(4, Math.floor((maxSteps - s) * (0.55 + intRand() * 0.4)));
+          growHypha(nx, nz, forkDir, rem, baseB * 0.86, depth + 1, microY + (intRand() - 0.5) * 0.005);
+        }
+        cx = nx; cz = nz; prev = cur;
+      }
+    };
+
+    // Irregular off-center seeds (weaves naturally over the stipe throat & mid-slice
+    // without ever radiating from a single central bullseye point)
+    const N_PRIMARY = 38;
+    for (let i = 0; i < N_PRIMARY; i++) {
+      if (!(i % 10)) await yieldBuildFrame();
+      const seedR = i < 12
+        ? Math.sqrt(intRand()) * 0.24
+        : 0.14 + Math.sqrt(intRand()) * 0.52;
+      const seedA = intRand() * Math.PI * 2;
+      const sx = Math.cos(seedA) * seedR;
+      const sz = Math.sin(seedA) * seedR;
+      // Organic non-radial initial heading (tangential/oblique weave)
+      const dir0 = i < 12
+        ? intRand() * Math.PI * 2
+        : seedA + (intRand() - 0.5) * 2.1;
+      const steps = 11 + Math.floor(intRand() * 14);
+      const baseB = 0.31 + intRand() * 0.13;
+      const microY = (intRand() - 0.5) * 0.012;
+      growHypha(sx, sz, dir0, steps, baseB, 0, microY);
+    }
+  }
+
+  // 2. Anastomosing fine mycelial reticulum across the flat cross-cut surface
+  // (clumpy living web with natural dark pores, zero rings, zero starburst)
+  {
+    await yieldBuildFrame();
+    const GOLDEN = 2.399963229728653;
+    const N_NODES = 235;
+    const nx = new Float32Array(N_NODES);
+    const nz = new Float32Array(N_NODES);
+    const nu = new Float32Array(N_NODES);
+    const na = new Float32Array(N_NODES);
+    const nPos = new Array(N_NODES);
+
+    for (let k = 0; k < N_NODES; k++) {
+      const r0 = Math.pow((k + 0.5) / N_NODES, 0.53) * 0.855;
+      const a0 = k * GOLDEN;
+      const ux = Math.cos(a0) * r0 + (intRand() - 0.5) * 0.055;
+      const uz = Math.sin(a0) * r0 + (intRand() - 0.5) * 0.055;
+      // Domain warp removes any phyllotaxis regularity
+      const pin = 1 - r0 * r0;
+      let wx = ux + (0.065 * Math.sin(uz * 5.1 + 0.8) + 0.03 * Math.cos(ux * 7.9 - uz * 4.4)) * pin;
+      let wz = uz + (0.065 * Math.cos(ux * 5.3 - 0.6) + 0.03 * Math.sin(uz * 7.6 + ux * 4.1)) * pin;
+      let wr = Math.hypot(wx, wz);
+      if (wr > 0.868) { const sc = 0.868 / wr; wx *= sc; wz *= sc; wr = 0.868; }
+      nx[k] = wx; nz[k] = wz; nu[k] = wr; na[k] = Math.atan2(wz, wx);
+      nPos[k] = evalFlat(wx, wz, (intRand() - 0.5) * 0.010);
+    }
+
+    const maxD2 = 0.215 * 0.215;
+    for (let i = 0; i < N_NODES; i++) {
+      if (!(i % 32)) await yieldBuildFrame();
+      const xi = nx[i], zi = nz[i];
+      for (let j = i + 1; j < N_NODES; j++) {
+        const dx = nx[j] - xi, dz = nz[j] - zi;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > maxD2 || d2 < 1e-5) continue;
+        const mx = 0.5 * (xi + nx[j]), mz = 0.5 * (zi + nz[j]);
+        const rad2 = d2 * 0.27;
+        let blocked = false;
+        for (let k = 0; k < N_NODES; k++) {
+          if (k === i || k === j) continue;
+          const ex = nx[k] - mx, ez = nz[k] - mz;
+          if (ex * ex + ez * ez < rad2) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        const pf = mycPatch(mx, mz);
+        // Keep ~58% of edges modulated by organic patch field for living gaps
+        if (intRand() > 0.56 + 0.24 * pf) continue;
+
+        // Gently bowed 2-segment mycelial thread on the flat slice
+        const elen = Math.sqrt(d2);
+        const bow = (intRand() - 0.5) * 0.26 * elen;
+        const px = -dz / elen, pz = dx / elen;
+        const midP = evalFlat(mx + px * bow, mz + pz * bow, (intRand() - 0.5) * 0.008);
+        const midA = Math.atan2(mz, mx);
+        const tI = tangVec(na[i], 0.095), tJ = tangVec(na[j], 0.095), tM = tangVec(midA, 0.095);
+        const rI = radVec(na[i], 0.095), rJ = radVec(na[j], 0.095), rM = radVec(midA, 0.095);
+        const bi = (0.25 + 0.10 * pf + intRand() * 0.06) * centerCalm(nu[i]) * edgeFade(nu[i]) * keyLight(na[i]);
+        const bj = (0.25 + 0.10 * pf + intRand() * 0.06) * centerCalm(nu[j]) * edgeFade(nu[j]) * keyLight(na[j]);
+        const bm = 0.5 * (bi + bj);
+        if (midP) {
+          pushSeg(nPos[i], midP, tI, tM, rI, rM, bi, bm);
+          pushSeg(midP, nPos[j], tM, tJ, rM, rJ, bm, bj);
+        } else {
+          pushSeg(nPos[i], nPos[j], tI, tJ, rI, rJ, bi, bj);
+        }
+      }
+    }
+  }
+
+  // 3. Whisper-subtle outer gill-lamella backing near the margin only (u = 0.56..0.87)
+  // — grounds the mycelial cut-plane into the outer gill skirt without spokes/wheel.
+  {
+    const N_BACK = 72, SUB = 5;
+    const dB = Math.PI * 2 / N_BACK;
+    for (let g = 0; g < N_BACK; g++) {
+      if (intRand() < 0.14) continue;
+      const a0 = (g / N_BACK) * Math.PI * 2 + intGauss() * 0.015;
+      const u0 = 0.55 + intRand() * 0.15;
+      const u1 = 0.84 + intRand() * 0.04;
+      const wig = intGauss() * 0.024;
+      let prev = null, prevA = a0, prevB = 0;
+      for (let s = 0; s <= SUB; s++) {
+        const t = s / SUB;
+        const u = u0 + (u1 - u0) * t;
+        const a = a0 + wig * Math.sin(Math.PI * t);
+        const p = evalFlat(Math.cos(a) * u, Math.sin(a) * u, -0.004);
+        const env = Math.sin(Math.PI * t);
+        const b = (0.14 + 0.10 * env) * keyLight(a);
+        if (prev && p) {
+          const sp = Math.max(0.055, u * rimRad(a) * dB);
+          pushSeg(prev, p, tangVec(prevA, sp), tangVec(a, sp), radVec(prevA, 0.10), radVec(a, 0.10), prevB, b);
+        }
+        prev = p; prevA = a; prevB = b;
+      }
+    }
+  }
+
+  const capInterior = makeDenseLines(ip, ic, it1, 0.31, it2);
+  capInterior.userData.capGrowth = 'out';
+  drawWin(capInterior).value.set(GROWTH.gills[0] + 0.015, GROWTH.gills[1] + 0.015);
+  mushroom.add(capInterior);
+}
+
 // ---- cap tilt ----
 mushroom.rotation.x = tiltX; // asymmetry lives in the geometry; tilt frames the gill fan
 mushroom.rotation.z = leanZ;
