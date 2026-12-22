@@ -1,8 +1,7 @@
-// Connect's navigation-only light sequence keeps the same tempo and order.
-// Advance the conducted light clock by half a second, not the network's
-// camera-readiness/visibility gate and not the visitor-owned scroll schedule.
-export const CONNECT_ENTRY_DURATION_S = 3.2;
-export const CONNECT_LIGHT_LEAD_S = 0.5;
+// Shift only the navigation light clock. Scroll, placement and the camera's
+// above-ground readiness test stay independent of the conducted schedule.
+export const CONNECT_ENTRY_DURATION_S = 3.4;
+export const CONNECT_LIGHT_LEAD_S = 1.55;
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
 export function connectEntryLightProgress(f) {

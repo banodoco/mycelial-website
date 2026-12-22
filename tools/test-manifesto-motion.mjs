@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { CONTENT } from '../content/content.js';
 import { manifestoPose, mobileFieldCenter, frameShiftAt, isAerialSeat, aerialPlacements, planAerialReveals, aerialRevealJob, aerialRevealAt, AERIAL_BODY_COUNT, AERIAL_SCALE_MIN, AERIAL_SCALE_MAX, CAMERA_SECONDS, SPIRAL_START_SECONDS, MOBILE_LIFT_SECONDS, MOBILE_OVERHEAD_TURN, lineSecondsFor, mobileReadingSchedule, revealSecondsFor, WORD_STAGGER_SECONDS, WORD_REVEAL_SECONDS, FIRST_LINE_SECONDS, LINE_BREATH_SECONDS, LINE_SECONDS_PER_WORD, TITLE_SECONDS, MANIFESTO_BEAT_COUNTS, MANIFESTO_HOLDS } from '../journey/manifesto/pose.js';
+import { rotXZ, FINAL_ROT_Y } from '../journey/lib/rot-y.js';
 import { manifestoVerse } from '../content/manifesto-verse.js';
 import { createGlide, sampleGlide } from '../journey/manifesto/glide.js';
 
@@ -42,8 +43,16 @@ for (const aspect of [1440 / 900, 390 / 844]) {
 }
 // Phones rise over the actual cluster while tilting down, then stay overhead.
 const phoneFrom = { ...from, roll: .2, fieldCenter: { x: -2, z: -1 } };
+/* The PROPERTY is the weighting: the distant tier-4 body (500,500, s=100)
+   must not draw the centre toward it — only the near tier-2 body and the
+   weight-1 hero do, so the un-rotated weighted average is (6+0)/(1+1)=3,
+   (3+0)/(1+1)=1.5. mobileFieldCenter then turns that AUTHORED frame into the
+   phone's WORLD frame by FINAL_ROT_Y (?arc=c, 2026-12-21) — the frame move is
+   deliberate, so the expected value is the same weighted average passed
+   through the same rotation, asserted in world coordinates. */
+const [fcsX, fcsZ] = rotXZ(3, 1.5, FINAL_ROT_Y);
 assert.deepEqual(mobileFieldCenter([{x: 6, z: 3, s: 1, tier: 2},
-  {x: 500, z: 500, s: 100, tier: 4}], from.target), {x: 3, z: 1.5},
+  {x: 500, z: 500, s: 100, tier: 4}], from.target), {x: fcsX, z: fcsZ},
   'near caps and hero determine framing; distant hints cannot move the centre');
 let lastPitch = Infinity, lastHeading = 0;
 for (let seconds = 0; seconds <= CAMERA_SECONDS; seconds += .02) {
@@ -581,15 +590,19 @@ const shedding = placements.filter(b => b.emits);
 assert.ok(shedding.length > 40 && shedding.length < placements.length * 0.4, 'some patches shed spores, most do not');
 console.log(`Manifesto colony: ${AERIAL_BODY_COUNT} deterministic placements, full directional coverage and bounded variation pass.`);
 
+// The flight leaves Purpose in world coordinates. Rotate the fixture's
+// departure with the orbit anchor; the target is already at the origin.
+const [departureX, departureZ] = rotXZ(from.position.x, from.position.z, FINAL_ROT_Y);
+const departure = { ...from, position: { x: departureX, y: from.position.y, z: departureZ } };
 for (const aspect of [1440/900,390/844]) {
   const scheduled = [...placements, {x:3,z:8,gy:0,s:0.6,tier:4}];
-  const first = planAerialReveals(scheduled, from, aspect, new Float32Array(scheduled.length*2));
-  const again = planAerialReveals(scheduled, from, aspect, new Float32Array(scheduled.length*2));
+  const first = planAerialReveals(scheduled, departure, aspect, new Float32Array(scheduled.length*2));
+  const again = planAerialReveals(scheduled, departure, aspect, new Float32Array(scheduled.length*2));
   assert.deepEqual(first, again, 'same departure and placements must reproduce the reveal schedule');
   // the resumable job (rest-time prewarm) is bit-identical however it is cut:
   // stopped after every step, and after every 3rd
   for (const every of [1, 3]) {
-    const job = aerialRevealJob(scheduled, from, aspect, new Float32Array(scheduled.length*2));
+    const job = aerialRevealJob(scheduled, departure, aspect, new Float32Array(scheduled.length*2));
     let asks = 0, steps = 0;
     while (!job.step(() => ++asks % every === 0)) steps++;
     assert.ok(steps > 3, 'the reveal job really stops between runs');

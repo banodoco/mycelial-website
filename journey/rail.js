@@ -426,8 +426,21 @@ function chapterName(id) {
 }
 
 
-export function createRail({ onNav, ready = true } = {}) {
+export function createRail({ onNav, onIntent = null, ready = true } = {}) {
+  /* THE INTENT SINK. A hover or a focus on a chapter mark reports that
+     chapter here, and the journey's rest warm queue promotes it (see the
+     INTENT block below). It is a mutable binding rather than a captured
+     argument because the rail is mounted ~11 s BEFORE the journey's `state`
+     exists: module scope has nothing to hand over yet, so boot() adopts the
+     mounted rail and installs the sink later. Until then an intent is
+     dropped — there is no queue to promote into. */
+  let intentSink = typeof onIntent === 'function' ? onIntent : null;
+  /* STATE, ONE BINDING PER STATE — see THE FOUR STATES below. They are three
+     separate facts and were one boolean; nothing here may be derived from
+     anything but itself. */
   let navigationReady = ready;
+  let navigationFailed = false;
+  let pendingChapter = null;
   let navigate = typeof onNav === 'function' ? onNav : () => {};
   // Navigation iteration: make the rail the hero's persistent navigation
   // surface instead of revealing it only after the first chapter departure.
@@ -498,6 +511,19 @@ export function createRail({ onNav, ready = true } = {}) {
     vars.set(name, value);
     el.style.setProperty(name, value);
   };
+  /* THE GLYPH'S OWN CHANNEL FORMAT, and the reason it is not `toFixed`.
+     `--glyph-r/g/b` are sRGB channels: the difference between 201.51 and
+     201.49 is invisible, but the STRING is what the browser has to re-parse
+     and re-resolve, and a slow easing tail — where the interpolated value
+     creeps by a hundredth per frame — spent a full style recalculation on
+     every one of those frames to produce a byte-identical colour. Rounding
+     to the integer channel means a grounded tail compares equal and writes
+     nothing (memoVar swallows it). It changes no rendered pixel: an integer
+     channel is exactly representable through both the `rgb()` and the
+     `max()`/`calc()` forms site.css builds out of these (site.css's
+     --glyph-ink and .j-rail-item), and the alpha/scale/glow terms are the
+     ones that actually move during a transition. */
+  const chan = (v) => String(Math.round(v));
   let ringLastOpacity = null;
   let wrapClassOn = null;
   let followingClassOn = null;
@@ -510,34 +536,142 @@ export function createRail({ onNav, ready = true } = {}) {
   let purposeArrivingOn = null;
   let lastLabelStage = null;
   let branchDotOn = null;
-  // Keep the early-painted rail honest: no queued gestures before the scene
-  // can navigate. Capture also guards synthetic activation of disabled links.
+  /* =================================================================== *
+   * FOUR STATES, FOUR SETTERS, AND THEY ARE NOT EACH OTHER'S NEGATIONS. *
+   * =================================================================== *
+   * What stood here was one boolean — `navigationReady` — doing four jobs at
+   * once, and it produced two opposite faults at the same time:
+   *
+   *   · IT DEADLOCKED THE INSIDE. A capture-phase click/pointerdown/keydown
+   *     trio plus a per-control `aria-disabled`/`tabIndex = -1` sweep over
+   *     `root.querySelectorAll('a, button')` swallowed every press until
+   *     setReady(true). But the rail paints before the chapters do, its
+   *     chapter links are wired to `onNav` from construction (journey.js's
+   *     handleNavIntent -> the page's entry queue), and the chapter work that
+   *     would have called setReady(true) was itself parked behind the
+   *     mushroom's growth. A press during that window was therefore not
+   *     merely ignored — it was the ONE THING that could have finished the
+   *     boot, because `entryQueue.request(chapter)` is exactly what releases
+   *     the growth wait, and the swallow threw it away. The nav stayed dead
+   *     for the whole ~11 s landing + growth sequence.
+   *
+   *   · IT LEFT FAKE-LIVE CONTROLS ON A DEAD PAGE. On the failure path
+   *     `failJourney()` called `setReady(false)`, which only re-armed the
+   *     paint — the same call that means "still loading" also had to mean
+   *     "this page will never load", and one boolean cannot say both. A
+   *     WebGL or boot failure therefore left five gold chapter links sitting
+   *     in their final colours, tabbable, pressable and doing nothing.
+   *
+   * THE FOUR STATES, each with exactly one setter below:
+   *
+   *   INTERACTIVE — true the moment this component EXISTS. Nothing gates it:
+   *     see setReady. A press during the landing or the growth is a real
+   *     press and must reach the page's entry queue, because that press is
+   *     what releases the growth wait.
+   *   ENTRANCE — a purely VISUAL fade, started one painted frame after the
+   *     live rail is revealed (see reveal()) instead of riding the readiness
+   *     class, so working controls are never dimmed for the whole of boot and
+   *     the nav landmark's `aria-busy` can go for good: a landmark is not a
+   *     live region, and "busy" said of a navigator whose controls are live
+   *     was never true.
+   *   PENDING — one chapter press awaiting its departure, marked on the LINK
+   *     that was pressed (setPending). Cleared on activation, superseded by a
+   *     later press (latest-intent-wins), cancelled by Home/Mission, or
+   *     cleared by failure. Never set for a no-op press on the chapter you
+   *     are already reading.
+   *   FAILED — terminal. setFailed() genuinely disables every control
+   *     (capture-swallow, `aria-disabled`, `disabled`, `tabIndex = -1`), so
+   *     a dead page cannot offer dead buttons. */
+  function setReady(value) {
+    /* INTERACTIVE IS NOT A FLAG THIS FUNCTION CAN LOWER. `ready` still
+       arrives and still clears the loading paint, but a false is nothing but
+       "the paint has not been asked to finish yet" — it may not re-lock the
+       controls. The lock that lived here is what deadlocked the boot. */
+    navigationReady = !!value;
+    root.classList.toggle('is-loading', !navigationReady);
+  }
+
+  /** ENTRANCE — the visual-only opening. Its own class drives its own
+   *  transition in site.css, so the readiness paint above and the arrival
+   *  below can never be mistaken for each other again. */
+  function setEntrance(on) { root.classList.toggle('j-rail-entering', !!on); }
+
+  /** FAILED — terminal, and the only state that disables controls. Writes
+   *  the four things "disabled" actually requires: the attribute, the
+   *  property, the tab order, and the capture-phase swallow that stops a
+   *  synthetic activation reaching a link the browser still considers
+   *  clickable (`aria-disabled` and `disabled` are advisory on an <a>). */
+  function setFailed(value) {
+    const failed = !!value;
+    if (failed === navigationFailed) return;
+    navigationFailed = failed;
+    root.classList.toggle('j-rail-failed', failed);
+    for (const control of root.querySelectorAll('a, button')) {
+      if (failed) {
+        control.setAttribute('aria-disabled', 'true');
+        control.tabIndex = -1;
+        if (control.tagName === 'BUTTON') control.disabled = true;
+      } else {
+        control.removeAttribute('aria-disabled');
+        control.removeAttribute('tabindex');
+        if (control.tagName === 'BUTTON') control.disabled = false;
+      }
+    }
+    if (failed) { setPending(null); stopNavigationCue(); }
+  }
+
+  /** PENDING — the chapter the visitor just asked for, while the journey is
+   *  still getting its feet. LATEST-INTENT-WINS: a second press moves the
+   *  mark rather than stacking one, and a press on the chapter already
+   *  showing is a genuine no-op that marks nothing. `null` clears. */
+  function setPending(chapterId) {
+    const next = chapterId || null;
+    if (next === pendingChapter) return;
+    pendingChapter = next;
+    root.classList.toggle('j-rail-pending', !!next);
+    if (next) root.setAttribute('aria-busy', 'true');
+    else root.removeAttribute('aria-busy');
+    for (const s of slots) {
+      if (next && s.id === next) s.item.setAttribute('aria-busy', 'true');
+      else s.item.removeAttribute('aria-busy');
+    }
+  }
+
+  /* THE FAILED SWALLOW. `aria-disabled` and the `disabled` property are
+     advisory on an <a href>, and a keyboard Enter on one still fires a click.
+     This is the ONE capture-phase registration the old readiness triad left
+     behind that was ever right — it is correct for a page that has failed
+     and wrong for a page that is merely still loading, which is exactly the
+     distinction the four states above exist to draw. */
   for (const type of ['click', 'pointerdown', 'keydown']) {
     owner.listen(root, type, (event) => {
-      if (navigationReady) return;
+      if (!navigationFailed) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }, { capture: true });
   }
-  function setReady(value) {
-    navigationReady = !!value;
-    root.classList.toggle('is-loading', !navigationReady);
-    root.setAttribute('aria-busy', String(!navigationReady));
-    for (const control of root.querySelectorAll('a, button')) {
-      control.setAttribute('aria-disabled', String(!navigationReady));
-      if (control.tagName === 'BUTTON') control.disabled = !navigationReady;
-      if (!navigationReady) {
-        if (!control.hasAttribute('data-ready-tabindex')) {
-          control.dataset.readyTabindex = control.getAttribute('tabindex') ?? '';
-        }
-        control.tabIndex = -1;
-      } else if (control.hasAttribute('data-ready-tabindex')) {
-        const previous = control.dataset.readyTabindex;
-        if (previous === '') control.removeAttribute('tabindex');
-        else control.setAttribute('tabindex', previous);
-        delete control.dataset.readyTabindex;
-      }
-    }
+
+  /** EVERY CHAPTER PRESS GOES THROUGH HERE — the row's five links, the
+   *  Purpose parent, Ownership and the menu's own rows. It is the one place
+   *  the pending mark is raised, so the mark cannot be raised for a press
+   *  that is not a departure.
+   *
+   *  A NO-OP IS NOT A DEPARTURE. Pressing the chapter you are already
+   *  reading is refused downstream by directJumpTo's own 1e-4 guard and
+   *  travels nowhere; marking it pending would put "departing" on a control
+   *  that is staying. `current` is the VISUAL current (visNow, the chapter
+   *  the picture is showing), falling back to the semantic one before the
+   *  first frame has painted, and it is the same pair the rail already uses
+   *  to answer "where am I" for aria-current. */
+  function requestChapter(id) {
+    if (navigationFailed) return;
+    /* Latest-intent-wins is the ELSE: a different chapter is marked, and the
+       mark MOVES rather than stacking. A repeat press on the chapter already
+       pending is still a departure, so the mark stays where it is. */
+    if (id === pendingChapter) { /* latest intent, same chapter: already marked */ }
+    else if (id === 'manifesto' || id === (activeId || semanticId) || id === (nowId || 'mission')) setPending(null);
+    else setPending(id);
+    navigate(id);
   }
   root.dataset.layout = 'mission';
   root.dataset.handoff = RAIL_HANDOFF.JOURNEY;
@@ -625,7 +759,11 @@ export function createRail({ onNav, ready = true } = {}) {
         engageControl(item, itemsOwner);
         const viaTouch = mobileRail.matches && touchOpen;
         if (viaTouch) collapseTouch();
-        navigate(r.id);
+        /* THE PRESS IS ACKNOWLEDGED BEFORE IT IS HANDED ON, and the hand-off
+           is what decides whether there is anything to acknowledge: a press
+           on the chapter already showing is a no-op (see navigateTo's own
+           1e-4 refusal) and must not put a pending mark on the page. */
+        requestChapter(r.id);
         if (viaTouch && document.activeElement === item) item.blur();
       });
       links[r.id] = item;
@@ -709,7 +847,7 @@ export function createRail({ onNav, ready = true } = {}) {
   itemsOwner.listen(purposeParent, 'click', (e) => {
     e.preventDefault();
     engageControl(purposeParent, itemsOwner);
-    navigate('final');
+    requestChapter('final');
   });
   purposeTree.appendChild(purposeParent);
 
@@ -727,7 +865,7 @@ export function createRail({ onNav, ready = true } = {}) {
   itemsOwner.listen(ownershipLink, 'click', (e) => {
     e.preventDefault();
     engageControl(ownershipLink, itemsOwner);
-    navigate('owned');
+    requestChapter('owned');
   });
   ownershipSlot.appendChild(ownershipLink);
   purposeChildren.appendChild(ownershipSlot);
@@ -752,7 +890,7 @@ export function createRail({ onNav, ready = true } = {}) {
   itemsOwner.listen(manifestoItem, 'click', (e) => {
     e.preventDefault();
     engageControl(manifestoItem, itemsOwner);
-    navigate('manifesto');
+    requestChapter('manifesto');
   });
   manifestoSlot.appendChild(manifestoItem);
   purposeChildren.appendChild(manifestoSlot);
@@ -993,7 +1131,7 @@ export function createRail({ onNav, ready = true } = {}) {
         e.preventDefault();
         engageControl(a, itemsOwner);
         closeMenu({ focusBack: false });
-        navigate(section.route);
+        requestChapter(section.route);
       });
       menuLinks[section.route] = a;
     }
@@ -1027,7 +1165,7 @@ export function createRail({ onNav, ready = true } = {}) {
               e.preventDefault();
               engageControl(link, itemsOwner);
               closeMenu({ focusBack: false });
-              navigate(destination);
+              requestChapter(destination);
             });
             if (it.internal) menuLinks[it.internal] = link;
             else if (it.action === 'manifesto') menuLinks.manifesto = link;
@@ -1066,6 +1204,52 @@ export function createRail({ onNav, ready = true } = {}) {
   if (CONTENT.site.legal) menu.appendChild(el('p', 'j-menu-legal', CONTENT.site.legal));
 
   document.body.appendChild(menu);
+
+  /* =================================================================== *
+   * INTENT — THE HOVER THAT ARRIVES BEFORE THE PRESS.                   *
+   * =================================================================== *
+   * The journey warms hidden chapters while it rests (journey.js's
+   * warmHiddenChapters), and its queue is deliberately conservative: next
+   * door first, far chapters only after a long idle. A visitor who has put
+   * the pointer on a mark has TOLD the page where they are going, so that
+   * one chapter is promoted to the front of the queue while they decide —
+   * and a flight then starts on a chapter whose geometry is already there.
+   *
+   * DELEGATED, NOT PER-ITEM. `pointerover`/`focusin`/`pointerdown` are the
+   * BUBBLING forms of `pointerenter`/`focus`, so three registrations cover
+   * the row, the panel and everything the Purpose tree grows — the two
+   * branch children and the panel's own chapter rows included — and none of
+   * them is a registration the lifecycle accounting has to chase. The link
+   * is resolved off the event target, so nothing here keeps a list of the
+   * nodes it covers. (The non-bubbling pair would have needed one
+   * registration per item, which is exactly the count that accounting
+   * pins.)
+   *
+   * IT MOUNTS HERE, AFTER THE PANEL EXISTS, and that is not a detail: the
+   * panel is built into the same closure, so a registration made above it
+   * would read `menu` in its temporal dead zone and take the whole rail
+   * down. Both surfaces, one loop, one place.
+   *
+   * `pointerdown` IS A BEST-EFFORT THIRD. A press on a rail link is a click
+   * — the flight starts on the same task, so there is nothing to warm
+   * before it — but the case costs no extra work: `promoteWarm` no-ops on
+   * a repeat, and hover and focus carry the benefit anyway.
+   *
+   * THE FAILED PAGE WARMS NOTHING, the same guard the capture-phase swallow
+   * above uses: a page that has failed is not about to fly anywhere, and
+   * spending its rest on a chapter would be a promise it cannot keep. */
+  const intentOn = (event) => {
+    if (navigationFailed || !intentSink) return;
+    const link = event.target && event.target.closest ? event.target.closest('a[href^="#/"]') : null;
+    if (!link) return;
+    const id = link.getAttribute('href').slice(2);
+    if (id) intentSink(id);
+  };
+  for (const surface of [root, menu]) {
+    for (const type of ['pointerover', 'focusin', 'pointerdown']) {
+      itemsOwner.listen(surface, type, intentOn);
+    }
+  }
 
   /* ------------------------------------------------------------------ */
   /* EXPANSION                                                           */
@@ -1141,12 +1325,18 @@ export function createRail({ onNav, ready = true } = {}) {
   /** Release the persistent rail only after the hero intro has landed. Adding
    *  the existing open classes one painted frame after `.on` reuses the moon's
    *  authored line-draw + cascading formation instead of inventing an entry. */
-  function reveal() {
+  function reveal(opts) {
     if (pinnedRevealed) return;
     pinnedRevealed = true;
     root.classList.add('on');
-    void root.offsetWidth;
+    // A replacement inherits the shell's root fade. Starting a second fade
+    // on the slots would hide the navigation the visitor already sees.
+    if (!opts?.skipEntrance) {
+      setEntrance(true);
+      void root.offsetWidth;
+    }
     owner.raf(() => {
+      setEntrance(false);
       // Every tier keeps the row formed (see keptOpen). The old mobile guard
       // is gone with the edge file it protected; the two copy-dimming rules
       // `body.j-rail-on` used to reach on narrow frames are overridden by
@@ -1407,16 +1597,21 @@ export function createRail({ onNav, ready = true } = {}) {
     scrim.hidden = false;
     menu.hidden = false;
     menu.inert = false;
-    // Every open starts at the top. Reset here, while the panel is still at
-    // opacity 0, so the jump cannot be seen (finishMenuClose resets it too,
-    // but a reopen mid-fade skips that).
-    menu.scrollTop = 0;
     menuBtn.setAttribute('aria-expanded', 'true');
     // One synchronous style flush so the opacity/transform transition has a
     // rendered start state to run FROM — a panel arriving out of `hidden`
     // (display:none) has none, and would otherwise appear finished. Same
     // reasoning, and the same fix, as the detail card's open (journey/ui.js).
+    // IT IS THE OPEN'S ONLY FLUSH, and the order below is the reason: the
+    // read comes first, while the panel is still hidden, and the scroll reset
+    // that used to force a second layout goes after it — layout is clean by
+    // then, so `scrollTop` is a write against a box the browser has already
+    // measured, not a read that measures it.
     void menu.offsetHeight;
+    // Every open starts at the top. Reset here, while the panel is still at
+    // opacity 0, so the jump cannot be seen (finishMenuClose resets it too,
+    // but a reopen mid-fade skips that).
+    menu.scrollTop = 0;
     menu.classList.add('open');
     scrim.classList.add('open');
     // The panel is tall and scrolls. Registering it means wheel and touch
@@ -1441,6 +1636,12 @@ export function createRail({ onNav, ready = true } = {}) {
     // Keyboard entry lands on the explicit close control and keeps its visible
     // focus ring. Pointer/touch entry lands on the dialog heading instead: it
     // announces the panel without painting the close control as preselected.
+    // BOTH ARE STATIC NODES, deliberately: the alternative was
+    // `focusables()[0]`, and `focusables()` filters on `offsetParent`, which
+    // is a forced layout — a second flush inside the very click this function
+    // exists to keep to one. The close control is the first focusable of the
+    // panel anyway (it is built first, above), so this is the same destination
+    // without the read. See the tab trap below, which still needs the list.
     (keyboard ? menuClose : menuH).focus({ preventScroll: true });
   }
 
@@ -2047,11 +2248,11 @@ export function createRail({ onNav, ready = true } = {}) {
       // small enough that the mark reads as a lit node, not a button.
       const scale = 1 + 0.05 * proximity;
       const glow = 0.02 + 0.26 * proximity;
-      memoVar(s.li, '--glyph-r', rgb[0].toFixed(2));
-      memoVar(s.li, '--glyph-g', rgb[1].toFixed(2));
-      memoVar(s.li, '--glyph-b', rgb[2].toFixed(2));
+      memoVar(s.li, '--glyph-r', chan(rgb[0]));
+      memoVar(s.li, '--glyph-g', chan(rgb[1]));
+      memoVar(s.li, '--glyph-b', chan(rgb[2]));
       memoVar(s.li, '--glyph-alpha', alpha.toFixed(3));
-      memoVar(s.li, '--glyph-scale', scale.toFixed(4));
+      memoVar(s.li, '--glyph-scale', scale.toFixed(3));
       memoVar(s.li, '--glyph-glow', glow.toFixed(3));
 
       if (i < ROW_N - 1) {
@@ -2431,11 +2632,11 @@ export function createRail({ onNav, ready = true } = {}) {
       channel + (ownershipTarget.rgb[channelIndex] - channel) * ownershipU);
     const ownershipAlpha = ownershipBase.alpha
       + (ownershipTarget.alpha - ownershipBase.alpha) * ownershipU;
-    memoVar(ownershipSlot, '--glyph-r', ownershipRgb[0].toFixed(2));
-    memoVar(ownershipSlot, '--glyph-g', ownershipRgb[1].toFixed(2));
-    memoVar(ownershipSlot, '--glyph-b', ownershipRgb[2].toFixed(2));
+    memoVar(ownershipSlot, '--glyph-r', chan(ownershipRgb[0]));
+    memoVar(ownershipSlot, '--glyph-g', chan(ownershipRgb[1]));
+    memoVar(ownershipSlot, '--glyph-b', chan(ownershipRgb[2]));
     memoVar(ownershipSlot, '--glyph-alpha', ownershipAlpha.toFixed(3));
-    memoVar(ownershipSlot, '--glyph-scale', (1 + 0.05 * ownershipU).toFixed(4));
+    memoVar(ownershipSlot, '--glyph-scale', (1 + 0.05 * ownershipU).toFixed(3));
     memoVar(ownershipSlot, '--glyph-glow', (0.02 + 0.26 * ownershipU).toFixed(3));
     const ownActive = selectedChapterId === 'owned' && ownershipU >= 0.9999;
     if (ownActive !== ownershipActiveOn) {
@@ -2452,11 +2653,11 @@ export function createRail({ onNav, ready = true } = {}) {
       : manifestoU * manifestoArrive;
     litPainted = manifestoLit;
     const manifestoTo = GLYPH_COLOURS.active;
-    memoVar(manifestoSlot, '--glyph-r', (manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit).toFixed(2));
-    memoVar(manifestoSlot, '--glyph-g', (manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit).toFixed(2));
-    memoVar(manifestoSlot, '--glyph-b', (manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit).toFixed(2));
+    memoVar(manifestoSlot, '--glyph-r', chan(manifestoBase.rgb[0] + (manifestoTo.rgb[0] - manifestoBase.rgb[0]) * manifestoLit));
+    memoVar(manifestoSlot, '--glyph-g', chan(manifestoBase.rgb[1] + (manifestoTo.rgb[1] - manifestoBase.rgb[1]) * manifestoLit));
+    memoVar(manifestoSlot, '--glyph-b', chan(manifestoBase.rgb[2] + (manifestoTo.rgb[2] - manifestoBase.rgb[2]) * manifestoLit));
     memoVar(manifestoSlot, '--glyph-alpha', (manifestoBase.alpha + (manifestoTo.alpha - manifestoBase.alpha) * manifestoLit).toFixed(3));
-    memoVar(manifestoSlot, '--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(4));
+    memoVar(manifestoSlot, '--glyph-scale', (1 + 0.05 * manifestoLit).toFixed(3));
     memoVar(manifestoSlot, '--glyph-glow', (0.02 + 0.26 * manifestoLit).toFixed(3));
     const manActive = manifestoLit >= 0.9999;
     if (manActive !== manifestoActiveOn) {
@@ -2517,13 +2718,19 @@ export function createRail({ onNav, ready = true } = {}) {
     /* The broad row scrim must gather with the row too. At Ownership it keeps
        the list's natural width (rather than the five-item +340px footprint),
        with just a modest vertical tightening around the three visible marks. */
+    /* Both are rounded to whole pixels AT THE WRITE, and that is what makes
+       the memoVar/purposeVar skip do any work on the easing tail: a third of
+       a pixel of scrim is not a pixel of scrim, so the tail's writes stop
+       instead of asking for a new 260px-wide layer every frame. `Math.round`
+       and not a wider format for the same reason `chan` rounds channels —
+       the string is the thing being compared. */
     purposeVar(
       '--nav-scrim-extra',
-      `${(340 * (1 - gatherU)).toFixed(3)}px`,
+      `${Math.round(340 * (1 - gatherU))}px`,
     );
     purposeVar(
       '--nav-scrim-height',
-      `${(260 - 20 * gatherU).toFixed(3)}px`,
+      `${Math.round(260 - 20 * gatherU)}px`,
     );
     purposeVar(
       '--purpose-peer-open-u',
@@ -2634,6 +2841,21 @@ export function createRail({ onNav, ready = true } = {}) {
     railFlight = null,
   } = {}) {
     let railP = p;
+    /* THE MARK IS RETIRED BY ITS OWN DEPARTURE, AND BY NOTHING ELSE. Three
+       things can be true on the frame after a press, and each is a different
+       answer:
+         · `railFlight` — the journey raised a flight ticket for it, which is
+           the journey saying "I took it";
+         · the journey has ARRIVED (the semantic current is the chapter that
+           was asked for) — an instant departure on an already-ready journey
+           still deserves one visible beat, and this is that beat;
+         · neither — the press is still outstanding and the mark STAYS.
+       `navigationReady` IS DELIBERATELY NOT ONE OF THESE. A first draft used
+       it and it was wrong: readiness is a state of the RAIL, not of the
+       press, so on an already-ready journey (every press after boot, and
+       every rail built with `ready: true`) the mark appeared and vanished
+       inside one frame — a flicker, not a state. */
+    if (pendingChapter && (railFlight || chapterAt(p).id === pendingChapter)) setPending(null);
     /* LEAVING THE MANIFESTO FOR A BOOKEND IS THE BOOKEND'S OWN LAP (2026-10-05
        — Hannah: Manifesto -> Intro lit Connect, Equip and Inspire "as if we're
        passing through them"; it "should act like we're going straight from
@@ -2918,8 +3140,14 @@ export function createRail({ onNav, ready = true } = {}) {
   setReady(ready);
   return {
     root, menu, update, releaseModal, reveal, setHeroEase, setReady,
+    setEntrance, setFailed, setPending,
     cueNavigation, stopNavigationCue,
     setOnNav(fn) { navigate = typeof fn === 'function' ? fn : () => {}; },
+    /** The journey's intent sink, installed once its `state` exists (see the
+     *  INTENT block above and journey.js's adoptRailIntent). Passing null
+     *  turns intent reporting off, which is what a rail with no journey
+     *  should do. */
+    setIntent(fn) { intentSink = typeof fn === 'function' ? fn : null; },
     /** Whether the Manifesto is the open page, and the ticket (phase 0..1,
      *  mutated in place, compared by identity) the row travels on while it
      *  goes to or from there without a journey flight. */
@@ -2937,7 +3165,12 @@ export function createRail({ onNav, ready = true } = {}) {
       else manifestoItem.removeAttribute('aria-current');
       manifestoItem.setAttribute('aria-label', manifestoOpen ? 'Manifesto' : 'Open Manifesto');
     },
-    /** QA */
+    /** QA — the four states, each readable on its own terms. INTERACTIVE has
+     *  no getter because it is not a flag: the links are wired from
+     *  construction and nothing here can take that away. */
+    get failed() { return navigationFailed; },
+    get pending() { return pendingChapter; },
+    get ready() { return navigationReady; },
     get menuOpen() { return menuIsOpen; },
     get expanded() { return expanded(); },
     get resting() { return nowId; },

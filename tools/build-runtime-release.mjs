@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'espree';
 import { buildSync, transformSync } from 'esbuild';
 
-const ENTRIES = ['main.js', 'organism/hero-spores.js', 'organism/hero-spores-worker.js', 'hero-deco.js'];
+const ENTRIES = ['main.js', 'organism/hero-spores.js', 'hero-deco.js'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 /* THE ?rt= OVERRIDE (bisecting on the live site). `releases` is the retained

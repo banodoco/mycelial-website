@@ -17,6 +17,8 @@
 import { visibleSize } from '../../../visible-viewport.js';
 import * as THREE from 'three';
 import { poseAt } from '../../director.js';
+import { CONNECT_ROT_Y } from '../connect/camera.js';
+import { rotVecY } from '../../lib/rot-y.js';
 import { portraitWeight } from '../../portrait.js';
 import { groundY, stemAxis } from '../../anatomy.js';
 import { ASPECT } from '../../../flags.js';
@@ -62,9 +64,16 @@ export function buildLeg() {
   const camPts = [];
   const camPs = [];
   const pose = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 54 };
+  // Positions, clearance and re-composed portrait sites belong to the same
+  // local frame as the baked roots. Only the parent group turns them to world.
+  function localPoseAt(p, aspect) {
+    poseAt(p, pose, undefined, aspect);
+    rotVecY(pose.pos, -CONNECT_ROT_Y);
+    rotVecY(pose.target, -CONNECT_ROT_Y);
+  }
   for (let i = 0; i <= N; i++) {
     const p = LEG_P0 + (i / N) * (LEG_P1 - LEG_P0);
-    poseAt(p, pose);
+    localPoseAt(p);
     camPts.push(pose.pos.clone());
     camPs.push(p);
   }
@@ -93,7 +102,7 @@ export function buildLeg() {
    *  the landscape design aspect, so every existing caller is bit-identical;
    *  pass one to compose against the portrait.js re-composed pose instead. */
   function frameAt(p, aspect = 1.6) {
-    poseAt(p, pose, undefined, aspect);
+    localPoseAt(p, aspect);
     const fwd = pose.target.clone().sub(pose.pos).normalize();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
     const up = new THREE.Vector3().crossVectors(right, fwd).normalize();

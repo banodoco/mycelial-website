@@ -274,10 +274,8 @@ export function createLens(sceneApi) {
   pass.uniforms.uResolution.value = new THREE.Vector2(db.width, db.height);
   pass.uniforms.uFocusUv.value = new THREE.Vector2(0.5, 0.5);
 
-  // Insert between TAA (index 2) and OutputPass (index 3). Find OutputPass by
-  // position rather than assuming: it is the last pass.
-  const outIdx = composer.passes.length - 1;
-  composer.insertPass(pass, outIdx);
+  // Read the temporal result before OutputPass, then swap normally.
+  composer.insertFinishingPass(pass);
 
   // After the scene's own resize (it subscribed first): every change of the
   // visible viewport, with or without a window `resize` event.

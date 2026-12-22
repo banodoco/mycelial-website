@@ -5,6 +5,7 @@
 // on the shipped route; global p in comments) — never in global p, so
 // re-timing or inserting chapters never invalidates them (merge doc §5).
 import * as THREE from 'three';
+import { rotVecY, FINAL_ROT_Y } from '../../lib/rot-y.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -90,3 +91,68 @@ export const CAMERA = {
     //     frame.
   ],
 };
+
+/* ========================================================================
+   ?arc=c — THE FIVE STATIONS AS ONE <360 deg CIRCLE, AND THE RIM FLYBY
+   ========================================================================
+   THE FAULT THIS CURES. Connect's rest (connect/camera.js) is turned by
+   CONNECT_ROT_Y so the row reads as one sweep. Purpose cannot be turned the
+   same way by its camera alone: its rest is authored at -79.606 deg and the
+   Final field — the fairy ring, the root canopy, the horizon trees, the
+   spore sky, the soil cutaway — is BAKED against that exact pose, so turning
+   the camera on its own would aim the epilogue's composition at empty
+   ground. Under ?arc=a the ride therefore still takes the long way round
+   between Connect and Purpose (nearly a full turn: the authored +260 deg
+   wrap), and that gap is the one seam the circle does not close.
+
+   Under ?arc=c the whole chapter turns instead: FINAL_ROT_Y is applied to
+   `group` (index.js) so every child — including the baked payload — rotates
+   rigidly about Y, and the camera keys turn with it by the same angle. The
+   eye then arrives at Connect 305.0, steps back -105.0 to Equip's own
+   +200.0, and sweeps +145.0 clockwise onto Purpose at +90.0: one authored
+   rim flyby with the ground turning under it, no re-bake of static/geom.
+
+   DERIVED FROM THE REST, NEVER PASTED. The final-rest key is
+   (-14.72, 2.73, 2.700) looking at (-3.06, 0.83, -1.94); its own azimuth is
+   atan2(-14.72, 2.700) = -79.606 deg and the arc aims it at +90.0, so the
+   rotation is the difference, +169.606 deg. ?arc=a and ?arc=orig both read
+   EXACTLY 0, which is the whole safety property below.
+
+   TWO PROPERTIES, AND THEY ARE WHY THE TURN IS SAFE.
+     · LOCAL_REST_KEY is a DEEP COPY taken BEFORE the turn. Every local-space
+       builder in this chapter (ring.js, canopy-levels.js, sky.js, index.js's
+       REST_FOCUS) composes against the UNTURNED seat, because the geometry it
+       is placing sits inside `group` and will be turned by the same angle as
+       the camera; a builder that read the turned CAMERA.keys would
+       double-rotate its own placement. LOCAL_REST_KEY === REST_KEY as VALUES
+       at FINAL_ROT_Y = 0 (the copy is exact), so ?arc=a and ?arc=orig are
+       byte-for-byte the shipped build.
+     · The reveal driver and the pointer read WORLD space and must be carried
+       into the chapter's local frame before use (world.js's pullOf / riseOf
+       callers in index.js, interact.js's raycast): a world x read as if
+       local is off by the whole turn, i.e. a reveal that lights the wrong
+       part of the field. See the localCamX / localY wrappers at those sites.
+
+   ZERO RE-BAKE. static/geom/*.bin is untouched: the turn is a live
+   Object3D.rotation.y on the runtime group, exactly as Connect's own trial
+   rotation already is. */
+const REST_KEY = CAMERA.keys.find(k => k.note === 'final-rest');
+/** The final-rest seat in the chapter's OWN LOCAL, UNTURNED frame. */
+export const LOCAL_REST_KEY = {
+  pos: REST_KEY.pos.clone(),
+  tgt: REST_KEY.tgt.clone(),
+  fov: REST_KEY.fov,
+};
+/* FINAL_ROT_Y is IMPORTED, not derived here (see journey/lib/rot-y.js): it is
+   the one home for the arc yaw, so the three-free readers — journey/manifesto/
+   pose.js and journey/portrait.js — can share the exact value this camera
+   applies without reaching through a module that imports three.js. */
+export { FINAL_ROT_Y };
+/* TURN EVERY KEY — not just the rest — so the whole leg is one rigid motion
+   of the same composition, and the interpolation between keys can never
+   cross from a turned pose into an unturned one. Skipped entirely at 0, so
+   ?arc=a / ?arc=orig hold the authored Vector3 objects themselves. */
+if (FINAL_ROT_Y !== 0) for (const k of CAMERA.keys) {
+  rotVecY(k.pos, FINAL_ROT_Y);
+  rotVecY(k.tgt, FINAL_ROT_Y);
+}

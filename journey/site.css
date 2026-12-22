@@ -1224,8 +1224,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
      starts setting `scale` on these elements would silently override the
      gesture — the individual property was chosen precisely because that sheet
      does not use it. */
-  .j-hot--icon-tab::after,
-  .j-hot--icon-tab .j-hot-dot.j-hot-ico::before { scale: var(--j-hot-shell-sx, 1) 1; }
+  .j-hot--icon-tab::after { scale: var(--j-hot-shell-sx, 1) 1; }
   .j-hot--icon-tab .j-hot-dot.j-hot-ico svg { scale: var(--j-hot-ico-s, 1); }
   /* THE HIT PAD (2026-08-06, report A). A round target the size of the thing
      the node draws, pinned to the node inside the button's own box — so the
@@ -1372,6 +1371,148 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     background: rgba(255, 226, 160, 1);
     transform: translateY(var(--j-dot-dy, 0px)) scale(1.35);
     box-shadow: 0 0 12px rgba(255, 200, 100, 0.9), 0 0 28px rgba(240, 170, 60, 0.5);
+  }
+
+  /* UNIFIED INITIATIVE CHIP — one continuous soft translucent obsidian pill
+     across Inspire, Equip, and Connect (zero split icon-tab notch or inner
+     seam). Only ::after holds the single rounded surface so hotspot-frame.js's
+     per-frame unfold variables (--j-hot-shell-in / -y / -sx) animate the whole
+     capsule cleanly around the transparent inner icon and label spans.
+     Scoped under .j-hotspots so specificity cleanly wins over cards.css
+     (which loads after site.css) across every chapter uniformly. */
+  .j-hotspots .j-hot.j-hot--icon-tab {
+    /* No backdrop-filter here (2026-12-21, "buttery-smooth 60 fps"): the pill
+       sits over the LIVE WebGL canvas, so a blur re-runs on the compositor
+       every frame even while the chip is still — a per-frame full-surface
+       filter for a 20 px capsule. The translucent obsidian is simply made
+       richer instead, so bright moving spores still read as depth behind a
+       crisp, elegant label rather than as legible noise under it. */
+    --j-chip-bg: rgba(9, 6, 2, 0.76);
+    --j-chip-rim: rgba(244, 199, 130, 0.20);
+    --j-chip-shadow: 0 3px 14px rgba(4, 2, 0, 0.48);
+    --tab-radius: calc(12 * var(--ui-unit, 1px));
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: calc(6 * var(--ui-unit, 1px));
+    margin-top: calc(-1 * var(--tab-radius));
+    padding: calc(5 * var(--ui-unit, 1px)) calc(10 * var(--ui-unit, 1px))
+             calc(5 * var(--ui-unit, 1px)) calc(8 * var(--ui-unit, 1px));
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: rgba(232, 221, 198, 0.92);
+    text-shadow: 0 1px 6px rgba(4, 2, 0, 0.88);
+    transition: color 0.3s;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab .j-hot-hit {
+    top: calc(50% + var(--j-dot-dy, 0px));
+    left: 50%;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: 999px;
+    background: var(--j-chip-bg);
+    border: 1px solid var(--j-chip-rim);
+    box-sizing: border-box;
+    box-shadow: var(--j-chip-shadow);
+    opacity: var(--j-hot-shell-in, 1);
+    transform: translateY(var(--j-hot-shell-y, 0));
+    transform-origin: 50% 50%;
+    pointer-events: none;
+    transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(13 * var(--ui-unit, 1px));
+    height: calc(13 * var(--ui-unit, 1px));
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: rgba(244, 208, 132, 0.88);
+    filter: drop-shadow(0 0 4px rgba(240, 170, 60, 0.4));
+    opacity: var(--j-hot-icon-in, 1);
+    transform: translateY(var(--j-hot-icon-y, 0)) scale(var(--j-hot-icon-scale, 1));
+    transform-origin: 50% 50%;
+    transition: color 0.3s, filter 0.3s;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico::before {
+    content: none;
+    display: none;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico svg {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    transform-origin: center;
+    transition: transform 0.3s ease;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab .j-hot-label {
+    position: relative;
+    z-index: 1;
+    grid-row: auto;
+    box-sizing: border-box;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    line-height: 1.05;
+    text-align: left;
+    white-space: nowrap;
+    opacity: var(--j-hot-label-in, 1);
+    transform: translateY(var(--j-hot-label-y, 0));
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) {
+    --j-chip-bg: rgba(14, 9, 4, 0.84);
+    --j-chip-rim: rgba(244, 199, 130, 0.48);
+    --j-chip-shadow:
+      0 4px 16px rgba(4, 2, 0, 0.62),
+      0 0 14px rgba(240, 178, 72, 0.18);
+    color: var(--gold-bright);
+    background: transparent;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab:focus-visible {
+    border-radius: 999px;
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) .j-hot-dot.j-hot-ico {
+    background: transparent;
+    box-shadow: none;
+    color: rgba(255, 228, 170, 0.98);
+    filter: drop-shadow(0 0 6px rgba(240, 170, 60, 0.68));
+    transform: translateY(var(--j-hot-icon-y, 0)) scale(var(--j-hot-icon-scale, 1));
+  }
+  .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) .j-hot-dot.j-hot-ico svg {
+    transform: scale(1.12);
+  }
+  @media (max-width: 720px), (max-height: 560px) {
+    .j-hotspots .j-hot.j-hot--icon-tab {
+      --j-chip-bg: rgba(9, 6, 2, 0.80);
+      --j-chip-rim: rgba(244, 199, 130, 0.24);
+      color: rgba(238, 228, 206, 0.95);
+      gap: calc(5 * var(--ui-unit, 1px));
+      padding: calc(4.5 * var(--ui-unit, 1px)) calc(9 * var(--ui-unit, 1px))
+               calc(4.5 * var(--ui-unit, 1px)) calc(7.5 * var(--ui-unit, 1px));
+    }
+    .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) {
+      --j-chip-bg: rgba(15, 10, 4, 0.84);
+      --j-chip-rim: rgba(244, 199, 130, 0.50);
+    }
   }
   /* .j-hot's focus RING is the shared journey treatment further down; the
      colour/dot response above is what makes focus equal hover (PL-2.2). */
@@ -2254,9 +2395,21 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        each marker's arrival (pacing is not motion), so the six chips fade up
        one at a time, fully formed — a cadence of crossfades instead of three
        simultaneous pops. */
-    .j-hot--icon-tab::after,
-    .j-hot--icon-tab .j-hot-dot.j-hot-ico::before,
-    .j-hot--icon-tab .j-hot-dot.j-hot-ico svg { scale: none; }
+    .j-hotspots .j-hot.j-hot--icon-tab::after,
+    .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico,
+    .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) .j-hot-dot.j-hot-ico,
+    .j-hotspots .j-hot.j-hot--icon-tab .j-hot-label {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+    .j-hotspots .j-hot.j-hot--icon-tab::after,
+    .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico svg { scale: none; }
+    .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico svg,
+    .j-hotspots .j-hot.j-hot--icon-tab:is(:hover, .hot, :focus-visible, [aria-expanded="true"]) .j-hot-dot.j-hot-ico svg {
+      transform: none;
+      transition: none;
+    }
     .j-pop, .j-pop-link { transition: none; }
     /* the rail's step-back is a state change, not a dissolve — the end state
        (copy at 0.14 while held open, full when not) is intact and instant */
@@ -2541,6 +2694,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   bottom: auto;
   z-index: -1;
   width: calc(100% + var(--nav-scrim-extra, 340px));
+  /* rail.js writes these as READY-MADE px strings (`${...}px`), so the unit
+     lives in the value, not in the calc. `* 1px` here multiplied px by px
+     (px²), which is invalid and made the declaration compute to its initial
+     value — the wash lost the height the frame had just given it. */
   height: var(--nav-scrim-height, 260px);
   /* THE HERO FLOOR IS 0.72, NOT 0.55, AND THE REASON IS A MEASUREMENT
      (2026-08-27, NAV-2). The ramp was authored on the idea that the hero
@@ -2731,6 +2888,9 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   background: rgba(250, 208, 112, 0.95);
   box-shadow: 0 0 5px rgba(240, 190, 90, 0.45);
   pointer-events: none;
+  /* Same ready-made px string from rail.js's `memoVar(activeRing, ...
+     ${ringX.toFixed(3)}px)`: no `* 1px`, or the transform is invalid and the
+     node parks at its origin. */
   transform: translate(calc(var(--active-x, 22px) - 50%), -50%);
   transform-origin: center;
   will-change: transform;
@@ -3823,7 +3983,15 @@ body.j-manifesto-open .j-manifesto {
   opacity: calc(var(--purpose-label-rest, 1) * var(--purpose-label-fade, 0)) !important;
   transform: translateX(-50%);
   transition: opacity 0.14s ease, color 0.30s ease;
+  /* NO PER-FRAME VARIABLES IN THIS RULE, deliberately: it is one of the
+     handful the rail REPAINTS EVERY FRAME, and every unregistered custom
+     property it reads would invalidate the whole declaration block and so
+     force the label to be laid out again — a 260px `right`/`left` wash for
+     one number that moves. See the @property block below. */
+  left: 50%;
+  right: auto;
 }
+
 .j-rail:is(.j-rail-purpose-labels-above, .j-rail-purpose-labels-gathering)
   .j-rail-list > .j-rail-slot > .j-rail-item > :is(.j-rail-name, .j-rail-soon-note) {
   top: auto;
@@ -4115,31 +4283,87 @@ body.j-manifesto-open .j-manifesto {
   }
 }
 
-/* 1. Instant 60 ms inward press-in on pointerdown / :active */
-.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active {
+/* 1. Instant 60 ms inward press-in on pointerdown / :active.
+   THE `.is-loading` GUARD IS GONE (2026-12-21), the same correction as the
+   `.j-rail-engaged` rule below: readiness is a PAINT on an already-live rail
+   now (`--nav-readiness` in mycelial.css, still switched by the same class),
+   so a press during the landing or the growth must answer in the hand rather
+   than being silently dropped by a stylesheet. */
+.j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active {
   --glyph-hot: 1;
   color: var(--parchment);
 }
-.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark {
+.j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark {
   translate: 0 1px;
   scale: 0.94;
   transition: translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
               scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark > .j-sym {
+.j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark > .j-sym {
   filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
           drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
           drop-shadow(0 0 15px rgba(240, 184, 78, 0.44));
 }
-.j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-name {
+.j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-name {
   color: var(--parchment);
   text-shadow: 0 1px 6px rgba(5, 3, 1, 0.9), 0 0 10px rgba(248, 212, 128, 0.42);
   transition-duration: 60ms;
 }
 
-/* 2. Damped organic settle & warm lumen glow decay on click (.j-rail-engaged) */
-.j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged {
+/* 2. Damped organic settle & warm lumen glow decay on click (.j-rail-engaged).
+   `.is-loading` is NOT in this selector on purpose: the press that engages a
+   control may be the one that finishes the boot, so the feedback cannot be
+   conditional on the boot having finished. */
+.j-rail .j-rail-slot .j-rail-item.j-rail-engaged {
   animation: j-rail-engage-ink 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* PENDING — the chapter the visitor asked for, while the journey is still
+   getting its feet (rail.js, THE FOUR STATES). The mark is a slow breath on
+   the pressed link's own ring plus its label, never a spinner: the page is
+   working, and what the visitor needs to see is WHICH control they pressed,
+   not that something is happening. Colour-only, so it cannot fight the
+   journey's own glyph channel. */
+@keyframes j-rail-pending-breath {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.j-rail .j-rail-slot .j-rail-item[aria-busy="true"] {
+  animation: j-rail-pending-breath 1.5s ease-in-out infinite;
+}
+.j-rail .j-rail-slot .j-rail-item[aria-busy="true"] .j-rail-mark::after {
+  border-color: rgba(248, 208, 112, 0.75);
+  box-shadow: 0 0 9px rgba(240, 190, 90, 0.34);
+}
+@media (prefers-reduced-motion: reduce) {
+  .j-rail .j-rail-slot .j-rail-item[aria-busy="true"] { animation: none; opacity: 0.8; }
+}
+
+/* FAILED — terminal. The journey will not run, so the navigation says so
+   rather than offering five gold controls that do nothing. Desaturated and
+   dimmed as one object, with the pointer answered as "not available" so a
+   visitor gets the cursor that matches the attribute. The capture-phase
+   swallow in rail.js is what actually stops the press; this is the picture
+   of the same fact. */
+.j-rail.j-rail-failed { opacity: 0.42; }
+.j-rail.j-rail-failed a.j-rail-item,
+.j-rail.j-rail-failed .j-rail-menu { cursor: not-allowed; }
+.j-rail.j-rail-failed .j-rail-slot .j-rail-mark::after {
+  border-color: rgba(150, 128, 92, 0.42);
+  box-shadow: none;
+}
+
+/* ENTRANCE — the visual-only opening (rail.js's setEntrance). Kept OFF the
+   readiness channel so `is-loading` can never dim a working control again,
+   and off every layout channel, so it can touch neither --glyph-scale, the
+   ring's diameter, nor the row's geometry: it is the SLOT's opacity and
+   nothing else. `.j-rail-slot` carries no opacity rule of its own (see the
+   slots block above — "opacity: 1" is the authored resting value), so this
+   declaration has no competitor to out-specify. */
+.j-rail .j-rail-slot { transition: opacity 0.55s ease; }
+.j-rail.j-rail-entering .j-rail-slot { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .j-rail .j-rail-slot { transition: none; }
 }
 .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark {
   animation: j-rail-engage-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -4148,8 +4372,9 @@ body.j-manifesto-open .j-manifesto {
   animation: j-rail-engage-flash 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Top-right menu switch: matching inward press-in & warm glow settle */
-.j-rail:not(.is-loading) .j-rail-menu:active {
+/* Top-right menu switch: matching inward press-in & warm glow settle.
+   No `.is-loading` guard — same correction as the row item above. */
+.j-rail .j-rail-menu:active {
   color: var(--parchment);
   translate: 0 1px;
   scale: 0.94;
@@ -4158,7 +4383,7 @@ body.j-manifesto-open .j-manifesto {
               translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
               scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-.j-rail:not(.is-loading) .j-rail-menu:active .j-sym-menu {
+.j-rail .j-rail-menu:active .j-sym-menu {
   color: var(--parchment);
   filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
           drop-shadow(0 0 8px rgba(250, 224, 158, 0.88))
@@ -4244,8 +4469,8 @@ a.j-menu-row-link:active .j-menu-pict {
   a.j-menu-row-link .j-menu-pict { transition: none !important; }
 
   /* Instant warm colour & glow confirmation without scale or translate motion */
-  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark,
-  .j-rail:not(.is-loading) .j-rail-menu:active,
+  .j-rail .j-rail-slot .j-rail-item:not(.j-rail-soon-item):active .j-rail-mark,
+  .j-rail .j-rail-menu:active,
   .j-menu-x:active,
   .j-menu-links a:active,
   .j-menu-item:active .j-menu-mark,
@@ -4253,7 +4478,7 @@ a.j-menu-row-link:active .j-menu-pict {
     translate: none !important;
     scale: none !important;
   }
-  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged,
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged,
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark,
   .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
   .j-rail .j-rail-menu.j-rail-engaged,
@@ -4261,12 +4486,12 @@ a.j-menu-row-link:active .j-menu-pict {
   .j-menu-links a.j-rail-engaged {
     animation: none !important;
   }
-  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged,
-  .j-rail:not(.is-loading) .j-rail-menu.j-rail-engaged .j-sym-menu {
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged,
+  .j-rail .j-rail-menu.j-rail-engaged .j-sym-menu {
     color: var(--parchment);
   }
-  .j-rail:not(.is-loading) .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
-  .j-rail:not(.is-loading) .j-rail-menu.j-rail-engaged .j-sym-menu {
+  .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark > .j-sym,
+  .j-rail .j-rail-menu.j-rail-engaged .j-sym-menu {
     filter: drop-shadow(0 0 2px rgba(9, 6, 2, 0.95))
             drop-shadow(0 0 8px rgba(250, 224, 158, 0.85));
   }

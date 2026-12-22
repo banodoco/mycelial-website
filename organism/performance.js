@@ -62,6 +62,28 @@ const CAL_PROJECTION = 1.35;
 // instead of keeping an answer the current rule would never have issued.
 const CAL_SAMPLE_WINDOW = 'intro';
 
+/* ==================== the CPU/GPU load separation ======================
+   A CPU-bound machine must not be punished for missing a GPU budget it never
+   missed: the pixel ratio is a GPU LEVER, and dropping it under CPU load
+   trades the last notch of crispness for a cost that was never the problem.
+   These are that separation, named once. */
+// A main-thread callback averaging this or more, on a frame that MEASURED
+// over budget, is the page's own JavaScript being the frame (see `frame`).
+const CAL_CPU_MS = 10;
+// ...and it must be at least this share of the frame interval: on a clean
+// 60 Hz desktop the callback is ~2-4 ms of a 16.7 ms frame, so 0.6 is a wide
+// margin — the separation only fires when the callback IS the frame.
+const CAL_CPU_SHARE = 0.6;
+const WATCH_WINDOW_S = 2.5;
+const WATCH_BAD_DT_MS = 22;
+const RELIEF_MAX = 2;
+// A KEY MACHINE, NOT A DISPLAY. This is the pixel ratio's own calibration
+// (a per-display verdict) and it is deliberately NOT the storage key above:
+// a CPU-relief verdict is a property of what this machine is doing right now,
+// and the one-way ratchet above is exactly the failure mode a cadence cap
+// would inherit from it.
+const RELIEF_KEY = 'gs-cpu-relief';
+
 /* THE CEILING IS A CONSTANT, NOT A BUDGET (2026-11-12 — an 8 GB Mac where
    every reload booted slower than the last). Every render target this page
    keeps is screen-sized, so its GPU memory goes with the square of the pixel
@@ -112,6 +134,25 @@ export function createPixelRatioPolicy(pinPr) {
       pinPr, stored, dpr: devicePixelRatio,
       coarse: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
     }),
+    remember,
+  };
+}
+
+/** Remember the last relief level, not a count of bad windows. Both positive
+ *  levels restart at level one; only fresh evidence can restore level two. */
+export function createCpuReliefPolicy() {
+  const stored = (() => {
+    try {
+      const v = parseInt(localStorage.getItem(RELIEF_KEY), 10);
+      return Number.isFinite(v) && v > 0 ? Math.min(RELIEF_MAX, v) : 0;
+    } catch { return 0; } // privacy mode / no storage: no relief to remember
+  })();
+  function remember(level) {
+    try { localStorage.setItem(RELIEF_KEY, String(level)); } catch { /* private mode */ }
+  }
+  return {
+    stored,
+    initial: stored > 0 ? 1 : 0,
     remember,
   };
 }
@@ -210,11 +251,25 @@ export function createPixelRatioPolicy(pinPr) {
  *        visible motion (a camera flight). Any resolution change decided then is
  *        held and applied on the first frame it returns true. Omitted, a step
  *        applies when decided, as before.
- * @returns {function(number, number): void} `frame(t, dt)`
+ * THE THIRD ARGUMENT IS THE FIX. `dt` is the frame INTERVAL — how long the
+ * display took — and `jsMs` is the MAIN-THREAD CALLBACK COST of the frame
+ * that just finished: what the page's own JavaScript did. They are different
+ * numbers about different machines, and conflating them is what used to cost
+ * a CPU-bound desktop its resolution (see the header). `jsMs` omitted or 0
+ * means "no CPU reading", and every decision below is then exactly the
+ * decision this governor made before it existed.
+ *
+ * @param {object}   [deps.cpuPolicy]  createCpuReliefPolicy() result — the
+ *        relief memory (see the watch below).
+ * @param {function} [deps.onCpuBound] Receives each relief level change, including recovery to zero.
+ * @returns {function} `frame(t, dt, jsMs, rawDt, workDt)` — raw elapsed and
+ *        first post-work rAF interval in seconds, before the motion clamp.
  */
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
-                                           bootSettled = null, canStep = null, saveCalibrationOnly = false }) {
+                                           bootSettled = null, canStep = null, saveCalibrationOnly = false,
+                                           cpuPolicy = null, onCpuBound = null }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
+  let perfWork = 0, perfJs = 0, watchBad = 0;
   // Keep the actual target. The first calibration can request a larger
   // change than the later quarter-step backstop.
   let pendingRatio = null;
@@ -237,8 +292,19 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
   // only the catastrophic backstop below stays armed, and its steps update the
   // memory.
   let calSum = 0, calN = 0, calDone = policy.stored !== null;
+  let calJsSum = 0, stalledJs = 0, stalledN = 0;
+  // The current level is also the last level published to the frame loop.
+  let relief = cpuPolicy?.initial ?? 0;
+  if (relief) onCpuBound?.(relief);
+  function requestRelief(level) {
+    if (relief === level) return;
+    relief = level;
+    cpuPolicy?.remember(level);
+    onCpuBound?.(level);
+  }
 
-  return function frame(t, dt) {
+  return function frame(t, dt, jsMs = 0, rawDt = dt, workDt = rawDt) {
+    if (rawDt <= 0) return;
     if (!calDone) {
       /* NOT ONE SAMPLE FROM THE BOOT WINDOW. While the prelude is still
          carrying the page and the mushroom is still arriving, this loop's
@@ -249,11 +315,18 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
       if (bootSettled && !bootSettled()) return;
       if (calZero === null) calZero = t;
       const tc = t - calZero;
-      if (dt > 0 && dt < 0.0499) { calSum += dt; calN++; }
-      // A machine where nearly every frame hits the dt clamp (sustained <=20fps)
-      // never fills the clean-sample quota — and is exactly the machine that
-      // needs the drop most. Past a grace deadline, calibrate from the clamp
-      // itself: 50 ms IS the measured floor of what we know.
+      // Keep isolated stalls out of the clean sample, but don't discard
+      // their CPU evidence when the entire calibration is starved.
+      if (workDt < 0.0499) {
+        calSum += workDt;
+        calJsSum += jsMs;
+        calN++;
+      } else {
+        stalledJs += Math.min(jsMs, 50);
+        stalledN++;
+      }
+      // Past the grace deadline, clamped frames can justify CPU relief,
+      // but only the sustained-load watch can lower the pixel ratio.
       const starved = tc >= calibrateAt + 2.5 && calN < 30;
       if ((tc < calibrateAt || calN < 30) && !starved) return;
       calDone = true;
@@ -291,14 +364,35 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
       const measured = starved ? 50 : (calSum / calN) * 1000;
       const projected = measured * CAL_PROJECTION;
       const pr = renderer.getPixelRatio();
-      if (projected > CAL_BUDGET_MS && pr > 1) {
+      /* CPU-BOUND IS NOT GPU-BOUND, AND THE PRICE IS DIFFERENT. This frame
+         MEASURED over budget AND the main-thread callback is most of it: the
+         page's own JavaScript is what this machine cannot afford, and the
+         pixel ratio is the wrong lever for it. Classify — which may raise the
+         frame cadence — and return WITHOUT touching the ratio or the memory.
+         This branch is the one the old arithmetic could not express, and it
+         is asked FIRST, so a CPU-bound machine can never reach the ratio
+         block below as a side effect of it.
+
+         The condition is deliberately narrow: a measured miss (the 16.7 ms
+         desktop this whole fix exists for is INSIDE budget and never gets
+         here — its projected-over-budget test is the other, older bug, fixed
+         at the `measured <= CAL_BUDGET_MS` line below), a callback over
+         CAL_CPU_MS, and a callback that is at least CAL_CPU_SHARE of the
+         interval. `jsMs` alone is not enough — a 12 ms callback on a 40 ms
+         frame is a slow display — and `dt` alone is not enough; that is
+         exactly the GPU. */
+      const jsAvg = starved && stalledN ? stalledJs / stalledN : calJsSum / calN;
+      if (onCpuBound && measured > CAL_BUDGET_MS
+          && jsAvg >= CAL_CPU_MS && jsAvg >= CAL_CPU_SHARE * measured) {
+        requestRelief(Math.min(RELIEF_MAX, relief + 1));
+        return;
+      }
+      if (starved) return;
+      if (measured > CAL_BUDGET_MS && pr > 1) {
         const afford = pr * Math.sqrt(CAL_BUDGET_MS / projected);
         const target = Math.max(1, Math.floor(afford / 0.25) * 0.25);
-        // A 60 Hz screen can be comfortably in budget at 16.7 ms, yet
-        // projection alone asks for a downgrade. Use that headroom on the
-        // next visit without interrupting an already smooth landing.
-        if (target < pr && (saveCalibrationOnly || measured <= CAL_BUDGET_MS)) return policy.remember(target);
-        if (target < pr) return applyRatio(target);
+        if (saveCalibrationOnly) return policy.remember(target);
+        return applyRatio(target);
       }
       policy.remember(pr);
       return;
@@ -309,23 +403,33 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
     // A returning visitor may already have a saved ratio. Never count the
     // loading and growth frames as two windows of sustained overload.
     if (saveCalibrationOnly && canStep && !canStep()) {
-      perfTime = perfFrames = perfClamped = perfStrikes = 0;
+      perfTime = perfFrames = perfClamped = perfStrikes = perfWork = perfJs = watchBad = 0;
       return;
     }
-    perfTime += dt;
+    // One wall-clock window, two independent strike counters. Only the
+    // first rAF after a draw is evidence of load, not intentional idle time.
+    perfTime += rawDt;
+    perfWork += workDt;
+    perfJs += jsMs;
     perfFrames++;
-    if (dt >= 0.0499) perfClamped++;
-    if (perfTime < 2.5) return;
-    const clampedShare = perfClamped / perfFrames;
-    perfTime = 0;
-    perfFrames = 0;
-    perfClamped = 0;
-    // Post-settle: ONLY the catastrophic escape remains (see the calibration
-    // comment above) — a majority-clamped window is ~20 fps, and even that
-    // needs two consecutive windows so a single seized-up stretch (another
-    // app hogging the GPU for a moment) cannot re-grade a settled frame.
+    if (workDt >= 0.0499) perfClamped++;
+    if (perfTime < WATCH_WINDOW_S) return;
+    const dtAvg = perfWork * 1000 / perfFrames;
+    const jsAvg = perfJs / perfFrames;
+    const clamped = perfClamped > perfFrames / 2;
+    perfTime = perfWork = perfJs = perfFrames = perfClamped = 0;
+    if (onCpuBound && dtAvg > WATCH_BAD_DT_MS && jsAvg >= CAL_CPU_SHARE * dtAvg) {
+      perfStrikes = 0;
+      if (++watchBad >= 2) {
+        watchBad = 0;
+        requestRelief(Math.min(RELIEF_MAX, relief + 1));
+      }
+      return;
+    }
+    watchBad = 0;
+    if (relief && jsAvg <= CAL_BUDGET_MS) requestRelief(relief - 1);
     const pr = renderer.getPixelRatio();
-    if (clampedShare > 0.5 && pr > 1) {
+    if (clamped && pr > 1) {
       if (++perfStrikes < 2) return;
       perfStrikes = 0;
       applyRatio(Math.max(1, pr - 0.25));

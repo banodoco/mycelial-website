@@ -1,5 +1,6 @@
 import { claimInput, releaseInput } from '../ownership.js';
 import { createColony } from './score.js';
+import { getTuning } from '../boot/tune.js';
 
 const playbackGain = 0.39;
 const panAt = x => Math.min(0.6, Math.max(-0.6, (x / window.innerWidth - 0.5) * 1.2));
@@ -33,6 +34,7 @@ export function windEnvelope(seconds) {
 // Read the final mix on a parallel tap while playing. The seven strokes cover
 // the kick, low strings, voice, upper harmonics and fine grain, left to right.
 // When muted the bars rest still at their SVG markup heights with zero rAF.
+const METER_INTERVAL_MS = 50; // 20 Hz: a meter reads as smooth at half the frame rate.
 function soundMeter(button) {
   const paths = [...button.querySelectorAll('svg path')];
   const still = paths.map(p => p.getAttribute('d'));
@@ -50,7 +52,23 @@ function soundMeter(button) {
     return Math.min(1, (db - floor[i]) / range[i]);
   }
 
+  // The one rAF loop, run only while the meter has a source to read. It is
+  // re-armed from this single site every frame, but the analyser tap and the
+  // seven `d` writes only happen on the frames that land at least one
+  // METER_INTERVAL_MS after the last sample, so a playing meter costs 20 Hz
+  // of work and a muted, hidden, frozen or reduced-motion meter holds no loop
+  // at all.
   function draw(time) {
+    frame = null;
+    if (analyser && time - draw.last >= METER_INTERVAL_MS) {
+      draw.last = time;
+      sample(time);
+    }
+    if (analyser) frame = requestAnimationFrame(draw);
+  }
+  draw.last = 0;
+
+  function sample(time) {
     analyser.getFloatFrequencyData(bins);
     // Ease into each hit and let go more slowly. Cap the elapsed time
     // so one long frame cannot snap a bar across its full range.
@@ -65,7 +83,6 @@ function soundMeter(button) {
       const d = `M${4 + 4 * i} ${12 - half}v${2 * half}`;
       if (paths[i].getAttribute('d') !== d) paths[i].setAttribute('d', d);
     }
-    frame = requestAnimationFrame(draw);
   }
 
   return source => {
@@ -93,6 +110,7 @@ function soundMeter(button) {
     edgesInBins = edges.map(hz => Math.min(bins.length, Math.ceil(hz * analyser.fftSize / ctx.sampleRate)));
     connected.connect(analyser);
     lastTime = performance.now();
+    draw.last = lastTime;
     draw(lastTime);
   };
 }
@@ -479,7 +497,9 @@ export function attachSoundscape(button, landingStatus) {
     const stage = p >= 0.555 && p < 0.78 ? (p < 0.662 ? 'rim' : 'dome') : intro.growthStage;
     if (!stage || stage === heardStage) return;
     heardStage = stage;
-    score.grow(stage, now, length);
+    // The ONE tuning read, so the score's ground creep ramps at exactly the
+    // pace the shader's front does (Astra R2 — groundRamp).
+    score.grow(stage, now, length, getTuning().groundRamp);
   }
 
   /** The scene's own entry has taken the landing over — or the scene failed to

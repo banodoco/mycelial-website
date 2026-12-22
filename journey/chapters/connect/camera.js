@@ -74,12 +74,48 @@
 // re-timing or inserting chapters never invalidates them (merge doc §5).
 import * as THREE from 'three';
 import { trapEase, azEase, quadBezier } from '../../lib/ease.js';
+import { rotVecY, getArcMode } from '../../lib/rot-y.js';
 import { CONNECT_APPROACH_RAMP } from '../../constants.js';
 import { INSPIRE } from '../inspire/camera.js';
 import { CONNECT_VIEW } from '../../../flags.js';
 
 const DEG = Math.PI / 180;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* ---- CONNECT_ROT_Y — the 2026-12-21 TRIAL rotation ----------------------
+   The rest's authored world XZ is turned about the Y axis by this angle so
+   the five stations become one monotone <360 deg clockwise circle. Derived
+   from the rest itself rather than pasted: the aerial seat
+   (7.398, 7.557, 3.036) reads azimuth atan2(7.398, 3.036) = 67.6869 deg and
+   the trial aims it at 240.0 deg, so the rotation is the difference. Every
+   world XZ constant on this leg — the rest pos and tgt, both view branches,
+   PIN2 — is turned by exactly this much, and A1 (which derives az/r from
+   REST_KEY.pos, see below) follows for free. See journey/lib/rot-y.js for
+   the right-handedness proof.
+
+   LIVE ONLY. static/geom/connect.bin is NOT re-baked; connect/index.js
+   carries the same angle onto the loaded group and its published hub
+   positions, so the eye and the ground turn together.
+
+   THREE ARCS, ONE DERIVATION (?arc=, journey/lib/rot-y.js). The azimuth the
+   aerial seat is AIMED AT is the only thing that moves, so each mode is the
+   same difference off the same authored 67.6869 deg:
+
+     ?arc=a   (default)  aim 240.0 -> +172.3123 deg, the shipped trial;
+     ?arc=c              aim 305.0 -> +237.3123 deg, so Equip -> Connect is an
+                         authored +105 deg clockwise step (305.0 - 200.0);
+     ?arc=orig           aim  67.6869 -> EXACTLY 0 — the ceiling/floor clamp
+                         fires, no constant is turned, and every consumer reads
+                         byte-for-byte the composition that shipped.
+
+   Both other call sites (this file's REST_KEY/PIN2, owned/camera.js,
+   connect/index.js, owned/index.js) already read CONNECT_ROT_Y, so the three
+   arcs are one value and nothing downstream grew a branch. */
+const ARC_MODE = getArcMode();
+const ORIG_AZ_DEG = Math.atan2(7.398, 3.036) * 180 / Math.PI;   // 67.6869 deg
+export const CONNECT_ROT_Y = ARC_MODE === 'orig'
+  ? 0
+  : ((ARC_MODE === 'c' ? 305.0 : 240.0) - ORIG_AZ_DEG) * DEG;
 
 /* --- CONNECT rest: mushroom upper-LEFT and WHOLE IN FRAME, copy upper-RIGHT
    (ui.js CHAPTER_POSITION.connect = 'pos-topright'), the ground plane and its
@@ -268,6 +304,13 @@ const REST_KEY = {
   note: 'connect-rest',
 };
 
+/* THE TRIAL ROTATION (2026-12-21) — applied to BOTH branches, before A1 is
+   derived, so the classic seat turns with the aerial one and every downstream
+   reader (A1.az/r, approach()'s landing, owned/camera.js's C0 seam) sees the
+   rotated pose and nothing else. */
+rotVecY(REST_KEY.pos, CONNECT_ROT_Y);
+rotVecY(REST_KEY.tgt, CONNECT_ROT_Y);
+
 /* AERIAL REST — the default since 2026-10-05 (?connect=classic keeps the
    pose above; 2026-10-05, Hannah: "a lot more aerial,
    kind of looking down... around the same distance, but angled... like 50
@@ -284,6 +327,11 @@ if (CONNECT_VIEW === 'aerial') {
   REST_KEY.tgt.set(3.391, 0.0, -1.879);
   REST_KEY.fov = 57;
   REST_KEY.note = 'connect-rest-aerial';
+  // The aerial branch re-seats the pose, so the trial rotation above must be
+  // re-applied here — otherwise the default view would keep the unrotated
+  // seat while the classic one turned.
+  rotVecY(REST_KEY.pos, CONNECT_ROT_Y);
+  rotVecY(REST_KEY.tgt, CONNECT_ROT_Y);
 }
 
 // The approach gesture's two ends, derived — never copied — from the poses
@@ -389,6 +437,10 @@ const A1 = {
 // floor, while already spending the arm margin down to 72%. The lead is a D16
 // guarantee and the frame is a preference, so the frame yielded.
 const PIN2 = V(1.0, 1.40, -1.8);
+/* The gaze bow's control point turns with the rest it bows into — it is a
+   world XZ aim, and a bow left behind would drag the mid-leg gaze off the
+   stem (and with it the camera-pure resolve's first draw). */
+rotVecY(PIN2, CONNECT_ROT_Y);
 
 /** The approach into Connect. `u` is gesture-local (0 = the rest this leg
  *  departs from, 1 = the Connect rest); the composer maps global p over

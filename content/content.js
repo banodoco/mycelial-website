@@ -632,31 +632,38 @@ export const CONTENT = {
     // became Astrid agent and Astrid app and gained cards like every other
     // node. The ids changed with them (`agent`, `app`; URLs are
     // #/equip/agent and #/equip/app) and the old ids have no alias: they were
-    // unlinked teasers. The names and one-liners are the same across the
-    // site-map panel (journey/rail.js, via itemsFor), the live chips and the
-    // no-JS tier.
+    // unlinked teasers.
+    //
+    // COPY — the opening line of each card is the initiative's own headline
+    // phrase, said the same way everywhere it appears: the site-map panel row
+    // (journey/rail.js, via itemsFor), the node's `short` paragraph in the
+    // no-JS tier, and the card's first paragraph. Otto: "Building agent org
+    // structures". Astrid: "Agent-native creative tooling" — that last one is
+    // the card's PRIMARY description, not a caption for the `App | Agent`
+    // toggle (journey/cards/app.js owns the toggle and its reduced-motion
+    // panes; it never writes card copy).
     agent: {
       chapter: 'equip',
-      label: 'Astrid agent',
-      short: 'A creative agent for open models',
+      label: 'Otto',
+      short: 'Building agent org structures',
       card: {
-        title: 'Astrid agent',
+        title: 'Otto',
         body: [
-          'An editor-powered creative agent built to unlock the artistic potential of open models.',
-          'It draws on the workflows and tools the community has built, and gets your local models running for you.',
+          'Building agent org structures — vision, gaps, projects, releases, lanes, and review stops kept as plain files.',
+          'Routes work across models with clear ownership, independent verification, and CI checks built in.',
         ],
-        link: { label: 'View on GitHub', href: 'https://github.com/banodoco/astrid-agent' },
+        link: { label: 'View on GitHub', href: 'https://github.com/banodoco/otto' },
       },
     },
     app: {
       chapter: 'equip',
-      label: 'Astrid app',
-      short: 'An agent-powered video editor',
+      label: 'Astrid',
+      short: 'Agent-native creative tooling',
       card: {
-        title: 'Astrid app',
+        title: 'Astrid',
         body: [
-          'An agent-powered video editor built to unlock the artistic potential of open models.',
-          'Edit by hand or with your agent, and vibe code effects and visuals live.',
+          'Agent-native creative tooling — a video editor built to unlock the artistic potential of open models.',
+          'Edit by hand or instruct the agent to run community workflows, generate scenes, and build visuals live.',
         ],
         link: { label: 'Open Astrid', href: 'https://astrid.haus' },
       },

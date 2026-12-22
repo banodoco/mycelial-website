@@ -83,17 +83,6 @@ const ARRIVE_LEAD_S = 1.3;
 export const ARRIVE_WITH_CAMERA_LEAD_S = 0.85;
 const ARRIVE_MIN_SHARE = 0.5;
 
-/* Inspire's click arrival follows visible text, even during the final
-   approach. At 20% painted copy opacity, start the ticket clock. The 100ms
-   hold plus the first ember's 0.10 threshold (~160ms) gives a ~260ms beat.
-   0.3375 gate units x 1.6 seconds = 540ms between the existing embers. */
-export const INSPIRE_COPY_VISIBLE = 0.20;
-export const INSPIRE_LANDING_DELAY_S = 0.10;
-export const INSPIRE_LANDING_GATE_S = 1.60;
-export function inspireLandingGate(secondsAfterCopy) {
-  return clamp01((secondsAfterCopy - INSPIRE_LANDING_DELAY_S) / INSPIRE_LANDING_GATE_S);
-}
-
 /** The schedule for a flight of `dur` seconds. */
 export function navCopySchedule(dur, lead = ARRIVE_LEAD_S) {
   const departStart = Math.min(DEPART_DELAY_MAX_S, DEPART_DELAY_SHARE * dur);

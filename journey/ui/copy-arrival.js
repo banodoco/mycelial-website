@@ -72,7 +72,6 @@
 import { JOURNEY_SCHEMA } from '../structure.js';
 import {
   bandOpacity, clamp01, smoothA, navCopyArrival, navCopyDeparture, ticketClock, ARRIVE_WITH_CAMERA_LEAD_S,
-  inspireLandingGate, INSPIRE_COPY_VISIBLE,
 } from './bands.js';
 import { createArrivalMotion } from './arrival-motion.js';
 import {
@@ -85,7 +84,7 @@ import {
    edge HOTSPOT_ARRIVAL already takes: journey/constants.js re-exports the
    names that predate the F01 split, and a performance tempo authored after
    it does not need a second spelling to be found. */
-import { HERO_COPY_ARRIVAL_S } from '../constants/copy.js';
+import { HERO_COPY_ARRIVAL_S, INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE } from '../constants/copy.js';
 
 /** chapter id -> its declared `copySurface`. The manifest is the one place
  *  that says where a chapter's copy lives; this file asks it instead of
@@ -151,8 +150,6 @@ function copyDepartureOpacity(phase) {
 const FLIGHT_ENVELOPES = {
   standard: { onset: 0.76, land: 0.38 },
   hero: { onset: 0.64, land: 0.74 },
-  // Inspire's text-led gate spans the flight and its landing carry below.
-  // Its visual copy still uses ARRIVE_WITH_CAMERA_LEAD_S from the Intro.
 };
 
 export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceMotion }) {
@@ -218,7 +215,13 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
   const flying = () => (nav && nav.kind === 'flying' ? nav : null);
   const gateEase = (id) => {
     const value = eased[id] || 0;
-    return nav && nav.id === id && Number.isFinite(nav.gate) ? nav.gate : value;
+    if (nav && nav.id === id && Number.isFinite(nav.gate)) return nav.gate;
+    // An interrupted cascade can trail the fully painted heading. Release
+    // only the progress it earned, or the next chip opens on the exit click.
+    if (id === 'inspire' && flying() && nav.departure[id] > 0) {
+      return nav.inspireFrom * clamp01(value / nav.departure[id]);
+    }
+    return value;
   };
 
   /** Is an owned entry envelope the authority on the HERO's copy this frame?
@@ -459,15 +462,6 @@ const blockPaint = new WeakMap();
    *  the scroll target by up to the 0.001 tolerance, so that final frame is a
    *  real 0.001 of opacity and the retirement must not run before it.
    */
-  // One ticket owns the text-led welcome clock throughout flight and carry.
-  // Never re-arm it at touchdown or spend time on dt=0 placement frames.
-  function advanceInspireGate(ticket, copyOpacity, dt) {
-    if (copyOpacity >= INSPIRE_COPY_VISIBLE || ticket.inspireElapsed > 0) {
-      ticket.inspireElapsed += Math.max(0, dt);
-    }
-    ticket.gate = inspireLandingGate(ticket.inspireElapsed);
-  }
-
   function advanceNavTicket({
     chapterId, railWrap, railFlight, travelP, travelHold, dt, settled,
   }) {
@@ -486,7 +480,7 @@ const blockPaint = new WeakMap();
         gateFrom: chapterId ? gateEase(chapterId) : 0,
         gate: chapterId ? gateEase(chapterId) : 0,
         departure: { ...eased },
-        inspireElapsed: 0,
+        inspireFrom: gateEase('inspire'),
       };
     } else if (!railFlight && inAir) {
       /* The last presented flight sample can land a few 1e-5 short of the
@@ -501,7 +495,6 @@ const blockPaint = new WeakMap();
         id: inAir.id,
         floor: eased[inAir.id] || 0,
         gate: Number.isFinite(inAir.gate) ? inAir.gate : eased[inAir.id] || 0,
-        inspireElapsed: inAir.inspireElapsed,
         atP: Number.isFinite(inAir.ticket.targetP) ? inAir.ticket.targetP : travelP,
         // the seconds-priced arrival keeps its own clock across touchdown
         clock: clock ? { t: clock.t, dur: clock.dur, from: inAir.from, lead: inAir.lead } : null,
@@ -526,16 +519,14 @@ const blockPaint = new WeakMap();
     // A genuine placement, unlike a live camera touchdown, settles the
     // authored arrival. Never strand a capture on a half-finished welcome.
     if (inspire && dt === 0 && !inAir) { nav = null; return null; }
-    if (inspire) {
-      // Continue the same text-led clock across touchdown. A short flight
-      // may not have visible copy yet; the first painted copy starts it.
-      advanceInspireGate(nav, eased[nav.id], dt);
-    } else {
+    if (!inspire) {
       nav.gate += (nav.floor - nav.gate) * Math.min(1, dt * COPY_IN_K * settled);
     }
-    const carried = { id: nav.id, floor: nav.floor, clocked };
+    // Keep the completed heading at 1 while the cascade finishes. Otherwise
+    // returning the gate to the scroll ease can lose the last fraction.
+    const carried = { id: nav.id, floor: nav.floor, clocked: clocked || (inspire && nav.floor === 1) };
     if (!clocked && bandTarget * travelHold >= nav.floor - 0.001
-        && nav.gate >= (inspire ? 0.999 : nav.floor - 0.001)) nav = null;
+        && nav.gate >= (inspire ? 1 : nav.floor - 0.001)) nav = null;
     return carried;
   }
 
@@ -683,14 +674,10 @@ const blockPaint = new WeakMap();
           ? smoothA((phase - 0.4) / 0.55)
           : clock ? navCopyArrival(clock.t, clock.dur, inAir.lead)
             : smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);
-        const env = FLIGHT_ENVELOPES[COPY_SURFACES[id].flightLead];
-        const gateLead = smoothA((phase - env.onset) / (1 - env.onset));
-        const gateLanding = Math.max(inAir.gateFrom, env.land);
-        // Only Inspire: start from visible text, not a finished camera.
-        // Use the previous painted opacity, never a predicted future frame.
-        if (id === 'inspire' && !reduceMotion.matches) {
-          advanceInspireGate(inAir, prev, dt);
-        } else {
+        if (id !== 'inspire' || reduceMotion.matches) {
+          const env = FLIGHT_ENVELOPES[COPY_SURFACES[id].flightLead];
+          const gateLead = smoothA((phase - env.onset) / (1 - env.onset));
+          const gateLanding = Math.max(inAir.gateFrom, env.land);
           inAir.gate = inAir.gateFrom + (gateLanding - inAir.gateFrom) * gateLead;
         }
         return inAir.from + (1 - inAir.from) * arrival;
@@ -882,6 +869,13 @@ const blockPaint = new WeakMap();
       // the gate derived from the very docking coordinate it painted this
       // frame.
       if (!COPY_SURFACES[id].deferred) paintCopy(id, s);
+    }
+    // Read this frame's heading once for both flight and carry. Only an
+    // Inspire destination can advance the cascade, even when crossing its band.
+    if (nav && nav.id === 'inspire' && !reduceMotion.matches) {
+      nav.gate = eased.inspire >= INSPIRE_COPY_VISIBLE
+        ? clamp01(nav.gate + Math.max(0, dt) / INSPIRE_CASCADE_S)
+        : 0;
     }
     const railHeroGate = rail.setHeroEase(eased[HERO_CHAPTER_ID]);
     /* The existing `Number.isFinite` fallback is now load-bearing rather than

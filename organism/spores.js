@@ -17,7 +17,16 @@ import { EXITS as INSPIRE_EXITS, EXIT_SLOT } from '../inspire-exits.js';
 // take them. So each particle is a permanent emitter parked at its own spot on
 // the back-side gills, and BREEZE_DIR carries it out from there — the plume is
 // a consequence of the wind, not a shape we drew.
+// Synchronous callers drain the same ordered construction steps as the
+// live scene. Only createScene schedules paints between batches.
 export function createSpores(ctx) {
+  const steps = buildSpores(ctx);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* buildSpores(ctx) {
   const { rand, gauss, pushC, makePoints, capUnderPt, capUnderY, tiltX, leanZ, scene } = ctx;
   // cap form language for the driven modes (the lit routes are authored
   // against the organism's own rim, not a mirror)
@@ -264,6 +273,7 @@ export function createSpores(ctx) {
       return ARC_A0 + (lo + f) * (ARC_A1 - ARC_A0) / ARC_BINS;
     };
     for (let k = 0; k < N; k++) {
+      if (!(k % 128)) yield;
       // the gill skirt sheds around the release arc above — one draw, as the
       // old mapping took; the outer gills carry the most surface, so bias u
       // outward too
@@ -371,11 +381,13 @@ export function createSpores(ctx) {
     }
     sporeLocalOrigin = new Float32Array(org.length);
     for (let i = 0; i < org.length; i += 3) {
+      if (!(i % 768)) yield;
       emitter.fromArray(org, i).applyMatrix4(capInverse);
       capFlow.seed(emitter);
       emitter.toArray(sporeLocalOrigin, i);
     } // each spore recycles to its own spot in the moving cap's full frame
     // release progress, 0 = just shed and still dropping, 1 = fully carried
+    yield;
     sporeAge = new Float32Array(N).fill(1);
     sporePts = makePoints(pp, pc, ps, 2.4);
     sporeFade = new Float32Array(N);
@@ -920,8 +932,8 @@ export function createSpores(ctx) {
   // frame. Cache the static half once per driver claim so the per-frame
   // rebuild pays only for the transform and the time-varying braid.
   let rtExits = null, rt = null;
-  function buildRouteStatics() {
-    const srcAz = exits[EXIT_SLOT.CENTER].az;
+  function buildRouteStatics(activeExits) {
+    const srcAz = activeExits[EXIT_SLOT.CENTER].az;
     const innerR = Math.max(0.55 * rimRad(srcAz), 0.2);
     const innerX = Math.cos(srcAz) * innerR - 0.075 * (1 - 0.55 * 0.55);
     const innerY = capUnderY(0.55, srcAz) - 0.10;
@@ -930,23 +942,28 @@ export function createSpores(ctx) {
     const srcLipX = Math.cos(srcAz) * srcR, srcLipZ = Math.sin(srcAz) * srcR;
     const ex = [];
     for (let e = 0; e < 3; e++) {
-      const spec = exits[e];
+      const spec = activeExits[e];
       const a = spec.az, migF = e !== EXIT_SLOT.CENTER;
       const rimR = rimRad(a) + 0.05, rimY = rimYof(a);
       const lipX = Math.cos(a) * rimR, lipY = rimY + 0.10, lipZ = Math.sin(a) * rimR;
       const sSrc1 = migF ? 0.15 : 0.22;   // arc where the source stage ends
       const sRise0 = migF ? 0.42 : sSrc1; // arc where the rise begins
       const riseTop = spec.riseMax;
+      const strandSpread = spec.strandAz !== undefined ? spec.strandAz : 0.15;
       const strands = [];
       for (let s = 0; s < 3; s++) {
         strands.push({
           rise: spec.riseMin + ((s + 0.5) / 3) * (spec.riseMax - spec.riseMin),
-          azS: a + (s - 1) * 0.15,
+          azS: a + (s - 1) * strandSpread,
           sp: s * 2.094 + e * 1.3,   // strand winding phase
         });
       }
       ex.push({
         migF, rimR, rimY, lipX, lipY, lipZ, sSrc1, sRise0,
+        r0: spec.r0 !== undefined ? spec.r0 : R0_RIS_E[e],
+        r1: spec.r1 !== undefined ? spec.r1 : R1_RIS_E[e],
+        rCore: spec.rCore !== undefined ? spec.rCore : R_CORE_E[e],
+        tipFade0: spec.tipFade0 !== undefined ? spec.tipFade0 : 0.70,
         topRimX: Math.cos(a) * (rimR + 0.19), topRiseX: riseTop * DRIFT_RX,
         topYbase: rimY + 0.10, topRiseY: riseTop,
         topRimZ: Math.sin(a) * (rimR + 0.19), topRiseZ: riseTop * DRIFT_RZ,
@@ -954,17 +971,17 @@ export function createSpores(ctx) {
       });
     }
     rt = { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ, ex };
-    rtExits = exits;
+    rtExits = activeExits;
   }
 
-  function buildRoutes(tNow, leanScale, mEl) {
-    if (rtExits !== exits) buildRouteStatics();
+  function buildRoutes(tNow, leanScale, mEl, activeExits) {
+    if (rtExits !== activeExits) buildRouteStatics(activeExits);
     const { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ } = rt;
     const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
     const BA = [seg.bAx, seg.bAy, seg.bAz], BB = [seg.bBx, seg.bBy, seg.bBz];
     for (let e = 0; e < 3; e++) {
       const st = rt.ex[e];
-      const { migF, sSrc1, sRise0, rimR, rimY, lipX, lipY, lipZ } = st;
+      const { migF, sSrc1, sRise0, rimR, rimY, lipX, lipY, lipZ, r0: rr0, r1: rr1 } = st;
       let n = 0;
       const base = e * MAXSEG;
       const put = (lx1, ly1, lz1, lx2, ly2, lz2, s0, s1, rr0, rr1, stg) => {
@@ -1018,7 +1035,7 @@ export function createSpores(ctx) {
             put(px, py, pz, lx, ly, lz,
                 sRise0 + ((q - 1) / SEG) * (1 - sRise0),
                 sRise0 + (q / SEG) * (1 - sRise0),
-                R0_RIS_E[e], R1_RIS_E[e], 2);
+                rr0, rr1, 2);
           }
           px = lx; py = ly; pz = lz;
         }
@@ -1055,12 +1072,12 @@ export function createSpores(ctx) {
     }
   }
 
-  // SURGE (optional, per exit): a bump the driver may park anywhere on a
-  // lane's arc to brighten the dots that lane already lit. Deliberately
-  // visible during an introduction: warm light crosses existing dots,
-  // with a much smaller size lift so beads breathe instead of popping.
-  // A zero amplitude leaves the ambient stream completely unchanged.
-  const SURGE_GAIN = 1.65, SURGE_SIZE = 0.18;
+  // SURGE (optional, per exit): a shimmering crystalline sparkle wave the
+  // driver sends outward along ONE exit's own stream on arrival. Locality
+  // is strictly scoped to that exit's near-rim stream (stage 2 / lip edge),
+  // using the already-seeded phA/twA hashes for organic per-spore glints.
+  // A null/zero surge leaves the settled ambient stream byte-identical.
+  const SURGE_GAIN = 2.35, SURGE_SIZE = 0.56;
 
   /** THE EMPHASIS — runs inside drive(), i.e. from the driver's own
    *  animator, AFTER 'spore-drift' integrated the buffer this frame.
@@ -1068,12 +1085,13 @@ export function createSpores(ctx) {
    *  read-only here, by design and by Hannah's own rule.
    *  eff: per-exit effective reveals; mw: the mushroom's matrixWorld;
    *  T: the TRANSFORM taste value (0..1). */
-  function emphasize(eff, tNow, mw, leanScale, transform, surge) {
+  function emphasize(eff, tNow, mw, leanScale, transform, surge, routeExits = null, focus = null) {
     const drive = eff[0] > 1e-4 || eff[1] > 1e-4 || eff[2] > 1e-4;
     if (!drive && !wasActive) { feed.any = false; return; }
     if (!inited && !initEmphasis()) { feed.any = false; return; }
     const T = transform < 0 ? 0 : transform > 1 ? 1 : transform;
     const pearlScale = PEARL_FLOOR + (1 - PEARL_FLOOR) * T;
+    const activeExits = (routeExits && routeExits.length === 3) ? routeExits : exits;
 
     const t0 = dbg ? performance.now() : 0;
     const cv = feed.cv, pw = feed.pw, sz = feed.sz;
@@ -1084,7 +1102,7 @@ export function createSpores(ctx) {
       wasActive = false;
       return;
     }
-    buildRoutes(tNow, leanScale, mw.elements);
+    buildRoutes(tNow, leanScale, mw.elements, activeExits);
 
     const pos = sporePts.geometry.attributes.position.array;
     // per-exit front position along the arc, from the reveal — the draw-on
@@ -1109,7 +1127,7 @@ export function createSpores(ctx) {
       }
       fronts[e] = f * (1 + FRONT_W);
     }
-    const knotG = exits.map((exit) => exit.knot);
+    const knotG = activeExits.map((exit) => exit.knot);
 
     let anyOn = false;
     // ?tkdbg=1 — per-exit lane occupancy probe (QA): how many dots each
@@ -1120,7 +1138,7 @@ export function createSpores(ctx) {
       const i3 = i * 3;
       const px = pos[i3], py = pos[i3 + 1], pz = pos[i3 + 2];
       const sw = stagW[i];
-      let em = 0, emArc = 0, emCore = 0, emKnot = 0, emExit = -1;
+      let em = 0, emArc = 0, emCore = 0, emKnot = 0, emExit = -1, emStage = 0;
       for (let e = 0; e < 3; e++) {
         const rev = eff[e];
         if (rev <= 1e-4) continue;
@@ -1179,14 +1197,15 @@ export function createSpores(ctx) {
         // read off steer()'s 0.62-1 rise fade mapped to arc: the converging
         // upper third is where the three lanes merge in projection, so the
         // light lets go exactly where the old braid's density did)
-        const tip = bSt === 2 ? 1 - ss(0.70, 1.0, bArc) : 1;
+        const stSpec = rt.ex[e];
+        const tip = bSt === 2 ? 1 - ss(stSpec.tipFade0, 1.0, bArc) : 1;
         // stage weight: the rise carries the stream read; the source wedge
         // sits half-occluded under the cap and must not spend the contrast
         const stW = bSt === 2 ? 1 : bSt === 1 ? 0.65 : 0.28;
         const emE = wR * g * tip * gate * stW;
         if (emE > em) {
-          em = emE; emArc = bArc; emKnot = knotG[e]; emExit = e;
-          emCore = bSt === 2 ? 1 - ss(0, R_CORE_E[e], bD) : 0;
+          em = emE; emArc = bArc; emKnot = knotG[e]; emExit = e; emStage = bSt;
+          emCore = bSt === 2 ? 1 - ss(0, stSpec.rCore, bD) : 0;
         }
       }
       if (dbg && em > 0.05) { dbgN[emExit]++; dbgSum[emExit] += em; }
@@ -1210,7 +1229,8 @@ export function createSpores(ctx) {
       const twk = 0.82 + 0.18 * Math.sin(tNow * twA[i] + phA[i] * 3.1);
       const c = em * T;
       cv[i] = c;
-      const boost = BOOST_E[emExit];
+      const fGain = focus ? focus[emExit] : 1;
+      const boost = BOOST_E[emExit] * fGain;
       // pw >= cv: the exchange never darkens a dot (conservation, monotone).
       // The knot share is concentrated on the core (0.10 floor, was 0.35):
       // off-core dots keep the lane's body lift but the pearls — the read —
@@ -1225,9 +1245,18 @@ export function createSpores(ctx) {
       // Zero amp writes nothing at all, which is what keeps the quiet path
       // byte-exact through dim() -> restoreBase().
       const sg = surge && surge[emExit];
-      if (sg && sg.amp > 0 && sg.width > 0) {
-        const sur = sg.amp * (1 - ss(0, sg.width, Math.abs(emArc - sg.front)));
-        if (sur > 0) { pw[i] *= 1 + SURGE_GAIN * sur; sz[i] += SURGE_SIZE * sur * c; }
+      if (sg && sg.amp > 0 && sg.width > 0 && (emStage === 2 || (emStage === 1 && emArc > 0.36))) {
+        const dArc = Math.abs(emArc - sg.front);
+        if (dArc < sg.width) {
+          const sur = sg.amp * (1 - ss(0, sg.width, dArc));
+          // Organic crystalline glint per spore riding the travelling crest:
+          // deterministic via phA/twA (zero extra RNG draws), catching bloom.
+          const sp0 = 0.5 + 0.5 * Math.sin(tNow * (8.5 + twA[i] * 5.0) + phA[i] * 7.0 - emArc * 22.0);
+          const sparkle = sp0 * sp0 * sp0;
+          const lift = sur * SURGE_GAIN * (0.50 + 1.50 * sparkle);
+          pw[i] = pw[i] * (1 + lift) + c * 1.65 * sur * (0.28 + 1.05 * sparkle);
+          sz[i] += SURGE_SIZE * sur * (0.38 + 1.02 * sparkle) * (0.55 + 0.45 * c);
+        }
       }
     }
     feed.any = anyOn;
@@ -1363,10 +1392,11 @@ export function createSpores(ctx) {
      *  already lighting. Omitted, null, or amp 0 writes nothing and is a
      *  byte-exact no-op; the seat stays a pure function of this payload. */
     drive({ eff, time, matrixWorld, leanScale = 1, transform = 1,
-            regions = null, grad = null, surge = null }) {
+            regions = null, grad = null, surge = null,
+            routeExits = null, focus = null }) {
       if (!system.driver) return;   // released seat: the handle is inert
       lastDriveFrame = frameNo;
-      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, surge);
+      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, surge, routeExits, focus);
       dim(regions, grad);
     },
     /** Warm-up (D25, kept): allocate the per-dot emphasis state at page

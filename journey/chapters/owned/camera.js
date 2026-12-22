@@ -130,8 +130,9 @@
 // on the shipped route; global p in comments) — never in global p, so
 // re-timing or inserting chapters never invalidates them (merge doc §5).
 import * as THREE from 'three';
-import { CAMERA as CONNECT_CAM } from '../connect/camera.js';
+import { CAMERA as CONNECT_CAM, CONNECT_ROT_Y } from '../connect/camera.js';
 import { quadBezier } from '../../lib/ease.js';
+import { rotVecY } from '../../lib/rot-y.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -146,6 +147,29 @@ const REST_KEY = {
   hold: true,
   note: 'owned-rest',
 };
+/* ---- OWNED'S SHARE OF THE 2026-12-21 TRIAL ROTATION --------------------
+   The same Y rotation Connect carries, applied to this leg's own world XZ
+   constants, so Owned stays welded to Connect across the dive and its rest
+   lands at 72.063 + 172.313 = 244.376 deg — the "one continuous dive"
+   invariant connect/camera.js's header states (the straight line to the
+   trunk) survives because BOTH ends of it turn by the same angle.
+
+   ORDER IS LOAD-BEARING, and it is why this runs HERE and not at the foot of
+   the file: D0/D1 below are derived from the TURNED poses, so the dive's
+   ease, its soil crossing and both endpoints follow for free. Rotating only
+   the CAMERA.keys array after the fact would turn the rest the chapter rests
+   at (REST_KEY is keys[0]) while leaving D1 — the very endpoint the gesture
+   interpolates toward — in the old frame, so the dive would fly to a pose
+   the rest never holds. Both are derived from one object; both must read the
+   turned one.
+
+   PIN3 turns with the rest gaze it bows into — the bow slides the aim off the
+   ground network in to the stipe base, and a control point left in the old
+   frame would drag the mid-dive gaze off the trunk. The interior travel keys
+   (withdraw/drift/t0.848/t0.98) are turned by the sweep at the foot of this
+   file, where they are declared. */
+rotVecY(REST_KEY.pos, CONNECT_ROT_Y);
+rotVecY(REST_KEY.tgt, CONNECT_ROT_Y);
 
 // The gesture's two ends, derived — never copied — from the poses they must
 // match: CONNECT's rest hold (its keys[0]) and REST_KEY above.
@@ -168,6 +192,7 @@ const D1 = {
 // crown in one curve; chosen against the live frame so subject distance
 // falls strictly (10.45 -> 3.20) and pitch bows through one gentle valley.
 const PIN3 = V(-0.2, 0.35, -1.2);
+rotVecY(PIN3, CONNECT_ROT_Y);
 
 // ∫ smoothstep — the trapezoid family's closed-form ramp (S(1) = 1/2).
 function iS(x) {
@@ -370,3 +395,25 @@ export const CAMERA = {
     { t: 0.98,                pos: V(-7.700, -0.40, 2.950), tgt: V(-4.653, -0.666, -2.328), fov: 52.8 },                            // p 0.845, pitch -2.5 yaw +150.0
   ],
 };
+
+/* THE TRIAL ROTATION, PART TWO — the interior travel keys above are world
+   XZ poses too, and they carry the placement-bearing x-monotone run that
+   owned/leg.js samples over p 0.660-0.872 (the clearance rules, the colony
+   regrowth). The camera POSITIONS must turn with the rest or the dive's
+   straight line to the trunk breaks; the TARGETS turn with it so the gaze
+   keeps pointing at the same world features on the rotated network (the
+   network itself turns by this same angle — see owned/index.js's group).
+
+   The rotation is a pure rigid motion about Y, so it PRESERVES every
+   property the placement laws were authored against: monotonicity along the
+   leg, height, and all inter-pose distances. Only the bearing changes.
+
+   keys[0] IS REST_KEY AND IS SKIPPED — it was already turned above, before
+   D0/D1 derived from it. Turning it again here would land the rest at
+   244.376 + 172.313 = 56.689 deg, i.e. the chapter would rest facing a
+   quarter-turn away from the pose its own dive flies to. */
+for (const k of CAMERA.keys) {
+  if (k === REST_KEY) continue;
+  rotVecY(k.pos, CONNECT_ROT_Y);
+  rotVecY(k.tgt, CONNECT_ROT_Y);
+}

@@ -36,19 +36,22 @@ import { reportPageError } from '../page-error.js';
 import { visibleSize } from '../visible-viewport.js';
 import { startChapterEntry, snapChapterPlacements } from './chapter-entry.js';
 import { registerChapterInteractions } from './chapter-interactions.js';
-import { RUNTIME_CHAPTER_IDS } from './structure.js';
+import { JOURNEY_CHAPTER_IDS, RUNTIME_CHAPTER_IDS } from './structure.js';
 import { createChapterRegistry } from './chapter-registry.js';
 import { createFailureGuard } from './failure-guard.js';
 import { blendEase, blendEaseRate, blendPhase, blendPhaseRate } from './camera-blend.js';
 import { arcLength, arcLerp, azTurn } from './camera-path.js';
-import { controlWrapDirection, navSense, normaliseNode, travelSense } from './navigation.js';
-import { navigationDurationSeconds } from './navigation-timing.js';
+import { controlWrapDirection, normaliseNode } from './navigation.js';
+import {
+  isBookendWrap, navigationDurationSeconds, navigationSeconds, ordinaryDeltaRad, shortestDeltaDeg,
+} from './navigation-timing.js';
 import { applyChapterFrame } from './frame-application.js';
 import { inputPortOf } from './claim.js';
 import { createTransitionController } from './transition/controller.js';
 import { createHeroFieldGate } from './hero-field.js';
 import { createFramePublisher } from './frame/publication.js';
-import { createManifestoBranch } from './manifesto/branch.js';
+import { createManifestoBranch, DEPART_SECONDS as MANIFESTO_DEPART_SECONDS } from './manifesto/branch.js';
+
 import { compileForFrame, prepareGpuWarmup } from './boot/hero-gpu.js';
 import { navCopyDeparture, ticketClock } from './ui/bands.js';
 
@@ -203,6 +206,17 @@ let WRAP_EXTRA_S = 2.8;  // seconds added on top of the ordinary duration law,
                          // family over a much longer path. At the shipped cap
                          // it would have been 1.20 s, i.e. 80 units/s — 6x
                          // every other transition on the site.
+/* The wrap's DELIVERED-to-BASE ratio. The base above is 4.00 s at the shipped
+   ~96 units; the lap the page actually plays is 5.33 s (measured, 1280x800 and
+   640x400 — see journey-v6-plan and the wrap-beat model in
+   tools/test-rest-composition.mjs). The difference was the retired
+   'mission|final' speed row (0.75): the multiplier divided the base, so 4.00 s
+   became 5.33 s. Part A (2026-12-21) deleted the whole multiplier table, so the
+   division is authored here as the one declared ratio — 4/3, the exact
+   reciprocal of 0.75, so the delivered seconds are IDENTICAL to the shipped
+   lap and the ceremony's wall-clock, bow, rise and furniture clocks do not
+   move at all. */
+const WRAP_DELIVERED_DIVISOR = 4 / 3;
 /* THE INTERRUPT'S MOMENTUM, priced in directJumpTo's block of that name.
    The two decays are one family, f * (1 - f)^k: a CONTINUATION spends the
    inherited rate long-tailed over the leg's first half, a REVERSAL spends it
@@ -228,12 +242,24 @@ let WRAP_TURN = 0;       // 0 = the law's sense (each wrap continues its own
                          // sense whose step already sweeps long keeps its
                          // single lap, so +/-1 reproduces the retired
                          // +/-293.1deg forms for comparison.
-/* Every rest-departing jump's rotational sense is the unified turn
-   grammar's — navSense(fromId, toId) in navigation.js, declared there
-   (2026-09-01, the owner). The per-leg forcing constants this file used
-   to keep (EQUIP_TURN for the Equip laps and the flyby) encoded the same
-   forward sense and are folded into it; leg-specific SHAPING — bow,
-   tgtDip, skim, pacing seconds — stays with its leg below. */
+/* THE DIRECTIONAL WINDING RULE (restored 2026-12-21). Part A made every
+   ordinary jump take the geometry's SHORTEST signed displacement, and the
+   ride lost the one sweep the nav row is read by: walking the row left to
+   right, the camera came back round anticlockwise on every pair whose short
+   arc runs backwards (Equip -> Connect -132.33, Purpose -> Equip +127.95 —
+   the whole second half of the row). Ordinary jumps now take their sense
+   from RAIL ORDER again — forward winds clockwise, backward anticlockwise —
+   and `windDeltaRad` (navigation-timing.js) is the one place that arithmetic
+   lives: it takes the forward gap modulo a whole turn for a clockwise move
+   and the backward gap for an anticlockwise one, so the camera always
+   travels the nominated way round even when that is the long one, and
+   collapses a zero-turn gap to exactly 0 rather than to a free lap.
+     Two moves do NOT read it, and each says so where it acts: the BOOKEND
+   WRAP keeps its authored ceremonial lap (the WAY HOME block — the seam's
+   own sense, untouched), and a ROUTE-FAITHFUL first leg rides the authored
+   Mission <-> Inspire scroll gesture, which is a route coordinate rather
+   than an arc. Leg-specific SHAPING — the wrap's bow/rise, the flyby's
+   skim, pacing seconds — stays with its leg below. */
 
 /* The Connect -> Final flyby's authored numbers (see directJumpTo's FLYBY
    block). `let`, and reachable through window.journey.flybyTuning, only so the
@@ -256,36 +282,137 @@ let FLYBY_LIFT = 1.0;     // world units of height added at the lobe's peak:
                           // the pass crests y ~3.5 over the rim band
                           // (2.4..3.15), under the cap top (4.37), and sets
                           // back down into Purpose's own 2.73.
+/* The arc the skim's authored size was fitted to, and the floor a shorter
+   leg keeps. FLYBY_DEPTH/LIFT above were measured on the ~213 deg Connect ->
+   Purpose sweep the leg was authored for; a leg that sweeps less carries a
+   proportionally smaller lobe (see THE SKIM IS PRICED BY THE ARC IT GETS at
+   the flyby block). 3.7 rad = 212.0 deg, the shipped sweep's own magnitude,
+   so the shipped leg takes an untouched 1.0 share; the floor keeps a short
+   hop's turn banked rather than flat. */
+const FLYBY_FULL_ARC = 3.7;       // rad — the sweep the authored pass was fitted to
+const FLYBY_MIN_SHARE = 0.22;     // a short leg keeps this fraction of the lobe
 let FLYBY_GAZE_Y = 3.1;   // gaze height at the pass's middle: the cap itself,
                           // on the axis — a near-level look across the rim,
                           // not the ground-level rest targets, whose lerp
                           // passes almost beneath the camera at closest
                           // approach and would pitch the view ~67deg down.
-let FLYBY_EXTRA_S = 0.72; // BASE seconds added on top of the length law. The
-                          // law prices metres, but a flyby's perceived speed
-                          // is angular: at the length-law's own seconds the
-                          // sweep read ~190 deg/s of gaze — near the top of
-                          // the 77-217 deg/s every other transition measures —
-                          // and the owner still asked for slower. The declared
-                          // conversion: the 'connect|final' speed row (0.70)
-                          // divides the base, so 0.72 here delivers ~1.0 s on
-                          // the page — measured 3.07 s total, peak gaze
-                          // 187 deg/s, peak 20.8 u/s: unhurried against the
-                          // wrap's own precedent of 360 deg in 4.00 s.
+let FLYBY_EXTRA_S = 0.18; // BASE seconds added on top of the rubric, BEFORE
+                          // its ceiling. Arc C made this leg a genuine
+                          // symmetric rim flight (Connect <-> Purpose, both
+                          // directions), so the extra is now the room the
+                          // banked pass needs on top of the travel price
+                          // rather than a stand-in for a slow length law. At
+                          // 0.18 the ordinary ceiling (NAV.maxSeconds 3.10 s)
+                          // still binds on every direct flight, and the wrap's
+                          // own 4.00/5.33 s ceremony is priced separately
+                          // (navigationDurationSeconds) and untouched.
 
-const EQUIP_CONNECT_EXTRA_S = 0.66; // BASE seconds added on top of the length
-                          // law for the rest-departing Equip -> Connect exit
-                          // (the owner: "make the equip to connect transition
-                          // run at maybe 65% of its current speed"). The
-                          // FLYBY_EXTRA_S idiom, and the same declared
-                          // conversion: the 'connect|equip' speed row (0.70)
-                          // divides the base, so 0.66 here delivers ~0.94 s
-                          // on the page. Measured delivered flight, 1280x800:
-                          // 1.76 s before, 2.73 s after — 64.5% of the prior
-                          // speed, on exactly the leg the owner named. An
-                          // OVERTAKEN leg keeps the plain price: a mid-flight
-                          // change of mind rewinds a short way, and taxing
-                          // that rewind would turn a step back into a dawdle.
+/* THE TWO REVERSE LEGS GET THEIR OWN SLIGHTLY-SLOWER BEAT (2026-12-21).
+   Owner direction: the ride home reads a shade more unhurried than the ride
+   out on two specific legs, so each reverse leg carries a small authored
+   extra seconds on top of the unified rubric — the same "authored rather than
+   priced" door the flyby already uses (FLYBY_EXTRA_S), kept here as one
+   named table instead of two inline literals. FORWARD stays exactly as the
+   rubric prices it, so the outbound ride is untouched.
+
+     · Inspire -> Intro (inspire -> mission): the reverse of the first leg.
+       The rubric prices it at ~2.41 s; +0.14 s brings it to ~2.55 s while
+       Mission -> Inspire stays brisk at ~2.20-2.30 s.
+
+   Applied BEFORE NAV.maxSeconds, exactly as flybyExtra is, so the ceiling is
+   still a real ceiling on every ordinary direct flight. It does NOT bind on
+   Inspire -> Intro (2.55 s). (Purpose -> Connect used to take this door too;
+   it has moved to DRAMATIC_LEG below, where the whole leg is re-timed rather
+   than nudged by a beat.) */
+const REVERSE_EXTRA_S = Object.freeze({
+  'inspire>mission': 0.14,   // Inspire -> Intro, ~2.41 -> ~2.55 s
+});
+
+/* ================================================================
+   THE DRAMATIC LEGS (2026-12-21)
+   ================================================================
+   Selected flights have their own timing beyond the ordinary tempo band, and
+   each is authored ENTIRELY here — its extra seconds AND its own ceiling,
+   because NAV.maxSeconds is the ordinary band's ceiling and these legs are
+   deliberately outside it (the same "authored rather than priced" door the
+   bookend wrap takes, stated in the two numbers the call site can read).
+
+     · CONNECT <-> PURPOSE (connect <-> final), ~50% longer each way, but
+       the pair is now ASYMMETRIC: the read-out leg (Connect -> Purpose) is
+       the grown ceremonial beat and the ride home (Purpose -> Connect) is a
+       shade brisker. The rubric prices the read-out leg at ~2.71 s (its
+       145 deg sweep: the azimuth term 1.50 + 145/120) and the ride home at
+       the same ~2.71 s. The owner wants the transition to breathe: ~4.20 s
+       on the read-out and ~3.75 s on the ride home. (The read-out leg still
+       carries its flyby allowance on top of that; the ride home does not —
+       see the flyby block for why the return is the plain arc, not the
+       mirrored pass.) Extra seconds are applied ON TOP of the rubric — the
+       ride-home beat REVERSE_EXTRA_S used to add is folded into the reverse
+       entry below, so each leg's number here is its whole authored addition
+       — and the ceiling moves with the leg so the ordinary 3.10 s ceiling
+       can never clamp this pair back down.
+     · PURPOSE <-> INSPIRE (final <-> inspire), ~3.12 s each way. Only 9.34
+       deg apart, so the rubric is floored by NAV.minSeconds (1.80 s) and the
+       arrival read as a snap — the Purpose mushroom field folded down too
+       fast. The extra seconds give the fold-out its own unhurried beat, and
+       DRAMATIC_ARC below adds the graceful float the same ask names.
+     · PURPOSE -> EQUIP (final -> equip), ~12% longer, one way only. The
+       rubric prices this 250 deg counterclockwise sweep at ~3.58 s and the
+       ordinary ceiling holds it at 3.10 s; the owner wants ~4.00 s, so the
+       ceiling has to move with the leg for exactly the same reason it does
+       on Connect <-> Purpose. Only the REVERSE (Purpose -> Equip) is
+       re-timed — Equip -> Purpose keeps the ~3.10 s the family gives it.
+
+   FORWARD AND REVERSE ARE BOTH AUTHORED HERE, so a pair reads as one
+   mirrored move; an OVERTAKEN leg (a mid-flight change of mind) is not an
+   ordinary click and takes none of this — it keeps the rubric's own price,
+   exactly as it keeps the shortest displacement. */
+const DRAMATIC_LEG = Object.freeze({
+  // From Owned the rubric gives ~1.82 s to Mission and ~1.80 s to Connect.
+  // Give the climb time to clear the soil without slowing any other exit.
+  'owned>mission': { extraSeconds: 1.30, maxSeconds: 3.30 },
+  'owned>connect': { extraSeconds: 1.00, maxSeconds: 2.80 },
+  'connect>final': { extraSeconds: 1.37, maxSeconds: 4.25 },   // -> ~4.20 s
+  // The ride-home beat REVERSE_EXTRA_S used to carry here (0.84) is folded
+  // into this number. THE RIDE HOME IS NOW A SHADE BRISKER THAN THE READ-OUT
+  // (2026-12-21, owner: "make Purpose -> Connect slightly faster"): the
+  // authored addition drops 1.49 -> 1.04, so ~2.71 + 1.04 -> ~3.75 s, while
+  // Connect -> Purpose keeps its ~4.20 s. The two legs are deliberately no
+  // longer mirror prices — the read-out is the unhurried ceremonial beat and
+  // the return reads one step quicker.
+  // The flyby allowance is GONE from this leg (flybyLeg is `connect -> final`
+  // only now, see the flyby block), so the RUBRIC dropped too: the plain
+  // 145 deg arc prices at ~2.71 s (turn 1.50 + 145/120) rather than the
+  // sampled skim's ~2.87 s. Ceiling 4.40 -> 4.10 so the leg is still priced
+  // by its own rubric and never clamped by the ordinary 3.10 s band.
+  'final>connect': { extraSeconds: 1.04, maxSeconds: 4.10 },
+  'final>inspire': { extraSeconds: 1.32, maxSeconds: 3.20 },   // 1.80 + 1.32 -> ~3.12 s
+  'inspire>final': { extraSeconds: 1.32, maxSeconds: 3.20 },   // the same move mirrored
+  'final>equip': { extraSeconds: 0.42, maxSeconds: 4.05 },     // 3.583 + 0.42 -> ~4.00 s
+});
+
+/* The graceful arc the SAME ask gives Purpose <-> Inspire: a subtle
+   vertical/radial breathing swell (the wrap's own bow/rise family, at a
+   fraction of its size) so the mushroom field folds out and the overhead
+   view settles instead of snapping between two compositions 9.34 deg apart.
+   Positive bow pushes the path FURTHER from the axis and positive rise lifts
+   it, so neither can clip the cap: the path's radius never falls below
+   min(10.35, 14.97) = 10.35 (the cap rim is 2.65) and its height never falls
+   below the lower rest (2.73). Both swells are sin(PI*e) on the position's
+   own ease (arcLerp), so they start and end at zero velocity and every
+   settled frame is byte-identical to the un-swung path. */
+const DRAMATIC_ARC = Object.freeze({
+  'final>inspire': { bow: 2.0, rise: 1.5 },
+  'inspire>final': { bow: 2.0, rise: 1.5 },
+});
+
+/* EQUIP_CONNECT_EXTRA_S IS RETIRED (Part A, 2026-12-21). It existed to slow a
+   FORCED +227.67deg long-way orbit back down to a readable tempo — a penalty
+   bolted onto the length law to pay for a route nobody had asked for. The
+   route itself is gone: `shortestDeltaDeg` below sends Equip -> Connect the
+   132.33deg it always should have travelled, and the unified rubric prices
+   that path directly at ~2.54 s. Taxing a leg that no longer takes the long
+   way would be slowing a journey nobody is on. */
 
 /* ONE JOURNEY EVER. main.js boots once; a second boot returns the handle the
    first one published rather than building a second generation. */
@@ -384,6 +511,23 @@ export function boot(opts = {}) {
   // time; anything not prebuilt lands here synchronously, so boot's contract
   // — chapters exist when it returns — is unchanged on every path.
   const chapters = journeyRegistry.build(sceneApi);
+
+  /* THE GROUND HAND-OFF'S ONE RECONCILIATION (Arc C, 2026-12-21).
+     Connect holds its own dim of the hero's ambient ground network through a
+     departing flight to Purpose, and only Purpose can release it: the frame
+     Final's floor dim actually reaches full ownership is the frame Connect
+     may hand the floor over. Both sides are optional members (chapters without
+     a held claim or without a floor dim simply do not implement them), so the
+     call is a no-op on every other pairing — and it is deliberately NOT
+     driven by `setBlending(false)`: Purpose's reveal can legitimately continue
+     after the camera lands, and clearing on the blend edge would relight the
+     web behind a camera that has not finished arriving. */
+  function reconcileGroundHandoff() {
+    const connect = chapters.connect, final = chapters.final;
+    if (!connect || typeof connect.releasePurposeGroundHold !== 'function') return;
+    const reach = final && typeof final.groundDimReach === 'number' ? final.groundDimReach : 0;
+    if (reach >= 0.999) connect.releasePurposeGroundHold();
+  }
 
   const seams = createSeams({
     camera: sceneApi.camera,
@@ -488,8 +632,18 @@ export function boot(opts = {}) {
     navigateFromControl(id);
   }
 
+  /* HAND THE RAIL ITS INTENT SINK — the one thing it could not be given at
+     construction, because it is mounted ~11 s earlier, before this module's
+     `state` existed (journey/rail.js's INTENT block; main.js -> prepareRail).
+     A hover or a focus on a chapter mark now promotes that chapter in the
+     rest warm queue. It goes through the same call chain `setOnNav` already
+     uses — createUI adopts the prepared rail and re-points both callbacks at
+     this journey — so the page-built rail and the journey-owned rail are one
+     object in every entry path. A caller that builds no rail is unaffected:
+     journey/ui.js only calls it when there is a prepared rail to call it on. */
   ui = createUI({
     rail: opts.rail || null,
+    onIntent: (id) => state.promoteWarm(id),
     onNav: handleNavIntent,
     onReaderDepth: (id, distance, departing) => chapters[id]?.setReaderDepth?.(distance, departing),
     onOpen: (nodeId, trigger) => openDetail(nodeId, trigger),
@@ -737,6 +891,9 @@ export function boot(opts = {}) {
     const phase = passage.kind === 'open'
       ? manifestoBranch.openPhase : manifestoBranch.returnPhase;
     passage.ticket.phase = phase;
+    // Connect's strands and hub glows dissolve in flight time. Follow the
+    // branch clock through pauses, preparation and slow frames as the rail does.
+    if (passage.kind === 'open') passage.ticket.linear = manifestoBranch.openLinear;
     if (passage.look) {
       for (const k in passage.look) {
         passage.look[k] = passage.look0[k] + (passage.look1[k] - passage.look0[k]) * phase;
@@ -770,7 +927,7 @@ export function boot(opts = {}) {
     });
     placeAt(targetP, { snap: false, present: true });
     const look1 = lens.lookOf(targetP);
-    transition.setBlending(true, dstX, seconds);
+    transition.setBlending(true, dstX, seconds, chapterId, false);
     manifestoPassage = { kind, ticket, look0, look1, look: { ...look1 }, flight: true };
   }
 
@@ -799,7 +956,7 @@ export function boot(opts = {}) {
     };
     const anchor = restPoseOf('final');
     railManifesto(true, null);
-    placeForPassage('final', 'open', anchor.position.x, 3.2);
+    placeForPassage('final', 'open', anchor.position.x, MANIFESTO_DEPART_SECONDS);
     manifestoBranch.begin({ anchor, departFrom });
   }
 
@@ -831,7 +988,7 @@ export function boot(opts = {}) {
     }
     /* Anywhere else — or a change of mind mid-descent (which bends the fall
        toward the new destination; it never lands first and flies on). */
-    const land = restPoseOf(chapterId);
+    const land = { ...restPoseOf(chapterId), chapterId };
     railManifesto(false, null);
     if (!descending) {
       const seconds = manifestoBranch.secondsTo(land);
@@ -1129,6 +1286,33 @@ export function boot(opts = {}) {
        pressed row holding focus, so the fault would cost a second, visible
        thing on the way out. The announcement is console.error, which the
        browser ring reads exactly as it reads an uncaught one. */
+    /* TELL THE DESTINATION WHERE THIS FLIGHT CAME FROM (2026-12-21).
+       `startChapterEntry` — the first call inside the transaction below —
+       runs the destination's own `beginEntry()` and then a per-frame
+       `driveEntry(f)` clock, and until now neither hook was told WHICH rest
+       the camera departed: every ordinary arrival into a chapter looked the
+       same to it. Connect needs the one distinction that matters to it — a
+       flight arriving from PURPOSE is the long rim ride home, and its ground
+       network must not start kindling while the camera is still leaving
+       Purpose. The hint is announced here, immediately before the entry
+       ticket is built (`beginEntry` reads it), is optional on the chapter
+       contract, and is guarded like every other chapter call so a chapter
+       that does not implement it is simply not told. Only ordinary direct
+       flights announce: a route-faithful first leg runs no entry clock at
+       all, and the bookend wrap keeps its own ceremony.
+       IT SITS OUTSIDE THE ROLLBACK, deliberately: `guarded` already absorbs a
+       chapter's throw, so it can neither strand a flag nor leave the launch
+       transaction half-opened. */
+    const entryChapter = routeFaithful ? null : chapters[chapterId];
+    if (entryChapter && typeof entryChapter.noteArrival === 'function') {
+      /* The flight's own seconds are NOT passed: they are priced below this
+         point (the duration law runs inside the transaction) and the
+         destination already owns its own entry clock
+         (`entryDuration`/`driveEntry`). A chapter that needs the source needs
+         nothing else, and one that needed the price would have to be handed it
+         after launch anyway. */
+      guarded(`chapter:${chapterId}.noteArrival`, () => entryChapter.noteArrival(fromChapterId));
+    }
     let launched = false;
     try {
       transition.beginFlight({
@@ -1191,174 +1375,289 @@ export function boot(opts = {}) {
          ~96 units both crossings price at the law's own ceiling — the 4.00 s
          base, 5.33 s delivered through the mission|final default speed row —
          which is the retired lap's own stately family. */
-      const equipLeg = !wrap && !routeFaithful
-        && (chapterId === 'equip' || fromChapterId === 'equip');
-      /* THE EQUIP LEGS RIDE THE ONE GRAMMAR (R3's "spin AROUND the mushroom"
-         lap, re-judged 2026-09-01). Equip's rest is the one pose on the far
-         side of the specimen — az 200deg, against the -80..115deg band every
-         other rest occupies — and R3 answered that geometry by forcing every
-         rest-departing Equip leg into one shared sense, so a visit's way in
-         plus way out summed to 360deg: in -> around -> out. The owner's
-         unified turn grammar (navSense, navigation.js) keeps the half of
-         that law he had approved by eye and retires the other half:
-         forward Equip legs are unchanged to the frame (Inspire -> Equip +85,
-         Mission -> Equip +213, Equip -> Connect +222, Equip -> Owned +232,
-         Equip -> Final +80 — all TURN_FORWARD already), while the backward
-         legs now turn backward with the rest of the site (Equip -> Inspire
-         -85 instead of +275, Final -> Equip -80 instead of +280, and so on).
-         A backward exit retracing its own entry's doorway is, under the new
-         law, not a defect but the point: the round trip reads as there and
-         back, the same language every non-Equip pair now speaks. What
-         remains Equip's own is the SHAPING — bow and tgtDip below — which
-         rides whichever way the grammar sends the leg. A leg that OVERTAKES
-         a live blend keeps the shortest way: a mid-flight reversal rewinds —
-         the same grammar as the wrap's reverse gear — which is what keeps an
-         80 ms change of mind a step back rather than a near-full lap. */
+      /* THE INSPIRE <-> EQUIP LEG IS ONE CONTINUOUS MOVEMENT (Part A,
+         2026-12-21). The owner: "Image 2, 1.50-2.50s shows a broad sideways
+         swing while the mushroom remains relatively distant. At 3.01-3.51s
+         the cap suddenly fills the viewport and the camera dives underneath."
+         That separation was authored, not incidental: this leg carried a
+         `bow` that held the camera out at its wide radius for most of the
+         sweep (the arc happened AT DISTANCE) and a `tgtDip` that bowed the
+         gaze low so the steep pitch-up onto the underside was the move's last
+         gesture. R3 asked for exactly that ("one zoom and arc at the same
+         time"); the storyboard now says it reads as a swing, then a dive.
+         So on THIS PAIR — and only this pair — both swells are zeroed and
+         every channel rides ONE shared progression: radius, height, azimuth,
+         FOV and the gaze all arrive together, and at halfway the camera has
+         completed half its descent AND half its radial approach. */
+      /* EQUIP'S REST IS A POSE, NOT A FORCED LAP (Part A, 2026-12-21). R3
+         answered this rest's geometry (az 200deg, the one rest outside the
+         -80..115deg band) by forcing every rest-departing Equip leg into one
+         shared sense, so a visit's way in plus way out summed to 360deg. The
+         2026-09-01 grammar kept half of that law by turning a forced SENSE
+         off nav order; both are now retired in favour of the shortest signed
+         displacement between the compositions, which is what a visitor reads
+         as motion. Concretely: Inspire -> Equip is +100.66deg and Equip ->
+         Inspire is -100.66deg (there and back), Equip -> Connect is the
+         -132.31deg that actually arrives rather than the +227.67deg orbit,
+         and Equip -> Owned / Equip -> Final take their own short ways. What
+         remains Equip's own is the POSE (the underside rest, unchanged) and
+         the chapter's own arc() gesture (its own file). */
       /* THE CONNECT -> FINAL LEG IS A RIM FLYBY (R3, the owner: "the camera
          should zoom in close by the edge of the mushroom and fly along the
          edge — keep it dynamic and interesting — and then go around the other
-         side, back to where the Purpose spot currently ends"). The short way
-         is -141.4deg — a retreat back across the front — and this is a
-         forward leg, so the unified grammar sends it +218.6deg around the far
-         side: the same sense R3 forced for it by hand. The return leg is
-         deliberately NOT shaped, and under the 2026-09-01 grammar it turns
-         BACKWARD like every other right-to-left jump: Final -> Connect is
-         -218.6deg, retracing the far side rather than completing R3's 360deg
-         lap (that lap-sum property is the half of R3 the owner retired — see
-         the Equip block above). The path out is shaped by `skim`
-         (camera-blend.js):
-         the generic arc would ride r 9.0 -> 15.0 the whole way, a wide
-         retreat; one sin(pi*e) lobe instead pulls the radius in toward a
-         single closest pass and lifts it over the rim, so the turn is in the
-         velocity from the first frame and the pass releases outward and down
-         into Purpose's own rest, which this block does not touch. (The first
+         side, back to where the Purpose spot currently ends"). Under the
+         shortest-path law the leg now runs the SHORT way (nothing is forced
+         around the far side any more), and `skim` still shapes it: one
+         sin(pi*e) lobe pulls the radius in toward a single closest pass and
+         lifts it over the rim, so the turn is in the velocity from the first
+         frame and the pass releases outward and down into Purpose's own rest,
+         which this block does not touch. (The first
          cut shouldered the radius onto a FLAT plateau — dive, hold, turn —
          and the owner read the dive as "zooming in, almost hitting it";
          see the skim block in camera-blend.js for the banked-pass law.) An
-         overtaking click keeps the shortest way and the plain arc — a
-         mid-flight change of mind rewinds, the same grammar as the wrap's
-         reverse gear. */
+         overtaking click keeps the plain arc — a mid-flight change of mind
+         rewinds. */
+      /* ONE DIRECTION ONLY (restored 2026-12-21). The pass was authored for
+         the Connect -> Purpose rim flight and it still reads exactly that
+         way: from the aerial Connect rest the camera banks off the specimen,
+         holds a single closest pass low over the rim, and releases outward
+         and down onto Purpose's own rest.
+
+         THE RETURN IS NOT ITS MIRROR, AND AUTHORING IT AS ONE WAS THE FAULT
+         (the owner: it "dives/pinches WAY too close in on the mushroom
+         before going back out"). Arc C made the return run the same displaced
+         geometry, so the same sin(pi*e) lobe was hung on a leg that starts
+         FAR and ends NEAR: r(e) = 14.97 - 6.97e - 6.6 sin(pi*e), which dips
+         from 14.97 all the way IN to a local min ~6.0 at e ~ 0.39 and then
+         pulls back OUT to 8.0. That is a constriction — in to the rim, then
+         away — read as a multi-step dive rather than the one sweeping move
+         home. The lobe only ever earns its keep as a BANKED PASS, and a leg
+         whose rest is the near end cannot bank: it can only pinch.
+         So `final -> connect` now takes the plain arcLerp arc, whose radius
+         is a monotone lerp (14.97 -> 8.0) with NO local minimum — the clean,
+         spacious, direct sweep the owner asked for. `connect -> final` is
+         untouched by this clause and keeps the shipped rim flyby. An
+         overtaking click keeps the plain arc either way (a mid-flight change
+         of mind rewinds). */
       const flybyLeg = !wrap && !routeFaithful && !overtaken
         && fromChapterId === 'connect' && chapterId === 'final';
-      const slowedEquipExit = equipLeg && !overtaken
-        && fromChapterId === 'equip' && chapterId === 'connect';
-      /* ONE DECLARED SENSE PER JUMP (2026-09-01). The wrap takes the seam's
-         clause (WAY HOME above): its sense is the crossing's own travel —
-         the wrap dir itself — and a short step across the seam earns one
-         whole extra turn in that sense, the ceremonial lap. Every other
-         rest-departing jump takes the unified grammar's sense for its
-         direction of travel. Two legs keep the shortest way on purpose: an
-         OVERTAKEN leg (a change of mind is a step back, not a lap — the
-         guard R1's reversal law depends on), and a jump inside its own
-         chapter (a settle, not travel — forcing a sense on a few degrees of
-         azimuth would send it the long way round). A route-faithful
+      /* THE EQUIP-EXIT PHASE CUBIC IS RETIRED (Part A, 2026-12-21). It existed
+         to broaden the speed peak of a forced +227.67deg Equip -> Connect
+         orbit — the turn nobody had asked for — and camera-blend.js's
+         blendPhase/blendPhaseRate kept the `slowedEquipExit` branch for it.
+         The route is the short 132.33deg now and the leg rides the ordinary
+         front-weighted cubic like every other click, so the flag is not
+         passed at all (a blend that never sets it takes the shipped path,
+         byte-identically — see blendPhase's own early return). */
+      /* ONE DECLARED SENSE PER JUMP (2026-09-01, re-homed Arc C 2026-12-21).
+         The wrap takes the seam's clause (WAY HOME above): its sense is the
+         crossing's own travel — the wrap dir itself — and a short step across
+         the seam earns one whole extra turn in that sense, the ceremonial
+         lap. Every other rest-departing jump takes `ordinaryDeltaRad`'s
+         routing policy (see the block below). Two legs keep the shortest way
+         on purpose: an OVERTAKEN leg (a change of mind is a step back, not a
+         lap — the guard R1's reversal law depends on, and the one case
+         `ordinaryDeltaRad` is told about explicitly), and a jump inside its
+         own chapter (a settle, not travel — forcing a sense on a few degrees
+         of azimuth would send it the long way round). A route-faithful
          first-leg flight rides the authored route and never reads az1 at
          all. */
       const seamSense = WRAP_TURN || wrap;
       const seamStep = wrap ? azTurn(pos0, cam.position, seamSense) : null;
-      /* THE INTERRUPT CLAUSE (2026-09-02, the owner: "when travelling between
-         items, if I click to a new item halfway, it doesn't respect the
-         clockwise/anticlockwise principle"). The shortest way an overtaken
-         leg used to keep — recorded as this grammar's own deliberate
-         divergence when it landed — is retired: a mid-flight change of mind
-         is forced into a sense like every other move. It reads that sense
-         from the PAINTED coordinate `railFromP`, which is the very value the
-         interruption law already departs from, so the sense and the geometry
-         cannot disagree about where the camera is. A wrap being overtaken
-         parks journey state at the lap's own destination, so a LAP INTERRUPT
-         reads its sense from there and lawfully continues the lap's travel.
-         The one exception that survives is the settle: a click into the
-         chapter the camera is painted INSIDE is a few degrees of adjustment,
-         not travel, and forcing a sense on it would send it the long way
-         round — the same reason the rest-departing clause exempts its own. */
-      const interruptSense = overtaken && chapterAt(railFromP).id !== chapterId
-        ? travelSense(railFromP, targetP) : null;
-      const az1 = wrap
+      /* WHERE THE ORDINARY SENSE COMES FROM (Arc C, 2026-12-21). It is no
+         longer decided here at all: `ordinaryDeltaRad` (navigation-timing.js)
+         owns it, beside the duration that prices the arc it chooses, and it
+         states the one policy in one place — an ADJACENT primary-rail pair
+         (Mission/Inspire/Equip/Connect/Purpose) winds the row's way, forward
+         clockwise and backward counterclockwise, which is the single
+         uninterrupted sweep the five rests are authored around; everything
+         else — a skip, a jump touching `owned` (the Manifesto's own branch,
+         deliberately off the rail), and any interrupted/overtaken flight —
+         takes the geometry's shortest signed displacement, the arc a visitor
+         reads as motion.
+           The row's own two ends never reach it: Intro <-> Purpose is the
+           ceremonial wrap (isBookendWrap, the branch az1 takes first). */
+      /* WHICH WAY THE INTERPOLATION GOES, clause by clause:
+           · a SETTLE (a click into the chapter the camera is already painted
+             inside) declares no az1 — a few degrees of adjustment have no
+             route to choose, and spending a named sense on them would turn a
+             standing adjustment into most of a lap;
+           · a ROUTE-FAITHFUL first leg never reads az1 at all (it rides the
+             authored Mission <-> Inspire scroll gesture, a route coordinate
+             rather than an arc);
+           · a BOOKEND WRAP reads the seam's own lap (the WAY HOME block);
+           · every other pair is `ordinaryDeltaRad`'s — see the block above.
+         An OVERTAKEN leg departs from the PAINTED pose (`pos0`/`cam.position`
+         are the live camera, not the parked destination), so a mid-flight
+         change of mind is a step back toward the new target rather than a
+         near-full lap back around the specimen, and because the start is the
+         instantaneous pose the move is continuous by construction: nothing
+         snaps. */
+      const az0 = Math.atan2(pos0.x, pos0.z), azDest = Math.atan2(cam.position.x, cam.position.z);
+      /* ONE RESOLVED DISPLACEMENT (Arc C, 2026-12-21). One value feeds
+         interpolation, timing and diagnostics — the retired code re-derived
+         the winding a second time for the duration, and the two could drift. */
+      const az1 = wrap && isBookendWrap(fromChapterId, chapterId)
         ? seamStep + (Math.abs(seamStep) < Math.PI ? seamSense * 2 * Math.PI : 0)
         : routeFaithful ? null
-        : overtaken
-          ? (interruptSense === null ? null
-            : azTurn(pos0, cam.position, interruptSense))
-        : fromChapterId === chapterId ? null
-        : azTurn(pos0, cam.position, navSense(fromChapterId, chapterId));
-      /* THE EQUIP LEG IS ONE ARC, NOT A ZOOM AND THEN AN ARC (R3, the owner:
-         "it should be one zoom and arc at the same time ... if it has to move
-         down and then up at the end, do a smooth arc and then move up at the
-         very end"). Measured on the shipped Connect -> Equip jump, every
-         channel already rode ONE smootherstep — az 61.8 -> 200 deg, r 9.0 ->
-         2.4, height and fov in step — yet the move READ as two: at radius 9 an
-         azimuth sweep is mostly a translation, so the first half presented as
-         a dolly-in (the gaze converging on the specimen while fov narrowed),
-         and only once close did the sweep read as going AROUND. The re-shape
-         is perceptual, using the two channels arcLerp already carries for the
-         wrap: `bow` holds the camera out near its wide radius while most of
-         the sweep is spent — the arc happens AT DISTANCE, where it reads as an
-         arc — so the close lands in the final third; and `tgtDip`, the one
-         addition (camera-blend.js), bows the gaze's height LOW through the
-         middle so the steep pitch-up onto the underside rest is the move's
-         last gesture — the "move up at the very end", said in the aim, which
-         is the axis the visitor actually reads it on. Both swells are
-         sin(pi*e) on the position's own ease, so velocity is zero at both
-         ends and a settled frame is byte-identical (the arcLerp rule). Every
-         equip-bound jump from every chapter takes the shape, and so does the
-         mirror out of Equip — the same two channels played backwards. The
-         magnitudes ride the leg's own gaps, so a short hop bows little and a
-         same-height leg dips not at all. */
-      const radGap = Math.abs(Math.hypot(pos0.x, pos0.z)
-        - Math.hypot(cam.position.x, cam.position.z));
-      const bow = wrap ? WRAP_BOW : equipLeg ? Math.min(2.2, radGap * 0.35) : 0;
-      const rise = wrap ? WRAP_RISE : 0;
+        : fromChapterId === chapterId && !overtaken ? null
+        : ordinaryDeltaRad(fromChapterId, chapterId, az0, azDest, !!overtaken);
+      /* NO OUTWARD BOW ON ANY EQUIP LEG (Part A, 2026-12-21 — see THE INSPIRE
+         <-> EQUIP LEG IS ONE CONTINUOUS MOVEMENT above). The bow and the gaze
+         dip were R3's answer to a real reading — at radius 9 an azimuth sweep
+         is mostly a translation, so the swing did not read as going around —
+         but the cure cost the leg its continuity: the camera stayed out at
+         distance through the turn and then dived. Both swells are now zero on
+         every equip leg, so azimuth, radius, height, FOV and gaze all ride
+         arcLerp's single `e` and arrive together. Nothing else wears a bow:
+         the wrap keeps WRAP_BOW/WRAP_RISE (its own authored lap, untouched by
+         this pass) and every non-equip leg has always been 0. */
+      const dramaticArc = !wrap && !overtaken
+        ? DRAMATIC_ARC[`${fromChapterId}>${chapterId}`] : null;
+      const rise = wrap ? WRAP_RISE : (dramaticArc ? dramaticArc.rise : 0);
+      const bow = wrap ? WRAP_BOW : (dramaticArc ? dramaticArc.bow : 0);
       // Equip -> Connect already pitches down ~100 degrees as it climbs.
       // Keep only a hint of the dip so the gaze doesn't dive during the turn.
       // Look up through the soil before the cap comes into view. Only lift
       // the gaze if the previous flight actually reached the roots.
       const emerging = fromChapterId === 'owned' && chapterId === 'mission' && pos0.y < 0;
-      const tgtDip = emerging ? Math.min(1.25, -pos0.y * 1.25) : equipLeg
-        ? -Math.min(1.0, Math.abs(cam.target.y - tgt0.y) * 0.35) * (slowedEquipExit ? 0.25 : 1) : 0;
+      const tgtDip = emerging ? Math.min(1.25, -pos0.y * 1.25) : 0;
+      /* THE SKIM IS PRICED BY THE ARC IT GETS (2026-12-21, with the trial
+         rotation). The authored FLYBY_DEPTH/FLYBY_LIFT were fitted to a
+         ~213 deg sweep — a long way round the specimen where 6.6 units of
+         inward pull is spread thin enough to read as a banking PASS. On a
+         short leg the same lobe is a lunge: with Connect re-aimed at 240.0
+         and Purpose at 280.4, the base arc is 40.4 deg over ~8 u, and 6.6 u
+         of pull drags the radius from 8.0 down to 4.9 at mid-leg — nearly
+         3 u INSIDE the rest radius and about 2.2 u off the rim (r 2.65),
+         which is exactly the "zooming in, almost hitting it" read the R3
+         follow-up retired. It is not a flyby any more; it is a dive.
+         The lobe keeps its shape and its endpoints (both terms are zero at
+         e = 0 and e = 1, so an unshaped or settled frame is byte-identical
+         by construction) but its AUTHORED SIZE is now measured against the
+         arc that carries it: a leg sweeping |az1| >= FLYBY_FULL_ARC gets the
+         shipped pass untouched, and a shorter one gets a proportional share,
+         floored at FLYBY_MIN_SHARE so the turn still banks rather than
+         snapping flat. A 40.4 deg hop lands at the floor — a gentle rim
+         lean, no dive — and the full sweep is bit-exact to the shipped
+         numbers. */
+      const arcAbs = az1 === null ? 0 : Math.abs(az1);
+      const flybyShare = flybyLeg
+        ? Math.max(FLYBY_MIN_SHARE, Math.min(1, arcAbs / FLYBY_FULL_ARC))
+        : 0;
       const skim = flybyLeg ? {
-        depth: FLYBY_DEPTH, lift: FLYBY_LIFT,
+        depth: FLYBY_DEPTH * flybyShare, lift: FLYBY_LIFT * flybyShare,
         gx: 0, gy: FLYBY_GAZE_Y, gz: 0,
       } : null;
-      // A route-faithful flight is priced by the route path it actually rides
-      // (buildRoutePace above), not by the cylindrical arc it no longer follows
-      // — the same "measured along the path actually travelled" rule the
-      // arcLerp rewrite stated for every other jump. Both give the capped
-      // 1.20 s on the shipped first leg (arc ~20+, route 24.0), so the shipped
-      // duration is unchanged; they differ only for a mid-leg overtake.
+      // A route-faithful flight presents its route coordinate along the path it
+      // actually rides (buildRoutePace above), not along the cylindrical arc it
+      // no longer follows — the same "measured along the path actually
+      // travelled" rule the arcLerp rewrite stated for every other jump.
+      //
+      // IT NO LONGER PRICES THE LEG (2026-12-21). The old length law charged it
+      // the capped 1.20 s base / 0.33 -> 3.64 s, and the old note here called
+      // that "the shipped duration is unchanged" — wrong on both counts: the
+      // rubric has been the price since the 2026-09/10 split landed (the
+      // comment had simply gone stale), and the gesture the visitor actually
+      // rides is far longer than the 1.20 s the cap would buy. Measured on the
+      // live page, Mission -> Inspire is 2.55 s of camera travel (and the
+      // return is its mirror within the same tenth). The rubric prices it off
+      // the two compositions, which is what keeps it in family with every
+      // other ordinary click; `routePace` survives only as the PATH the
+      // presentation spends, never as the price.
       const routePace = routeFaithful ? buildRoutePace(railFromP, targetP) : null;
+      /* ONE PERCEPTUAL RUBRIC FOR EVERY ORDINARY CLICK (Part A, 2026-12-21).
+         The duration is read off the CAMERA'S OWN GEOMETRY — the cylindrical
+         RMS distance the eye travels, floored by the slowest of the three
+         angular channels a turn is actually read on (azimuth, view pitch,
+         FOV) and by one establishing beat — instead of a per-pair speed
+         multiplier over an authored base length. That table priced the same
+         motion differently depending on which two chapters it happened to be
+         between, and priced a forced long way round as if it were the short
+         way; navigationDistance/navigationSeconds in navigation-timing.js are
+         the one home for the numbers now.
+           The two REST POSES are what the rubric reads, so `pos0`/`tgt0` are
+           deliberately NOT used: an interrupted flight departs from a painted
+           pose that belongs to no rest, and pricing off it would charge the
+           new leg for the old leg's leftover geometry. What the visitor is
+           promised is the distance between the two COMPOSITIONS.
+           EXCEPTIONS, and each is authored rather than priced:
+             · the BOOKEND WRAP keeps its own base (its lap is one ceremony —
+               bow, rise, furniture clocks — and 4.00 s of it is the whole
+               point), so it is passed through navigationDurationSeconds
+               untouched;
+             · a ROUTE-FAITHFUL first leg keeps buildRoutePace's metric PATH
+               (the camera stays on the authored Mission <-> Inspire gesture,
+               sampled and paced by real path length rather than by an arc),
+               but it is PRICED by the rubric like every other ordinary click:
+               the retired policy ran it 3.64 s outbound (the 'mission>inspire'
+               0.33 row) and 3.33 s home (the 'inspire|mission' 0.36 row), and
+               the leg is the one the owner timed by hand as "faster now".
+               Path and price are separate questions and are answered
+               separately here;
+             · a FLYBY keeps its authored extra seconds on top of the rubric
+               (FLYBY_EXTRA_S): a flyby is read as the ANGLE it sweeps, and
+               the rubric alone would run its ~33-unit pass near the top of
+               the family's own speed band. */
       const len = routePace ? routePace.pathLen
         : skim ? skimPathLength(pos0, cam.position, az1, skim)
         : arcLength(pos0, cam.position, az1);
-      const baseDuration = wrap
-        ? 0.85 + 0.35 * Math.min(len / 20, 1) + WRAP_EXTRA_S * Math.min(len / 68, 1)
-        /* An Equip leg spends the length law UNCAPPED: the cap exists so a
-           cross-floor hop cannot dawdle, but a forced lap measures up to ~44
-           units and at the cap that is the whip the WRAP_EXTRA_S note prices
-           (57 u/s). Below the knee the law already declares its exchange rate
-           — 0.35 s per 20 units — so the marginal rate simply keeps running;
-           legs shorter than 20 units (every unforced Equip arc) are
-           byte-identical to the capped law. */
-        /* A flyby spends it uncapped for the same reason: its sampled path
-           runs ~33 units, and at the cap that is the whip again — plus its
-           own authored seconds (FLYBY_EXTRA_S), because a flyby is
-           priced by the angle it sweeps, not only the metres it covers. */
-        /* And so does ANY leg the grammar sends the long way round
-           (|az1| > pi — the forcing overrode the short way, which is never
-           itself more than a half-turn): the widest, Inspire <-> Owned at
-           317deg, runs ~50 units, and the cap would whip it exactly as it
-           would the laps above. Legs the grammar agrees with are
-           byte-identical to the capped law. */
-        /* The Equip -> Connect exit carries its own authored seconds on top
-           (EQUIP_CONNECT_EXTRA_S, declared above with its conversion): the
-           owner asked for ~65% of the delivered speed on exactly this leg,
-           whose forced +222deg sweep is the widest rest-departing exit, so
-           the slow is authored here — never by retuning the shared length
-           law or the route's speed rows, which price every other leg. */
-        : 0.85 + 0.35 * (equipLeg || skim || (az1 !== null && Math.abs(az1) > Math.PI)
-            ? len / 20 : Math.min(len / 20, 1))
-          + (skim ? FLYBY_EXTRA_S : 0)
-          + (slowedEquipExit ? EQUIP_CONNECT_EXTRA_S : 0);
-      const dur = navigationDurationSeconds(baseDuration, fromChapterId, chapterId);
+      /* THE WRAP'S OWN BASE, AND ITS OWN DELIVERED SECONDS. The base is the
+         length law (0.85 + 0.35 + WRAP_EXTRA_S = 4.00 s at the shipped ~96
+         units); the DELIVERED lap has always been 5.33 s, because the retired
+         'mission|final' speed row (0.75) divided it. That row is gone with the
+         rest of the multiplier table, so the division is authored HERE instead
+         of being lost: WRAP_DELIVERED_DIVISOR is the delivered/base ratio the
+         page actually measures (5333/4000), kept as one named constant so the
+         ceremony's wall-clock is a declared value rather than a leftover.
+         Nothing else about the wrap — bow, rise, its copy/hero tickets — is
+         touched by this pass, and navigationDurationSeconds still validates and
+         returns the product unchanged. */
+      const wrapBaseDuration = wrap && isBookendWrap(fromChapterId, chapterId)
+        ? (0.85 + 0.35 * Math.min(len / 20, 1) + WRAP_EXTRA_S * Math.min(len / 68, 1))
+          * WRAP_DELIVERED_DIVISOR
+        : 0;
+      /* The two poses the rubric prices: the LIVE departure (so an interrupted
+         flight is charged from where the eye actually is, and a rest click
+         from its own rest — the same expression, no branch) and the
+         DESTINATION REST. */
+      const poseOf = (v, tgt, fov) => ({ r: Math.hypot(v.x, v.z), y: v.y, fov, position: v, target: tgt });
+      const dstRest = restPoseOf(chapterId);
+      /* THE DURATION DIAGNOSTIC READS THE ROUTE THAT WAS RESOLVED, not a
+         second winding of its own (Arc C, 2026-12-21): `az1` is the one
+         decision, so the price and the painting cannot drift. A null `az1` —
+         a settle, or a route-faithful leg that rides its own coordinate —
+         falls back to the shortest signed displacement between the two
+         compositions, which is the arc those paths actually travel. */
+      const deltaAzDeg = az1 === null
+        ? shortestDeltaDeg(
+            Math.atan2(pos0.x, pos0.z) * 180 / Math.PI,
+            Math.atan2(dstRest.position.x, dstRest.position.z) * 180 / Math.PI)
+        : az1 * 180 / Math.PI;
+      const dur = wrap
+        ? navigationDurationSeconds(wrapBaseDuration)
+        : navigationSeconds(
+            poseOf(pos0, tgt0, fov0), poseOf(dstRest.position, dstRest.target, dstRest.fov), deltaAzDeg, {
+              // A flyby is priced by the path it actually flies — the sampled
+              // skim, which spends most of its sweep inside the mean radius —
+              // capped at NAV.maxSeconds like every other direct flight.
+              distance: skim ? len : undefined,
+              // ...and its authored extra shrinks with the lobe
+              // (flybyShare above): a short hop gets a short lean, not the
+              // full ceremony's unhurried lap. The two REVERSE legs add
+              // their own small authored beat on top (REVERSE_EXTRA_S), so
+              // the ride home reads a shade unhurried while the ride out
+              // keeps the rubric's own price; an overtaken leg is a change of
+              // mind, not an ordinary click, and takes neither.
+              flybyExtra: (skim ? FLYBY_EXTRA_S * flybyShare : 0)
+                + (overtaken ? 0 : REVERSE_EXTRA_S[`${fromChapterId}>${chapterId}`] || 0)
+                + (overtaken ? 0 : DRAMATIC_LEG[`${fromChapterId}>${chapterId}`]?.extraSeconds || 0),
+              // A dramatic leg authors its own ceiling too, so the ordinary
+              // 3.10 s band can never clamp Connect <-> Purpose or
+              // Purpose <-> Inspire back down (see DRAMATIC_LEG).
+              maxSeconds: overtaken
+                ? undefined : DRAMATIC_LEG[`${fromChapterId}>${chapterId}`]?.maxSeconds,
+            });
       // The copy layer prices its arrival in seconds (copy-arrival.js), so
       // the ordinary ticket declares how long its flight is.
       if (transition.railFlight) transition.railFlight.dur = dur;
@@ -1410,7 +1709,7 @@ export function boot(opts = {}) {
       // Sample the destination grade without overwriting the presented one.
       const look1 = lens.lookOf(targetP);
       transition.beginBlend({ t: 0, dur, play: 1, pos0, tgt0, fov0, roll0, fog, fogN0, fogF0, fogN1, fogF1,
-        az1, bow, rise, tgtDip, slowedEquipExit, skim, look0, look1, look: { ...look1 },
+        az1, bow, rise, tgtDip, skim, look0, look1, look: { ...look1 },
         // The direct descent passes through Inspire's rail coordinates,
         // but never visits its plumes. Keep their buffers out of this shot.
         directRoots: chapterId === 'owned' && fromChapterId === 'mission' && !overtaken,
@@ -1445,7 +1744,7 @@ export function boot(opts = {}) {
       // Final latches its arrival from the seam's newly armed amountTarget.
       // Signal after the phase-zero drive, before any chapter animator runs.
       // The first leg uses the scroll contract; a failed step already landed.
-      if (!routeFaithful && transition.blend) transition.setBlending(true, cam.position.x, dur);
+      if (!routeFaithful && transition.blend) transition.setBlending(true, cam.position.x, dur, chapterId, !!wrap);
     } catch (err) {
       console.error('[journey] the jump did not launch — it lands directly:', err);
     } finally {
@@ -1705,8 +2004,11 @@ export function boot(opts = {}) {
       // windows. Admit Inspire's destination now; its camera-azimuth reveal
       // still controls what resolves as the descent approaches the specimen.
       // Camera/UI travel keep their actual continuous presented coordinate.
-      scenePresentedP: blendThisFrame?.directRoots ||
-        (manifestoPassage?.kind === 'leave' && manifestoPassage.target === 'inspire') ? p : travelP,
+      // A bookend lap never traverses the ordinary Inspire leg. Keep its
+      // shared spore emphasis retired even as the azimuth crosses the rim.
+      scenePresentedP: blendThisFrame?.wrapDir ? restProgress('final')
+        : (blendThisFrame?.directRoots ||
+          (manifestoPassage?.kind === 'leave' && manifestoPassage.target === 'inspire')) ? p : travelP,
       transition,
       gliding: scroll.gliding,
     });
@@ -1755,6 +2057,18 @@ export function boot(opts = {}) {
     transition.chapterEntry =
       applyChapterFrame(chapters, transition.chapterEntry, frame.routeP, frame.dt,
         frame.gliding, guarded, frame.scenePresentedP);
+
+    /* THE GROUND HAND-OFF (Arc C, 2026-12-21). Connect holds its own dim of
+       the hero's ambient ground network through a departing flight to Purpose
+       (chapters/connect/index.js's `purposeGroundHold`) — its strands dissolve
+       over the first ~45% of the move, and without the hold the underlying web
+       returns to full brightness while the camera is still flying close to the
+       mushroom. Only Purpose can release it, and the honest test is whether
+       Purpose actually owns the floor yet: Final publishes how far its own
+       floor dim has reached, and the release is the frame that reaches 1.
+       Read AFTER the chapter frame so both sides see the same tick, and
+       guarded so one broken chapter cannot take the ride down. */
+    reconcileGroundHandoff();
 
     // Optics (W5): ONE finishing language across the whole journey. The lens
     // owns the per-leg parameter curve; the journey supplies progress and the
@@ -1932,6 +2246,12 @@ export function boot(opts = {}) {
     get atRest() { return isAtRest(); },
     /** Queue rest-time preparation (see warmHiddenChapters). */
     registerRestWarmTask: (fn, options) => registerRestWarmTask(fn, options),
+    /** The visitor pointed at a chapter (the rail's onIntent). Promotes it
+     *  to the front of the rest warm queue, once (see promoteWarm). Named
+     *  with its underscore-optional name so the export is a direct reference
+     *  to the function beside line 2500 and not a second closure over `state`
+     *  — `state` does not exist yet at that line. */
+    promoteWarm: promoteWarm,
     /** QA: what the rest-time warm queue has done and what the GPU still
      *  lacks, per chapter (see warmHiddenChapters). Side-effect free. */
     warmReport: () => (warmProbe ? warmProbe() : null),
@@ -2195,6 +2515,26 @@ export function boot(opts = {}) {
   }
   let warmStarted = false;
   let warmProbe = null;
+  /* THE VISITOR'S INTENT, and the one thing that may move a chapter to the
+     FRONT of the warm queue (see intentPick below). The rail reports it the
+     moment a mark is hovered or focused — before the press, before the
+     flight, before the click is even a click — so the chapter the visitor is
+     reaching for is the chapter the queue prepares.
+     IT IS PURELY A PROMOTION AND NOTHING ELSE. It reorders; it does not
+     widen `eligible`, shorten the start delay, lift the input quiet, override
+     the back-off, enlarge a slice's budget or relax the large-texture rules.
+     Those are the machine's own limits and a hover is not a reason to spend
+     more than the machine can afford.
+     `warmWake` is filled in by the queue below, once it exists; until then
+     an intent is simply remembered. */
+  let warmIntent = null;
+  let warmWake = null;
+  function promoteWarm(id) {
+    if (NOWARM || warmIntent === id) return state;
+    warmIntent = id;
+    warmWake?.(id);
+    return state;
+  }
   function warmHiddenChapters() {
     const r = sceneApi.renderer;
     if (warmStarted || !r || typeof r.compileAsync !== 'function') return;
@@ -2494,6 +2834,40 @@ export function boot(opts = {}) {
       if (d <= 1) return true;
       return P.far && (moved || restMs >= WARM_FAR_IDLE_MS);
     }
+    /* A HOVERED OR FOCUSED CHAPTER OUTRANKS ADJACENCY. It is the one
+       deliberate departure from `eligible` (A GOOD CITIZEN, above), and it
+       is narrow on purpose: the visitor has SAID which chapter they are
+       going to, so the "far chapters wait" rule — a rule about not guessing
+       — has nothing left to protect. The walk still pays its own cost
+       (the first unit of a far chapter may well be its compile, and that is
+       the point: it is the one the flight is about to need).
+       It does NOT override the start delay, the input quiet, the back-off,
+       the slice budget or the large-texture rules — those are the machine's
+       limits and a hover does not raise them. It is tried BEFORE the
+       adjacency walk so that a chapter far away is not starved by a
+       neighbour that is merely next door. */
+    function intentPick(hereId, restMs) {
+      if (warmIntent === null) return null;
+      const here = pos(hereId);
+      const nowMs = performance.now();
+      for (const id of INTENT_ROUTE[warmIntent] || []) {
+        const ch = work.get(id);
+        if (!ch || (ch.compiled && !ch.dirty)) continue;
+        const largeOk = nowMs - lastLargeAt >= WARM_LARGE_GAP_MS
+          && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
+        const unit = nextUnit(ch, { largeOk });
+        // A NEGATIVE RANK cannot collide with rankOf()'s non-negative output,
+        // so this entry always wins the slice it was picked for and no other
+        // comparison in the loop has to know intent exists.
+        if (unit) return { rank: -1, id, ch, unit };
+      }
+      // Nothing left to do for it: the intent is spent, and the queue goes
+      // back to ordinary adjacency. Cleared HERE rather than in the wake so
+      // that a chapter whose units run over several slices keeps its place.
+      warmIntent = null;
+      return null;
+    }
+
     /** The most urgent work from `hereId`, within `room` (checked between
      *  chapter walks: a rescan's walk is time-sliced at chapter grain).
      *  `{ defer: true }` when the budget ran out mid-scan. */
@@ -2505,18 +2879,27 @@ export function boot(opts = {}) {
       // large textures: not at the Intro, only next to their chapter, and
       // never within WARM_LARGE_GAP_MS of the last one
       const largeGapOk = nowMs - lastLargeAt >= WARM_LARGE_GAP_MS;
-      for (const [id, ch] of work) {
-        if (ch.compiled && !ch.dirty) continue;
-        if (!eligible(id, hereId, restMs)) continue;
-        const rank = rankOf(id, here);
-        if (best && best.rank <= rank) continue;
-        if (walked > 0 && ch.compiled && !room()) return best || { defer: true };
-        const largeOk = largeGapOk && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
-        const unit = nextUnit(ch, { largeOk });       // a clean scan drops out here
-        if (ch.compiled || unit) walked++;
-        if (unit) best = { rank, id, ch, unit };
-      }
+      /* INTENT FIRST, and the walk is skipped entirely when it lands: rank -1
+         is below every rankOf() there is, so the loop below could not
+         displace it, and walking to prove that would spend the slice's room
+         on the chapters the visitor did NOT ask for. */
+      const intent = intentPick(hereId, restMs);
+      if (!intent) {
+        for (const [id, ch] of work) {
+          if (ch.compiled && !ch.dirty) continue;
+          if (!eligible(id, hereId, restMs)) continue;
+          const rank = rankOf(id, here);
+          if (best && best.rank <= rank) continue;
+          if (walked > 0 && ch.compiled && !room()) return best || { defer: true };
+          const largeOk = largeGapOk && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
+          const unit = nextUnit(ch, { largeOk });     // a clean scan drops out here
+          if (ch.compiled || unit) walked++;
+          if (unit) best = { rank, id, ch, unit };
+        }
+      } else best = intent;
       for (const task of restWarmTasks) {
+        // A promoted chapter outranks every task; those ranks are ≥ 2.5.
+        if (intent) break;
         if (task.done || (task.chapter !== null && task.chapter !== hereId)) continue;
         const rank = task.chapter === null ? TASK_ANY_RANK : TASK_HERE_RANK;
         if (!best || rank < best.rank) best = { rank, task };
@@ -2527,7 +2910,36 @@ export function boot(opts = {}) {
     const idle = typeof window.requestIdleCallback === 'function'
       ? (fn) => window.requestIdleCallback(fn, { timeout: WARM_STARVE_MS })
       : (fn) => requestAnimationFrame(() => setTimeout(() => fn({ didTimeout: true, timeRemaining: () => 0 }), 0));
-    const later = (ms) => setTimeout(() => idle(slice), ms);
+    /* A PENDING SLEEP, named so it can be cut short. Every `later()` in the
+       queue is "the next slice is this far away, come back then" — and when
+       the visitor points at a chapter, that wait is exactly what should not
+       be served. One id at a time is all that is needed: the queue runs one
+       sleep at a time by construction, so this can only ever REPLACE the
+       pending one, never stack a second. */
+    let laterTimer = null;
+    const later = (ms) => {
+      laterTimer = setTimeout(() => { laterTimer = null; idle(slice); }, ms);
+    };
+    /* WHICH CHAPTERS A HOVER MEANS. Owned and the Manifesto are the two
+       branches under Purpose: their own chapters' geometry is not what a
+       hover on them is asking for, so Purpose is named beside them and its
+       units lead. Everything else is its own chapter. */
+    const INTENT_ROUTE = { owned: ['final', 'owned'], manifesto: ['final'] };
+    for (const id of CHAPTER_IDS) if (!INTENT_ROUTE[id]) INTENT_ROUTE[id] = [id];
+    warmWake = (intent) => {
+      for (const id of INTENT_ROUTE[intent] || []) {
+        const ch = work.get(id);
+        // Dirty, so a chapter already compiled is looked at again — this is
+        // the visitor naming it, and the queue's own "compiled and clean"
+        // skip is a statement about its OWN priorities, not theirs.
+        if (ch) ch.dirty = true;
+      }
+      // Cut the pending sleep and resume at the queue's ordinary cadence.
+      // Not an immediate slice: `slice` still applies the input quiet, the
+      // rest settle and the starve/back-off rules, so a hover cannot buy a
+      // unit the machine was not going to run anyway.
+      if (laterTimer !== null) { clearTimeout(laterTimer); later(WARM_POLL_MS); }
+    };
     const markAllDirty = () => { for (const ch of work.values()) ch.dirty = true; };
 
     /** Estimated ms for a unit on this machine (Infinity: unknown, unsplittable). */

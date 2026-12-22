@@ -398,39 +398,10 @@
 }
 .ag-door:is(:hover, :focus-visible) { color: #f5f0eb; }
 
-/* ---- agent — Astrid agent's terminal, miniaturized ---- */
+/* ---- ast — Astrid terminal transcript (now inside combined .ap stage) ---- */
 /* Astrid's own palette: panel #24211b, card #2c2822, hairline #4a4337,
-   ink #f3eee4, muted #aca395, orange #ed6b23 for the prompt and accents.
-   Monospace throughout. Every selector is scoped under .ast, the stage. */
+   ink #f3eee4, muted #aca395, orange #ed6b23 for the prompt and accents. */
 
-.j-pop-stage.ast {
-  position: relative;
-  /* The stage's height is its content's: the chrome, a window sized to the
-     finished transcript (.ast-body) and the door, which lands at 200px, the
-     app tile's height, with no blank band under the last line. */
-  display: flex;
-  flex-direction: column;
-  height: auto;
-  container: ast / inline-size;   /* lets lines drop columns at phone width */
-  background: #24211b;
-  color: #f3eee4;
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
-  font-size: 0.66rem;
-  line-height: 1.5;
-  text-align: left;
-}
-
-/* window chrome: a thin bar, three small dots, the one word */
-.ast-chrome {
-  display: flex;
-  align-items: center;
-  gap: 0.7em;
-  padding: 0.5em 0.8em;
-  background: #2c2822;
-  border-bottom: 1px solid #4a4337;
-  font-size: 0.6rem;
-  line-height: 1;
-}
 .ast-dots { display: inline-flex; gap: 0.36em; }
 .ast-dot {
   width: 0.52em;
@@ -444,20 +415,18 @@
   letter-spacing: 0.06em;
 }
 
-/* the window: exactly the finished transcript (seven lines of 1.62 line
-   height plus each line's 0.22em margin, plus padding), so the last line
-   sits a breath above the door. 10.5px reads beside Hivemind's 11.5px
-   console and still keeps the real install line (43 chars) on one row;
-   on narrower phones the type scales down rather than wrap. A long
-   session still scrolls rather than grows. */
 .ast-body {
   position: relative;
   flex: none;
   box-sizing: border-box;
-  font-size: clamp(9px, calc(100cqw / 29.6), 10.5px);
-  line-height: 1.62;
-  height: calc(7 * 1.84em + 1.44em);
-  padding: 0.8em 0.9em 0.64em;
+  width: 100%;
+  height: 100%;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: clamp(9px, calc(100cqw / 30.2), 10.5px);
+  line-height: 1.56;
+  padding: 0.78em 0.9em 0.62em;
+  color: #f3eee4;
+  text-align: left;
   overflow: hidden;
 }
 .ast-feed { transition: opacity 0.36s ease; }
@@ -467,13 +436,12 @@
   display: flex;
   align-items: flex-start;
   gap: 0.5em;
-  margin: 0 0 0.22em;
+  margin: 0 0 0.2em;
   opacity: 0;
   transition: opacity 0.22s ease;
 }
 .ast-line.on { opacity: 1; }
 
-/* one gutter for prompts and marks, so every line's text starts together */
 .ast-gutter {
   flex: none;
   width: 1.1em;
@@ -499,13 +467,12 @@
   white-space: nowrap;
 }
 
-/* the spinner: a small orange ring that stands in for the mark for a beat */
 .ast-glyph.ast-spin { position: relative; }
 .ast-glyph.ast-spin::before {
   content: "";
   position: absolute;
   left: 0.15em;
-  top: 0.48em;
+  top: 0.45em;
   width: 0.5em;
   height: 0.5em;
   box-sizing: border-box;
@@ -516,7 +483,6 @@
 }
 @keyframes ast-spin { to { transform: rotate(360deg); } }
 
-/* the block cursor: steps, so it blinks hard rather than fading */
 .ast-cursor {
   display: inline-block;
   width: 0.55em;
@@ -528,30 +494,345 @@
 }
 @keyframes ast-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 
-/* the narrowest phones: the tool column goes first, the words keep the room */
 @container ast (max-width: 280px) {
   .ast-tool { display: none; }
 }
 
-/* entry: the window lamps on, then its lines take the pane */
-.j-pop-enter .ast-chrome { animation: card-fade 0.32s ease both; }
-.j-pop-enter .ast-body   { animation: card-fade 0.4s steps(3, end) both; animation-delay: 0.12s; }
+@media (prefers-reduced-motion: reduce) {
+  .ast-cursor, .ast-glyph.ast-spin::before { animation: none; }
+  .ast-feed, .ast-line { transition: none; }
+}
 
-/* the ending — Astrid ink on the terminal's hairline, orange when reached for;
-   geometry is .card-door's. flex: none keeps the band; the window takes the rest. */
-.ast-door {
+/* ---- ot — Otto development-template org structure visualization ---- */
+/* Warm dark-panel instrument palette: panel #24211b, card #2c2822, hairline
+   #4a4337, warm gold #f0c274, amber #ed6b23, parchment #f3eee4, muted
+   #aca395, soft sage #9fbcd0. All motion is CSS-only and gated on .ot-live. */
+
+.j-pop-stage.ot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  background: #24211b;
+  color: #f3eee4;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  text-align: left;
+  --ot-loop: 6.4s;
+}
+
+.ot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 5px 8px;
+  background: #2c2822;
+  border-bottom: 1px solid #4a4337;
+  font-size: 9px;
+  line-height: 1;
+  color: #aca395;
+}
+.ot-bar-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ot-bar-mark {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: rgba(240, 194, 116, 0.2);
+  border: 1px solid #f0c274;
+  box-sizing: border-box;
+}
+.ot-bar-name {
+  letter-spacing: 0.06em;
+  color: #c8beae;
+}
+.ot-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 8px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: rgba(243, 238, 228, 0.56);
+}
+.ot-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ot-leg-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.ot-leg-gold {
+  background: #f0c274;
+  box-shadow: 0 0 4px rgba(240, 194, 116, 0.55);
+}
+.ot-leg-sage {
+  background: #9fbcd0;
+  box-shadow: 0 0 4px rgba(159, 188, 208, 0.55);
+}
+
+.ot-canvas {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 2px 5px;
+  background: radial-gradient(78% 70% at 50% 18%, rgba(240, 194, 116, 0.055), transparent 72%), #24211b;
+}
+.ot-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ot-edge {
+  stroke: #4a4337;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ot-edge-audit {
+  stroke: rgba(159, 188, 208, 0.42);
+  stroke-width: 1;
+  stroke-dasharray: 2.2 2.2;
+}
+.ot-edge-verify {
+  stroke: rgba(159, 188, 208, 0.34);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ot-arrow-verify {
+  stroke: rgba(159, 188, 208, 0.68);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ot-rail-note {
+  fill: rgba(159, 188, 208, 0.72);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 6px;
+  letter-spacing: 0.05em;
+}
+
+.ot-box {
+  fill: #2c2822;
+  stroke: #4a4337;
+  stroke-width: 1;
+}
+.ot-box-owner {
+  stroke: rgba(240, 194, 116, 0.74);
+  stroke-width: 1.15;
+}
+.ot-box-lead {
+  stroke: rgba(240, 194, 116, 0.44);
+}
+.ot-box-orch {
+  stroke: #584f40;
+}
+.ot-box-mgr {
+  stroke: #4f473a;
+}
+.ot-box-workers {
+  stroke: #4f473a;
+}
+.ot-box-reviewer {
+  stroke: rgba(159, 188, 208, 0.66);
+  stroke-width: 1.15;
+}
+
+.ot-lbl {
+  fill: #f3eee4;
+  font-family: system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+  font-size: 7.4px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+.ot-lbl-owner {
+  fill: #f9eed8;
+  font-size: 7.8px;
+  letter-spacing: 0.11em;
+}
+.ot-lbl-sm {
+  font-size: 7px;
+  letter-spacing: 0.075em;
+}
+.ot-lbl-rev {
+  fill: #e1ecf4;
+}
+.ot-sub {
+  fill: #aca395;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 6.4px;
+  letter-spacing: 0.03em;
+}
+.ot-sub-gold {
+  fill: rgba(240, 194, 116, 0.88);
+}
+
+.ot-pip-gold { fill: #f0c274; }
+.ot-pip-amber { fill: #ed6b23; }
+.ot-pip-warm { fill: rgba(240, 194, 116, 0.76); }
+.ot-pip-sage { fill: #9fbcd0; }
+
+.ot-pill-gold {
+  fill: rgba(240, 194, 116, 0.12);
+  stroke: rgba(240, 194, 116, 0.4);
+  stroke-width: 0.75;
+}
+.ot-pill-txt-gold {
+  fill: #f0c274;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 6.6px;
+  font-weight: 700;
+}
+.ot-pill-sage {
+  fill: rgba(159, 188, 208, 0.15);
+  stroke: rgba(159, 188, 208, 0.48);
+  stroke-width: 0.75;
+}
+.ot-pill-txt-sage {
+  fill: #9fbcd0;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 6.4px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.ot-pod {
+  fill: #24211b;
+  stroke: #4a4337;
+  stroke-width: 0.8;
+}
+.ot-pod-dot {
+  fill: rgba(237, 107, 35, 0.72);
+}
+.ot-pod-txt {
+  fill: #aca395;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 6.2px;
+}
+
+/* Pulse overlays: invisible at rest; flow smoothly when .ot-live is set */
+.ot-pulse {
+  stroke: #f0c274;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14 var(--len);
+  stroke-dashoffset: 14;
+  opacity: 0;
+}
+.ot-verify-pulse {
+  stroke: #b5d4e8;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 19 var(--len);
+  stroke-dashoffset: 19;
+  opacity: 0;
+}
+
+@keyframes ot-flow-t1 {
+  0%        { stroke-dashoffset: 13; opacity: 0; }
+  3%        { opacity: 1; }
+  14%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 1; }
+  18%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+@keyframes ot-flow-t2 {
+  0%, 10%   { stroke-dashoffset: 13; opacity: 0; }
+  14%       { opacity: 0.95; }
+  30%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0.95; }
+  34%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+@keyframes ot-flow-t3 {
+  0%, 24%   { stroke-dashoffset: 13; opacity: 0; }
+  28%       { opacity: 0.95; }
+  45%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0.95; }
+  49%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+@keyframes ot-flow-t4 {
+  0%, 40%   { stroke-dashoffset: 13; opacity: 0; }
+  44%       { opacity: 1; }
+  54%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 1; }
+  58%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+@keyframes ot-verify-up-lead {
+  0%, 58%   { stroke-dashoffset: 18; opacity: 0; }
+  62%       { opacity: 1; }
+  84%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 1; }
+  88%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+@keyframes ot-verify-up-owner {
+  0%, 72%   { stroke-dashoffset: 18; opacity: 0; }
+  76%       { opacity: 0.95; }
+  94%       { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0.95; }
+  98%, 100% { stroke-dashoffset: calc(-1 * var(--len)); opacity: 0; }
+}
+
+@keyframes ot-glow-gold {
+  0%, 100% { stroke: #4f473a; }
+  50%      { stroke: rgba(240, 194, 116, 0.92); }
+}
+@keyframes ot-glow-owner {
+  0%, 76%, 100% { stroke: rgba(240, 194, 116, 0.74); }
+  10%, 92%      { stroke: #f8dda0; }
+}
+@keyframes ot-glow-rev {
+  0%, 46%, 94%, 100% { stroke: rgba(159, 188, 208, 0.66); }
+  62%, 74%           { stroke: #cbe3f4; }
+}
+@keyframes ot-pod-pulse {
+  0%, 38%, 68%, 100% { fill: rgba(237, 107, 35, 0.65); }
+  52%                { fill: #f0c274; }
+}
+
+.j-pop-stage.ot.ot-live .ot-pulse-t1     { animation: ot-flow-t1 var(--ot-loop) linear infinite; }
+.j-pop-stage.ot.ot-live .ot-pulse-t2     { animation: ot-flow-t2 var(--ot-loop) linear infinite; }
+.j-pop-stage.ot.ot-live .ot-pulse-t3     { animation: ot-flow-t3 var(--ot-loop) linear infinite; }
+.j-pop-stage.ot.ot-live .ot-pulse-t4     { animation: ot-flow-t4 var(--ot-loop) linear infinite; }
+.j-pop-stage.ot.ot-live .ot-verify-lead  { animation: ot-verify-up-lead var(--ot-loop) linear infinite; }
+.j-pop-stage.ot.ot-live .ot-verify-owner { animation: ot-verify-up-owner var(--ot-loop) linear infinite; }
+
+.j-pop-stage.ot.ot-live .ot-box-owner    { animation: ot-glow-owner var(--ot-loop) ease-in-out infinite; }
+.j-pop-stage.ot.ot-live .ot-box-lead     { animation: ot-glow-gold var(--ot-loop) ease-in-out infinite; animation-delay: 0.65s; }
+.j-pop-stage.ot.ot-live .ot-box-orch     { animation: ot-glow-gold var(--ot-loop) ease-in-out infinite; animation-delay: 1.5s; }
+.j-pop-stage.ot.ot-live .ot-box-mgr      { animation: ot-glow-gold var(--ot-loop) ease-in-out infinite; animation-delay: 2.35s; }
+.j-pop-stage.ot.ot-live .ot-box-workers  { animation: ot-glow-gold var(--ot-loop) ease-in-out infinite; animation-delay: 3.1s; }
+.j-pop-stage.ot.ot-live .ot-box-reviewer { animation: ot-glow-rev var(--ot-loop) ease-in-out infinite; }
+.j-pop-stage.ot.ot-live .ot-pod-dot-1    { animation: ot-pod-pulse var(--ot-loop) ease-in-out infinite; }
+.j-pop-stage.ot.ot-live .ot-pod-dot-2    { animation: ot-pod-pulse var(--ot-loop) ease-in-out infinite; animation-delay: 0.25s; }
+.j-pop-stage.ot.ot-live .ot-pod-dot-3    { animation: ot-pod-pulse var(--ot-loop) ease-in-out infinite; animation-delay: 0.5s; }
+
+/* Entry choreography for Otto */
+.j-pop-enter .ot-bar    { animation: card-fade 0.3s ease both; }
+.j-pop-enter .ot-canvas { animation: card-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: 0.06s; }
+.j-pop-enter .ot-door   { animation: card-fade 0.4s ease both; animation-delay: 0.28s; }
+
+.ot-door {
   line-height: 1.2;
   flex: none;
   border-top-color: #4a4337;
   background: #24211b;
-  color: rgba(243, 238, 228, 0.62);
+  color: rgba(243, 238, 228, 0.65);
 }
-.ast-door:is(:hover, :focus-visible) { color: #ed6b23; background: rgba(237, 107, 35, 0.08); }
-.j-pop-enter .ast-door { animation: card-fade 0.4s ease both; animation-delay: 0.3s; }
+.ot-door:is(:hover, :focus-visible) {
+  color: #f0c274;
+  background: rgba(240, 194, 116, 0.08);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .ast-cursor, .ast-glyph.ast-spin::before { animation: none; }
-  .ast-feed, .ast-line { transition: none; }
+  .j-pop-stage.ot .ot-pulse,
+  .j-pop-stage.ot .ot-verify-pulse,
+  .j-pop-stage.ot .ot-box,
+  .j-pop-stage.ot .ot-pod-dot { animation: none !important; }
 }
 
 /* ---- entry choreography (Hannah, 2026-08-17: "make sure every card has a
@@ -630,18 +911,20 @@
    is a still frame, playhead over "Passing shapes", the frame on that shot. */
 
 .j-pop-stage.ap {
-  /* 200px tall: the player keeps a 16:9 frame big enough to read, and the
-     card lands at ADOS's height. The frame (.ap-paper) is the container the
-     shot's offsets (cqw) are measured against. */
+  /* Combined Astrid stage: shared top chrome bar with top-right App | Agent
+     segmented toggle, fixed 172px view bay so toggling never shifts popover
+     height, and shared footer door. */
   --ap-pad: 6px;
   --ap-gut: 62px;         /* track-label gutter */
   --ap-clip-h: 24px;
   --ap-loop: 9.6s;
+  position: relative;
   box-sizing: border-box;
   width: 100%;
-  height: 200px;
+  height: auto;
   display: flex;
   flex-direction: column;
+  container: ast / inline-size;
   background: #24211b;
   color: #d8cdb8;
   font-family: system-ui, -apple-system, 'Helvetica Neue', sans-serif;
@@ -649,18 +932,96 @@
   line-height: 1.2;
 }
 
+.j-pop-stage.ap .ap-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 4px 6px 4px 8px;
+  background: #2c2822;
+  border-bottom: 1px solid #4a4337;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+}
+.j-pop-stage.ap .ap-bar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65em;
+  font-size: 0.6rem;
+  line-height: 1;
+}
+
+/* Tactile App | Agent segmented control anchored in top-right corner */
+.j-pop-stage.ap .ap-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: #1b1915;
+  border: 1px solid #4a4337;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.j-pop-stage.ap .ap-tab {
+  appearance: none;
+  margin: 0;
+  padding: 2.5px 7px;
+  border: 1px solid transparent;
+  border-radius: 2.5px;
+  background: transparent;
+  color: #aca395;
+  font-family: inherit;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.j-pop-stage.ap .ap-tab:hover {
+  color: #f3eee4;
+}
+.j-pop-stage.ap .ap-tab:focus-visible {
+  outline: none;
+  color: #f3eee4;
+  box-shadow: 0 0 0 1px #ed6b23;
+}
+.j-pop-stage.ap .ap-tab.is-on {
+  background: linear-gradient(180deg, #3c362c, #2f2a22);
+  border-color: rgba(237, 107, 35, 0.56);
+  color: #f3eee4;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 240, 214, 0.09);
+}
+
+.j-pop-stage.ap .ap-views {
+  position: relative;
+  width: 100%;
+  height: 172px;
+  overflow: hidden;
+  background: #24211b;
+}
+.j-pop-stage.ap .ap-view {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+.j-pop-stage.ap .ap-view[hidden] {
+  display: none;
+}
+
 .j-pop-stage.ap .ap-panel {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   padding: var(--ap-pad);
-  border: 1px solid #4a4337;
-  border-radius: 4px;
   background: #24211b;
 }
+
+.j-pop-enter .ap .ap-bar { animation: card-fade 0.3s ease both; }
 
 /* preview — the editor's player: a dark well, one 16:9 frame centred in it */
 .j-pop-stage.ap .ap-preview {

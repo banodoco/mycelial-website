@@ -27,7 +27,8 @@ import {
   settledPurposeMarks,
   settledPurposeRowMarks,
 } from '../journey/layout/rail-geometry.js';
-import { controlWrapDirection, navSense, travelSense, TURN_FORWARD } from '../journey/navigation.js';
+import { controlWrapDirection } from '../journey/navigation.js';
+import { shortestDeltaDeg } from '../journey/navigation-timing.js';
 import { CHAPTERS, restProgress } from '../journey/route.js';
 import {
   PHONE_FINAL_COMPOSITION_LIFT_PX,
@@ -390,14 +391,15 @@ for (const fromId of chapterIds) {
     } else {
       assert.equal(wrapDir, 0, `${fromId} -> ${toId} stays an ordinary direct jump`);
     }
-    assert.equal(
-      travelSense(restProgress(fromId), restProgress(toId)),
-      navSense(fromId, toId),
-      `${fromId} -> ${toId} agrees between nav order and route coordinate sense`,
-    );
+    /* THE ROUTE IS THE SHORT WAY (Part A, 2026-12-21). The retired grammar
+       forced a unit sense off nav order; the pin is now the one route law —
+       every ordinary pair's signed displacement is its own shortest
+       representative (never past a half turn), and the seam crossing is the
+       only pair that carries an authored sign. */
+    const deltaDeg = shortestDeltaDeg(restProgress(fromId) * 360, restProgress(toId) * 360);
     assert.ok(
-      Math.abs(navSense(fromId, toId)) === TURN_FORWARD,
-      `${fromId} -> ${toId} yields a unit rotational sense`,
+      Math.abs(deltaDeg) <= 180 + 1e-9,
+      `${fromId} -> ${toId} takes the short way (|delta| <= 180deg, got ${deltaDeg.toFixed(2)})`,
     );
   }
 }

@@ -1663,7 +1663,11 @@ export function createScrollModel({ onIntent = null, onWrap = null,
         falls back to the nearest rest from standstill (rests resolve to
         themselves — deep links / ?p= / ?capture= are not disturbed). */
     setProgress(q) {
-      p = clamp01(q); v = scrollFor(p); carry = 0;
+      p = clamp01(q); v = scrollFor(p);
+      // scrollFor is a sampled inverse. Keep its residual just as restartGesture
+      // does, or idle frames alternate between the authored landing and a
+      // nearby spline sample, stepping the camera, fog and grade with them.
+      carry = p - pAt(v);
       vel = 0; intent = null; lastDir = 0;
       clearBootGuard('placement'); newGesture();
     },

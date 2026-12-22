@@ -10,7 +10,7 @@ const make = new Function('heroSpores', 'document', 'window', 'performance',
   'prepareHeroGpu', 'console',
   'const FREE_CAM = false; const NOTE = {}; const ownerOf = () => null; const modalLive = () => false; const targetOwnsKey = () => false;\n' + source.slice(start).replace('export function', 'function') +
   '\nreturn createJourneyHandoff;');
-function harness({ landed = true, skipIntro = false, heroReady = true, pending = false,
+function harness({ landed = true, skipIntro = false, heroReady = true, pending = false, gatherRemaining = null,
   failure = null, heroUsable = true } = {}) {
   let now = 0, nextTimer = 0, impact = landed;
   const queue = createQueue();
@@ -27,7 +27,8 @@ function harness({ landed = true, skipIntro = false, heroReady = true, pending =
   const intro = { complete: false, start() { starts++; }, finish() { finishes++; }, accelerate() { accelerations++; if (failure === 'accelerate') throw new Error('injected acceleration failure'); return true; } };
   const state = { ready, transitionSeconds: 4, activate() { activationAttempts++; if (failure === 'activate') throw new Error('injected activation failure'); activations++; }, failStartup() { failedStates++; }, revealRail() { revealAttempts++; if (failure === 'rail') throw new Error('injected rail failure'); } };
   const callback = make({ preludeStrike() { strikes++; }, preludeDismiss() {}, preludeFadeGround() {}, adopt() {},
-    preludeLandingStatus: () => ({ firstImpact: impact, pending: pending && !impact }), preludeMsUntilStrike: () => 100 },
+    preludeLandingStatus: () => ({ firstImpact: impact, pending: pending && !impact, waitingForRoots: gatherRemaining?.() > 0 }),
+    preludeMsUntilStrike: () => gatherRemaining?.() ?? 100 },
   { body: { classList: { add() {}, remove() {} } }, querySelector: () => null },
   { innerWidth: 1440 }, { now: () => now, mark(name) { marks.push(name); } },
   cb => { frames.push(cb); return frames.length; },
@@ -45,7 +46,7 @@ function harness({ landed = true, skipIntro = false, heroReady = true, pending =
     for (let i = 0; i < 6; i++) await Promise.resolve();
   }
   return { intro, tick, land() { impact = true; }, heroReady() { resolveHero(true); },
-    load() { resolveModule({ prepareRail: () => ({ setReady(value) { if (value && failure === 'setReady') throw new Error('injected readiness failure'); navigationReady = value; } }), prepareChapter: () => 0, boot: () => { boots++; return state; } }); },
+    load() { resolveModule({ prepareRail: () => ({ setReady(value) { if (value && failure === 'setReady') throw new Error('injected readiness failure'); navigationReady = value; }, setFailed() { navigationReady = false; } }), prepareChapter: () => 0, boot: () => { boots++; return state; } }); },
     ready(value) { if (failure === 'ready') rejectReady(new Error('injected preparation failure')); else resolveReady(value); },
     rejectModule() { rejectModule(new Error('injected module failure')); },
     rejectHero() { rejectHero(new Error('injected hero draw failure')); },
@@ -76,6 +77,17 @@ prepared.intro.complete = true;
 await settle(prepared);
 assert.equal(prepared.starts, 1, 'readiness never replays growth');
 assert.equal(prepared.activations, 1);
+
+let rootWait = 1200;
+const stalled = harness({ gatherRemaining: () => rootWait });
+stalled.load(); stalled.ready();
+await settle(stalled);
+rootWait = 500;
+await stalled.tick(1300);
+assert.equal(stalled.starts, 0, 'a long frame during the gather cannot skip the remaining roots');
+rootWait = 0;
+await stalled.tick(500);
+assert.equal(stalled.starts, 1);
 
 // Gestures leave the growth alone; an explicit click starts travel in the
 // same task as the growth acceleration, without waiting for its ramp timer.
@@ -173,17 +185,16 @@ await settle(skipped);
 assert.equal(skipped.finishes, 1); assert.equal(skipped.activations, 1);
 console.log('hero handoff: hero gate, journey grace, parked journey work, real landing, bounded fallbacks, early navigation and skipped intro passed');
 
-// Painting the early rail is not navigation readiness. The same gate opens
-// after preparation even when no visitor ever clicks a disabled control.
+// The early rail accepts queued navigation before the journey can activate.
 const navigationGate = harness({ skipIntro: true });
 navigationGate.load();
 await settle(navigationGate);
 assert.equal(navigationGate.boots, 1);
-assert.equal(navigationGate.navigationReady, false, 'boot alone must not unlock navigation');
+assert.equal(navigationGate.navigationReady, true, 'boot must allow early presses to queue');
 assert.equal(navigationGate.activations, 0);
 navigationGate.ready();
 await settle(navigationGate);
-assert.equal(navigationGate.navigationReady, true, 'actual readiness unlocks navigation automatically');
+assert.equal(navigationGate.navigationReady, true, 'journey readiness keeps the rail enabled');
 assert.equal(navigationGate.activations, 1);
 
 // Faults before publication, after preparation, and on deferred activation
@@ -208,9 +219,9 @@ moduleFailure.rejectModule(); await settle(moduleFailure);
 await assertTerminal(moduleFailure, 'loading journey modules');
 for (const failure of ['ready', 'setReady']) {
   const h = harness({ failure }); h.load(); h.ready(); await settle(h);
-  await assertTerminal(h, failure === 'ready' ? 'preparing journey shaders' : 'activating navigation and intro handoff');
+  await assertTerminal(h, failure === 'ready' ? 'preparing journey shaders' : 'building navigation');
   assert.equal(h.activations, 0);
-  assert.equal(h.failedStates, 1, 'unpublished prepared state is retired');
+  assert.equal(h.failedStates, failure === 'ready' ? 1 : 0, 'only a built state needs retirement');
 }
 for (const trigger of ['timer', 'frame', 'fast']) {
   const h = harness({ failure: 'activate' }); h.load(); h.ready(); await settle(h); await h.tick(120);

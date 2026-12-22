@@ -74,6 +74,31 @@ export function attachHeroCues(root) {
     if (fired) announce(NAVIGATION_HINT);
   });
 
+  /* ---- THE PREBOOT SHELL'S PRESSES ----
+     index.html authors the rail's first-paint twin as five aria-hidden
+     <span>s: a hit model, not a queue, because the shell is written before
+     any module that could own a destination exists. This is the FIRST module
+     that can, so it is the one that closes the seam — the same job THE
+     PREBOOT DOOR does in journey/boot/entry-queue.js, and the reason the
+     global below is read rather than a second queue being started here.
+     ONE listener, on the shell, delegating: the five items are re-rendered by
+     nothing, so five registrations would buy nothing, and a listener on the
+     container survives the case where a build step reflows the markup.
+     The press is forwarded through `__banodocoEntry` — the page's own
+     one-chapter, last-press-wins door, which entry-queue.js adopts and then
+     owns — so a press made here and a press made on the live rail are the
+     same request with the same semantics. It is removed with the shell. */
+  const prebootShell = document.querySelector('.j-rail-preboot');
+  if (prebootShell) {
+    prebootShell.addEventListener('click', (event) => {
+      const item = event.target instanceof Element ? event.target.closest('[data-chapter]') : null;
+      if (!item) return;
+      event.preventDefault();
+      const chapter = item.dataset.chapter;
+      if (chapter && typeof globalThis.__banodocoEntry === 'function') globalThis.__banodocoEntry(chapter);
+    });
+  }
+
   const unavailable = endShellWave;
   // handoff.js marks a journey that failed to start; main.js reports a scene
   // that never existed (no handoff, so no rail) through unavailable().

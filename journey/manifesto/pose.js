@@ -1,5 +1,28 @@
 import { CONTENT } from '../../content/content.js';
 import { manifestoVerse } from '../../content/manifesto-verse.js';
+import { rotXZ, FINAL_ROT_Y } from '../lib/rot-y.js';
+
+/* ---------------------------------------------------------------------------
+   THE MANIFESTO TURNS WITH PURPOSE (?arc=c, journey/chapters/final/camera.js).
+   The flight climbs out of Purpose's rest, and its own authored geometry is
+   two things laid in that rest's WORLD frame: the desktop orbit's anchor
+   (-3, 0) — the column the camera spirals about, the target the whole
+   settled view is aimed at — and, on phones, the seated field centre
+   (mobileFieldCenter over the ring's own seats). Under ?arc=c Purpose itself
+   is turned about the world Y by FINAL_ROT_Y and every seat with it, so both
+   anchors must turn by the SAME angle or the orbit would circle the old,
+   empty ground while the colony stands a whole turn away. FINAL_ROT_Y is 0 on
+   every other arc, which is why these are the identity there and the shipped
+   composition is untouched.
+
+   Rotating a bare PLAN point is rotXZ; the anchor and the field centre are
+   both (x, z) pairs in that frame, so both go through it. */
+const _or = [0, 0];
+/** A world XZ point turned into Purpose's own frame — identity at 0. */
+function intoPurposeFrame(x, z) {
+  if (!FINAL_ROT_Y) return [x, z];
+  return rotXZ(x, z, FINAL_ROT_Y, _or);
+}
 
 // The CSS reveal and camera finish share these durations. Paragraph pauses
 // retain their own reading rhythm; the flight follows the finished last word.
@@ -178,7 +201,13 @@ export function mobileFieldCenter(seats, fallback) {
     const w = body.s * body.s;
     x += body.x * w; z += body.z * w; weight += w;
   }
-  return { x: x / weight, z: z / weight };
+  /* THE SEATS ARE THE CHAPTER'S, THE FRAME IS THE PHONE'S. `body.x/z` come
+     from the ring in Purpose's own local frame; the phone pose is built in
+     WORLD, so under ?arc=c the centre is turned by the same FINAL_ROT_Y the
+     chapter root carries (identity at 0). Weighted average first, rotate
+     second, so the averaging itself is untouched and only the frame moves. */
+  const [rx, rz] = intoPurposeFrame(x / weight, z / weight);
+  return { x: rx, z: rz };
 }
 
 /** Phones rise above the mushroom cluster and tilt overhead, then keep climbing on the
@@ -225,6 +254,12 @@ export function manifestoPose(from, seconds, aspect = 1.6) {
   const az = Math.atan2(from.position.z, from.position.x) + spiral * Math.PI * 100 / 180;
   const r = mix(Math.hypot(from.position.x, from.position.z), 60, spiral);
   const { x: shiftX, z: shiftZ } = frameShiftAt(seconds, aspect, from);
+  /* The settled orbit anchor, (–3, 0), carried into Purpose's own frame —
+     identity at FINAL_ROT_Y = 0, so the authored numbers below are unchanged
+     on the default arc. Both components turn about the same centre the rest
+     is aimed from, so the orbit still circles the colony it was authored to
+     circle. */
+  const [anchorX, anchorZ] = intoPurposeFrame(-3, 0);
   return {
     position: {
       x: (!(spiral > 0) ? from.position.x : Math.cos(az) * r) + shiftX,
@@ -232,9 +267,9 @@ export function manifestoPose(from, seconds, aspect = 1.6) {
       z: (!(spiral > 0) ? from.position.z : Math.sin(az) * r) + shiftZ,
     },
     target: {
-      x: mix(from.target.x, -3 - Math.sin(az) * 21, spiral) + shiftX,
+      x: mix(from.target.x, anchorX - Math.sin(az) * 21, spiral) + shiftX,
       y: mix(mix(from.target.y, 3.15, lift), 0.4, spiral),
-      z: mix(from.target.z, -1 + Math.cos(az) * 21, spiral) + shiftZ,
+      z: mix(from.target.z, anchorZ + Math.cos(az) * 21, spiral) + shiftZ,
     },
     fov: mix(from.fov, 46, lift),
     roll: (from.roll || 0) * (1 - lift),

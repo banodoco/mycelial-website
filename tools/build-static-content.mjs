@@ -138,6 +138,23 @@ function derive(source) {
         .replace(/\baria-label="[^"]*"/, `aria-label="${text}"`)
         .replace(/\btitle="[^"]*"/, `title="${text}"`);
     });
+  /* A menu row's outbound link is CONTENT'S, not the markup's (2026-12-21).
+     The site-map panel's rows are the live rail's (`journey/rail.js` builds
+     each from `n.link.href`), and the no-JS tier carries the same rows as
+     authored anchors — so the one thing that can silently drift is the href:
+     when Equipping's two initiatives were renamed, the labels and one-liners
+     came back from `data-src` but this anchor kept pointing at the retired
+     repository. Derive it here, from the node the row names, exactly as the
+     label above it already is; a row whose node has no card link keeps its
+     authored href. */
+  output = output.replace(
+    /(<li\b[^>]*\bclass="[^"]*\bmenu-row\b[^"]*"[^>]*>\s*<a\b[^>]*?)\bhref="[^"]*"([^>]*>(?:(?!<\/a>)[\s\S])*?<span\b[^>]*\bdata-src="(nodes\.[\w.]+)\.label")/gi,
+    (match, open, rest, node) => {
+      const href = CONTENT.nodes[node.slice('nodes.'.length)]?.card?.link?.href;
+      if (typeof href !== 'string') return match;
+      linkCount += 1;
+      return `${open}href="${escapeAttribute(href)}"${rest}`;
+    });
 
   // A `#/chapter` URL has the native fragment `/chapter`. Make the existing
   // focusable section that target, deriving both the IDs and the enhancement

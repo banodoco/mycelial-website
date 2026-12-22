@@ -1,5 +1,5 @@
 // First paint has no imports or GL dependency. Paint a handful of depth planes
-// once, then let the compositor carry the fall while Three builds the scene.
+// once. Let the compositor fly them while Three builds the scene.
 (() => {
   const query = new URLSearchParams(location.search);
   if (['prelude', 'capture', 'nointro', 'introat', 'rt'].some(key => query.has(key))
@@ -41,6 +41,43 @@
       const mt = 1 - t;
       return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
     }
+    // ---- THE DESKTOP CONTACT SHIFT (Astra R1, kept by the Part-A revert) --
+    // The ESM page's reviewed composition trucks the whole desktop shot left
+    // and up; the canvas entry has to land on the SAME contact point or the
+    // first handoff frame jumps the specimen. journey/boot/tune.js owns the
+    // numbers and main.js hands them in through __macroEntry.configure() at
+    // the top of the module graph, before this file paints. Until it does,
+    // first paint uses the authored full-weight shift so the arrival cannot
+    // move. This file stays a classic, import-free script: it never reads the
+    // tuning twice, and it never invents a second copy of the rule.
+    /* The authored defaults' own shift, kept in step with tune.js's DEFAULTS
+       (heroLeftVw 2.40 / heroUpVh 1.70 at the eligible weight). */
+    const PROVISIONAL_SHIFT = Object.freeze({ x: .024, y: .017 });
+    let cfg = null;      // the resolved tuning (the DEFAULTS shape)
+    let shiftOf = null;  // desktopShift(w, h, T)
+    // The hero truck's displacement as frame fractions. The airborne prelude
+    // rides it through the shared sky wrapper; the site and its ground do not.
+    let skyShiftX = 0, skyShiftY = 0;
+    /** The composition's OWN eligibility rule (tune.js isDeskComposed), so
+     *  the prelude and the ESM page can never disagree about which viewports
+     *  are shifted. This copy is only the pre-`configure()` provisional —
+     *  once main.js hands `shiftOf` in, that is the only rule in play — but
+     *  it has to be the same rule or the very first frame lands off the
+     *  contact point. The 1.55 floor here was the same bug as tune.js's:
+     *  `deskNarrow` landscapes belong to the composition too. */
+    function eligibleDesktop(w, h) {
+      return w > h && h > 560 && w / h >= 1.25;
+    }
+    function shiftAt(w, h) {
+      const s = shiftOf
+        ? shiftOf(w, h, cfg)
+        : (eligibleDesktop(w, h) ? PROVISIONAL_SHIFT : null);
+      if (!s) return { x: 0, y: 0 };
+      return {
+        x: Number.isFinite(s.x) ? s.x : 0,
+        y: Number.isFinite(s.y) ? s.y : 0,
+      };
+    }
     const siteScale = portrait ? 1.20 : 1.26;
     const pan0X = portrait ? 1.8 : 2.6;
     const pan0Y = portrait ? -1.6 : -2.8;
@@ -65,6 +102,8 @@
       return el;
     }
     function play(el, frames, duration, options) {
+      // All flight effects start together on the document timeline. Only
+      // renderAt takes control of their local times for the tuning transport.
       const anim = el.animate(frames, { duration, fill: 'both', ...options });
       layers.push(anim);
       return anim;
@@ -103,7 +142,7 @@
       zoomLayers.push(zoomLayer);
       play(zoomLayer, stage1Frames(dustScales[depth], panWeights[depth]), fall);
       const current = layer(zoomLayer, 'inset:0');
-      const drift = play(current, [{ transform:'translate(0,0)' }, { transform:'translate(1.7%,-3%)' }],
+      play(current, [{ transform:'translate(0,0)' }, { transform:'translate(1.7%,-3%)' }],
         9500 - 1650 * depth, { iterations:Infinity, direction:'alternate', easing:'ease-in-out' });
       const extent = 120 + rise;
       const plane = layer(current, 'width:114%;height:' + extent + '%;left:-7%;top:-10%',
@@ -163,11 +202,9 @@
         { transform:move(1) },
       ], fall + 290);
       play(plane, [{opacity:.82}, {opacity:1}], 2000 + depth * 740, { iterations:Infinity, direction:'alternate' });
-      return drift;
+
     }
-    // A looping animation keeps reporting time after the flight ends.
-    // The browser starts all planes at the same frame, even on a cold load.
-    const clock = dust(0, portrait ? 490 : 1020, dustRises[0], .88);
+    dust(0, portrait ? 490 : 1020, dustRises[0], .88);
     dust(1, portrait ? 214 : 450, dustRises[1], .72);
     dust(2, portrait ? 35 : 74, dustRises[2], .45);
 
@@ -179,13 +216,42 @@
     const site = layer(root, 'width:0;height:0');
     // On phones the stationary copy and the navigation frame the entire
     // shot. Measure their visible artwork, excluding generous tap padding.
-    let landingX = portrait ? .5 : .69;
-    let landingY = portrait ? .69 : .5;
+    // Provisional desktop framing before configure() runs: the authored
+    // full-weight shift, so the first paint already matches the ESM page's
+    // composition and the arrival cannot jump the specimen.
+    const provisional = shiftAt(innerWidth, innerHeight);
+    let landingX = portrait ? .5 : .69 - provisional.x;
+    let landingY = portrait ? .69 : .5 - provisional.y;
     let frozenContact = null;
     let rootsSnapshot = null;
     let fontsSettled = !document.fonts || document.fonts.status === 'loaded';
     let observer;
-    let released = false, gone = false, armed = false, dismissing = false;
+    let released = false, gone = false, parked = false, armed = false, dismissing = false;
+    // Set while the tuning transport holds the entry's animations (see
+    // sampleFlight/visibility): a parked frame is not resumed by a tab flip.
+    let scrubbing = false;
+    /* WHETHER AN EXIT MAY DESTROY THE ENTRY (Astra R2; audit B1/B7).
+       A bare `/` runs unscrubbed, so once its flight is handed over there is
+       nothing left that can ask for an earlier frame and it may DISPOSE. The
+       ?tune=1 panel is a scrubber over the same flight, so its exit PARKS —
+       the transport can always be dragged backward into frames a retirement
+       would have zeroed (V1). This is a LIVE BOOLEAN set by the page, not a
+       URL test and not a probe function: the URL already decides it, and a
+       probe is a second answer that can be missing, false, or a string in
+       the wrong hands (the `preludeAbandon(reason)` bug was exactly that). */
+    let retainOnExit = false;
+    function setRetainOnExit(on) { retainOnExit = !!on; }
+    /* The entry's authored flight, published so the transport reads THESE
+       numbers rather than keeping a second copy of them (see §2 of the
+       elegance plan: `fall` and the 1200 ms gather are the entry's own). */
+    const gatherMs = 1200;
+    const releaseMs = fall + gatherMs;
+    /* The post-release growth span. It belongs to the PAGE (main.js derives
+       it from T.growthDur) and is only ever handed in through grow(); until
+       it is, applyGrow() falls back to the authored 5.775 s span. */
+    let growSpan = 0;
+    const spanOf = span => (Number.isFinite(span) && span > 0 ? span
+      : (growSpan > 0 ? growSpan : DEFAULT_GROUND_SPAN));
     function snapshotContact(frame) {
       const w = frame?.width > 0 ? frame.width : (innerWidth || 1);
       const h = frame?.height > 0 ? frame.height : (innerHeight || 1);
@@ -195,8 +261,38 @@
       const py = top + landingY * h;
       return Object.freeze({ x: landingX, y: landingY, px, py, w, h });
     }
+    // The hero truck moves the airborne prelude with the specimen: `sky` is
+    // the shared outer wrapper for the air wash and the dust field, so one
+    // transform carries both and their own animations are untouched. The
+    // dust's post-release anchor math and the zoom pivots below are written
+    // in this wrapper's local coordinates.
+    function applySkyShift() {
+      sky.style.transform = skyShiftX || skyShiftY
+        ? 'translate3d(' + (-100 * skyShiftX).toFixed(4) + '%,'
+          + (-100 * skyShiftY).toFixed(4) + '%,0)'
+        : '';
+    }
+    // A late module or font must not move ground already in the frame.
+    const GROUND_IN = fall * .42;
+    let approaching = false;
+    function lockApproach(ms) {
+      if (approaching || ms < GROUND_IN) return;
+      approaching = true;
+      // The compositor may have crossed the threshold while JS was busy.
+      // Freeze the contact already on screen before applying any late layout.
+      if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
+    }
+    function configure(T, shift) {
+      cfg = T && typeof T === 'object' ? T : null;
+      shiftOf = typeof shift === 'function' ? shift : null;
+      if (gone) return;
+      lockApproach(time());
+      if (!released && !approaching) frozenContact = null;
+      position(false);
+    }
     function position(reproject = false) {
       if (gone) return;
+      lockApproach(time());
       const frame = root.getBoundingClientRect();
       if (!(frame.width > 0 && frame.height > 0)) return;
       const resized = !frozenContact
@@ -218,7 +314,11 @@
       if (frozenContact && !(reproject && resized)) return;
       const narrow = frame.height > frame.width && frame.width <= 900;
       let measured = !narrow;
-      landingY = narrow ? .69 : .5;
+      const shift = shiftAt(frame.width, frame.height);
+      skyShiftX = shift.x;
+      skyShiftY = shift.y;
+      applySkyShift();
+      landingY = narrow ? .69 : .5 - shift.y;
       if (narrow) {
         const cue = document.querySelector('.ui .hero-cue-word')?.getBoundingClientRect();
         const nav = (document.querySelector('.j-rail:not(.j-rail-preboot) .j-rail-slot[data-chapter="equip"] .j-sym')
@@ -230,14 +330,20 @@
           measured = true;
         }
       }
-      landingX = narrow ? .5 : .69;
+      landingX = narrow ? .5 : .69 - shift.x;
       const originX = (landingX * 100) + '%';
       const originY = (landingY * 100) + '%';
-      const origin = originX + ' ' + originY;
-      for (const zl of zoomLayers) zl.style.transformOrigin = origin;
+      // The dust planes sit inside the shifted sky wrapper, so their scale
+      // pivot is the landing in WRAPPER-LOCAL fractions — the landing minus
+      // the wrapper's own offset. `site` and `horizon` are root-level and
+      // keep the unshifted value; shifting those too would move the ground
+      // twice.
+      const dustOrigin = ((landingX + skyShiftX) * 100) + '% '
+        + ((landingY + skyShiftY) * 100) + '%';
+      for (const zl of zoomLayers) zl.style.transformOrigin = dustOrigin;
       site.style.left = originX;
       horizon.style.top = site.style.top = originY;
-      if (measured && fontsSettled) {
+      if (approaching || (measured && fontsSettled)) {
         frozenContact = snapshotContact(frame);
       }
     }
@@ -245,10 +351,22 @@
     const onLayout = () => position(false);
     const stage = document.getElementById('stage');
     let grain;
+    // Once the macro entry has claimed the stage, the CSS bloom must
+    // never run again, including on an early exit or a transport rewind.
+    function parkStage() {
+      stage.style.animation = 'none';
+      document.body.classList.add('macro-stage-parked');
+      stage.style.removeProperty('opacity');
+    }
+    function releaseStage(opacity) {
+      stage.style.animation = 'none';
+      stage.style.opacity = String(opacity);
+      document.body.classList.remove('macro-stage-parked');
+    }
     function layout(hero) {
       // The ungraded warm-up draw must never replace the opening sky.
       // Let the first graded frames emerge on the actual growth clock.
-      stage.style.setProperty('opacity', '0', 'important');
+      parkStage();
       grain = document.querySelector('.grain');
       if (grain) grain.style.opacity = '.017';
       position(false);
@@ -262,12 +380,12 @@
       }
       document.fonts?.ready.then(() => { fontsSettled = true; onLayout(); });
     }
-    position(false);
     // Scattered grains give the approaching ground a shallow, uneven edge.
     // Keep this unlit surface separate from the living filaments.
     const cameraRig = layer(site, 'width:0;height:0');
     play(cameraRig, stage1Frames(siteScale, 1), fall);
-    const soil = layer(cameraRig, 'width:0;height:0');
+    const terrain = layer(cameraRig, 'width:0;height:0');
+    const soil = layer(terrain, 'width:0;height:0');
     soil.className = 'entry-soil';
     const bedWidth = portrait ? 137 : 76;
     const bed = layer(soil, 'width:' + bedWidth + 'vw'
@@ -280,13 +398,20 @@
       return 4 + z + Math.sin(x / 88 + z * .024) * 7
         + Math.sin(x / 35 - z * .03) * 3 + Math.sin(x / 13 + z * .11) * 1.4;
     }
+    // Astra R1 pixel lock: ridge(0, 0) is 4 bed-px, so the visible contact
+    // sits ~3.4 px below the nominal anchor at 1440. Measure the whole
+    // profile from the soil's own surface at x = 0 instead — consistently
+    // across soil, clip, threads, contact and mover. Portrait keeps its
+    // authored offset: that composition was never measured against 4.
+    const ridgeBase = portrait ? 0 : ridge(0, 0);
+    const ridgeAt = (x, z) => ridge(x, z) - ridgeBase;
     const shade = earth.createLinearGradient(0, -12, 0, 106);
     shade.addColorStop(0, '#9c673347');
     shade.addColorStop(.24, '#6d422125');
     shade.addColorStop(1, '#46260e00');
     earth.fillStyle = shade;
     earth.beginPath();
-    for (let x = -640; x <= 640; x += 2) earth.lineTo(x, ridge(x, 0) + bell() * 1.4);
+    for (let x = -640; x <= 640; x += 2) earth.lineTo(x, ridgeAt(x, 0) + bell() * 1.4);
     earth.lineTo(640, 120);
     earth.lineTo(-640, 120);
     earth.fill();
@@ -294,7 +419,7 @@
     for (let i = 0; i < 5100; i++) {
       const x = rand() * 1280 - 640;
       const z = rand() ** 2 * 103;
-      const y = ridge(x, z) + bell() * (1.7 + z * .04);
+      const y = ridgeAt(x, z) + bell() * (1.7 + z * .04);
       const size = .65 + rand() ** 4 * 2.5;
       earth.globalAlpha = (.08 + rand() ** 3 * .55) * (1 - z / 103);
       earth.fillRect(x, y, size * (1.1 + z * .045), size * .72);
@@ -307,7 +432,7 @@
     earth.fillStyle = edge;
     earth.fillRect(-640,-160,1280,320);
     seed = skySeed;
-    const approach = {delay:fall * .42, easing:'cubic-bezier(.27,.37,.58,.96)'};
+    const approach = {delay:GROUND_IN, easing:'cubic-bezier(.27,.37,.58,.96)'};
     function approachGround(plane, direction = 1) {
       play(plane, [{transform:'translateY(' + 58 * direction + 'vh)'}, {transform:'translateY(0)'}],
         fall * .58, approach);
@@ -321,16 +446,16 @@
       const approachY = 58 * (1 - cubicBezierY(v, .27, .37, .58, .96));
       return { transform: `translateY(${(panY + sSite * approachY).toFixed(4)}vh)` };
     });
-    play(horizon, horizonFrames, fall * .58, { delay: fall * .42 });
+    play(horizon, horizonFrames, fall * .58, { delay: GROUND_IN });
     approachGround(soil);
     play(soil, [{opacity:0}, {opacity:.78}], fall * .44, {delay:fall * .56});
     play(soil, [{opacity:.78}, {opacity:.39}], 1120, {delay:fall,fill:'forwards',easing:'ease-out'});
-    const ground = layer(cameraRig, 'width:0;height:0');
+    const ground = layer(terrain, 'width:0;height:0');
     const threadWidth = portrait ? 124 : 77;
     // Convert the exact earth profile into filament canvas coordinates.
     // The topmost threads skim it while the later branches descend.
     const ratio = (threadWidth / 1660) / (bedWidth / 1280);
-    const surface = x => ridge(x * ratio, 0) / ratio;
+    const surface = x => ridgeAt(x * ratio, 0) / ratio;
     // The branch clock follows distance along each fibre. A side shoot
     // starts only once the parent's tip has actually passed its junction.
     ground.className = 'entry-roots';
@@ -409,7 +534,7 @@
     sprout(-1, 740, .17, 830, 2460, .59);
     sprout( 1, 575, .29, 970, 2210, .58);
     play(ground, [{opacity:0}, {opacity:1}], 235, {delay:fall, fill:'backwards'});
-    play(ground, [{opacity:1}, {opacity:.78}, {opacity:1}], 3680,
+    const clock = play(ground, [{opacity:1}, {opacity:.78}, {opacity:1}], 3680,
       {delay:fall + 1300, iterations:Infinity, easing:'ease-in-out', fill:'forwards'});
 
     function paintThreads(age, sink = 0) {
@@ -463,17 +588,20 @@
     // Foreshortened warm golden-amber subsurface swell on the soil plane that
     // breathes smoothly outward from the sunken spore without white blow-out.
     const soilPulse = layer(cameraRig, 'width:' + (portrait ? 132 : 96) + 'vw;height:' + (portrait ? 46 : 34)
-      + 'vw;left:0;top:' + toVw(ridge(0, 0)) + ';transform:translate(-50%,-50%) scale(.12)'
+      + 'vw;left:0;top:' + toVw(ridgeAt(0, 0)) + ';transform:translate(-50%,-50%) scale(.12)'
       + ';background:radial-gradient(ellipse 26% 28% at 50% 50%,rgba(255,214,126,.46) 0%,rgba(240,154,48,.30) 38%,rgba(204,108,22,.10) 72%,rgba(140,60,8,0) 100%),'
       + 'radial-gradient(closest-side at 50% 50%,rgba(232,144,44,.32) 0%,rgba(198,106,24,.19) 32%,rgba(148,68,12,.08) 60%,rgba(96,38,6,0) 92%)');
     soilPulse.style.setProperty('opacity', '0');
     soilPulse.className = 'entry-soil-pulse';
     const edgePoints = ['-100vw -150vh', '100vw -150vh'];
-    for (let x = 640; x >= -640; x -= 8) edgePoints.push(toVw(x) + ' ' + toVw(ridge(x, 0)));
-    const above = layer(cameraRig, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
-    above.className = 'entry-above-ground';
-    approachGround(above);
-    const contact = layer(above, 'width:0;height:0;top:' + toVw(ridge(0, 0)));
+    for (let x = 640; x >= -640; x -= 8) edgePoints.push(toVw(x) + ' ' + toVw(ridgeAt(x, 0)));
+    const ridgeClip = layer(cameraRig, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
+    ridgeClip.className = 'entry-above-ground';
+    approachGround(ridgeClip);
+    // The light and spore share the ridge clip. Only the light belongs
+    // under the reveal veil, so the spore stays visible throughout flight.
+    const above = layer(ridgeClip, 'width:0;height:0;top:' + toVw(ridgeAt(0, 0)));
+    const contact = layer(above, 'width:0;height:0');
     const focus = layer(contact, 'width:38vmin;height:15vmin;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#ffe2a994,#ffb74752 5%,#f2832120 23%,transparent 69%)');
     play(contact, [{opacity:0}, {opacity:1}], 235, {delay:fall, fill:'backwards'});
     play(focus, [{transform:'translate(-50%,-50%) scale(.09)'}, {transform:'translate(-50%,-50%) scale(1)'}],
@@ -481,11 +609,11 @@
     play(focus, [{opacity:.64}, {offset:.32,opacity:1}, {offset:.74,opacity:.5}, {opacity:.64}],
       3040, {delay:fall, iterations:Infinity, easing:'ease-in-out'});
 
-    const spark = layer(above, 'width:0;height:0');
+    const spark = layer(ridgeClip, 'width:0;height:0');
     approachGround(spark, -1);
     // At its final tilt the lower rim sits .44 diameters below centre.
     const mover = layer(spark, 'width:0;height:0;--diameter:clamp(9px,1.35vmin,18px);top:calc('
-      + toVw(ridge(0, 0)) + ' - var(--diameter) * .44)');
+      + toVw(ridgeAt(0, 0)) + ' - var(--diameter) * .44)');
     const aura = layer(mover, 'width:clamp(128px,23vmin,300px);aspect-ratio:1;background:radial-gradient(closest-side,#ffd16d90,#ffad403d 13%,#ef852417 42%,transparent)');
     aura.className = 'entry-aura';
     const kernel = layer(mover, 'width:0;height:0');
@@ -501,7 +629,7 @@
       {transform:'translate(-50%,-50%) rotate(53deg) scaleX(.98)'},
       {transform:'translate(-50%,-50%) rotate(133deg) scaleX(.76)'}], fall);
     // Two unequal breaths, with the surrounding light following the core.
-    // Keep breathing through a slow scene load without a separate frame loop.
+    // Keep breathing through a slow scene load.
     const breaths = [[0,0], [.17,1], [.47,.08], [.68,.82], [1,0]];
     const breathe = (el, delay, pose) => play(el, breaths.map(([offset, u]) => ({
       offset, easing:'ease-in-out', ...pose(u),
@@ -522,23 +650,47 @@
     play(mover, route, fall);
     play(mover, [{opacity:1}, {opacity:.76}], 780, {delay:fall, fill:'forwards', easing:'ease-in-out'});
     let finalTime = 0;
-    const time = () => gone ? finalTime : Math.max(0, clock.currentTime || 0);
-    // No work during the flight. Bound a single dropped frame so that a
-    // slow shader build can't reveal an entire fan of roots in one paint.
-    let rootAge = 0, lastSample = 0, rootFrame;
-    function traceRoots() {
-      if (released || gone) return;
-      const age = Math.max(0, time() - fall);
-      if (age > lastSample) {
-        rootAge += Math.min(64, age - lastSample);
-        lastSample = age;
-        paintThreads(rootAge);
-      }
-      if (rootAge < lastArrival) rootFrame = requestAnimationFrame(traceRoots);
+    // `parked` (declared with the frame-state block above) is not `gone`: a
+    // parked entry keeps every layer, path, handle and backing store so any
+    // earlier frame can still be evaluated (B1); only a DISPOSED one has lost
+    // them for good.
+    const time = () => (gone || parked) ? finalTime : Math.max(0, clock.currentTime || 0);
+    position(false);
+    let rootAge = 0, rootFrame, lastFrame = null;
+    const schedule = callback => { rootFrame = requestAnimationFrame(callback); };
+    function frameStep(now) {
+      const dt = document.hidden || lastFrame == null ? 0 : Math.min(32, Math.max(0, now - lastFrame));
+      lastFrame = now;
+      return dt;
     }
-    const rootTimer = setTimeout(traceRoots, fall - 40);
+    // A long frame can carry the native flight past the approach. Let
+    // the ground light catch up over painted frames without seeking WAAPI.
+    const revealMs = 700;
+    let veil = 0;
+    function setReveal(age) {
+      veil = Math.min(revealMs, age);
+      const alpha = String(smooth(veil / revealMs));
+      for (const el of [terrain, horizon, above]) el.style.setProperty('opacity', alpha);
+    }
+    setReveal(0);
+    function traceRoots(now) {
+      if (released || gone || parked || scrubbing || dismissing) return;
+      const ms = time(), dt = frameStep(now);
+      if (ms >= GROUND_IN) {
+        lockApproach(ms);
+        if (veil < revealMs) setReveal(Math.min(ms - GROUND_IN, veil + dt));
+      }
+      if (ms >= fall) {
+        const age = Math.min(lastArrival, rootAge + dt, ms - fall);
+        if (age > rootAge) {
+          rootAge = age;
+          paintThreads(rootAge);
+        }
+      }
+      if (rootAge < lastArrival) schedule(traceRoots);
+    }
+    schedule(traceRoots);
     function endTrace() {
-      clearTimeout(rootTimer);
       cancelAnimationFrame(rootFrame);
     }
     // This script runs even when a required module never arrives. Count
@@ -575,7 +727,43 @@
       clearTimeout(recoveryTimer);
       document.querySelector('#runtime-load-failure[data-slow]')?.remove();
     }
-    function stop() {
+    /* PARK / DISPOSE — TWO OPERATIONS, NOT ONE (Astra R2; audit B1).
+       The tuning transport drags `grow()` BACKWARD across the handoff, and
+       after a destructive retirement there is no canvas, no path and no
+       animation handle left to draw the frame it scrubs back into. So the
+       two jobs are separated:
+
+         park()     hide the entry and stop advancing it, but RETAIN every
+                    canvas, path, animation handle and snapshot. Nothing is
+                    cancelled and no backing store is zeroed, so `sampleFlight`
+                    and `renderAt` can still evaluate any earlier frame.
+         dispose()  the irreversible retirement — cancel the animations,
+                    drop the paths, zero the canvases, disconnect the
+                    observers, remove the DOM.
+
+       WHETHER AN EXIT MAY DISPOSE IS `retainOnExit`, SET ONCE BY THE PAGE
+       (audit B1 follow-on; V1/V7). A bare `/` runs unscrubbed, so once its
+       flight is handed over nothing can ask for an earlier frame and it takes
+       dispose(). The ?tune=1 panel IS a scrubber over the same flight, so
+       main.js sets retainOnExit there and every exit parks instead. The entry
+       never infers this from the URL: `stop()` and `dismiss()` both read the
+       one boolean, so there is no second answer to disagree with. */
+    function park() {
+      if (gone || parked) return;
+      finalTime = time();
+      parked = true;
+      /* A PARKED ENTRY IS NOT A PENDING ONE (Astra R2). Every park happens
+         because the page reached a frame it can show — the handoff, or a
+         transport's own exit — so the slow-load note would be describing a
+         page that has already arrived. */
+      clearStartupWatch();
+      root.style.display = 'none';
+      // A parked entry can still be dragged back into the PRELUDE, and the
+      // airborne spore is drawn by #stage underneath: blanking it here would
+      // leave a rewind painting a mushroom over nothing.
+      releaseStage(1);
+    }
+    function dispose() {
       if (gone) return;
       clearStartupWatch();
       endTrace();
@@ -586,26 +774,115 @@
       paths.length = 0;
       root.querySelectorAll('canvas').forEach(canvas => { canvas.width = canvas.height = 0; });
       root.remove();
-      stage.style.removeProperty('opacity');
+      // A failure or an invalid projection can retire the canvases before
+      // growth finishes its blend. Continue from the opacity already shown.
+      const from = Number(stage.style.opacity);
+      if (from < 1) {
+        let age = 0;
+        lastFrame = null;
+        const finishStage = now => {
+          age += frameStep(now);
+          releaseStage(from + (1 - from) * smooth(age / 320));
+          if (age < 320) schedule(finishStage);
+        };
+        releaseStage(from);
+        schedule(finishStage);
+      }
+      document.body.classList.remove('macro-opening');
       grain?.style.removeProperty('opacity');
       observer?.disconnect();
       removeEventListener('visibleviewportchange', onResize);
       removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', visibility);
     }
-    function visibility() {
-      watchStartup();
-      for (const a of layers) {
-        if (document.hidden && a.playState === 'running') a.pause();
-        else if (!document.hidden && a.playState === 'paused') a.play();
+    /** Exit the entry. The ONE decision — may this exit destroy the entry? —
+       is `retainOnExit`, set by the page: false on a bare `/`, true under the
+       ?tune=1 panel, whose transport can still drag the flight backward into
+       frames a disposal would have zeroed. */
+    function stop() {
+      if (retainOnExit) park();
+      else dispose();
+    }
+    // The transport can jump straight past impact. Give it the same
+    // authored gather on every seek, even if live playback never got there.
+    function armGather(endMs, duration) {
+      if (armed || gone || !duration) return;
+      armed = true;
+      const delay = endMs - duration;
+      for (const el of [focus, mover]) {
+        const anim = play(el, [{opacity:1}], duration, {delay, fill:'forwards', easing:'ease-in-out'});
+        if (clock.startTime != null) anim.startTime = clock.startTime;
+        if (hidden) anim.updatePlaybackRate(0);
       }
     }
+    // Only the tuning transport seeks animations. Keep local time beyond
+    // the end so forwards/backwards fills still apply on a rewind.
+    function sampleFlight(ms) {
+      if (!scrubbing) armGather(releaseMs, 600);
+      scrubbing = true;
+      for (const anim of layers) {
+        if (anim.playState !== 'paused') anim.pause();
+        anim.currentTime = ms;
+      }
+      lockApproach(ms);
+      if (veil < revealMs) setReveal(revealMs);
+    }
+    /* THE TRANSPORT'S HOLD (Astra R2; audit B8/B9). While tune-transport.js
+       owns the timeline, LIVE playback must not fight it: macro.grow() — the
+       path hero-spores.js drives from the scene's own frame loop — becomes a
+       no-op, because a grow() there resumes the flight animations and calls
+       stop() at its own handoff, which is a second clock the transport cannot
+       see. Tune ownership is decided by the URL, once, and nothing else. */
+    const tuneOwned = () => query.get('tune') === '1';
+    /* REACHING THE RELEASE, HOWEVER IT IS REACHED (Astra R2; audit B1).
+       The entry's own flight reaches it by playing, but a drag to t = 8.5 s
+       from an early t = 1.5 s skips the descent entirely, and `strike()` is a
+       handover that happens without the flight having finished. In every case
+       the contact and the root snapshot the release depends on must be
+       captured ONCE — `frozenContact` and `rootsSnapshot` are each assigned
+       only when still missing, so this is IDEMPOTENT and every later frame,
+       forward or backward, re-uses the same anchors. */
+    function ensureReleased() {
+      if (gone) return false;
+      if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
+      if (!rootsSnapshot) rootsSnapshot = buildRootsSnapshot();
+      if (!released) finalTime = time();
+      if (veil < revealMs) setReveal(revealMs);
+      released = true;
+      return true;
+    }
+    let hidden = false;
+    function visibility() {
+      lastFrame = null;
+      watchStartup();
+      // A PAUSED TRANSPORT OWNS ITS OWN PLAYBACK STATE (audit B8): a hidden
+      // then visible tab must not resume animations the scrubber has parked.
+      if (scrubbing || hidden === document.hidden) return;
+      hidden = document.hidden;
+      // Keep native effects in sync across a hidden tab without seeking
+      // them. updatePlaybackRate preserves their current timeline position.
+      for (const a of layers) {
+        if (a.playState === 'running') a.updatePlaybackRate(hidden ? 0 : 1);
+      }
+    }
+    // A shortcut can interrupt any point in the descent. Fade what was
+    // actually visible, never an assumed full-strength bed.
     function dismiss() {
-      if (gone || dismissing) return;
+      if (gone || dismissing || parked || retainOnExit) return;
       dismissing = true;
-      const anim = root.animate([{opacity:0}],{duration:240,fill:'forwards'});
-      anim.onfinish = stop;
-      anim.oncancel = stop;
+      endTrace();
+      const from = Number(getComputedStyle(root).opacity);
+      root.style.animation = 'none';
+      root.style.opacity = String(from);
+      let age = 0;
+      lastFrame = null;
+      const fade = now => {
+        age += frameStep(now);
+        root.style.opacity = String(from * (1 - smooth(age / 320)));
+        if (age < 320) schedule(fade);
+        else stop();
+      };
+      schedule(fade);
     }
     addEventListener('visibleviewportchange', onResize);
     addEventListener('resize', onResize);
@@ -630,7 +907,22 @@
       });
     }
     window.__macroEntry = {
-      layout, startupProgress,
+      layout, startupProgress, configure, setRetainOnExit,
+      /* THE ENTRY'S AUTHORED SCHEDULE, IN ONE PLACE (§2 of the elegance
+         plan). `fall` is the descent, `gatherMs` the convergence pulse that
+         carries the canopy from the impact to the release, and `releaseMs`
+         their sum. tune-transport.js defines its timeline from THESE numbers
+         rather than keeping a second copy that can drift. */
+      fall, gatherMs, releaseMs,
+      // A late transport adopts the frame the visitor has actually seen.
+      elapsedMs() {
+        if (gone || parked) return 0;
+        return Math.min(fall * 2, time());
+      },
+      /* The flight has reached its own end — the handoff is behind it. The
+         transport asks this (see PARK / DISPOSE) to decide whether an exit
+         may be recoverable. */
+      get parked() { return parked; },
       get contact() { return frozenContact || snapshotContact(root.getBoundingClientRect()); },
       get landingY() { return frozenContact ? frozenContact.y : landingY; },
       takeRoots() {
@@ -639,40 +931,212 @@
       get released() { return released; },
       get gone() { return gone; },
       status() {
-        const age = Math.max(0, time() - fall);
-        return { firstImpact:time() >= fall, pending:time() < fall, falling:time() < fall,
-          impactAgeSeconds:age / 1000, firstImpactAt:time() >= fall ? fall / 1000 : -1, released };
+        const ms = time(), firstImpact = ms >= fall;
+        const waitingForRoots = firstImpact && !scrubbing && !released && !gone && !parked
+          && !dismissing && rootAge < gatherMs;
+        return { firstImpact, pending:!firstImpact, falling:!firstImpact, waitingForRoots,
+          impactAgeSeconds:Math.max(0, ms - fall) / 1000, firstImpactAt:firstImpact ? fall / 1000 : -1, released };
       },
       gather() {
-        startupProgress();
-        // Count time spent waiting for the renderer as part of the breath.
-        // On a slow load the roots are already lit. Start the stalk now.
-        const remaining = Math.max(0, 1200 - this.status().impactAgeSeconds * 1000);
-        const duration = Math.min(600, remaining);
-        const delay = remaining - duration;
-        if (duration && !armed && !gone) {
-          armed = true;
-          for (const el of [focus,mover]) {
-            play(el,[{opacity:1}],duration,{delay,fill:'forwards',easing:'ease-in-out'});
-          }
-        }
+        if (!armed) startupProgress();
+        const ms = time();
+        if (scrubbing) return Math.max(0, releaseMs - ms);
+        // Credit only the root growth we painted. A stalled frame can
+        // cross the entire gather on the native clock before the first stroke.
+        const remaining = Math.max(0, fall - ms) + Math.max(0, gatherMs - rootAge);
+        if (tuneOwned()) armGather(releaseMs, 600);
+        else armGather(ms + remaining, Math.min(600, remaining));
         return remaining;
       },
-      strike() {
-        endTrace();
-        if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
-        if (!rootsSnapshot) rootsSnapshot = buildRootsSnapshot();
-        released = true;
-        if (time() < fall) dismiss();
+      /* THE HANDOVER, HOWEVER EARLY IT ARRIVES (Astra R2; audit B7).
+         `strike()` is the scene's own "I am taking over now": the flight's
+         contact and roots are frozen, and if the descent has not landed yet
+         it is about to be replaced by a live growth, so the entry leaves.
+
+         ITS ONE ARGUMENT IS THE GESTURE, NOT A PROBE. `fast` is `true` only
+         when the visitor themselves asked to leave the prelude — a chapter
+         request that overtook the descent (journey/boot/handoff.js's
+         beginFastHandoff, the single `releaseIntro.gesture = true` site). The
+         argument it replaces was the ?tune=1 panel's own answer to "is the
+         handoff behind us?", HANDED IN as a probe, with a missing probe
+         reading as "past it" — a caller that has no business knowing the
+         transport's position guessing one, and the arrangement that produced
+         `preludeAbandon('the prelude handoff threw', …)` feeding a MESSAGE
+         into a boolean. Whether an exit may destroy the entry is now
+         `stop()`'s own decision, on `retainOnExit`.
+
+         MID-AIR SPORES ARE NOT VANISHED (audit B7 root cause D). A spore that
+         is still above the ground is MID-FLIGHT, not finished, and fading it
+         out from under a visitor who merely started a chapter is the reported
+         disappearance — so an early strike only dismisses when the visitor
+         made the gesture AND this load may retire at all. Every ungestured
+         route (the timed landing, the fallback cap, a `?rt=` handoff) lets the
+         descent fly out on its own beat. */
+      strike(fast = false) {
+        if (!dismissing) endTrace();
+        /* A HANDOVER IS PROGRESS, SO IT RETIRES THE WATCHDOG (Astra R2).
+           `strike()` is the scene's own "I am taking over now", and it runs on
+           every successful boot — after it, the prelude is no longer the thing
+           first paint is waiting on, so the slow-load note has nothing left to
+           say. Without this a software-GPU load whose scene took longer than
+           the watch's budget could raise "taking longer to load" over a page
+           that was already growing. */
+        clearStartupWatch();
+        ensureReleased();
+        if (time() < releaseMs && fast === true && !retainOnExit) dismiss();
       },
-      // Follow the true perspective projection of the stalk during pullback.
+      /** PUT THE ENTRY AT AN ARBITRARY FRAME OF ITS OWN TIMELINE (Astra R2;
+       *  audit B1/B7). `positionMs` runs the WHOLE authored timeline — the
+       *  descent, the impact, the convergence pulse and the release — so one
+       *  evaluator serves a live frame, a rewind and a jump forward, and
+       *  there is no release-relative clock to convert from.
+       *
+       *  `x`/`y`/`scale`/`groundSpan` are the live projection of the stalk
+       *  foot and are only read AFTER the release; `released` says which half
+       *  of the timeline is being asked for (default: the entry's own
+       *  `released`).
+       *
+       *  IT HAS NO OWNERSHIP GUARD, AND THAT IS THE POINT (Astra R2; the
+       *  inverted-guard defect). It is driven by the ?tune=1 transport and by
+       *  nothing else, so gating it on `tuneOwned()` refused exactly the
+       *  calls it exists for — `?tune=1` was the one load where it did
+       *  nothing, and the reported "the panel shows a frozen prelude" was
+       *  this line. The exclusion belongs on `grow()`, which the scene's own
+       *  loop calls every frame and which must stand down while the panel
+       *  owns the clock (see there). A disposed entry refuses cleanly (its
+       *  canvases are zeroed). A PARKED entry is revivable by definition:
+       *  this is what drags it back, so it un-hides rather than bailing out. */
+      renderAt(positionMs, { x = 0, y = 0, scale = 1, released: rel, groundSpan } = {}) {
+        if (gone) return false;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale)) return false;
+        if (!root.isConnected) return false;
+        const ms = Math.max(0, Number(positionMs) || 0);
+        /* A FRAME ALREADY ON SCREEN IS NOT A LOAD IN TROUBLE (Astra R2). This
+           is the transport's own evaluator, so it only ever runs under a
+           `?tune=1` session whose scene exists and whose clock is being
+           driven: the page is not waiting on anything, and the watchdog must
+           not raise a note over a frame the panel is deliberately holding. */
+        clearStartupWatch();
+        // A live/rewound frame is on screen: whatever hid it is undone here.
+        root.style.display = '';
+        parked = false;
+        /* SAMPLED ON THE ENTRY'S OWN CLOCK, NOT A RELEASE-RELATIVE ONE
+           (Astra R2; audit B7 root cause A). `positionMs` runs the whole
+           authored timeline, so passing it through as the WAAPI local time
+           reproduces the descent exactly; the release-relative seconds are 0
+           for the entire prelude, which snapped every flight animation back
+           to 0 ms the moment a pre-release frame was re-evaluated. */
+        sampleFlight(ms);
+        if (rel === undefined ? !released : !rel) {
+          /* PRE-RELEASE: the airborne prelude, and nothing else. The pose is
+             RESTORED, not zeroed (Astra R2; audit B7 root cause B) — the
+             falling spore LIVES INSIDE `site`, so zeroing that element's
+             opacity is exactly how a rewind into the prelude empties the sky
+             of the very spore the frame is supposed to show. Removing the
+             inline declarations hands these elements back to the sampled
+             animations, which is the authority for this half of the
+             timeline. */
+          if (!parked) parkStage();
+          // Undo the projection left by a previous post-release seek.
+          site.style.left = (100 * landingX) + '%';
+          horizon.style.top = site.style.top = (100 * landingY) + '%';
+          for (const el of [site, field, contact]) el.style.removeProperty('transform');
+          threads.style.transform = 'translate(-50%,-10%)';
+          soilPulse.style.setProperty('opacity', '0');
+          for (const el of [site, spark, root, contact, threads, bed])
+            el.style.removeProperty('opacity');
+          if (grain) grain.style.setProperty('opacity', '.017');
+          /* THE THREADS HAVE NO WAAPI TWIN (Astra R2; audit B7). They are
+             painted from `rootAge`, so a deterministic seek paints them —
+             inside the pulse's own window they are already lit, and before
+             it they are cleared. */
+          paintThreads(ms >= fall ? ms - fall : 0);
+          return true;
+        }
+        /* POST-RELEASE: the anchors must exist before the handoff frame can
+           be placed, and a drag that skips the descent never froze them. */
+        ensureReleased();
+        /* THE THREADS ARE PAINTED DETERMINISTICALLY — and NOTHING ELSE IS
+           ZEROED. The sampled animations own site/spark/contact opacity here
+           and applyGrow() owns their post-release fades, so a hard reset
+           would blink them to nothing exactly at the transition. */
+        if (ms >= fall) paintThreads(ms - fall);
+        applyGrow(Math.max(0, ms - releaseMs) / 1000, x, y, scale, groundSpan);
+        return true;
+      },
+      /** Reaching the release, on demand. Exposed because the release is a
+       *  real boundary in the entry's life (it is where the contact and the
+       *  root snapshot stop being provisional) and callers that seek across
+       *  it are allowed to say so rather than infer it. Idempotent. */
+      ensureReleasedForTransport: ensureReleased,
+      /** THE LIVE FLIGHT, ONE FRAME AT A TIME (Astra R2). hero-spores.js's
+       *  `syncCamera()` calls this every frame of the scene's own loop with
+       *  the RELEASE-RELATIVE seconds, so it is the live half of `renderAt()`:
+       *  the same clock (`fall + gatherMs + seconds`), the same evaluator and
+       *  the same exit, reached by a shorter path. It stays the call the bare
+       *  `/` and `?rt=` rollback paths use.
+       *
+       *  IT IS A NO-OP ONLY WHILE SOMETHING ELSE OWNS THE ENTRY — the ?tune=1
+       *  transport (`tuneOwned()`), whose own `renderAt()` calls would
+       *  otherwise be fought frame for frame by a second clock it cannot
+       *  see. */
       grow(x, y, scale, seconds, groundSpan) {
-        if (gone || dismissing || !released) return;
+        /* TUNE-TRANSPORT OWNS THE ENTRY UNDER `?tune=1` (Astra R2; audit B7
+           root cause C). hero-spores.js's syncCamera() calls this every frame
+           from the scene's own loop; letting it run would resume the flight
+           animations and hand the exit to stop(), fighting the scrubber. */
+        if (tuneOwned()) return;
+        if (gone || parked || !released) return;
+        if (dismissing) {
+          releaseStage(smooth(seconds / .32));
+          return;
+        }
         if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale)
             || !Number.isFinite(seconds)) return;
-        const span = Number.isFinite(groundSpan) && groundSpan > 0 ? groundSpan : DEFAULT_GROUND_SPAN;
+        // Remembered, so a later renderAt() without a groundSpan draws the
+        // handoff on the SAME schedule the live flight used.
+        growSpan = spanOf(groundSpan);
+        const span = growSpan;
         const u = Math.max(0, seconds) / span;
+        /* THE FLIGHT HAS REACHED ITS OWN END — and the question that decides
+           the exit is "can the transport still ask this entry to draw an
+           earlier frame?", not "what does the transport's own position read?"
+
+           EQ IS THE CALLER'S CONTRACT (V1; 2026-12-20). hero-spores.js hands
+           `grow` the transport's release-relative seconds, and that clock IS
+           the frame the transport is showing — but it is a SHARED clock, so
+           reading it back here can only ever answer "the frame I was just
+           handed is at or past the handoff", which is trivially true at
+           exactly this call site and told us nothing. A `?tune=1` session is
+           REWINDABLE BY CONSTRUCTION (`renderAt` exists to drag
+           this very flight backward), so under the panel the entry PARKS —
+           keeping every canvas, path and animation handle a rewind needs.
+           Only an unscrubbed run (a bare `/`, where nothing can ask for an
+           earlier frame) retires for real, and that is decided once, by the
+           URL, exactly as `stop()`'s own default already says.
+
+           THIS WAS THE REPORTED "?tune=1 disposes the entry" BUG: this line
+           hard-coded `stop(true)`, so the transport's own per-frame grow()
+           retired the entry ~9.7 s after load and every later rewind had no
+           canvas left to draw into. */
         if (u >= .635) { stop(); return; }
+        applyGrow(seconds, x, y, scale, span);
+      },
+      // THE ENTRY NEVER DISPOSES UNDER `?tune=1` (Astra R2; audit B7 root
+      // cause C): a transport can always drag backward, so every exit PARKS,
+      // retaining all six canvases and every WAAPI handle for the rewind.
+      // That decision is `retainOnExit`, ONE boolean set once by main.js —
+      // see PARK / DISPOSE above. Nothing here takes a caller's answer to it
+      // any more: `stop()` reads the boolean, `dismiss()` takes no arguments.
+      dismiss, park, dispose, stop,
+    };
+    /** The handoff state `seconds` AFTER the release — THE single
+     *  implementation, reached by grow() (live flight) and by renderAt()
+     *  (any frame, forward or backward). `span` is the growth's own length in
+     *  seconds; the page hands it in, and the authored default stands in
+     *  until it does. */
+    function applyGrow(seconds, x, y, scale, span = growSpan) {
+        const u = Math.max(0, seconds) / spanOf(span);
         if (seconds > 0 && (visibleSince != null || remainingMs > 0)) {
           clearStartupWatch();
           visibleSince = null;
@@ -685,10 +1149,10 @@
         // stalk widens. No foreground threads remain across the stem.
         // Drive all post-release fades from the single GROWTH.ground schedule
         // so 2D soil stays visible until 3D ground coverage arrives.
-        const handoffU = .32 / DEFAULT_GROUND_SPAN;
+        const handoffU = .32 / spanOf(span);
         const sink = smooth(u / .16);
         if (u < handoffU) {
-          paintThreads(Math.min(lastArrival, rootAge + seconds * 1000), sink);
+          paintThreads(Math.min(lastArrival, (scrubbing ? gatherMs : rootAge) + seconds * 1000), sink);
           threads.style.transform = 'translate(-50%,calc(-10% + ' + (sink * 14).toFixed(2)
             + 'px)) scale(' + (1 - .032 * sink).toFixed(4) + ',' + (1 - .10 * sink).toFixed(4) + ')';
         }
@@ -700,7 +1164,13 @@
         const pulseA = smooth((u - .015) / .085) * (1 - smooth((u - .18) / .38));
         soilPulse.style.transform = 'translate(-50%,-50%) scale(' + pulseScale.toFixed(4) + ')';
         soilPulse.style.setProperty('opacity', pulseA.toFixed(4));
-        stage.style.setProperty('opacity', String(sceneMix), 'important');
+        /* THE STAGE BLENDS 0 -> 1 (Astra R2; audit B7 root cause B). The
+           parked CLASS is dropped here and the opacity is then driven as a
+           VALUE — `releaseStage` removes the class before writing, so this one
+           call both unparks and moves the blend, and the next frame can take
+           it back either way: forward as the growth advances, backward as a
+           rewind returns to the prelude (whose renderAt re-parks it). */
+        releaseStage(sceneMix);
         threads.style.opacity = String(1 - sceneMix);
         const gatherScale = 1 + .08 * smooth((u - .02) / .08);
         contact.style.transform = 'translateY(' + (sceneMix * 3.5).toFixed(2) + 'px) scale(' + gatherScale.toFixed(4) + ')';
@@ -716,9 +1186,7 @@
         const dx = (x - scale * anchorX) * 100;
         const dy = (y - scale * anchorY) * 100;
         field.style.transform = 'translate3d(' + dx + '%,' + dy + '%,0) scale(' + scale + ')';
-      },
-      dismiss, stop,
-    };
+    }
     performance.mark('macro-first-frame');
   } catch (error) {
     root.remove();

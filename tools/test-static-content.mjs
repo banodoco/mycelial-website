@@ -65,7 +65,11 @@ assert.doesNotMatch(html, /We’re creating a platform that help the community a
 /* 2026-10-26: Equipping's two rows stopped being concealed teasers when the
    initiatives became the Astrid agent and Astrid app. They are ordinary links
    now (no `menu-teaser` class, no blur); what stays pinned is that the word
-   Soon is not on them and that 2RP alone keeps its badge. */
+   Soon is not on them and that 2RP alone keeps its badge.
+   2026-12-21: the first initiative became Otto (banodoco/otto) and the second
+   is the Astrid app at astrid.haus, so the pinned row order — one outbound
+   link per initiative, read top to bottom — is Otto then Astrid, and each
+   href is derived from content/content.js by tools/build-static-content.mjs. */
 assert.equal((html.match(/menu-teaser/g) ?? []).length, 0,
   'no concealed teaser rows remain; Equipping rows are ordinary links');
 /* Anchored on the menu ANCHOR, not on `data-menu-section="equip"` alone —
@@ -75,8 +79,10 @@ assert.equal((html.match(/menu-teaser/g) ?? []).length, 0,
 const equipMenu = html.match(/<a class="menu-item" href="#\/equip"[\s\S]*?<ul class="menu-sub">([\s\S]*?)<\/ul>/)?.[1];
 assert.ok(equipMenu, 'the static Equipping menu exists');
 assert.doesNotMatch(equipMenu, /Soon/i, 'no Equipping row says Soon in any form');
-assert.match(equipMenu, /href="https:\/\/github\.com\/banodoco\/astrid-agent"[\s\S]*nodes\.agent\.label">Astrid agent[\s\S]*href="https:\/\/astrid\.haus"[\s\S]*nodes\.app\.label">Astrid app/,
-  'Equipping lists Astrid agent then Astrid app as outbound links');
+assert.match(equipMenu, /href="https:\/\/github\.com\/banodoco\/otto"[\s\S]*nodes\.agent\.label">Otto[\s\S]*href="https:\/\/astrid\.haus"[\s\S]*nodes\.app\.label">Astrid</,
+  'Equipping lists Otto then Astrid as outbound links, hrefs taken from content');
+assert.doesNotMatch(html, /banodoco\/astrid-agent/,
+  'the retired Astrid agent repository is gone from every static href');
 assert.equal((html.match(/<span class="menu-badge"[^>]*>Soon<\/span>/g) ?? []).length, 1,
   '2RP alone keeps its Soon badge after Manifesto ships');
 assert.match(html, /href="#manifesto"[\s\S]*>Manifesto<\/span><span class="menu-is">Action at a pivotal moment<\/span>/);

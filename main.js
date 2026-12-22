@@ -52,6 +52,188 @@ import { visibleViewport, visibleSize } from './visible-viewport.js';
    rather than at journey boot — see THE GRADE IS ON FROM THE FIRST FRAME
    below. */
 window.__macroEntry?.startupProgress?.();
+/* ── ROUND 1 TUNING (Astra) ───────────────────────────────────────────
+   ONE read of the URL, shared by everything downstream: the macro
+   first-paint entry (`__macroEntry.configure`, before the heavy graph is
+   even fetched), the scene's desktop composition truck, the growth
+   schedule the intro and the audio both follow, and the two stylesheet
+   variables the ambient spill centre and the macro callout delays read.
+   `?tune=1` only ENABLES the HUD — the values it edits ARE these defaults,
+   so a tuned visit and an ordinary one run the same code path.
+   Skip/freeze flags are NOT touched here: ?tune=1 must never imply
+   ?nointro, ?capture or ?introat. */
+const T = getTuning();
+window.__macroEntry?.configure?.(T, desktopShift);
+/* MAY AN EXIT DESTROY THE FIRST-PAINT ENTRY? (V1/V7; see PARK / DISPOSE in
+   organism/macro-entry.js.) The ONLY thing that knows is the URL, and the
+   page reads it once, here, before the entry's flight is even half over:
+   `?tune=1` puts a SCRUBBER over that flight, so the entry must PARKE on every
+   exit — a retirement would zero the six canvases the panel still has to drag
+   t = 0 back into. A bare `/` has no such reader and retires for real. This
+   used to be answered by a probe the panel installed on the entry
+   (`setExitProbe`) and read back at each exit; one boolean set from the one
+   authority is the same decision with no second source to disagree with. */
+window.__macroEntry?.setRetainOnExit?.(T.enabled);
+/* The hero entry choreography's own length, declared HERE because three
+   readers above and below depend on it: the ?introat freeze maps 0..1 onto
+   it, the scene is built with it, and the bare-path #macro-entry backstop
+   below retires the entry on it. It sat beside `introAt` until 2026-12-20,
+   when the backstop's `else` branch — which runs in the same module body —
+   read it before that line and threw `Cannot access 'INTRO_S' before
+   initialization`, taking the whole boot with it. */
+const INTRO_S = heroSpores.mode === 'macro' ? T.growthDur : 5.025;
+
+/* ── ?tune=1 — THE PANEL IS MOUNTED HERE, BEFORE THE SCENE EXISTS ─────
+   The mount used to sit at the foot of this file, AFTER the scene graph
+   had been fetched, parsed and constructed. That is the wrong side of a
+   replay: every Replay Intro destroys the document, and the replacement
+   panel then waited on the whole boot before it could reappear — which
+   reads as the HUD having been lost. Mounting the module here, on the
+   same read of the URL that produced T and before createScene, keeps the
+   panel independent of WebGL readiness and of sceneApi's existence.
+
+   Nothing here touches sceneApi, so the panel works before it exists;
+   the live composition path arrives later as `previewShift` (assigned at
+   the foot of this file, once applyHeroShift can see the scene). Until
+   then previewShift is null and the callback is a no-op, which is
+   exactly right: the composition sliders have no camera to move yet.
+
+   A bare `/` still fetches none of this — the dynamic import is inside
+   the T.enabled guard, so no module, style, element or listener exists
+   unless ?tune=1 asked for it. */
+let previewShift = null;
+/* ── THE TRANSPORT (Astra R2, 2026-12-20) ─────────────────────────────
+   The panel was written against a ONE-SHOT intro: its timing sliders edit
+   the URL and Replay, because a duration cannot be applied to a scene that
+   has already grown. The transport is the other half — not "run it again
+   with different numbers" but "show me any instant of it", forward or
+   backward — and that IS possible in place, because every sequence-owned
+   clock is now a pure function of ONE position (Astra §2).
+
+   THE CONTROLLER ITSELF LIVES IN journey/boot/tune-transport.js, for the
+   same reason every other machine left this file: its own header carries the
+   timeline, the evaluator and the transport semantics, and main.js's job
+   here is only to hand it the owners it already holds — the scene handle,
+   the entry, the live mode, and openingView(), the page's ONE opening solve.
+
+   IT IS BUILT LAZILY, ONCE THE SCENE EXISTS (Astra §2.E "disabled until its
+   complete evaluator is available"). The panel mounts at the top of this
+   file, before createScene; until `tuneTransport.start()` runs it renders
+   its inert state and cannot mutate an unavailable scene. Nothing here is
+   built unless ?tune=1 asked for it. */
+let tuneTransport = null;
+let tuneHud = null;
+let tuneTransportP = null;
+
+/** Build and bind the tuning transport, once. Called after createScene and
+ *  after the HUD has mounted; idempotent. THE MODULE IS FETCHED HERE, not at
+ *  the top of the file: it is the ?tune=1 controller and a bare `/` must
+ *  never parse it (V7). Both call sites (the HUD mount and the post-scene
+ *  hook) share the one promise, so exactly one fetch and one build happen. */
+function startTuneTransport() {
+  if (!T.enabled || !sceneApi) return tuneTransport;
+  if (tuneTransport) return tuneTransport;
+  if (tuneTransportP) return tuneTransportP;
+  tuneTransportP = import('./journey/boot/tune-transport.js').then(({ createTuneTransport }) => {
+    tuneTransport = createTuneTransport({
+      tuning: T,
+      scene: () => sceneApi,
+      entry: () => window.__macroEntry ?? null,
+      mode: () => heroMode.resolve(),
+      // The transport re-solves the opening camera on EVERY frame, so it must
+      // read the LIVE composition — the same one a slider preview just wrote
+      // (see liveTuning) — or its next frame takes the preview back.
+      openingView: (mode, progress) => openingView(mode, progress),
+      /* THE CAMERA'S OWNER, ASKED THE ONE WAY THIS PAGE ALREADY ASKS IT
+         (Astra R2; audit §2.A). `sceneApi.releaseIntroCamera` is cleared the
+         moment the journey takes the view — by the growth animator at the end
+         of its climb, and by journey/director.js on the first chapter
+         navigation. While it is non-null the intro (and therefore this
+         transport) owns the camera; once it is null the director does, and a
+         transport frame must re-state the specimen WITHOUT yanking the
+         visitor back to Mission. */
+      directorOwned: () => !sceneApi?.releaseIntroCamera,
+      introSeconds: INTRO_S,
+      hud: tuneHud,
+      sound,
+      // Every seek is a position, and a position that jumped is a frame whose
+      // temporal history belongs to the old one — so the TAA history is
+      // invalidated on a DISCONTINUOUS seek, exactly as a resize or a lost
+      // context does (Astra §2.C "Temporal render history"). Playback is
+      // continuous and takes no invalidation.
+      invalidateHistory: () => sceneApi?.invalidateFrameHistory?.(),
+    });
+    // Bind the panel to the controller (it mounted before the scene existed),
+    // then register the ONE advance callback on the scene's own frame loop.
+    tuneHud?.bind?.(tuneTransport);
+    tuneTransport?.start({ hud: tuneHud, addAnimator: sceneApi?.addAnimator });
+    // The tuning-only inspection surface (§3): real rendered state, never a
+    // copy of the requested inputs.
+    window.__tuneInspect = () => tuneTransport?.inspect?.() ?? null;
+    // The transport handle itself, for the same readers: the panel drives it
+    // through its own buttons, and a QA probe (or a future panel) needs the
+    // verbs rather than the numbers. ?tune=1 only, by construction.
+    window.__tuneTransport = tuneTransport;
+    return tuneTransport;
+  }).catch(err => { console.warn('[tune]', err); return null; });
+  return tuneTransportP;
+}
+
+if (T.enabled) {
+  import('./journey/boot/tune-hud.js')
+    .then(({ mountTuneHUD }) => {
+      tuneHud = mountTuneHUD({
+        tuning: T,
+        transport: null, // bound below, once the scene exists
+        onCompositionPreview: d => previewShift?.(d),
+      });
+      startTuneTransport();
+    })
+    .catch(err => console.warn('[tune]', err));
+}
+/* ── A BARE `/` RETIRES THE ENTRY ON EVERY EXIT IT CAN REACH (V7) ─────
+   #macro-entry is a PRELOAD — a handful of painted depth planes that hold
+   first paint while Three builds — not a layer of the page. Its flight runs
+   `T.growthDur` AFTER the release, and organism/macro-entry.js only retires it
+   on the way past the handoff (`grow`, driven by heroSpores.syncCamera) or on
+   the pre-release shortcut (`strike`, wired inside the `sceneApi && !skipIntro`
+   block below). So the one path that used to leave it mounted for the life of
+   the visit is a scene that never arrived: a failed WebGL context, or a boot
+   the visitor scrolled past.
+
+   THE PAGE'S BACKSTOP IS NOW THE FAILURE ITSELF, NOT A STOPWATCH (Astra R2;
+   audit B1 follow-on). A `setTimeout(INTRO_S * 1000 + 2000)` used to sit here
+   guessing when an entry had outstayed its welcome — and it raced: on a slow
+   load it fired while the scene was still arriving and retired an entry the
+   handoff was about to hand off, and on a fast load it was dead weight. A
+   failure is a fact the page can see, so it is where the retirement lives now:
+   the scene's own `catch` below calls `window.__macroEntry.dismiss()`
+   explicitly, and every successful path retires through the handoff as it
+   always did. Zero timer, zero race. */
+
+/** Publish the composition variables hero.css reads — the specimen-side
+ *  spill centre and the macro growth's extra callout delay. Called on boot
+ *  and on every settled resize; ?tune=1's composition sliders preview
+ *  through the same function with a draft tuning (applyHeroShift below). */
+function applyHeroVars(tuning) {
+  const { width, height } = visibleSize();
+  const shift = desktopShift(width, height, tuning);
+  const style = document.documentElement.style;
+  style.setProperty('--hero-left', (shift.x * 100).toFixed(3) + '%');
+  style.setProperty('--hero-up', (shift.y * 100).toFixed(3) + '%');
+  /* The hero COPY's own scale. One custom property, read only by `.hero h1`,
+     `.hero .sub` and the hero cues — never by the logo or the nav rail, which
+     are page chrome. At 1.00 every rule below computes as it did before. */
+  style.setProperty('--hero-text-scale', String(Number.isFinite(tuning.heroTextScale)
+    ? tuning.heroTextScale : 1));
+  /* The callout entry delays are authored at the 5.775 s hero length; macro
+     growth runs for T.growthDur, so the three delays shift by the difference
+     (0 in every non-macro mode, where the lengths already agree). */
+  style.setProperty('--growth-extra', heroSpores.mode === 'macro'
+    ? Math.max(0, tuning.growthDur - 5.775).toFixed(3) + 's'
+    : '0s');
+}
+applyHeroVars(T);
 const organismModuleP = import('./organism/organism.js');
 const lensModuleP = import('./journey/lens.js').catch(err => {
   console.error('[glowshroom] lens failed to load', err);
@@ -86,6 +268,11 @@ import { createJourneyHandoff } from './journey/boot/handoff.js';
 import { heroSpores } from './organism/hero-spores.js';
 import { attachSoundscape } from './journey/audio/soundscape.js';
 import { attachHeroCues } from './hero-cues.js';
+import { getTuning, createTuning, desktopShift, isDeskComposed, scaleFov } from './journey/boot/tune.js';
+// NOTE: journey/boot/tune-transport.js is NOT imported here. It is the
+// ?tune=1 controller, and a bare `/` must fetch no part of it (V7 — "no
+// tuning controller import"). It is reached only through the dynamic import
+// inside startTuneTransport() below, which is guarded by T.enabled.
 // Fetch/parse the full journey graph during the quiet preparation frame. The
 // previous late import began only after the 7.6s hero timer and moved a whole
 // module waterfall into the settled scene.
@@ -267,7 +454,6 @@ if (skipIntro) {
 // ?introat=P freezes the page half of the choreography at progress P (0..1);
 // the scene half freezes itself off the same param (see introStateAt)
 const introAt = INTROAT;
-const INTRO_S = heroSpores.mode === 'macro' ? 5.775 : 5.025; // the hero entry choreography length; the ?introat freeze maps 0..1 onto it
 if (introAt !== null) {
   addEventListener('load', () => {
     const ms = Math.min(1, Math.max(0, parseFloat(introAt) || 0)) * INTRO_S * 1000;
@@ -379,8 +565,60 @@ const heroCues = attachHeroCues(document.querySelector('.ui .hero-cues'));
    the visitor gets the same note. */
 // Start close to the crossing in the prelude. Pull the camera itself
 // back as the stem climbs, ending at the exact Mission pose used by flight.
-function openingView(mode, progress) {
-  const rest = heroMode.viewFor(mode);
+/** A tuning with the Hero scale pinned at its authored 1.00, used ONLY to
+ *  read a mode's unscaled fov back out of heroMode.viewFor(). viewFor()
+ *  applies the PAGE's tuning to the pose it returns, so asking it again for
+ *  the authored field needs a configuration that carries no scale. */
+const UNSCALED_TUNING = Object.freeze({ ...T, heroScale: 1 });
+
+/* ── THE PAGE'S LIVE COMPOSITION (Astra R1; 2026-12-20) ──────────────
+   `T` is the BOOT configuration: parsed once from the URL, cached and frozen,
+   and — rightly — the numbers the one-shot intro is built from. The two
+   COMPOSITION sliders (heroLeftVw, heroUpVh, heroScale, heroTextScale) are
+   the exception: they are a pure function of viewport + camera + stylesheet,
+   so the panel previews them in place, and the preview has to reach EVERY
+   reader of the composition or the next writer silently takes them back.
+
+   TWO READERS WERE READING `T` AND ONE WRITER WAS OVERWRITING IT (the bug
+   this fixes):
+     · heroMode.viewFor(mode, draft) already took a draft — but openingView()
+       passed none, so it fell through to getTuning(), i.e. boot `T`;
+     · tune-transport.js's evaluator calls sceneApi.setView(openingView(…))
+       on EVERY frame, so a slider's preview survived 16 ms and was then
+       clobbered back to the boot-time composition — which is exactly "the
+       hero shift left doesn't work": the camera did move, once, and was
+       undone before the next paint.
+   So the live configuration lives HERE, every composition reader is handed
+   it explicitly, and a slider preview updates it before re-solving. */
+let liveTuning = T;
+
+/** The opening pose at growth progress `progress`.
+ *
+ *  `heroScaleOverride` is the ?tune=1 draft's Hero scale, and it exists
+ *  because `heroMode.viewFor()` reads the PAGE's cached configuration: a
+ *  composition slider previews live, and the opening solve has to be
+ *  re-derived at the draft size or the pullback would fly to a pose the
+ *  slider has already left.
+ *
+ *  THE FOV IS REPLACED, NOT RESOLVED. Every other field of the pose is a
+ *  world-space position the camera keeps; the fov is the one that decides
+ *  how big the specimen READS, so it must come from the AUTHORED value
+ *  (UNSCALED_TUNING) and be scaled exactly once. Chaining viewFor's own
+ *  scaled fov would square the slider. `s === 1` (every bare `/`) returns
+ *  the authored fov untouched — see scaleFov's own branch — so the shipped
+ *  framing is bit-for-bit what it was. */
+function openingView(mode, progress, heroScaleOverride, tuningOverride) {
+  /* THE LIVE COMPOSITION, unless the caller named one (see liveTuning above).
+     A ?tune=1 preview that has moved heroLeftVw/heroUpVh/heroScale must be
+     what this solve reads — otherwise the transport's own per-frame call
+     clobbers the camera back to the boot values 16 ms after the slider set
+     them, which is the whole of the reported "hero shift left doesn't work". */
+  const T = tuningOverride || liveTuning;
+  const rest = heroMode.viewFor(mode, T);
+  if (Number.isFinite(heroScaleOverride)) {
+    const pose = openingView(mode, progress, undefined, T);
+    return { ...pose, fov: scaleFov(heroMode.viewFor(mode, UNSCALED_TUNING).fov, heroScaleOverride) };
+  }
   if (heroSpores.mode !== 'macro') return growthView(rest, mode, progress);
   const pullback = .82;
   if (progress >= pullback) return { ...rest };
@@ -393,16 +631,48 @@ function openingView(mode, progress) {
   const tangent = Math.tan(rest.fov * Math.PI / 360);
   const startY = narrow ? 1.72 : .95;
   const distance = Math.hypot(startZ, .15);
-  // Match the opening composition, including the measured mobile gap. The
-  // controls put the eye .15 world units to the right of their target.
-  const horizontal = .38 * tangent * width / height;
-  const startX = narrow ? 0 : -horizontal * Math.hypot(distance, startY - .031)
-    / (startZ / distance + horizontal * .15 / Math.hypot(distance, startY - .031));
   const macroContact = window.__macroEntry?.contact;
   const contactY = Number.isFinite(macroContact?.y) ? macroContact.y
     : (Number.isFinite(window.__macroEntry?.landingY) ? window.__macroEntry.landingY : (narrow ? .69 : .5));
-  const pitch = Math.atan2(.031 - startY, distance + startX * .15 / distance)
-    + Math.atan((2 * contactY - 1) * tangent);
+  /* MATCH THE OPENING COMPOSITION AT THE ACTUAL LANDING CONTACT (Astra R1).
+     The controls put the eye 0.15 world units to the right of its target, so
+     the horizontal registration is a FIXED-POINT, not a multiplication: the
+     eye's own offset changes the depth it reads, which changes the pan that
+     would close it. Five iterations converge far inside the frame's
+     precision. The old form hard-coded the NDC of the UNshifted `.69`
+     landing (.38), which leaves the newly shifted desktop opening
+     horizontally misregistered — reading only `contactY` fixes the vertical
+     half and nothing else. Narrow and unshifted modes keep the exact solve
+     they had. */
+  let startX = 0;
+  let pitch;
+  /* THE REGISTRATION SOLVE APPLIES TO BOTH DESKTOP MODES — the same rule
+     hero-mode.js trucks by (isDeskComposed). Keyed to the exact 'desktop'
+     mode, a 1.25–1.55 window was shifted by the truck and NOT registered to
+     it here, which is how the sliders could move the camera and still leave
+     the canvas landing somewhere else. */
+  if (isDeskComposed(width, height)) {
+    const shift = desktopShift(width, height, T);
+    const cx = Number.isFinite(macroContact?.x) ? macroContact.x : .69 - shift.x;
+    const cy = Number.isFinite(macroContact?.y) ? macroContact.y : .5 - shift.y;
+    const kx = (2 * cx - 1) * tangent * width / height;
+    const ky = (1 - 2 * cy) * tangent;
+    const footY = .02 * Math.sin(2) + .03 * Math.sin(5) + .05 * Math.sin(1);
+    for (let i = 0; i < 5; i++) {
+      const ahead = distance + .15 * startX / distance;
+      const depth = Math.hypot(ahead, footY - startY) / Math.hypot(1, ky);
+      startX = -kx * depth * distance / startZ;
+    }
+    pitch = Math.atan2(footY - startY, distance + .15 * startX / distance)
+      - Math.atan(ky);
+  } else {
+    const horizontal = .38 * tangent * width / height;
+    startX = narrow ? 0
+      : -horizontal * Math.hypot(distance, startY - .031)
+        / (startZ / distance + horizontal * .15 / Math.hypot(distance, startY - .031));
+    pitch = Math.atan2(.031 - startY, distance + startX * .15 / distance)
+      + Math.atan((2 * contactY - 1) * tangent);
+  }
   const target = startY + Math.tan(pitch) * distance;
   const camZ = startZ * Math.pow(rest.camZ / startZ, ease);
   const depthSpan = rest.camZ - startZ;
@@ -427,6 +697,7 @@ try {
     container: document.getElementById('stage'),
     soundscape: sound,
     tiltX: -0.14,
+    tuning: T,
     bg: 0x1c160b,
     quiet: { x: -5.2, z: 4.2, rx: 4.8, rz: 3.4, strength: 0.7 },
     trackers: [TRACKS.connect, TRACKS.inspire, TRACKS.equip],
@@ -435,6 +706,44 @@ try {
     wantsFastEntry: entryQueue.wantsFast,
   });
   window.__macroEntry?.startupProgress?.();
+  // The transport's evaluator is complete only now, with a live scene: bind
+  // it so the panel's controls can act (Astra §2.E — disabled until ready).
+  startTuneTransport();
+  /* ── `?cam=1` — THE CAMERA STUDIO, FETCHED ON THE SAME TERM (Astra R2) ──
+     The studio is a QA instrument over the SAME two owners the transport
+     takes — the scene and the journey — so it is built here, where both
+     exist, and never at the top of the file where the scene does not.
+
+     ZERO FETCH, ZERO DOM, ZERO LISTENERS ON A BARE `/`: the dynamic import
+     is the whole isolation, and it sits inside this one read of the URL. No
+     module, style, element or listener exists unless `?cam=1` asked for one —
+     the same contract journey/boot/tune-transport.js and
+     journey/boot/tune-hud.js already live under (audit §2.F), and the reason
+     neither of them is imported statically either. */
+  if (new URLSearchParams(location.search).get('cam') === '1') {
+    /* THE HANDLE IS PUBLISHED LATE, SO THE STUDIO WAITS FOR IT (Astra R2).
+       `journeyModuleP` resolving is NOT the same as the journey existing: the
+       module's `boot()` builds a handle and only journey.js's `activate()`
+       publishes it as `window.journey` (see THE COMPATIBILITY GLOBAL there),
+       and activation waits on the intro handoff — measured still unpublished
+       8 s into a slow `?nointro=1&cam=1` load. Awaiting the MODULE namespace
+       (whose `.ready` is undefined) therefore mounted nothing and returned
+       null silently. The handle and its director are the two owners
+       `mountCamStudio` needs, so this polls for BOTH rather than guessing a
+       moment, and the module's own guard makes the call idempotent. */
+    import('./journey/boot/cam-studio.js')
+      .then(({ mountCamStudio }) => {
+        const mount = () => {
+          const j = window.journey;
+          if (!j || !j.director || !sceneApi) return false;
+          mountCamStudio({ sceneApi, journey: j, director: j.director, heroMode });
+          return true;
+        };
+        if (mount()) return;
+        const poll = setInterval(() => { if (mount()) clearInterval(poll); }, 250);
+      })
+      .catch(err => console.warn('[cam]', err));
+  }
 } catch (err) {
   document.body.classList.remove('scene-preparing');
   console.error('[glowshroom] scene failed to start', err);
@@ -442,6 +751,15 @@ try {
   // the soundscape's wait rather than stranding it on a landing that cannot
   // happen (see journey/audio/soundscape.js settle()).
   sound?.settle?.();
+  /* SIX CANVASES MUST NOT OUTLIVE THE SCENE THEY WERE HOLDING FOR (V7). The
+     entry retires through the handoff on every successful boot; a scene that
+     never starts has no handoff, and until 2026-12-20 the only thing standing
+     between that failure and a permanently mounted #macro-entry was a
+     `setTimeout` at the top of this file — which raced slow loads and was
+     dead weight on fast ones. The failure is right here, so the retirement is
+     too: `dismiss()` is the entry's own honest exit, and it is a no-op on the
+     `?tune=1` path (retainOnExit), where the panel still owns the canvases. */
+  window.__macroEntry?.dismiss?.();
   note.show(NOTE.sceneFailed);
 }
 
@@ -462,7 +780,7 @@ if (sceneApi && !skipIntro && (heroMode.current() === 'mobile' || heroSpores.mod
   sceneApi.releaseIntroCamera = () => {
     releaseTilt();
     sceneApi.releaseIntroCamera = null;
-    return heroMode.viewFor(heroMode.resolve());
+    return heroMode.viewFor(heroMode.resolve(), liveTuning);
   };
 }
 
@@ -543,13 +861,30 @@ if (sceneApi) {
   // position ahead of everything journey-side.
   sceneApi.addAnimator('journey', () => {});
   let introSettled = false;
+  /* THE AUDIO HAS ONE CLOCK UNDER ?tune=1 (Astra R2; audit §2.B/§2.F).
+     THE SIGNATURE IS `growth(intro, seconds, length)` — the SAME three
+     arguments journey/boot/tune-transport.js's evaluator passes — and the
+     `SCHEDULE` this call used to append as a fourth was being received by
+     `length`, so the score was handed a tuning object where it wanted the
+     growth's duration. That is the bug the shared call fixes: one caller, one
+     signature, no fourth argument.
+
+     WHO CALLS IT IS DECIDED ONCE, BY THE URL. A bare `/` has no transport, so
+     this animator remains the audio's only clock and advances it frame by
+     frame. Under `?tune=1` the transport owns every sequence-owned clock —
+     including a seek BACKWARD, which must be heard as a rewind — so this
+     animator stands down and drives `sound.update` alone (the ambience is a
+     function of the scene frame, not of the growth). Two writers for one
+     score is exactly the class of bug the one-clock refactor removed. */
   if (sound) sceneApi.addAnimator('soundscape', () => {
     const intro = sceneApi.intro;
     const growing = intro.started && !intro.complete;
-    if (growing) sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
-    else if (intro.complete && !introSettled) {
-      introSettled = true;
-      sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
+    if (!T.enabled) {
+      if (growing) sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
+      else if (intro.complete && !introSettled) {
+        introSettled = true;
+        sound.growth(intro, sceneApi.landingPulseSec(), INTRO_S);
+      }
     }
     sound.update(sceneApi.frame?.(), sceneApi.groundY, growing && sceneApi.releaseIntroCamera ? sceneApi.camera.position : null);
   });
@@ -925,8 +1260,20 @@ if (sceneApi) {
      re-ease must not run per step. */
   visibleViewport.subscribeSettled(() => {
     const mode = heroMode.resolve();
-    sceneApi.setView(heroMode.viewFor(mode), 0.6);
-    if (mode !== heroMode.current()) heroMode.adopt(mode);
+    applyHeroVars(T);
+    /* THE GROWTH CAMERA OWNS THE VIEW UNTIL IT SAYS OTHERWISE (Astra R1).
+       Easing toward the settled rest mid-landing would fly the frame past the
+       opening solve, so while the growth animator is still registered
+       (`sceneApi.releaseIntroCamera` non-null) the handler recomputes the
+       OPENING at the current progress — the value that animator will paint on
+       the next frame, now, at the new viewport. Only once the camera is the
+       journey's does a resize ease to the settled pose. */
+    const intro = sceneApi.intro;
+    if (sceneApi.releaseIntroCamera && intro?.started && !intro.complete) {
+      sceneApi.setView(openingView(mode, intro.growthProgress));
+    } else {
+      sceneApi.setView(heroMode.viewFor(mode), 0.6);
+    }
     // re-measure the rail metrics (nav inset, tag widths, .co scale
     // may all have changed with the breakpoint); the animator follows
     // the easing camera on its own
@@ -1091,3 +1438,58 @@ if (sceneApi) {
 } else {
   heroCues.unavailable();
 }
+
+/** Push a draft Hero scale onto the LIVE opening camera. The #macro-entry
+ *  canvas and the #stage scene must be framed by the same FOV — the entry's
+ *  own `site.style.transform` scale is derived from THIS camera's z (see
+ *  hero-spores' handoff), so a scale the camera took but the entry did not
+ *  would leave the landing misregistered. Called only from ?tune=1's
+ *  composition preview; `s === 1` restores the authored fov exactly. */
+function openAtScale(s) {
+  if (!sceneApi) return;
+  const intro = sceneApi.intro;
+  if (sceneApi.releaseIntroCamera && intro?.started && !intro.complete) {
+    sceneApi.setView(openingView(heroMode.resolve(), intro.growthProgress, s));
+  }
+  railRefresh();
+}
+
+/* ── ?tune=1 — LIVE COMPOSITION PREVIEW (Astra R1) ────────────────────
+   The growth intro is deliberately one-shot (disposed canvases, retired
+   animators), so the HUD's timing values are live URL edits applied by a
+   REPLAY, and only the two COMPOSITION values preview in place. While the
+   Mission camera is the writer — the growth animator has released the view
+   or never took it — a composition slider moves the stylesheet variables and
+   eases the camera to the draft pose on the existing view/rail path. While
+   the growth camera owns the view this is a no-op: the opening solve is the
+   authority then, and the replay is the comparison. */
+function applyHeroShift(draft) {
+  /* THE DRAFT BECOMES THE PAGE'S COMPOSITION, FOR EVERY LATER READER (see
+     liveTuning). This runs before the camera is re-solved, so the preview,
+     the transport's next per-frame re-solve and the stylesheet variables all
+     read ONE configuration — `draft` is the HUD's full set of values, and
+     the boot `enabled` flag is carried across by construction. */
+  liveTuning = createTuning({ ...draft, enabled: T.enabled });
+  applyHeroVars(liveTuning);
+  if (!sceneApi) return false;
+  const intro = sceneApi.intro;
+  if (sceneApi.releaseIntroCamera && intro?.started && !intro.complete) return false;
+  sceneApi.setView(heroMode.viewFor(heroMode.resolve(), liveTuning), 0.15);
+  // The Hero scale slider is the same kind of value: a pure function of the
+  // viewport, applied live to the Mission camera AND to the #macro-entry
+  // handoff's own framing, so the 2D canvas keeps landing on the specimen
+  // while the slider moves (see openAtScale below).
+  openAtScale(liveTuning.heroScale);
+  // The transport holds its own frame; hand it the new configuration so the
+  // frame it renders NEXT is the preview, not the pose this call just left.
+  tuneTransport?.refresh?.();
+  railRefresh();
+  return true;
+}
+
+/* The panel was mounted at the TOP of this file, before the scene was
+   built — see the block beside `const T = getTuning()`. What is left here
+   is only the late-bound half: the live COMPOSITION preview needs
+   sceneApi, so `previewShift` is armed here rather than at mount time.
+   Until this line runs the HUD's composition callback is a no-op. */
+previewShift = applyHeroShift;

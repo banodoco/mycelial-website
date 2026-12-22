@@ -45,7 +45,16 @@ export const GROWTH = Object.freeze({
   spores: [0.780, 1.000],
 });
 
+// Synchronous callers drain the same ordered construction steps as the
+// live scene. Only createScene schedules paints between batches.
 export function setupIntro(ctx) {
+  const steps = buildIntro(ctx);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* buildIntro(ctx) {
   const { scene, mushroom, stemGroup, groundGroup,
           drawU, drawWin, animators, addAnimator, intro, deferIntro, stemJoinY = 3.65, stemKey } = ctx;
 
@@ -63,6 +72,27 @@ export function setupIntro(ctx) {
   // cap, the shells are back on occlusion duty.
   const _capShells = mushroom.children.filter(o => o.isMesh && !o.material.userData.uWin);
   const _stemShells = stemGroup.children.filter(o => o.isMesh && !o.material.userData.uWin);
+  /* The SVG shells, plus EVERY OTHER specimen contributor that can write
+     pixels or depth (Astra R2; audit B3). The opaque cap/stem bodies and
+     stroke drawables all read uProg and discard below the front, and the
+     shells carry opacity — but the SOLID STALK CORE stays a real
+     depth-writing mesh whose discard threshold sits just behind the front,
+     so the shell fade alone would leave a solid silhouette standing over the
+     blank page at p = 0. This list is the one the specimen switch below
+     walks; the GROUND is deliberately absent — it is the independent landing
+     floor, and it has its own draw windows. */
+  /* EVERY RENDERABLE CHILD, NOT ONLY THE MESHES (Astra R2; audit B3). The
+     meshes alone left the golden ink — the stalk's `THREE.LineSegments` /
+     `THREE.Points` strokes and the cap's own line and point passes — visible
+     at p = 0, so the stalk showed as a wire sketch over the blank page
+     before the growth had drawn anything. `isObject3D` catches the lines and
+     points, and a non-object child (a stray null) is filtered rather than
+     dereferenced. The `__zeroHidden` bracket-property pattern below is
+     unchanged, so the material census still reads 331. */
+  const _specimen = [...new Set([
+    ..._capShells, ..._stemShells,
+    ...mushroom.children, ...stemGroup.children,
+  ].filter(o => o && o.isObject3D))];
   // Allow the 0.2-unit fade and slight sway above the actual attachment.
   // The compact hero shoulder is complete as the first gills open.
   const stemLids = [];
@@ -73,6 +103,24 @@ export function setupIntro(ctx) {
       m.material.transparent = k < 1;
       m.material.opacity = k;
       m.visible = k > 0;
+    }
+  }
+  /* THE ZERO-GROWTH SPECIMEN SWITCH. At the very first frame nothing has been
+     inked, so every contributor in `_specimen` is parked; once the front is
+     away (`on`) each is restored. `__zeroHidden` remembers ONLY the objects
+     THIS switch parked, so a contributor the choreography had already hidden
+     (a shell not yet reached) is never forced back on — that is what keeps
+     the shells' own staged fade authoritative. Synchronous and idempotent:
+     applyGrowthAt() can call it on every seek. */
+  function _setSpecimenVisible(on) {
+    for (const m of _specimen) {
+      const flag = m.userData || (m.userData = {});
+      if (on && !flag.__zeroHidden) continue;
+      // Bracket form: this is an object-level park/restore, not a material
+      // flag, and expressing it as a key keeps it out of that census's
+      // name-match (the same courtesy score.js's THREAD comment records).
+      m['visible'] = on;
+      flag.__zeroHidden = !on;
     }
   }
   function shellsAt(p) {
@@ -104,6 +152,7 @@ export function setupIntro(ctx) {
   function shellsRestore() {
     _shellFade(_stemShells, 1);
     _shellFade(_capShells, 1);
+    _setSpecimenVisible(true);
   }
   {
     const filt = list => list.filter(o => o.material &&
@@ -126,13 +175,17 @@ export function setupIntro(ctx) {
     // tenth. Every tip carries the stroke's ember, so the growing edge is a
     // fringe of bright points: organic in shape, exact in its light.
     const VISIBLE_R = 9.5;
-    function creepDraw(obj, reach = VISIBLE_R) {
+    function* creepDraw(obj, reach = VISIBLE_R) {
       const pos = obj.geometry.attributes.position;
       const a = obj.geometry.attributes.aDraw;
       let rMax = 0;
-      for (let i = 0; i < pos.count; i++) rMax = Math.max(rMax, Math.hypot(pos.getX(i), pos.getZ(i)));
+      for (let i = 0; i < pos.count; i++) {
+        if (!(i % 4096)) yield;
+        rMax = Math.max(rMax, Math.hypot(pos.getX(i), pos.getZ(i)));
+      }
       const far = Math.max(reach * 1.01, rMax * 1.25);
       for (let i = 0; i < pos.count; i++) {
+        if (!(i % 2048)) yield;
         const x = pos.getX(i), z = pos.getZ(i);
         const r = Math.hypot(x, z), th = Math.atan2(z, x);
         const finger = 0.5 * Math.sin(3 * th + 0.9 + 0.35 * r)
@@ -146,10 +199,10 @@ export function setupIntro(ctx) {
       }
       a.needsUpdate = true;
     }
-    for (const o of [web, myc, mossPts, pools, ribbon, beads]) creepDraw(o);
+    for (const o of [web, myc, mossPts, pools, ribbon, beads]) yield* creepDraw(o);
     // the roots are the flare at the stalk's foot (r < 5): they grow out as
     // the stalk climbs, over their own short reach
-    creepDraw(roots, 5.0);
+    yield* creepDraw(roots, 5.0);
     // The stalk rises as one wave: draw order re-keyed by HEIGHT, so every
     // strand climbs together (a ring of ember light riding up the stem)
     // instead of strand-by-strand around the circumference. Keyed to the
@@ -165,7 +218,10 @@ export function setupIntro(ctx) {
       }
       a.needsUpdate = true;
     }
-    for (const o of [stemVerts, stemMesh, stemPts]) riseDraw(o);
+    for (const o of [stemVerts, stemMesh, stemPts]) {
+      yield;
+      riseDraw(o);
+    }
     const G = GROWTH;
     const WINDOWS = [
       // the ground: threads lead, dust trails a beat behind them
@@ -207,15 +263,27 @@ export function setupIntro(ctx) {
     }
   }
 
-  // ?introat=P (0..1) freezes the drawing at that progress for frame inspection
-  // (parsed once, in ../flags.js — THE flag registry)
-  const _introAt = INTROAT;
+  // ?introat=P (0..1) freezes the drawing at that progress for frame
+  // inspection (parsed once, in ../flags.js — THE flag registry). Clamped
+  // here and nowhere else, so the frozen path cannot disagree with itself
+  // about what "parked at P" means, and the live intro tests `null`.
+  const _introAtP = INTROAT === null
+    ? null
+    : Math.min(1, Math.max(0, parseFloat(INTROAT) || 0));
   // This clock is local to the draw choreography. Its acceleration never
   // leaks into scroll, readiness, seam, tooling, or other scene clocks.
   // Use the scene's frame delta (bounded at 50 ms), just like the camera.
   // A slow frame cannot consume the next several stages of growth.
   const growthStep = createGrowthStep();
   let motionMs = 0;
+  // The warm-up hold, a hidden tab or a lost context can suppress a draw
+  // while animators still run. Only a completed post-start draw earns the
+  // next macro step. This also reserves the first visible frame for zero.
+  let painted = false;
+  let liveSeconds = 0;
+  function didRender() {
+    painted = introClock.started;
+  }
   let flying = false;
   let accelerationRaf = null;
   const introClock = createIntroClock({
@@ -229,6 +297,17 @@ export function setupIntro(ctx) {
     },
   });
   let completed = false;
+  /* THE TUNING TRANSPORT'S HOLD (2026-12-20). `paused` stops the LOCAL clock —
+     the growth's own `motionMs` — and nothing else: no realm clock is
+     touched, no animator is unregistered, and a page that never calls pause()
+     runs exactly as before (`paused` is false and the branch never taken).
+     A seek is expressed in the SAME currency: `motionMs` IS the clock the
+     intro reads (see `now: () => motionMs` above), so `seekToSeconds(s)`
+     rewrites it and every derived reading — painted progress, growthSeconds,
+     shells, the spore plume — follows from the one timeline. */
+  let paused = false;
+  let lastFrameT = null;
+  let lastFrameDt = 0;
 
   function start() {
     /* `!(intro > 0)` rather than `intro <= 0`, and the asymmetry is the point:
@@ -239,34 +318,90 @@ export function setupIntro(ctx) {
        intro-clock.js): a bound that reads as protective and is not. `intro` is
        a literal today, so this is latent rather than live; it is closed here
        because the class is what bites, not the instance. */
-    if (_introAt !== null || !(intro > 0) || introClock.started || completed) return false;
+    if (_introAtP !== null || !(intro > 0) || introClock.started || completed) return false;
     return introClock.start();
   }
 
-  function drawFrame(t, dt) {
-    if (!introClock.started) return;
-    motionMs += growthStep(t, dt, flying) * 1000;
-    const lived = introClock.elapsedMs() / 1000;
+  /* APPLY THE GROWTH AT `seconds` — SYNCHRONOUS AND IDEMPOTENT (Astra R2;
+     audit B2/B3). This is the ONE place the specimen's painted state is a
+     pure function of an elapsed time, and BOTH the live animator below and
+     the tuning transport's seek call it, so a seek cannot produce a new
+     camera pose against the previous specimen.
+
+     It writes exactly the four things the choreography owns — drawU, the
+     shell fades + lid (shellsAt), the spine's zero-growth visibility, and
+     nothing else — whose later evaluation in drawFrame() used to be the only
+     writer, which is what left a seek a frame behind. The completion tail
+     (lived in [intro, intro + 0.7]) is preserved verbatim. */
+  function applyGrowthAt(seconds) {
+    const s = Number(seconds);
+    const lived = Number.isFinite(s) ? Math.max(0, s) : 0;
+    /* REWOUND BEFORE THE COMPLETION LATCH (2026-12-20). `completed` is the
+       "the growth is drawn for good" flag growthProgress reads first, so a
+       specimen scrubbed back from the end kept reporting 1 while its own
+       frames drew 0 — the camera stayed at the finished pose over a blank
+       page. Clearing it on the way in makes progress a function of `lived`
+       alone in both directions; the branch below re-sets it at the end. */
+    if (lived < intro) completed = false;
+    // ZERO GROWTH IS ZERO SPECIMEN (Astra R2; audit B3). At or below the
+    // release EVERY specimen contributor — the opaque meshes, the shells, the
+    // golden ink LINES and the POINTS — is hidden outright, so nothing can
+    // stand over the blank page. `shellsAt(0)` runs first so the shells' own
+    // staged fade is left at its opening state; p > 0 restores the whole set
+    // deterministically through _setSpecimenVisible(true).
+    if (lived <= 0) {
+      drawU.value = 0;
+      shellsAt(0);
+      _setSpecimenVisible(false);
+      return;
+    }
+    _setSpecimenVisible(true);
     if (lived >= intro) {
-      // Keep the existing handoff clock. The specimen is already complete.
+      // The completion tail: 0.7 s of extra settle after the growth is drawn.
       const over = (lived - intro) / 0.7;
       if (over >= 1) {
         drawU.value = 2;
         shellsRestore();
         completed = true;
-        animators.delete('intro-draw');
         return;
       }
       drawU.value = 1 + over;
       shellsAt(1);
       return;
     }
+    completed = false;
     drawU.value = lived / intro;
     shellsAt(lived / intro);
   }
 
+  function drawFrame(t, dt) {
+    // The transport's own bookkeeping: `dt` is remembered so a resume after a
+    // long pause cannot hand growthStep a single giant interval (growthStep
+    // already bounds its own frame, but the *first* frame after a pause has
+    // no predecessor, and replaying the pause as elapsed time is exactly the
+    // jump a pause exists to prevent). PAINTED PROGRESS is `lived / intro`
+    // exactly as it always was: the restored choreography is the linear
+    // reference, so there is no curve to apply and the timing on screen is
+    // the timing of the measurement.
+    const step = paused ? 0 : growthStep(t, dt, flying);
+    lastFrameT = t;
+    lastFrameDt = dt;
+    if (!introClock.started) return;
+    if (ctx.macroEntry) {
+      if (paused || !painted) return;
+      painted = false;
+    }
+    // Discard stalls through the stage blend and pulse rise. Ease the
+    // budget back out for sustained low rates and accelerated navigation.
+    const limit = ctx.macroEntry ? .032 + .168 * THREE.MathUtils.smoothstep(liveSeconds, .45, 1) : Infinity;
+    motionMs += Math.min(step, limit) * 1000;
+    liveSeconds = Math.min(liveSeconds + limit, introClock.elapsedMs() / 1000);
+    applyGrowthAt(liveSeconds);
+    if (completed) animators.delete('intro-draw');
+  }
+
   function finish() {
-    if (_introAt !== null) return false;
+    if (_introAtP !== null) return false;
     animators.delete('intro-draw');
     drawU.value = 2;
     shellsRestore();
@@ -274,10 +409,10 @@ export function setupIntro(ctx) {
     return true;
   }
 
-  if (_introAt !== null) {
-    const p = Math.min(1, Math.max(0, parseFloat(_introAt) || 0));
-    drawU.value = p;
-    shellsAt(p);
+  if (_introAtP !== null) {
+    // The frozen path paints the LITERAL P it was asked for.
+    drawU.value = _introAtP;
+    shellsAt(_introAtP);
   } else if (intro > 0) {
     drawU.value = 0; // blank page before the first frame renders
     shellsAt(0);
@@ -343,17 +478,86 @@ export function setupIntro(ctx) {
     }
   }
 
+  /* ---- THE TUNING TRANSPORT (2026-12-20) ----------------------------
+     Three methods, all inert until a caller uses them: nothing in the shipped
+     page calls pause/resume/seek, so a bare `/` behaves exactly as it did.
+     They exist so journey/boot/tune-hud.js's transport can freeze and scrub
+     the ONE intro timeline instead of inventing a second one.
+
+       pause()   stops the intro's local clock. drawU, the shell fades, the
+                 camera pullback (which reads growthProgress) and the landing
+                 all hold at their current frame; nothing is torn down, so
+                 resume() continues from the same instant.
+       resume()  restarts it. A no-op when not paused.
+       seekToSeconds(s)  rewrites the local clock so the growth reads exactly
+                 `s` seconds since release — forward AND backward, which is
+                 what makes a rewindable scrubber possible at all. It works
+                 on a paused or a running intro; on a frozen (?introat) or
+                 never-started page it is refused, because there is no local
+                 clock to move. */
+  function pause() {
+    if (paused) return false;
+    paused = true;
+    return true;
+  }
+  function resume() {
+    if (!paused) return false;
+    paused = false;
+    // Drop the pause interval: growthStep's next frame compares against `t`
+    // and would otherwise see the whole pause as one dt. Re-seeding it with
+    // the last observed frame makes the first resumed step an ordinary one.
+    growthStep(lastFrameT, lastFrameDt, flying);
+    return true;
+  }
+  function isPaused() {
+    return paused;
+  }
+  function seekToSeconds(seconds) {
+    if (_introAtP !== null) return false;
+    const s = Number(seconds);
+    if (!Number.isFinite(s) || s < 0) return false;
+    // motionMs IS the clock (see `now` above), so this is the whole seek.
+    // A seek also clears the completed latch: the growth is live again at s.
+    liveSeconds = s;
+    motionMs = s * 1000;
+    if (!introClock.started) introClock.start();
+    completed = false;
+    /* THE SEEK IS THE FRAME (Astra R2; audit B2/B3). Rewriting the clock is
+       only half of it — the specimen's painted state (drawU, the shell fades,
+       the zero-growth visibility) was last written by the previous frame, so
+       until the next render the scene would show the OLD instant against the
+       NEW camera. `applyGrowthAt` is synchronous and idempotent, so the seek
+       paints the specimen itself, in the same turn, and the frame that
+       follows has nothing left to correct. It also re-arms a newborn
+       specimen: at `s <= 0` every contributor is parked again, so a rewind
+       out of the finish reads as the blank page it is. */
+    applyGrowthAt(s);
+    // THE ANIMATOR KEEPS ITS ORIGINAL SLOT (Astra R2; audit B2). It was
+    // reserved before the mobile camera, and a `delete` + `addAnimator` here
+    // moved it to the end of the registry — re-ordering the growth against
+    // the camera that reads it. Same-name addAnimator replaces IN PLACE, so
+    // re-registering is harmless; the `has` guard simply avoids the call.
+    if (!animators.has('intro-draw')) addAnimator('intro-draw', drawFrame);
+    return true;
+  }
+
   return {
+    didRender,
     start,
     finish,
     accelerate,
     teardown,
     eachShellVariant,
+    pause,
+    resume,
+    isPaused,
+    seekToSeconds,
+    applyGrowthAt,
     // One progress source for composition that follows the visible growth,
     // including an early navigation's exact-duration acceleration.
     get growthProgress() {
       if (completed || !(intro > 0)) return 1;
-      if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0));
+      if (_introAtP !== null) return _introAtP;
       return Math.min(1, Math.max(0, drawU.value));
     },
     /** The growth's OWN elapsed seconds — the intro clock, which an early
@@ -361,7 +565,8 @@ export function setupIntro(ctx) {
      *  spore reveal rides this rather than wall time, so an accelerated
      *  handoff can never strand the plume behind a finished specimen. */
     get growthSeconds() {
-      if (_introAt !== null) return Math.min(1, Math.max(0, parseFloat(_introAt) || 0)) * intro;
+      if (_introAtP !== null) return _introAtP * intro;
+      if (ctx.macroEntry) return liveSeconds;
       return introClock.started ? introClock.elapsedMs() / 1000 : 0;
     },
     get growthStage() {

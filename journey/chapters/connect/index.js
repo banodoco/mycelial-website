@@ -52,7 +52,8 @@ import { buildTendrils, HUB_IDS, FRONT_SOFT } from './tendrils.js';
 import { registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
 import { createHeroGroundDimClaim } from '../hero-ground-dim.js';
 import { applyPortrait } from '../../portrait.js';
-import { CAMERA as CONNECT_CAMERA } from './camera.js';
+import { CAMERA as CONNECT_CAMERA, CONNECT_ROT_Y } from './camera.js';
+import { rotVecY, rotXZ } from '../../lib/rot-y.js';
 import { createOwner } from '../../ui/owner.js';
 import { PARKED } from '../../journey-owner.js';
 import { railDock } from '../../layout/rail-geometry.js';
@@ -523,7 +524,7 @@ const LIGHT_RETREAT_RATE = (LIGHT_HI - LIGHT_LO) / LIGHT_RETREAT_WINDOW_S;
    of the flight — never in less than DISSOLVE_MIN_S, so a short hop's
    90 -> 10% stays >= ~0.9 s (smoothstep spends 61% of its window there).
    Neither the seam lag nor the gaze can cut it early, and the visibility
-   gate reads the same value, so the hide happens at < 0.003 with nothing
+   gate reads the same value, so the hide happens at zero with nothing
    left to pop. Measured after: Connect -> Purpose 90 -> 10% 1.38 s, gone by
    ~44% of the flight; Connect -> Equip ~0.9 s, gone by ~58%. A re-aimed
    move dissolves from where the last one left it; a cancelled one hands
@@ -533,6 +534,11 @@ const LIGHT_RETREAT_RATE = (LIGHT_HI - LIGHT_LO) / LIGHT_RETREAT_WINDOW_S;
 const DISSOLVE_SHARE = 0.45;
 const DISSOLVE_MIN_S = 1.5;
 const DISSOLVE_MAX_SHARE = 0.6;
+
+// Purpose opens with one front. Scale its solo window with the entry duration.
+const PURPOSE_ENTRY_LEAD_S = 2.20;
+const PURPOSE_SOLO_S = 1.18;
+const QUIET_LEVEL = 0.22;
 
 /* ================================================================
    The camera-pure resolve (Change 1, 2026-08-05)
@@ -601,6 +607,24 @@ export function createConnect(sceneApi) {
   sceneApi.scene.add(group);
   owner.own(() => { sceneApi.scene.remove(group); });
 
+  /* ---- THE 2026-12-21 TRIAL ROTATION -------------------------------------
+     The whole ground network turns about the world Y axis by the same angle
+     connect/camera.js turned its rest by (CONNECT_ROT_Y), so the eye lands on
+     the seat it was authored for while the group keeps every one of its
+     authored, un-re-baked vertices. The group is parented straight to the
+     scene, so its rotation IS a world rotation — no matrix walk, no
+     intermediate frame.
+
+     THE POSITIONS THE CHAPTER PUBLISHES MUST TURN WITH IT. `hubMeta[].pos`
+     is consumed as a WORLD point (labels, `NODES`/`nodeWorld`, the ADOS
+     dodge Jacobian), while the geometry it is meant to sit on lives in this
+     group's LOCAL space. Rotating the group alone would leave every label
+     and hotspot anchored where the hub used to be, so each published hub
+     position is turned here, once, and every reader downstream is unchanged.
+     See the ADOS block below for the one uniform that has to be carried back
+     into local space. */
+  group.rotation.y = CONNECT_ROT_Y;
+
   /* ---- shared uniforms (one write per frame) ---- */
   const U = {
     uTime: { value: 0 },
@@ -617,14 +641,12 @@ export function createConnect(sceneApi) {
     // 0.22 was measured against the hero's own ground web at the rest pose
     // (organism.js §8 web/moss lines): the routes read as the same ambient
     // mycelium, one family, just organised — not as three dark highways.
-    uQuiet: { value: 0.22 },
+    uQuiet: { value: QUIET_LEVEL },
     // ...and unlit, the primary/secondary/hairline contrast collapses most of
     // the way toward a common value, so a quiet path is web, not a highway.
     uQuietTier: { value: 0.55 },
     uRouteAmp: { value: new THREE.Vector3(1, 1, 1) },
-    // Screen-space collision is solved into one ground-plane world offset.
-    // The strand and point shaders, hub sprite and DOM anchor all read this
-    // same vector, so ADOS never splits into a moved label and an old light.
+    // Group-local equivalent of the DOM anchor's world-space offset.
     uAdosShift: { value: new THREE.Vector3() },
     // Filled from buildTendrils' measured route arc. Points use it to apply
     // exactly the primary strand's root-to-hub feather while they drift.
@@ -655,6 +677,29 @@ export function createConnect(sceneApi) {
   };
 
   const net = buildTendrils(group, U);
+
+  /* The hub seats, turned into world space to match the rotated group. Every
+     hub of the network moves together; `along`/`route` are rotation-
+     invariant (they are route coordinates, not positions). */
+  for (const hm of net.hubMeta) rotVecY(hm.pos, CONNECT_ROT_Y);
+  /* `uHivemindWelcome` is a LOCAL-space shader disc (tendrils.js builds it
+     from `hivemind.pos` against the group-local vertices), so it must be
+     rotated with them: it dims the plume where the Hivemind hub stands, and
+     a disc left in the old frame would dim the wrong patch of ground. */
+  if (U.uHivemindWelcome) {
+    const [wx, wz] = rotXZ(U.uHivemindWelcome.value.x, U.uHivemindWelcome.value.z, CONNECT_ROT_Y);
+    U.uHivemindWelcome.value.x = wx;
+    U.uHivemindWelcome.value.z = wz;
+  }
+  /* `uWell` is the copy brightness well, a LOCAL-space world-xz centre (see
+     its own note: strength is 0 at the shipped pose, so this is inert today,
+     but it is turned for the same reason as the disc above — it names a world
+     patch and the ground under it has moved). */
+  if (U.uWell) {
+    const [wx, wz] = rotXZ(U.uWell.value.x, U.uWell.value.y, CONNECT_ROT_Y);
+    U.uWell.value.x = wx;
+    U.uWell.value.y = wz;
+  }
   /* THE FOCAL NODE. Six sites below need to name one particular node of the
      network: the one the lens focuses, the one the copy block and the
      persistent-nav dodge are solved against, and the one this chapter
@@ -711,14 +756,35 @@ export function createConnect(sceneApi) {
   let placementRevision = 0;
 
   /** Placement is composition, not arrival choreography. Apply the resolved
-   *  vector whole so the ambient ground, Connect routes, core and DOM anchor
-   *  share one baked destination before any Connect light becomes visible. */
+   *  vector whole so the Connect routes, core and DOM anchor
+   *  share one baked destination before any Connect light becomes visible.
+   *
+   *  TWO FRAMES, ONE DESTINATION (2026-12-21, with the trial rotation).
+   *  `_adosResolvedShift` is solved in WORLD space — the Jacobian reads the
+   *  projected world hub and the screen rectangles — but two of its three
+   *  consumers live in the group's LOCAL space: the `uAdosShift` uniform
+   *  (applied to the group-local vertices in the shader, before
+   *  modelViewMatrix) and the core sprite (a child of `group`). So the world
+   *  destination is formed once in world space, then carried BACK through the
+   *  group's own rotation for the uniform and the sprite. With the group
+   *  unrotated the two frames coincide and this is exactly the shipped code. */
   function applyAdosPlacement() {
-    U.uAdosShift.value.copy(_adosResolvedShift);
-    _adosPlaced.copy(_adosBase).add(U.uAdosShift.value);
+    // World position of the DOM anchor.
+    _adosPlaced.copy(_adosBase).add(_adosResolvedShift);
+    // Local: the uniform is applied to group-local vertices, the sprite is a
+    // child of `group`. One rotation, both readers.
+    const [lx, lz] = rotXZ(_adosResolvedShift.x, _adosResolvedShift.z, -CONNECT_ROT_Y);
+    U.uAdosShift.value.set(lx, _adosResolvedShift.y, lz);
+    const localHub = rotXZ(_adosBase.x, _adosBase.z, -CONNECT_ROT_Y);
     const core = net.cores.find((entry) => entry.id === FOCAL);
-    if (core) core.sprite.position.copy(_adosPlaced).add(_coreLift);
-    sceneApi.setGroundAdosTarget?.(_adosPlaced);
+    if (core) {
+      core.sprite.position.set(
+        localHub[0] + lx, _adosPlaced.y, localHub[1] + lz,
+      ).add(_coreLift);
+    }
+    // The hero web never rotates. Only the original arc shares its ADOS
+    // nexus; moving it to a rotated hub stretches its strands across the stem.
+    sceneApi.setGroundAdosTarget?.(CONNECT_ROT_Y === 0 ? _adosPlaced : null);
   }
 
   function toScreen(world, out, camera = _placementCamera) {
@@ -853,8 +919,9 @@ export function createConnect(sceneApi) {
      perfectly aligned, but when I scroll in, it is misaligned."
 
      The asymmetry was the diagnosis. A nav jump replays the whole
-     progression on driveEntry's 3.2 s clock, so lights and chips move
-     together; a scroll left the lights pure in p while the chips rode
+     progression on driveEntry's own clock (CONNECT_ENTRY_DURATION_S in
+     entry-timing.js — 2.6 s, with its 0.80 s conducted lead), so lights and
+     chips move together; a scroll left the lights pure in p while the chips rode
      hotspot-frame.js's seconds-denominated beat floor — so a fast pass
      had the light land in ~130 ms per hub while its own label was still
      forming 300-600 ms behind it, and the pairing this composition
@@ -1075,6 +1142,33 @@ export function createConnect(sceneApi) {
   let blendDurS = 0;
   let dissolveFrom = null;
   let dissolveDrawn = null;               // this frame's dissolved amount, or null
+  /* THE HELD GROUND DIM (Arc C, 2026-12-21 — BUG 1). Connect's own network
+     dissolves over the first DISSOLVE_SHARE of a departing flight, and its
+     shared hero-ground claim dissolved WITH it: at ~45% of the move the group
+     went invisible and `heroGroundDim.clear()` handed the hero's ambient web
+     back to full brightness — measured on a real Connect -> Purpose click, the
+     camera is still flying close to the mushroom at that moment, so the
+     underlying web read as a bright radial carpet flashing up under the
+     specimen. The cure separates the two questions: Connect's OWN strands may
+     fade (U.uAmount, the fronts, the group), but its SUPPRESSION of the shared
+     hero ground is held at the value it had when the departure began, until
+     Purpose's own floor dim reaches full ownership and releases it.
+       `lastGroundDim` is the dim this chapter last RENDERED (so the hold is
+     the value on screen, not a re-derivation); `purposeGroundHold` is the
+     held claim, non-zero only for a departing Connect -> Purpose flight. */
+  let lastGroundDim = 0;
+  let purposeGroundHold = 0;
+  // The hero web remains in the scene even when Connect's own group
+  // disappears. Publish one claim on every frame, including hidden ones.
+  let crossingGroundHold = 0;
+  function paintGround() {
+    heroGroundDim.set(Math.max(lastGroundDim, purposeGroundHold, crossingGroundHold));
+  }
+  function dropPurposeGroundHold() {
+    if (!purposeGroundHold) return;
+    purposeGroundHold = 0;
+    paintGround();
+  }
   /** 1 -> 0 over the departing flight's first DISSOLVE_SHARE, or null when
    *  the drawn amount is the ordinary amount * resolve * entryReveal. */
   function dissolveOf() {
@@ -1098,7 +1192,19 @@ export function createConnect(sceneApi) {
   // before its first rendered frame, so even a downward-looking SOURCE camera
   // cannot expose an already-resolved bed while the local light clock resets.
   let entryReveal = 1;
+  let arrivalFromId = null;
+  let purposeArrival = false;
+  let entryBloom = 1;
   const hubIgnite = [0, 0, 0];
+  const coreGlow = [0, 0, 0];
+  // One envelope for the strands, glints and cores, including the last
+  // frame of a dissolve and departures during an unfinished welcome.
+  function paintLight(value) {
+    U.uAmount.value = value;
+    for (let i = 0; i < net.cores.length; i++) {
+      net.cores[i].mat.opacity = value * coreGlow[i];
+    }
+  }
   const _fwd = new THREE.Vector3();
   /** The camera-pure resolve. Pure function of the live camera pose — see the
    *  block at the top of this file for the measured values that make it
@@ -1109,6 +1215,7 @@ export function createConnect(sceneApi) {
   }
 
   sceneApi.addAnimator('journey-connect', (t, dt) => {
+    heroGroundDim.step(dt);
     /* THE PACE FLOOR, applied where the frame clock lives. Down instantly
        on visitor-owned frames (reverse scrubs mirror p exactly, same
        frame), down at most at LIGHT_RETREAT_RATE while a nav blend owns p
@@ -1147,10 +1254,12 @@ export function createConnect(sceneApi) {
     // Inspire leg costs zero draws) AND what keeps the protected frames
     // byte-identical: at the hero pose the network is not merely dark, it is
     // never submitted.
-    group.visible = dissolveDrawn !== null ? dissolveDrawn > 0.003
+    group.visible = dissolveDrawn !== null ? dissolveDrawn > 0
       : amount > 0.003 && resolve > 0.0004 && entryReveal > 0.0004;
     if (!group.visible) {
-      heroGroundDim.clear();
+      if (U.uAmount.value > 0) paintLight(0);
+      lastGroundDim = 0;
+      paintGround();
       heroBodyFog.clear();                 // preserves any sibling claim
       return;
     }
@@ -1163,10 +1272,19 @@ export function createConnect(sceneApi) {
     // The phone camera is about twice as far from the cap as desktop.
     // Preserve the same fine tissue instead of fogging it out before 20 units.
     heroBodyFog.set(phone ? visualAmount : 0, 14, 40);
-    heroGroundDim.set(visualAmount * (0.30 + 0.70 * sm(0.2, 0.8, litAvg)));
+    lastGroundDim = visualAmount * (0.30 + 0.70 * sm(0.2, 0.8, litAvg));
+    if (dissolveDrawn === null && lastGroundDim >= crossingGroundHold) crossingGroundHold = 0;
+    paintGround();
 
+    // A forward departure can interrupt a welcome mid-trail. Fade the
+    // light already on screen so another hub cannot ignite as we leave.
+    // Backward flights keep their performed retreat.
+    if (dissolve !== null && tgtT === LIGHT_HI) {
+      paintLight(visualAmount);
+      return;
+    }
     U.uTime.value = t;
-    U.uAmount.value = visualAmount;
+    U.uQuiet.value = QUIET_LEVEL * entryBloom;
     U.uLit.value.set(litR[0], litR[1], litR[2]);
     U.uHead.value.set(headR[0], headR[1], headR[2]);
 
@@ -1264,7 +1382,7 @@ export function createConnect(sceneApi) {
       // Route continuations extend beyond the hub, so use its actual distance.
       if (dissolveDrawn === null && visualAmount > 0.02 && headAt > 0)
         sceneApi.soundscape?.trail(hm.id, headAt / hm.along, dt, hubX);
-      hubIgnite[i] = sm(Math.max(hm.along * 0.5, hm.along - FRONT_SOFT),
+      hubIgnite[i] = entryBloom * sm(Math.max(hm.along * 0.5, hm.along - FRONT_SOFT),
                         hm.along + 0.03, headAt);
       const core = net.cores[i];
       const a = amt[hm.id];
@@ -1276,9 +1394,10 @@ export function createConnect(sceneApi) {
       // visitor's own hand and stays; the ambient clock no longer moves
       // the marker.
       const welcome = connectHubWelcome(hubIgnite[i], phone);
-      core.mat.opacity = visualAmount * hubIgnite[i] * Math.min(1.0, 0.58 + 0.4 * a + 0.22 * welcome);
+      coreGlow[i] = hubIgnite[i] * Math.min(1.0, 0.58 + 0.4 * a + 0.22 * welcome);
       core.sprite.scale.setScalar(core.baseScale * (1 + 0.18 * a + 0.30 * welcome));
     }
+    paintLight(visualAmount);
   });
   /* PARKED ON DISPOSAL, NEVER REMOVED — journey/journey-owner.js's rule,
      applied to a chapter animator. `organism/animation.js` replaces a
@@ -1295,6 +1414,10 @@ export function createConnect(sceneApi) {
      an `if (disposed) return;` guard inside the body — leaves the body
      reachable and is strictly worse under S-1. */
   owner.own(() => {
+    // Retiring the chapter retires its held claim with it (Arc C, 2026-12-21):
+    // no held ground dim may outlive the move that armed it.
+    purposeGroundHold = 0;
+    heroGroundDim.resetFlight();
     heroGroundDim.clear();
     heroBodyFog.clear();
     sceneApi.addAnimator('journey-connect', PARKED);
@@ -1394,7 +1517,7 @@ export function createConnect(sceneApi) {
 
   /** Per-node chip gate (2026-08-16 — see the CHIPS NOW DO FOLLOW note at
    *  LIGHT_ORDER). The exact product the hub core's opacity rides
-   *  (animator, `core.mat.opacity`), minus the hover term: the label stands
+   *  (animator, `paintLight`), minus the hover term: the label stands
    *  up as its own dot kindles and never before the network is drawn at
    *  all. hubIgnite is written by the animator only while the group is
    *  visible, but the product is still safe on every hidden frame — a
@@ -1473,7 +1596,7 @@ export function createConnect(sceneApi) {
         shift: U.uAdosShift.value.toArray(),
         resolvedShift: _adosResolvedShift.toArray(),
         placementFactor: 1,
-        visualAmount: amount * resolve * entryReveal,
+        visualAmount: U.uAmount.value,
         groupVisible: group.visible,
         base: _adosBase.toArray(),
         placed: _adosPlaced.toArray(),
@@ -1511,9 +1634,24 @@ export function createConnect(sceneApi) {
      *  exactly as shipped (M5 values). */
     drive(p) {
       entryReveal = 1;
+      entryBloom = 1;
+      // At rest the entry clock can finish before the paced ADOS front.
+      // Let the animator hand off once the rendered dim catches up. Preserve
+      // the claim on launch too, when drive runs before setBlending.
+      if (p !== REST_P && !blendGoverned && !sceneApi.frame()?.transitionPhase) {
+        crossingGroundHold = 0;
+      }
       plumeFade.drive(p);
       driveAt(p);
       updateAdosExclusion();
+    },
+    /** THE FLIGHT'S SOURCE (2026-12-21 — THE RIDE HOME OPENS QUIET). Announced
+     *  by journey.js before the entry ticket exists, so `beginEntry` can latch
+     *  it beside the reveal the hold shapes. Optional: a caller that never
+     *  announces leaves the shipped path running untouched, and a scroll
+     *  arrival or placement never calls it at all. */
+    noteArrival(fromChapterId) {
+      arrivalFromId = fromChapterId || null;
     },
     /** Navigation has already placed global p at the rest while its camera is
      *  still arriving. Re-run the normal start->rest progression on a local
@@ -1525,6 +1663,13 @@ export function createConnect(sceneApi) {
     entryDuration: CONNECT_ENTRY_DURATION_S,
     beginEntry() {
       entryReveal = 0;
+      purposeArrival = arrivalFromId === 'final';
+      entryBloom = purposeArrival ? 0 : 1;
+      // Owned is below the floor and Purpose already dims it more deeply.
+      // Keep at least Connect's rest treatment until its fronts take over.
+      crossingGroundHold = purposeArrival || arrivalFromId === 'owned'
+        ? 1 : Math.max(crossingGroundHold, purposeGroundHold);
+      arrivalFromId = null;
       plumeFade.enter();   // driveEntry carries no p; a nav entry lands here
       driveAt(SPAN_LO);
       // The replay opens on a RESET performance. Before the departure floor
@@ -1538,12 +1683,27 @@ export function createConnect(sceneApi) {
       updateAdosExclusion();
     },
     entryReady() {
-      // A downward gaze below the soil cannot see this ground-level welcome.
+      if (purposeArrival && blendGoverned) {
+        const phase = sceneApi.frame()?.transitionPhase;
+        if (phase && (1 - phase.linear) * blendDurS > PURPOSE_ENTRY_LEAD_S) return false;
+      }
       return sceneApi.camera.position.y > 0 && resolveNow() >= ENTRY_CAMERA_READY;
     },
-    driveEntry(f) {
-      entryReveal = sm(0, 0.12, f);
-      driveAt(SPAN_LO + (REST_P - SPAN_LO) * connectEntryLightProgress(f));
+    driveEntry(f, elapsed) {
+      if (purposeArrival) {
+        // Conduct the first route up to the exact start of the second.
+        // Keep the unlit web and all hubs dark until that same boundary.
+        const second = LIT_WIN[LIGHT_ORDER[1]][0];
+        entryReveal = sm(0, 0.32, elapsed);
+        entryBloom = sm(PURPOSE_SOLO_S, PURPOSE_SOLO_S + 0.42, elapsed);
+        litPureT = elapsed < PURPOSE_SOLO_S
+          ? LIGHT_LO + (second - LIGHT_LO) * elapsed / PURPOSE_SOLO_S
+          : second + (LIGHT_HI - second) * (elapsed - PURPOSE_SOLO_S)
+            / (CONNECT_ENTRY_DURATION_S - PURPOSE_SOLO_S);
+      } else {
+        entryReveal = sm(0, 0.12, f);
+        driveAt(SPAN_LO + (REST_P - SPAN_LO) * connectEntryLightProgress(f));
+      }
       updateAdosExclusion();
     },
     /** Deep links / capture (placeAt): jump the eased arming to its target so
@@ -1551,6 +1711,17 @@ export function createConnect(sceneApi) {
      *  frame needs this (animators see dt = 0 under freezeTime). */
     snap() {
       amount = amountTarget;
+      // A placement is not a flight, so no held ground dim survives one (Arc
+      // C, 2026-12-21): the reconciliation that would normally release it
+      // belongs to a live arrival, and a snap has already jumped past every
+      // frame of one.
+      crossingGroundHold = 0;
+      heroGroundDim.resetFlight();
+      dropPurposeGroundHold();
+      // A placement runs no entry clock, so nothing may leave the Purpose
+      // arrival's hold latched for a later frame (THE RIDE HOME OPENS QUIET).
+      arrivalFromId = null;
+      purposeArrival = false;
       // The performed arrival settles with everything else on a placement:
       // the light stands exactly where the conducted schedule puts it, so a
       // deep link or capture renders the finished (or exactly-partial) state.
@@ -1584,7 +1755,8 @@ export function createConnect(sceneApi) {
      *  protected rests hold resolve at exactly 0), and on a manual-claim
      *  cancel it is the same hard hand-back step every cancelled jump on
      *  this site already makes. */
-    setBlending(on, dstCamX, durS, dstId) {
+    setBlending(on, dstCamX, durS, dstId, isWrap = false) {
+      heroGroundDim.setFlight(on, isWrap);
       blendGoverned = !!on;
       // THE NETWORK DISSOLVES ON THE FLIGHT. A move away from this chapter
       // latches the amount last DRAWN (the uniform of the frame before the
@@ -1595,9 +1767,36 @@ export function createConnect(sceneApi) {
       dissolveFrom = on && dstId && dstId !== 'connect'
         ? (group.visible ? U.uAmount.value : 0) : null;
       if (dissolveFrom === null) dissolveDrawn = null;
+      if (on) {
+        // A redirect can have no visible strands but still own the floor.
+        const dim = Math.max(lastGroundDim, crossingGroundHold, purposeGroundHold);
+        purposeGroundHold = dstId === 'final' ? dim : 0;
+        if (dstId === 'owned') crossingGroundHold = dim;
+        else if (dstId !== 'connect') crossingGroundHold = 0;
+      }
       plumeFade.setBlending(on, durS);
       if (!blendGoverned) litShownT = Math.min(litShownT, litTargetT());
     },
+
+    /** PURPOSE HAS THE FLOOR (Arc C, 2026-12-21 — BUG 1). Called by
+     *  journey.js's ground-hand-off reconciliation on the frame Final's own
+     *  floor dim reaches full ownership; drops the held claim and hands the
+     *  web straight back to whatever this chapter's ordinary dim says right
+     *  now. Idempotent — a second call is a no-op — and deliberately NOT
+     *  driven by `setBlending(false)`: Purpose's reveal can still be
+     *  converging after the camera lands, and releasing on the blend edge
+     *  would relight the web behind a camera that has not finished arriving. */
+    releasePurposeGroundHold: dropPurposeGroundHold,
+
+    /** DROP THE HOLD WITHOUT A HAND-OFF (Arc C, 2026-12-21 — BUG 1). Every
+     *  path that means "this flight is not arriving at Purpose any more" —
+     *  a redirection away from it, a manual cancellation away from the
+     *  destination, an explicit placement, the lifecycle reset and disposal —
+     *  clears the claim, so no held dim can outlive the move that armed it.
+     *  Same body as the release; the two names exist because the CALLERS
+     *  differ in what they mean, and a future reader should be able to tell
+     *  a hand-off from a teardown at the call site. */
+    clearPurposeGroundHold: dropPurposeGroundHold,
     /** RETIRE THIS CHAPTER'S EXTERNAL ATTACHMENTS — and ONLY those (R05).
      *
      *  What it covers, both drained through one owner, LIFO, idempotently:

@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 
-/** Paints cells in index order and returns the configured GPU canvas texture. */
+/** Runtime remixes and single-photo updates need the texture immediately. */
 export function makePortraitAtlas(cells, columns, cellSize, draw, specs, existing = null) {
+  const job = paintPortraitAtlas(cells, columns, cellSize, draw, specs, existing);
+  let step;
+  do { step = job.next(); } while (!step.done);
+  return step.value;
+}
+
+/** Give chapter preparation a checkpoint per cell. Publish only a finished sheet. */
+export function* paintPortraitAtlas(cells, columns, cellSize, draw, specs, existing = null) {
   const canvas = existing?.image ?? document.createElement('canvas');
   if (!existing) {
     canvas.width = columns * cellSize;
@@ -13,10 +21,8 @@ export function makePortraitAtlas(cells, columns, cellSize, draw, specs, existin
      thousand gradient, image and composite calls over a 2048-px sheet —
      was a single 60 ms GPU task in the middle of the cold load, the one
      dropped frame left in the load prelude's worker. `willReadFrequently`
-     is the standard way to ask for a CPU-backed canvas: the painting now
-     costs the page's own thread, which nothing on screen depends on while
-     it runs, and the GPU only ever sees the finished sheet as a texture
-     upload. */
+     is the standard way to ask for a CPU-backed canvas. The page thread
+     paints the cells and the GPU receives only the finished texture. */
   const context = canvas.getContext('2d', { willReadFrequently: true });
   context.imageSmoothingQuality = 'high';
   context.clearRect(0, 0, canvas.width, canvas.height);
@@ -29,6 +35,7 @@ export function makePortraitAtlas(cells, columns, cellSize, draw, specs, existin
       cellSize,
       specs[index],
     );
+    yield;
   }
   if (existing) {
     existing.needsUpdate = true;

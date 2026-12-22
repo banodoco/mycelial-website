@@ -49,6 +49,7 @@ function growThreads(geometry, nodes) {
 }
 
 export function createReaderDepth(scene, group, portraits, gold) {
+  const baseYaw = group.rotation.y;
   const geometry = new THREE.BufferGeometry();
   growThreads(geometry, portraits.nodes);
   const material = makeFadePulseMat(gold, { baseOpacity: 0.073, twinkle: 0.48, fogDensity: 0.044 });
@@ -82,7 +83,7 @@ export function createReaderDepth(scene, group, portraits, gold) {
         scene.position.y = Math.min(distance, DROP) * underground ** 2;
       }
       group.position.y = distance - scene.position.y;
-      group.rotation.y = Math.sin(distance * 0.24) * 0.105;
+      group.rotation.y = baseYaw + Math.sin(distance * 0.24) * 0.105;
       // Stop submitting the surface meshes once even the most distant
       // end of the network has risen above the lens.
       for (const layer of surface) layer.visible = distance < DROP * 2;

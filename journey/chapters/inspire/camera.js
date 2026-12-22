@@ -159,7 +159,51 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // tried and rejected for exactly that reason. D21's equal-voids rule WAS
 // re-solved for the close-up in that pass, through PHONE_KEYS' tgtUp; both
 // records live with the values, in portrait.js.)
-export const INSPIRE = { az: 115 * DEG, r: 11, y: 2, target: V(2.3531, 2.4199, -1.0707), fov: 40 };
+// D27 HIGH AERIAL REST (2026-12-21, owner's exploratory brief: "test a new
+// Inspire camera pose right away"). The rest is now a HIGH view from above
+// and in front of the cap — eye y 10.32 against the cap's own y ~2.9-4.3, so
+// the whole organism plus its three braids sit inside the frame as one object
+// instead of the plume crossing the top edge. The three lip anchors move far
+// up-screen with it, which is what frees the upper frame for the Initiative
+// row (see index.js's ANCHOR_ROW and its D27 note).
+//
+// The values are EXACT, not fitted: the owner's pose is authored in world
+// space and this constant is its cylindrical reading in the parameterisation
+// `arrival()` and the rest key below actually speak. THAT PARAMETERISATION
+// IS ABOUT THE WORLD ORIGIN, NOT ABOUT `target` — proved on the values this
+// rest replaced, whose key pos (9.9694, 2.0000, -4.6488) equals
+// (sin 115deg, 2, cos 115deg) * 11 to the digit while its own target sat at
+// (2.3531, 2.4199, -1.0707). Reading `r` as target-relative silently lands
+// the camera ~2.3 units short, so it is worth stating plainly:
+//   r  = hypot(10.21, -1.68) = 10.347294   (from the ORIGIN)
+//   az = atan2(10.21, -1.68) = 1.7338795479792215 rad = 99.3440 deg
+//   y  = 10.32
+// so pos = (sin az, y, cos az) * r round-trips to [10.21, 10.32, -1.68]
+// exactly. `target` is authored independently, as it always was. fov 33.5 is
+// the owner's lens and matches the 16:10 frame this pose was composed at;
+// roll stays 0 (no roll anywhere on the route — director.js §3).
+//
+// THE OLD D16/D18/D19/D21/D23 RECORD ABOVE STILL GOVERNS THE ARRIVAL SHAPE.
+// The gesture is untouched: still one shared trapezoid, the gaze still the
+// PIN-bowed quadratic bezier into this target, the azimuth still turning once
+// at the rest under the rest key's `hold: true`. What moved is where the arc
+// ENDS. y is the large change — the eye is now ABOVE every release lip rather
+// than below them, so the braids are watched from above. D18's "EYE DROPS"
+// reasoning is superseded by this pose and must NOT be re-applied to it; the
+// lip-spread/braid-overlap arithmetic it records was solved for az 115 at
+// r 11 / y 2 and survives here only as the history of the arrival's shape.
+// Cap-to-headline alignment solve (1440x900): eye position (az 99.344 deg,
+// r 10.347, y 10.32) stays exact so the overhead angle, fog depth and rim
+// facing are preserved; target and fov center the cap at x 720 and align its
+// silhouette edges with "Inspire the movement." (x 512..928).
+export const INSPIRE = {
+  az: 99.3440 * DEG,
+  r: 10.347294332336354,
+  y: 10.32,
+  target: V(2.1124, 2.3751, -0.3215),
+  fov: 43.64,
+};
+const INSPIRE_REST_POS = V(Math.sin(INSPIRE.az) * INSPIRE.r, INSPIRE.y, Math.cos(INSPIRE.az) * INSPIRE.r);
 
 // The gaze's mid-swing waypoint (was the old "early pin" target): the cap,
 // biased a touch toward the stream side so the visible plume never leaves
@@ -367,6 +411,11 @@ export const CAMERA = {
   // and the gesture's departure, and any disagreement between the three
   // parameterisations is a hard cut at the seam (the D18 lesson above).
   keys: [
-    { t: 0.5,                pos: V(9.9694, 2.0000, -4.6488), tgt: V(2.3531, 2.4199, -1.0707), fov: 40,    hold: true, note: 'inspire-rest' },  // p 0.260  az 115.0  d 8.43  D23 centred gaze (must equal INSPIRE.target — the D18 seam lesson)
+    // D27: pos/fov/tgt re-derived with the rest above, in the SAME edit —
+    // pos = (sin az, y, cos az) * r = (10.21, 10.32, -1.68), tgt = INSPIRE.target.
+    // A keyed spline does not care WHY an endpoint moved, so the exit leg
+    // (connect/camera.js approach(), composed from this rest) simply
+    // departs the new pose; its own shape is untouched.
+    { t: 0.5,                pos: INSPIRE_REST_POS, tgt: INSPIRE.target.clone(), fov: INSPIRE.fov, hold: true, note: 'inspire-rest' },  // p 0.200  az 99.34  r 10.35  d 11.24  D27 high aerial rest (derived directly from INSPIRE — prevents D18 seam)
   ],
 };

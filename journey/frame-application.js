@@ -21,7 +21,7 @@ export function applyChapterFrame(chapters, chapterEntry, p, dt, gliding, guarde
   for (const id in chapters) {
     const mod = chapters[id];
     if (chapterEntry && chapterEntry.id === id && mod.driveEntry) {
-      guarded(`chapter:${id}.driveEntry`, () => mod.driveEntry(chapterEntry.f));
+      guarded(`chapter:${id}.driveEntry`, () => mod.driveEntry(chapterEntry.f, chapterEntry.t));
     } else if (mod.drive) guarded(`chapter:${id}.drive`, () => mod.drive(p, presentedP));
     if (mod.setGliding) {
       guarded(`chapter:${id}.setGliding`, () => mod.setGliding(gliding));

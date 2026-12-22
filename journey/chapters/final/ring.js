@@ -100,15 +100,21 @@ import { createPicker } from './interact.js';
 import { createShed } from './shed.js';
 import { readBakedRing } from './ring-baked.js';
 import { createPrimordia } from './ring-primordia.js';
-import { CAMERA } from './camera.js';
+import { LOCAL_REST_KEY, FINAL_ROT_Y } from './camera.js';
 
 // The Final rest camera, for build-time LOD + occlusion only. M4 dedupe:
-// read from the chapter's OWN camera leg ('final-rest' hold key) instead of
-// mirroring the numbers — the reference can never drift from the authored
-// pose again. (The declutter round's stale -13.9/2.55 mirror was exactly
-// this class of bug.)
+// read from the chapter's OWN camera leg instead of mirroring the numbers —
+// the reference can never drift from the authored pose again. (The declutter
+// round's stale -13.9/2.55 mirror was exactly this class of bug.)
+//
+// LOCAL_REST_KEY, NOT CAMERA.keys: this file places geometry INSIDE
+// `final.group`, which ?arc=c rotates as a whole, so the seat it composes
+// against must be the chapter's own local, UNTURNED one — reading the turned
+// world key here would double-rotate the very field being placed. The two are
+// the same values whenever FINAL_ROT_Y is 0 (the copy is exact), so the
+// default and ?arc=orig builds are byte-for-byte the shipped ones.
 const REST_CAM = (() => {
-  const k = CAMERA.keys.find(k => k.note === 'final-rest');
+  const k = LOCAL_REST_KEY;
   return {
     x: k.pos.x, y: k.pos.y, z: k.pos.z,
     // plan heading of the rest gaze — the field is composed about it
@@ -258,6 +264,10 @@ export function* createFinalRing(sceneApi, uniforms) {
   // canopy.js's header — a body is a node of the network, not the owner of a
   // root system). Filled by placeMushroom for every rung including the hints.
   const seats = [];
+  // Intentional departure deal (outer perimeter -> hero inward cascade), kept
+  // in a local map so shared MEMBERS objects keep their original `reveal`
+  // untouched for sky.js's baked mobile plume matching.
+  const revealOut = new Map();
 
   // The clone set (literal copies of the hero's own scene graph) and the
   // pointer picker. Both are addressed per BODY, so both are fed from
@@ -281,6 +291,13 @@ export function* createFinalRing(sceneApi, uniforms) {
     armed: () => pickOn,
     accept: (ref) => ref.root?.visible !== false && lit(ref, uniforms.uPull.value),
     onTap: (hit) => respond(hit),
+    /* THE CHAPTER'S TURN, handed over so interact.js can carry a WORLD ray hit
+       into the frame the seats live in. It is the same FINAL_ROT_Y that
+       final/index.js applies to the chapter root — every mesh this ring
+       places is under that root, so a seat's own `rotation.y` is 0 while its
+       world position is turned by this much. Zero on every arc but ?arc=c,
+       which makes the transform the identity there. */
+    rotY: FINAL_ROT_Y,
   };
   const picker = createPicker(sceneApi, gate);
 
@@ -318,7 +335,9 @@ export function* createFinalRing(sceneApi, uniforms) {
     const bodyId = (!asClone && pickable) ? nextBodyId++ : -1;
     // field members answer the growth-front pulse only faintly (m.boost):
     // the RING is what breathes with the colony; the distance echoes it
-    const meta = { arc: m.arc, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal,
+    const revOut = revealOut.get(m) ?? m.reveal;
+    const revIn = m.revealIn ?? m.reveal;
+    const meta = { arc: m.arc, reveal: revOut, revealIn: revIn,
                    boost: m.boost ?? 1, body: bodyId };
     // distance damping (field only): additive strokes overlap in screen
     // space as bodies recede, so an undamped far cap sums to WHITE — a lamp
@@ -438,7 +457,7 @@ export function* createFinalRing(sceneApi, uniforms) {
       body = clones.add({
         x: m.x, z: m.z, gy: m.gy, s,
         azFacing: P.azFacing, leanDir: P.leanDir, leanAmt: P.leanAmt,
-        arc: m.arc, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal,
+        arc: m.arc, reveal: revOut, revealIn: revIn,
         boost: m.boost ?? 1,
         tw0: P.tw0, phase: P.swayPhase, amp: P.swayAmp,
         lum: cloneLum(dist),
@@ -449,7 +468,7 @@ export function* createFinalRing(sceneApi, uniforms) {
     } else {
       if (!baked) buildMushroom(spec);
       body = {
-        bodyId, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal,
+        bodyId, reveal: revOut, revealIn: revIn,
         tx: 0, tz: 0, tvx: 0, tvz: 0,                 // tap ring-down (stepTap)
         // where this body stands and how big it is: the wobble pivot, the
         // shed's emission seat and the cap-tap test all need it, and a batched
@@ -512,7 +531,7 @@ export function* createFinalRing(sceneApi, uniforms) {
     // (which sets how far out its strands leave the stipe's footprint) and
     // the threshold it kindles at, so the ground under it can kindle with it
     if (sceneApi.soundscape && pickable) blooms.push({ body, tier: T, index: seats.length });
-    seats.push({ x: m.x, z: m.z, gy: m.gy, s, reveal: m.reveal, revealIn: m.revealIn ?? m.reveal, tier: T, batched: !asClone });
+    seats.push({ x: m.x, z: m.z, gy: m.gy, s, reveal: revOut, revealIn: revIn, tier: T, batched: !asClone });
 
     memberStats.push({
       i: m.i, tier: T, h: m.h, clone: asClone, pickable, bodyId,
@@ -785,6 +804,35 @@ export function* createFinalRing(sceneApi, uniforms) {
         ].sort((a, b) => a.d - b.d);
         const rungs = bodies.map(b => b.rec.reveal).sort((a, b) => a - b);
         bodies.forEach((b, i) => { b.rec.revealIn = rungs[i]; });
+        // Departure deal (uRevIn === 0): instead of the random PERM scatter and
+        // clumped far-lip drop, deal the exact same 23 non-passer rungs by
+        // radial distance from the hero (0, 0). Highest rungs sit on the outer
+        // horizon perimeter (extinguish first); lowest rungs sit on the inner
+        // ring beside the hero (extinguish last). Corridor passers keep their
+        // landing reveal so reverse scrubs still clear the lens; the sorted
+        // 24-rung multiset for index.js LADDER/BAND_S is bit-for-bit identical,
+        // arrival revealIn is untouched, and zero extra RNG draws occur.
+        //
+        // GROUND-NETWORK FOOTPRINT — CONSIDERED, AND DELIBERATELY NOT DEALT.
+        // (2026-12-21, the "Purpose -> Connect leaves early" ask.) The
+        // candidate fix was to weight the arc facing Connect's ground network
+        // (Connect @ 305 deg on the default ?arc=c turn, FINAL_ROT_Y +169.606
+        // deg, i.e. this chapter's OWN local +135.4 deg sector) to depart
+        // FIRST, so the foreground clears the floor earlier still. Measured and
+        // rejected: the overlap it would buy is already ZERO, and the fix for
+        // it lives one layer up — index.js CONNECT_DEPART_FRAC fits a
+        // Purpose -> Connect departure's whole fold-out INSIDE the
+        // destination's own ground-network hold, so the epilogue is dark
+        // before Connect's floor is legible (live 1440x900, Arc C: final
+        // group.visible -> false at ~1.29 s against the network's first
+        // non-zero frame). Re-dealing a SUBSET here would only bend the
+        // authored outer-perimeter -> inner-ring cascade for one destination,
+        // making the ladder conditionally two things, with no frame it
+        // improves. The deal therefore stays destination-blind and the rungs
+        // stay a function of the build alone.
+        const departBodies = [...bodies].sort((a, b) =>
+          Math.hypot(a.rec.x, a.rec.z) - Math.hypot(b.rec.x, b.rec.z));
+        departBodies.forEach((b, i) => { revealOut.set(b.rec, rungs[i]); });
       }
       const t4 = cand.filter(c => c.tier === 4).sort((a, b) => a.dist - b.dist);
       t4.forEach((c, k) => {

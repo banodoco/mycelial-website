@@ -35,7 +35,7 @@ import * as H from '../../lib/helpers.js';
 import { isBaked, geometry, payload } from '../../lib/baked.js';
 import { REST_P } from './leg.js';
 import { createPortraitDealer } from './portrait-deal.js';
-import { makePortraitAtlas } from './portrait-atlas.js';
+import { paintPortraitAtlas } from './portrait-atlas.js';
 import { createPortraitTextureOwner } from './portrait-textures.js';
 import { PHOTO_GRADE, drawBust, drawAnonGlyph } from './portrait-paint.js';
 import { rowLayout } from '../../layout/rail-geometry.js';
@@ -108,7 +108,14 @@ function makeNodeStrandMat(baseColor, pulseColor, opts = {}) {
 }
 
 /* ================================================================== */
-export function buildPortraitField({
+export function buildPortraitField(options) {
+  const job = preparePortraitField(options);
+  let step;
+  do { step = job.next(); } while (!step.done);
+  return step.value;
+}
+
+export function* preparePortraitField({
   leg, contributors, substrate, palette: P, nodeCount = 48, exposure = 1,
   photosEnabled = true, onCastCommit = null,
 }) {
@@ -789,9 +796,9 @@ export function buildPortraitField({
   // portrait-remix.js, so the seed rule has one home and the build-time atlas
   // is simply its first call — an import edge now, where before A01a-2 it was
   // a hoisted forward call to a function declared 800 lines further down)
-  const atlasA = makePortraitAtlas(NODE_COUNT, COLS, CELL, drawBust, bustSeedsFor(nodes, 0));
+  const atlasA = yield* paintPortraitAtlas(NODE_COUNT, COLS, CELL, drawBust, bustSeedsFor(nodes, 0));
   const anonSeeds = [11, 23, 37, 53];
-  const atlasB = makePortraitAtlas(4, 2, CELL, drawAnonGlyph, anonSeeds);
+  const atlasB = yield* paintPortraitAtlas(4, 2, CELL, drawAnonGlyph, anonSeeds);
 
   /* ---------------- local strands that TERMINATE at each node -----------
      Wrapped in a function on 2026-08-25, contents unchanged: the strands grow

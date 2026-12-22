@@ -4,19 +4,20 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { createSpores } from './spores.js';
+import { buildSpores } from './spores.js';
 import { capOcclusionFor } from '../journey/cap-occlusion.js';
 import { heroSpores, createHeroSporeField } from './hero-spores.js';
-import { setupIntro, GROWTH } from './intro.js';
+import { buildIntro, GROWTH } from './intro.js';
 import { createHighlights, registerTrackers } from './furniture.js';
 import { createRandomGeometryHelpers } from './random.js';
 import { createAnimationLifecycle } from './animation.js';
-import { createAdaptiveResolution } from './performance.js';
+import { createAdaptiveResolution, createCpuReliefPolicy } from './performance.js';
 import { DRAW_GLSL, PULSE_GLSL, SPORE_WAVE_GLSL, SHOOT_GLSL } from './shaders.js';
 import { createRendererSetup, createViewportSync } from './renderer.js';
 import { NOTAA, TAA_CLASSIC, NOFADE, DBG, PIN_PR, CAPTURE } from '../flags.js';
 import { createRestCadence } from './rest-cadence.js';
 import { visibleViewport, visibleSize } from '../visible-viewport.js';
+import { desktopShift, getTuning } from '../journey/boot/tune.js';
 
 // =====================================================================
 // TABLE OF CONTENTS (order as they appear below; M2 split the marked
@@ -150,6 +151,14 @@ const nextBuildFrame = () => new Promise((resolve) => {
   });
 });
 
+/* THE ONE TUNING READ (journey/boot/tune.js). The scene needs two things
+   from it and no more: the mobile-contact half of the desktop composition
+   rule (`desktopShift`, exposed on the public API for main.js's opening
+   solve) and the `?tune=1` flag that arms the transport hooks below. Its
+   timing values are the origin/main choreography's own constants — this
+   module reads none of them, so nothing here can drift from the landing. */
+const TUNING = getTuning();
+
 export async function createScene({ panX = 0, container = null,
                               camY = 2.05, camZ = 8.8, targetY = 2.5,
                               tiltX = -0.05, camAzimuth = 0, leanZ = -0.03,
@@ -157,20 +166,25 @@ export async function createScene({ panX = 0, container = null,
                               fov = 38, trackers = [], intro = 0,
                               deferIntro = false, wantsFastEntry = null, soundscape = null } = {}) {
 
-let buildSliceStartedAt = performance.now();
-const yieldBuildFrame = async () => {
-  // Fast sections stay in the current task. Once construction has consumed
-  // most of a 60 Hz frame, let the preload paint before starting the next
-  // geometry family; this keeps responsiveness without charging every load
-  // one whole frame at every checkpoint.
-  // Keep construction slices below a half-frame on the reference 60 Hz
-  // display.  The call sites below are deliberately placed at stable outer
-  // loop boundaries so the seeded geometry order is unchanged while the
-  // preload gets a chance to paint between expensive batches.
-  if (performance.now() - buildSliceStartedAt < 6) return;
+// Even during native flight the ground reveal, input and layout need a
+// rendering opportunity. A task yield alone can run many slices per frame.
+// Start after the import's paint, then amortize cheap checkpoints together.
+const buildBudget = deferIntro ? 8 : 6;
+let buildSliceStartedAt = -Infinity;
+async function yieldBuildFrame() {
+  if (performance.now() - buildSliceStartedAt < buildBudget) return;
   await nextBuildFrame();
   buildSliceStartedAt = performance.now();
-};
+}
+async function runBuild(steps) {
+  let step = steps.next();
+  while (!step.done) {
+    await yieldBuildFrame();
+    step = steps.next();
+  }
+  return step.value;
+}
+await yieldBuildFrame();
 
 // =====================================================================
 // 1. RNG / PALETTE UTILS
@@ -187,6 +201,7 @@ const {
 } = createRendererSetup({
   panX, container, camY, camZ, targetY, camAzimuth, bg, fov, pinPr: PIN_PR,
 });
+await yieldBuildFrame();
 // Depth attenuation: glowing geometry dims with distance so near/far reads
 // unambiguously (the far rim, far gills, and deep floor recede properly).
 // ?pr=<n> pins the ratio and (below) disables the adaptive governor — the
@@ -207,9 +222,28 @@ const {
 // gill lines crawl across the pixel grid as the mushroom sways.
 const _cssSize = renderer.getSize(new THREE.Vector2());
 const _dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+/* THE DEPTH RESOLVE IS PURE COST HERE (2026-12-21). `samples: 4` makes this a
+   MULTISAMPLED render target, and three blits the MSAA depth attachment back
+   into the resolve framebuffer at the end of every render() — a full-resolution
+   depth blit per frame, for a buffer NOTHING in the post chain samples: the
+   only depth consumers are the passes that DRAW with the depth test (their own
+   depth attachment), and no material here samples a depth texture. `r169`
+   gates that blit on exactly this flag (three.module.js: `if
+   (renderTarget.resolveDepthBuffer)`), and it also lets the driver DISCARD the
+   multisampled depth attachment after the resolve. `depthBuffer: true` stays —
+   the scene still depth-tests — and the MSAA resolve path is untouched. */
 const sceneTarget = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
-  { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 });
+  { type: THREE.HalfFloatType, depthBuffer: true, resolveDepthBuffer: false, samples: 4 });
 class SceneComposer extends EffectComposer {
+  // Only the first enabled finishing pass consumes TAA's private result.
+  // Subsequent passes read the composer's normal swap (the graded image).
+  insertFinishingPass(pass) {
+    const render = pass.render;
+    pass.render = function (renderer, write, read, dt, mask) {
+      render.call(this, renderer, write, taaPass.outputSurface(read), dt, mask);
+    };
+    this.insertPass(pass, this.passes.indexOf(taaPass) + 1);
+  }
   dispose() {
     sceneTarget.dispose();
     for (const pass of this.passes) pass.dispose();
@@ -252,12 +286,38 @@ for (const t of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...
 // moiré pattern lands somewhere different every frame and integrates away,
 // exactly like supersampling spread over time. Blending happens here in
 // linear HDR space, before the OutputPass tonemaps.
+/* THREE SURFACES, ROTATED — NEVER TWO, NEVER A COPY (2026-12-21). The frame
+   this pass renders is a blend of ONE read (cur) and ONE read (hist), and the
+   result has to be readable by the NEXT frame's blend and by the lens. With
+   a single owned history target that arithmetic has only two surfaces to work
+   with, so the pass resolved it by COPYING the composed writeBuffer into the
+   history every frame — a full-resolution, full-screen copy purely to buy a
+   third surface. Owning TWO history targets gives it that third surface
+   outright: `histA`/`histB` ping-pong, `out` alternates with them, and
+   current scene+bloom (the composer's readBuffer), history-in and history-out
+   ALWAYS land on three DIFFERENT textures. No feedback loop, no copy.
+   THE ROTATION. `next` is this frame's output surface, `prev` the one it
+   read; after the draw they swap, so the NEXT frame's `prev` is this frame's
+   OUTPUT — the blend is a two-surface read that can never alias its own
+   output. Nothing is copied and, crucially, NOTHING ON `EffectComposer` IS
+   MOVED: the next pass gets `prev` by reference (see `outputSurface`), so
+   the composer's own read/write state — which `copyPass` and UnrealBloomPass
+   also render through, bloom additively IN PLACE — is left exactly as it was.
+   `needsSwap` IS OFF: the two owned surfaces are this pass's own ping-pong
+   state and the composer's blanket swap has nothing to contribute. */
 class TemporalAccumulatePass extends Pass {
   constructor(width, height) {
     super();
-    this.history = new THREE.WebGLRenderTarget(width, height,
-      { type: THREE.HalfFloatType, depthBuffer: false });
+    // See the header: the rotation is internal, so the composer has nothing
+    // to swap.
+    this.needsSwap = false;
+    const historyOpts = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.histA = new THREE.WebGLRenderTarget(width, height, historyOpts);
+    this.histB = new THREE.WebGLRenderTarget(width, height, historyOpts);
+    this.next = this.histA;   // this frame's output surface
+    this.prev = this.histB;   // last frame's accumulated output
     this.validHistory = false;
+    this.pending = false;
     this.weight = 0; // share of history in the blend; driven per-frame below
     const vsh = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     /* WHAT MOVES IS NOT AVERAGED WITH WHERE IT WAS (2026-10-04 — Hannah: "it
@@ -304,9 +364,15 @@ class TemporalAccumulatePass extends Pass {
           if (uGuard < 0.5) {
             result = mix(cur, hist, uW);
           } else {
+            /* lo/hi are seeded FROM cur, which IS the (0,0) tap — so the
+               centre of the 3x3 is already accounted for and re-sampling it
+               was one wasted fetch and two wasted min/max per pixel. The
+               clamp that uses lo/hi is unchanged: same 9-tap window, same
+               finite-value guard, one fewer texture read. */
             vec3 lo = cur.rgb, hi = cur.rgb;
             for (int y = -1; y <= 1; y++) {
               for (int x = -1; x <= 1; x++) {
+                if (x == 0 && y == 0) continue;
                 vec4 s = texture2D(tDiffuse, vUv + uTexel * vec2(float(x), float(y)));
                 if (nonFinite(s)) continue;
                 lo = min(lo, s.rgb); hi = max(hi, s.rgb);
@@ -322,39 +388,57 @@ class TemporalAccumulatePass extends Pass {
         }`,
       depthTest: false, depthWrite: false,
     });
-    this.copyMat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null } },
-      vertexShader: vsh,
-      fragmentShader: `
-        uniform sampler2D tDiffuse; varying vec2 vUv;
-        void main() { gl_FragColor = texture2D(tDiffuse, vUv); }`,
-      depthTest: false, depthWrite: false,
-    });
     this.quad = new FullScreenQuad(this.blendMat);
   }
+  /* KEEP THE OWNED SURFACES' VIEWPORTS TRUTHFUL. Called from render() and from
+     every resize. DELIBERATELY DOES NOT TOUCH `composer.readBuffer` /
+     `composer.writeBuffer`: those are EffectComposer's OWN ping-pong state, and
+     aliasing them onto a TAA surface is what bloom's in-place additive blend
+     reads — mutate them and bloom accumulates onto its own output into an
+     unbounded HDR blowup (caught live, 2026-12-21). The pass owns the two
+     surfaces the frame alternates between, and the next pass is pointed at the
+     right one by reference (see `outputSurface`). */
+  onComposerSurfaceSwap() {
+    for (const t of [this.histA, this.histB]) t.viewport.set(0, 0, t.width, t.height);
+  }
   render(renderer, writeBuffer, readBuffer) {
+    // Bloom blended in place into readBuffer. Leave writeBuffer free for
+    // the lens: neither composer target is a history surface.
+    const out = this.renderToScreen ? null : this.next;
     this.blendMat.uniforms.tDiffuse.value = readBuffer.texture;
-    this.blendMat.uniforms.tHistory.value = this.history.texture;
+    this.blendMat.uniforms.tHistory.value = this.prev.texture;
     this.blendMat.uniforms.uW.value = this.validHistory ? this.weight : 0;
     this.quad.material = this.blendMat;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    renderer.setRenderTarget(out);
     this.quad.render(renderer);
-    // the blended frame becomes next frame's history
-    this.copyMat.uniforms.tDiffuse.value = writeBuffer.texture;
-    this.quad.material = this.copyMat;
-    renderer.setRenderTarget(this.history);
-    this.quad.render(renderer);
+    const justDrawn = this.next;
     this.validHistory = true;
+    // The frame just accumulated is now next frame's history; the surface it
+    // replaced becomes next frame's destination. Nothing is copied.
+    this.next = this.prev;
+    this.prev = justDrawn;
+    this.pending = true;
+    this.onComposerSurfaceSwap();
+  }
+  // A disabled lens never calls this, so the raw toggle and a scene without
+  // a lens both hand the accumulation straight to OutputPass.
+  outputSurface(fallback) {
+    if (!this.pending) return fallback;
+    this.pending = false;
+    return this.prev;
   }
   setSize(width, height) {
-    this.history.setSize(width, height);
+    // TWO reallocations at most, and none when the size is already right —
+    // the rotation may swap them mid-flight, but never between sizes.
+    if (this.histA.width !== width || this.histA.height !== height) this.histA.setSize(width, height);
+    if (this.histB.width !== width || this.histB.height !== height) this.histB.setSize(width, height);
     this.blendMat.uniforms.uTexel.value.set(1 / width, 1 / height);
     this.validHistory = false; // stale-size history would smear a resize
   }
   dispose() {
-    this.history.dispose();
+    this.histA.dispose();
+    this.histB.dispose();
     this.blendMat.dispose();
-    this.copyMat.dispose();
     this.quad.dispose();
   }
 }
@@ -365,13 +449,17 @@ const taaPass = new TemporalAccumulatePass(_dbSize.width, _dbSize.height);
 // (parsed once, in ../flags.js — THE flag registry)
 if (NOTAA) taaPass.enabled = false;
 composer.addPass(taaPass);
-composer.addPass(new OutputPass());
+composer.insertFinishingPass(new OutputPass());
 // CSS size times DPR can be fractional (727 x 1.5 = 1090.5 rows).
 // Match the renderer's integer drawing buffer before the first frame.
 sceneTarget.setSize(_dbSize.width, _dbSize.height);
 composer.renderTarget1.setSize(_dbSize.width, _dbSize.height);
 composer.renderTarget2.setSize(_dbSize.width, _dbSize.height);
 taaPass.setSize(_dbSize.width, _dbSize.height);
+// The histories are handed straight to the GPU, never through the composer,
+// so their viewports are ours to keep truthful (three only refreshes a
+// target's viewport inside setRenderTarget, which is not used for these).
+taaPass.onComposerSurfaceSwap();
 
 // Halton(2,3) offsets: a low-discrepancy walk over the pixel, so even a short
 // history covers the pixel area evenly instead of clumping like random would
@@ -471,25 +559,25 @@ function taaFrame() {
   const motion = dPos + dAng * camera.position.distanceTo(controls.target);
   // ~2.5 frames of history: the lightest touch that still holds the moiré
   // down, keeping the sway's motion trail well under a pixel
-  taaPass.weight = 0.6 * Math.exp(-motion * 150);
-  // the frame itself is moving under a toolbar ease: history would ghost it
-  if (easing) taaPass.weight = 0;
+  const weight = easing ? 0 : 0.6 * Math.exp(-motion * 150);
   // NO PASS WHILE IT CANNOT CONTRIBUTE (2026-11 — Manifesto stutter, esp.
   // phones). Through a flight the weight sits near 0, yet the pass still ran
-  // its 10-tap blend and history copy at full resolution every frame. Below
-  // TAA_MIN_WEIGHT it now stands aside (the composer hands the frame straight
-  // to the OutputPass); its history is then stale, so the first frame back
+  // its 10-tap blend at full resolution every frame. Below TAA_MIN_WEIGHT
+  // it stands aside; its history is then stale, so the first frame back
   // starts a fresh average (validHistory false: blend weight 0, history
   // seeded from this frame) — the same restart a resize or a lost context
   // takes. Any rest (frozen ?capture= included) has weight 0.6: unchanged.
-  const taaLive = !NOTAA && taaPass.weight >= TAA_MIN_WEIGHT;
+  // Fade both history and jitter to zero at the cutoff, without changing
+  // the rest weight or the motion curve above twice the cutoff.
+  const taaLive = !NOTAA && weight > TAA_MIN_WEIGHT;
+  taaPass.weight = taaLive ? Math.min(weight, 2 * (weight - TAA_MIN_WEIGHT)) : 0;
   if (taaLive && !taaPass.enabled) taaPass.validHistory = false;
   taaPass.enabled = taaLive;
   // Jitter only as much as history can resolve. During the aerial orbit,
   // motion rejects almost all history; a full Halton offset then becomes
   // visible frame-to-frame shaking of the fine mushroom outlines. Restore
   // the sampling spread smoothly as the camera settles, with no threshold.
-  const jitterGain = taaLive ? taaPass.weight / 0.6 : 0;
+  const jitterGain = taaPass.weight / 0.6;
   camera.projectionMatrix.elements[8] += j[0] * 1.6 * jitterGain / db.width;
   camera.projectionMatrix.elements[9] += j[1] * 1.6 * jitterGain / db.height;
   _taaPrevPos.copy(_taaViewPos);
@@ -634,11 +722,25 @@ await yieldBuildFrame();
 // fully drawn and the ember term is switched off.
 const drawU = { value: 2 };
 const groundEntryLead = { value: 0 };
+/* The outward ground crawl's time-ramp (Astra R2). `momentum(u, k)` in the
+ * shader: the geometric reach is `aDraw` unchanged, but the front's pace is
+ * bent so the creep starts unhurried and gathers as it goes. Published as a
+ * uniform so a tuning draft moves it live; the default comes from the ONE
+ * tuning read below. */
+const groundRamp = { value: 0 };
+// The ground creep's ramp, from the ONE tuning read. A tuning draft can
+// re-publish it live (setGroundRamp below); a bare `/` keeps the default.
+groundRamp.value = Number.isFinite(TUNING.groundRamp) ? TUNING.groundRamp : 0;
 // Gentle causal subsurface pulse across the 2D -> 3D landing handoff.
 // x: radial reach (world units), y: broad Gaussian width, z: crest amp, w: active (0 when settled).
+// Warp and softness give the wake nonzero coverage even at radius zero.
+// Gate both line and mote wakes on the first .60 units of actual travel.
+// Amplitude alone controls only the extra crest/core brightness.
 const landingPulse = { value: new THREE.Vector4(0, 1, 0, 0) };
+// The landing front's release-relative seconds, written by evaluateLanding()
+// and read by main.js's soundscape animator (landingPulseSec()). -1 until the
+// front has begun.
 let landingPulseSec = -1;
-let landingPulseLastNow = 0;
 const sporeDrawU = { value: 2 };
 let sporeRevealSec = -1;
 function drawAttr(geo, n) {
@@ -693,6 +795,7 @@ function injectDraw(mat, navPocket = false) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uProg = drawU;
     sh.uniforms.uGroundEntryLead = groundEntryLead;
+    sh.uniforms.uGroundRamp = groundRamp;
     sh.uniforms.uWin = uWin;
     sh.uniforms.uPulseC = pulseC;
     sh.uniforms.uPulseT = pulseT;
@@ -707,7 +810,7 @@ function injectDraw(mat, navPocket = false) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>',
         '#include <common>\n' +
-        'uniform float uProg;\nuniform vec2 uWin;\nuniform float uGroundEntryLead;\n' +
+        'uniform float uProg;\nuniform vec2 uWin;\nuniform float uGroundEntryLead;\nuniform float uGroundRamp;\n' +
         (navPocket ? 'uniform vec4 uLandingPulse;\n' : '') +
         'uniform vec3 uGroundAdosDelta;\nattribute float aGroundAdosW;\n' +
         'attribute float aDraw;\nvarying float vDraw;\n' +
@@ -716,6 +819,11 @@ function injectDraw(mat, navPocket = false) {
         '#include <begin_vertex>\n' +
         'transformed += uGroundAdosDelta * aGroundAdosW;\n' +
         '{ float dp = clamp((uProg - uWin.x) / (uWin.y - uWin.x), 0.0, 1.0);\n' +
+        // THE GROUND CREEP'S OWN RAMP (Astra R2). `uGroundRamp` bends the
+        // outward crawl's TIME (momentum: slower start, faster finish, never
+        // stalling), leaving `aDraw` — the geometric reach — untouched, so
+        // the fingers still arrive in the same ORDER and the same shape.
+        `  dp = dp * (1.0 - uGroundRamp + uGroundRamp * dp);\n` +
         '  float head = smoothstep(0.0, 0.012, dp - aDraw);\n' +
         '  float tip = (1.0 - smoothstep(0.0, 0.03, abs(dp - aDraw))) * smoothstep(0.0, 0.01, dp) * (1.0 - step(0.999, dp));\n' +
         (navPocket
@@ -725,7 +833,7 @@ function injectDraw(mat, navPocket = false) {
             '  float lpAng = atan(transformed.z, transformed.x);\n' +
             '  float lpWr = lpR + 0.32 * sin(lpAng * 3.0 + 0.7 + 0.25 * lpR) + 0.20 * cos(lpAng * 5.0 - 1.1 - 0.18 * lpR);\n' +
             '  float lpSoft = max(0.55, uLandingPulse.y * 0.62);\n' +
-            '  float lpWake = (1.0 - smoothstep(uLandingPulse.x - lpSoft, uLandingPulse.x + lpSoft, lpWr)) * smoothstep(0.0, 0.004, uProg);\n' +
+            '  float lpWake = (1.0 - smoothstep(uLandingPulse.x - lpSoft, uLandingPulse.x + lpSoft, lpWr)) * smoothstep(0.0, 0.60, uLandingPulse.x);\n' +
             '  float lpFront = (lpWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);\n' +
             '  float lpCrest = exp(-(lpFront * lpFront)) * (0.45 + 0.55 * exp(-lpR * 0.16));\n' +
             '  float lpCore = exp(-(lpR * lpR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));\n' +
@@ -845,7 +953,7 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
           float gAng = atan(placed.z, placed.x);
           float gWr = gR + 0.32 * sin(gAng * 3.0 + 0.7 + 0.25 * gR) + 0.20 * cos(gAng * 5.0 - 1.1 - 0.18 * gR);
           float gSoft = max(0.55, uLandingPulse.y * 0.62);
-          float gWake = (1.0 - smoothstep(uLandingPulse.x - gSoft, uLandingPulse.x + gSoft, gWr)) * smoothstep(0.0, 0.004, uProg);
+          float gWake = (1.0 - smoothstep(uLandingPulse.x - gSoft, uLandingPulse.x + gSoft, gWr)) * smoothstep(0.0, 0.60, uLandingPulse.x);
           float gFront = (gWr - uLandingPulse.x) / max(0.45, uLandingPulse.y);
           float gCrest = exp(-(gFront * gFront)) * (0.45 + 0.55 * exp(-gR * 0.16));
           float gCore = exp(-(gR * gR) / 1.85) * (1.0 - smoothstep(0.8, 4.8, uLandingPulse.x));
@@ -1221,17 +1329,24 @@ function capInKey(x, _y, z) {
   const a = Math.atan2(z, x + 0.075);
   const rNorm = Math.hypot(x + 0.075, z) / rimRad(a);
   const crown = Math.max(0, 1 - rNorm * rNorm);
-  const env = u > 0 && u < 1 ? Math.pow(Math.sin(Math.PI * u), 0.75) : 0;
-  const finger = 0.055 * Math.sin(1.45 * w + 2.1 * u + 0.7)
-               + 0.032 * Math.sin(2.90 * w - 1.7 * u - 1.2)
-               + 0.016 * Math.sin(5.20 * w + 3.4 * u + 2.4);
+  const env = u > 0 && u < 1 ? Math.pow(Math.sin(Math.PI * u), 0.65) : 0;
+  // Gentle 2D phase meander so the left-to-right dome front advances as an
+  // organic undulating lip rather than a straight line, bounded cleanly in [0, 0.985].
+  const wWarp = w + 0.36 * Math.sin(2.15 * s + 0.65) + 0.16 * Math.cos(3.8 * w - 1.9 * s + 0.4);
+  const finger = 0.058 * Math.sin(1.45 * wWarp + 2.1 * u + 0.7)
+               + 0.034 * Math.sin(2.90 * wWarp - 1.7 * u - 1.2)
+               + 0.020 * Math.sin(4.70 * wWarp + 3.1 * u + 2.1)
+               + 0.012 * Math.cos(7.60 * wWarp - 4.4 * u - 0.5);
   const curl = 0.035 * crown;
   return Math.max(0, Math.min(0.985, 0.985 * (u + (finger + curl) * env)));
 }
-function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
+async function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
   const pos = mesh.geometry.attributes.position;
   const keys = new Float32Array(pos.count);
+  // The gill walls alone have 49,680 vertices. Check the frame budget while
+  // computing their growth keys, keeping the mesh private until it is complete.
   for (let i = 0; i < pos.count; i++) {
+    if (!(i % 1024)) await yieldBuildFrame();
     const x = pos.getX(i), z = pos.getZ(i);
     keys[i] = keyAt(x, pos.getY(i), z);
   }
@@ -1258,10 +1373,11 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
     color: 0x040100, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
   });
-  function shellGrid(ptFn, uMin, uMax, yOff, uSteps, aSteps) {
+  async function shellGrid(ptFn, uMin, uMax, yOff, uSteps, aSteps) {
     const pos = [], colors = [];
     const idx = [];
     for (let i = 0; i <= uSteps; i++) {
+      if (!(i % 4)) await yieldBuildFrame();
       const u = uMin + (uMax - uMin) * (i / uSteps);
       for (let j = 0; j < aSteps; j++) {
         const a = (j / aSteps) * Math.PI * 2;
@@ -1288,8 +1404,8 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
     return new THREE.Mesh(geo, shaded);
   }
   // the bodies grow with the strokes they sit under (intro.js GROWTH)
-  mushroom.add(growCapBody(shellGrid(capTopPt, 0.0, 1.0, -0.045, 30, 96), ...GROWTH.dome, capInKey));
-  mushroom.add(growCapBody(shellGrid(capUnderPt, 0.09, 0.995, 0.03, 24, 96), ...GROWTH.gills));
+  mushroom.add(await growCapBody(await shellGrid(capTopPt, 0.0, 1.0, -0.045, 30, 96), ...GROWTH.dome, capInKey));
+  mushroom.add(await growCapBody(await shellGrid(capUnderPt, 0.09, 0.995, 0.03, 24, 96), ...GROWTH.gills));
 
   // margin wall — the visible thickness of the cap's edge
   {
@@ -1308,91 +1424,321 @@ function growCapBody(mesh, start, end, keyAt = capGrowthKey, maxY = null) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
-    mushroom.add(growCapBody(new THREE.Mesh(geo, mat), ...GROWTH.rim, rimKey));
+    mushroom.add(await growCapBody(new THREE.Mesh(geo, mat), ...GROWTH.rim, rimKey));
   }
 }
 
-// ---- cap top: fine crumpled mesh ----
+// ---- cap top: organic reticulated fungal mesh & flowing hyphal web ----
 {
-  const lp = [], lc = [], lt = [], lr = [];
+  // Local deterministic LCG for all organic cap-top variation so the shared
+  // seed-1337 stream in organism/random.js stays bit-identical downstream.
+  await yieldBuildFrame();
+  let capSeed = 7331;
+  const capRand = () => {
+    capSeed = (capSeed * 1664525 + 1013904223) >>> 0;
+    return capSeed / 4294967296;
+  };
+
+  // Smooth multi-frequency 2D Cartesian domain warp on the unit cap disk:
+  // glides across the crown with zero polar singularity, and pins cleanly
+  // to 0 at the rim boundary (r = 1) so the glowing cap silhouette stays crisp.
+  const warpDisk = (ux, uz) => {
+    const r2 = ux * ux + uz * uz;
+    if (r2 >= 0.999) return [ux, uz];
+    const pin = (1 - r2) * Math.sqrt(Math.max(0, 1 - r2 * 0.55));
+    const qx = ux + 0.14 * Math.sin(uz * 3.1 + 0.7) + 0.07 * Math.cos(ux * 4.7 - uz * 2.9 + 1.4);
+    const qz = uz + 0.14 * Math.cos(ux * 3.3 - 0.5) + 0.07 * Math.sin(uz * 4.9 + ux * 2.6 - 1.1);
+    const dx = (0.11 * Math.sin(qz * 4.2 + qx * 2.1 + 0.4)
+              + 0.055 * Math.cos(qx * 7.8 - qz * 6.3 + 2.1)) * pin;
+    const dz = (0.11 * Math.cos(qx * 4.4 - qz * 1.9 - 0.9)
+              + 0.055 * Math.sin(qz * 7.5 + qx * 6.1 - 1.7)) * pin;
+    let wx = ux + dx, wz = uz + dz;
+    const wr = Math.hypot(wx, wz);
+    if (wr > 0.992) { const sc = 0.992 / wr; wx *= sc; wz *= sc; }
+    return [wx, wz];
+  };
+  const ptAtDisk = (dx, dz, lift = 0) => {
+    const r = Math.min(1, Math.hypot(dx, dz));
+    const a = r > 1e-6 ? Math.atan2(dz, dx) : 0;
+    const p = capTopPt(r, a);
+    if (lift) p.y += lift;
+    return p;
+  };
+  const patchField = (mx, mz) => (
+    0.55 * Math.sin(mx * 5.3 + mz * 3.7 + 0.8)
+    + 0.30 * Math.cos(mx * 9.1 - mz * 8.4 - 1.3)
+    + 0.15 * Math.sin(mx * 15.2 + mz * 12.7 + 2.4)
+  );
+
+  // Preserve every original seed-1337 draw (27x110 grid + beads) bit-for-bit,
+  // while placing the dome beads on domain-warped organic positions so they
+  // never align into concentric rings or stack on the apex pole.
   const RINGS = 26, SEGS = 110;
-  const grid = [], tGrid = [], rGrid = [];
-  const dA = Math.PI * 2 / SEGS; // azimuthal step to the neighbouring mesh line
-  const dU = 1 / RINGS;          // radial step to the next ring
+  const beadPts = [];
   for (let i = 0; i <= RINGS; i++) {
-    const row = [], tRow = [], rRow = [];
+    const row = [];
+    if (!(i % 4)) await yieldBuildFrame();
     const u = i / RINGS;
     for (let j = 0; j < SEGS; j++) {
       const a = (j / SEGS) * Math.PI * 2;
-      const ju = Math.max(0, u + gauss() * 0.02 * (i > 0 ? 1 : 0));
-      const ja = a + gauss() * 0.028;
-      const p = capTopPt(ju, ja);
-      p.y += gauss() * 0.04;
+      const gU = gauss(), gA = gauss(), gY = gauss();
+      let bx, bz;
+      if (i === RINGS) {
+        const ja = a + gA * 0.014;
+        bx = Math.cos(ja); bz = Math.sin(ja);
+      } else {
+        const ju = Math.min(0.99, Math.max(0.015, u + gU * 0.025 + (i === 0 ? capRand() * 0.09 : 0)));
+        const ja = a + gA * 0.05 + (i < 3 ? capRand() * Math.PI * 2 : 0);
+        [bx, bz] = warpDisk(Math.cos(ja) * ju, Math.sin(ja) * ju);
+      }
+      const p = ptAtDisk(bx, bz, gY * (i === RINGS ? 0.008 : 0.022));
       row.push(p);
-      tRow.push(capTopPt(ju, ja + dA).sub(capTopPt(ju, ja)));
-      rRow.push(capTopPt(ju + dU, ja).sub(capTopPt(ju, ja)));
     }
-    grid.push(row);
-    tGrid.push(tRow);
-    rGrid.push(rRow);
+    beadPts.push(row);
   }
   for (let i = 0; i <= RINGS; i++) {
+    if (!(i % 4)) await yieldBuildFrame();
+    const t = i / RINGS;
     for (let j = 0; j < SEGS; j++) {
-      const p = grid[i][j], tp = tGrid[i][j];
-      const t = i / RINGS;
       const bright = 0.14 + 0.26 * t + rand() * 0.08;
       if (rand() < 0.3) {
+        const p = beadPts[i][j];
         beadM(p.x, p.y + 0.01, p.z, bright * 1.7 + rand() * 0.15,
               0.016 + Math.pow(rand(), 2) * 0.05);
       }
-      if (i > 2 || rand() < 0.4) {
-        const q = grid[i][(j + 1) % SEGS], tq = tGrid[i][(j + 1) % SEGS];
-        const rp = rGrid[i][j], rq = rGrid[i][(j + 1) % SEGS];
-        lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
-        lt.push(tp.x, tp.y, tp.z, tq.x, tq.y, tq.z);
-        lr.push(rp.x, rp.y, rp.z, rq.x, rq.y, rq.z);
-        pushC(lc, bright); pushC(lc, bright);
+      if (i <= 2) rand();
+      if (i < RINGS) { rand(); rand(); }
+    }
+  }
+
+  // Organic non-polar cellular reticulum across the cap dome: jittered
+  // golden-angle phyllotaxis points + domain warp + exact rim-pinned anchors,
+  // linked by a planar Gabriel graph so cells read as natural fungal tissue
+  // (irregular pentagons/hexagons & sinuous veins) with zero radial spokes,
+  // zero concentric rings, and zero crown starburst.
+  const N_INT = 2150, N_RIM = 104;
+  const GOLDEN = 2.399963229728653;
+  const N_ALL = N_INT + N_RIM;
+  const vx = new Float32Array(N_ALL);
+  const vz = new Float32Array(N_ALL);
+  const vr = new Float32Array(N_ALL);
+  const vPos = new Array(N_ALL);
+  const vT1 = new Array(N_ALL);
+  const vT2 = new Array(N_ALL);
+  const SPACING_H = 0.042;
+
+  for (let k = 0; k < N_INT; k++) {
+    if (!(k % 128)) await yieldBuildFrame();
+    const r0 = Math.pow((k + 0.5) / N_INT, 0.53) * 0.975;
+    const a0 = k * GOLDEN;
+    let ux = Math.cos(a0) * r0 + (capRand() - 0.5) * 0.032;
+    let uz = Math.sin(a0) * r0 + (capRand() - 0.5) * 0.032;
+    const ur = Math.hypot(ux, uz);
+    if (ur > 0.975) { const s = 0.975 / ur; ux *= s; uz *= s; }
+    const [wx, wz] = warpDisk(ux, uz);
+    const wr = Math.hypot(wx, wz);
+    vx[k] = wx; vz[k] = wz; vr[k] = wr;
+    const relief = (0.014 * Math.sin(wx * 9.5 + wz * 7.2) * Math.cos(wx * 6.1 - wz * 10.3)
+                  + (capRand() - 0.5) * 0.016) * (1 - wr * wr);
+    const p = ptAtDisk(wx, wz, relief);
+    vPos[k] = p;
+    const sx = wx + SPACING_H <= 0.998 ? SPACING_H : -SPACING_H;
+    const sz = wz + SPACING_H <= 0.998 ? SPACING_H : -SPACING_H;
+    vT1[k] = ptAtDisk(wx + sx, wz, relief).sub(p);
+    vT2[k] = ptAtDisk(wx, wz + sz, relief).sub(p);
+  }
+  // Exact rim-pinned anchor ring so outermost cellular threads merge seamlessly
+  // into the glowing circular rim without ever protruding outside it.
+  for (let k = 0; k < N_RIM; k++) {
+    const idx = N_INT + k;
+    const a = (k / N_RIM) * Math.PI * 2 + (capRand() - 0.5) * (0.45 * Math.PI * 2 / N_RIM);
+    const wx = Math.cos(a), wz = Math.sin(a);
+    vx[idx] = wx; vz[idx] = wz; vr[idx] = 1.0;
+    const p = capTopPt(1.0, a);
+    vPos[idx] = p;
+    vT1[idx] = capTopPt(1.0, a + Math.PI * 2 / N_RIM).sub(p);
+    vT2[idx] = capTopPt(1.0 - SPACING_H, a).sub(p);
+  }
+
+  // Keep the original bucket scan order: every accepted edge advances
+  // capRand. A padded grid makes the eight adjacent cells branch-free.
+  const CELL = 0.125;
+  const stride = Math.ceil(2.1 / CELL) + 2;
+  const cell = v => Math.floor((v + 1.05) / CELL) + 1;
+  const buckets = Array.from({ length: stride * stride }, () => []);
+  for (let k = 0; k < N_ALL; k++) buckets[cell(vz[k]) * stride + cell(vx[k])].push(k);
+
+  // Most long candidates have a witness in the midpoint's own cell.
+  // Search that first, then only cells intersecting the Gabriel disk.
+  function blocked(i, j, x, z, r2) {
+    const cx = cell(x), cz = cell(z);
+    const center = cz * stride + cx;
+    if (contains(buckets[center], i, j, x, z, r2)) return true;
+    const r = Math.sqrt(r2);
+    const right = cell(x + r), bottom = cell(z + r);
+    for (let row = cell(z - r); row <= bottom; row++) {
+      for (let col = cell(x - r); col <= right; col++) {
+        const index = row * stride + col;
+        if (index !== center && contains(buckets[index], i, j, x, z, r2)) return true;
       }
-      if (i < RINGS && rand() < 0.85) {
-        const q = grid[i + 1][j], tq = tGrid[i + 1][j];
-        const rp = rGrid[i][j], rq = rGrid[i + 1][j];
-        lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
-        lt.push(tp.x, tp.y, tp.z, tq.x, tq.y, tq.z);
-        lr.push(rp.x, rp.y, rp.z, rq.x, rq.y, rq.z);
-        pushC(lc, bright); pushC(lc, bright + 0.03);
-      }
-      if (i < RINGS && rand() < 0.25) {
-        const q = grid[i + 1][(j + 1) % SEGS], tq = tGrid[i + 1][(j + 1) % SEGS];
-        const rp = rGrid[i][j], rq = rGrid[i + 1][(j + 1) % SEGS];
-        lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
-        lt.push(tp.x, tp.y, tp.z, tq.x, tq.y, tq.z);
-        lr.push(rp.x, rp.y, rp.z, rq.x, rq.y, rq.z);
-        pushC(lc, bright * 0.8); pushC(lc, bright * 0.8);
-      }
+    }
+    return false;
+  }
+  function contains(list, i, j, x, z, r2) {
+    for (let b = 0; b < list.length; b++) {
+      const k = list[b];
+      if (k === i || k === j) continue;
+      const ex = vx[k] - x, ez = vz[k] - z;
+      if (ex * ex + ez * ez < r2) return true;
+    }
+    return false;
+  }
+
+  const lp = [], lc = [], lt = [], lr = [];
+  function connectCell(i, list) {
+    const xi = vx[i], zi = vz[i];
+    for (let b = 0; b < list.length; b++) {
+      const j = list[b];
+      if (j <= i) continue;
+      const xj = vx[j], zj = vz[j];
+      const dx = xj - xi, dz = zj - zi;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > CELL * CELL || d2 < 1e-6) continue;
+      const mx = 0.5 * (xi + xj), mz = 0.5 * (zi + zj);
+      if (blocked(i, j, mx, mz, d2 * 0.275)) continue;
+      const pf = patchField(mx, mz);
+      if (capRand() > 0.87 + 0.13 * pf) continue;
+      const p = vPos[i], q = vPos[j];
+      const tp = vT1[i], tq = vT1[j];
+      const rp = vT2[i], rq = vT2[j];
+      const bi = 0.16 + 0.27 * vr[i] + 0.045 * pf + (capRand() - 0.5) * 0.06;
+      const bj = 0.16 + 0.27 * vr[j] + 0.045 * pf + (capRand() - 0.5) * 0.06;
+      lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
+      lt.push(tp.x, tp.y, tp.z, tq.x, tq.y, tq.z);
+      lr.push(rp.x, rp.y, rp.z, rq.x, rq.y, rq.z);
+      pushC(lc, bi); pushC(lc, bj);
+    }
+  }
+  // Rim-to-rim edges are excluded, so only interior origins are needed.
+  for (let i = 0; i < N_INT; i++) {
+    if (!(i % 64)) await yieldBuildFrame();
+    const center = cell(vz[i]) * stride + cell(vx[i]);
+    for (let row = center - stride; row <= center + stride; row += stride) {
+      for (let j = row - 1; j <= row + 1; j++) connectCell(i, buckets[j]);
     }
   }
   mushroom.add(makeDenseLines(lp, lc, lt, 0.28, lr));
 
   // sparse bright overlay network + node dots on the dome
   const nodes = [];
+  const nodeDisk = [];
   for (let k = 0; k < 190; k++) {
     const u = Math.sqrt(rand()) * 0.99;
     const aa = rand() * Math.PI * 2;
     const p = capTopPt(u, aa);
-    p.y += 0.012;
+    p.y += 0.015;
     nodes.push(p);
+    nodeDisk.push([Math.cos(aa) * u, Math.sin(aa) * u]);
   }
+  // Consume the exact original 190 * 2 = 380 rand() draws for the overlay web
+  // so downstream seed-1337 draws stay bit-identical.
+  const webRandB = [];
+  for (let k = 0; k < nodes.length * 2; k++) webRandB.push(rand());
+
+  // Cohesive planar Gabriel-filtered organic hyphal web connecting the dome
+  // nodes via surface-hugging gently bowed 3-segment curves (never straight
+  // chords clipping through the opaque shell or disconnected 2-NN V-shards).
   const olp = [], olc = [];
-  for (const n of nodes) {
-    const near = nodes
-      .filter(m => m !== n)
-      .map(m => ({ m, d: m.distanceTo(n) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 2);
-    for (const { m } of near) {
-      olp.push(n.x, n.y, n.z, m.x, m.y, m.z);
-      const b = 0.35 + rand() * 0.15;
-      pushC(olc, b); pushC(olc, b);
+  const webEdges = [];
+  const seenEdge = new Set();
+  const deg = new Int16Array(nodes.length);
+  const addWebEdge = (i, j) => {
+    const a = i < j ? i : j, b = i < j ? j : i;
+    const key = a * 256 + b;
+    if (seenEdge.has(key)) return;
+    seenEdge.add(key);
+    webEdges.push([a, b]);
+    deg[a]++; deg[b]++;
+  };
+  // A blocking point is at most (0.5 + sqrt(0.26)) * 0.34
+  // from either endpoint. The 0.42 repair radius covers both searches.
+  const nearby = nodeDisk.map(() => []);
+  const byX = nodeDisk.map((_, i) => i).sort((a, b) => nodeDisk[a][0] - nodeDisk[b][0]);
+  for (let a = 0; a < byX.length; a++) {
+    const i = byX[a];
+    for (let b = a + 1; b < byX.length; b++) {
+      const j = byX[b];
+      if (nodeDisk[j][0] - nodeDisk[i][0] > 0.42) break;
+      if (Math.abs(nodeDisk[j][1] - nodeDisk[i][1]) > 0.42) continue;
+      nearby[i].push(j);
+      nearby[j].push(i);
+    }
+  }
+  function connectOverlay(i) {
+    const [xi, zi] = nodeDisk[i];
+    const neighbors = nearby[i].sort((a, b) => a - b);
+    for (const j of neighbors) {
+      if (j <= i) continue;
+      const [xj, zj] = nodeDisk[j];
+      const ddx = xj - xi, ddz = zj - zi;
+      const d2 = ddx * ddx + ddz * ddz;
+      if (d2 > 0.34 * 0.34 || d2 < 1e-5) continue;
+      const mx = 0.5 * (xi + xj), mz = 0.5 * (zi + zj);
+      const rad2 = d2 * 0.26;
+      let blocked = false;
+      for (const k of neighbors) {
+        if (k === i || k === j) continue;
+        const ex = nodeDisk[k][0] - mx, ez = nodeDisk[k][1] - mz;
+        if (ex * ex + ez * ez < rad2) { blocked = true; break; }
+      }
+      if (!blocked) addWebEdge(i, j);
+    }
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    if (!(i % 32)) await yieldBuildFrame();
+    connectOverlay(i);
+  }
+  // Ensure every node participates in the organic web (no lone orphan dots)
+  for (let i = 0; i < nodes.length; i++) {
+    if (deg[i] >= 2) continue;
+    const [xi, zi] = nodeDisk[i];
+    let bestJ = -1, bestD2 = Infinity;
+    for (const j of nearby[i]) {
+      const key = (i < j ? i : j) * 256 + (i < j ? j : i);
+      if (seenEdge.has(key)) continue;
+      const ddx = nodeDisk[j][0] - xi, ddz = nodeDisk[j][1] - zi;
+      const d2 = ddx * ddx + ddz * ddz;
+      if (d2 < bestD2) { bestD2 = d2; bestJ = j; }
+    }
+    if (bestJ >= 0 && bestD2 < 0.42 * 0.42) addWebEdge(i, bestJ);
+  }
+  const WEB_SUB = 3;
+  for (let e = 0; e < webEdges.length; e++) {
+    if (!(e % 128)) await yieldBuildFrame();
+    const [ia, ib] = webEdges[e];
+    const [ax, az] = nodeDisk[ia], [bx, bz] = nodeDisk[ib];
+    const ex = bx - ax, ez = bz - az;
+    const elen = Math.hypot(ex, ez);
+    const nx = -ez / Math.max(elen, 1e-5), nz = ex / Math.max(elen, 1e-5);
+    const bow = (capRand() - 0.5) * 0.22 * elen;
+    const bVal = 0.31 + (e < webRandB.length ? webRandB[e] : capRand()) * 0.16;
+    let prev = nodes[ia];
+    for (let s = 1; s <= WEB_SUB; s++) {
+      let cur;
+      if (s === WEB_SUB) {
+        cur = nodes[ib];
+      } else {
+        const t = s / WEB_SUB;
+        const bend = Math.sin(Math.PI * t) * bow;
+        let mx = ax + ex * t + nx * bend;
+        let mz = az + ez * t + nz * bend;
+        const mr = Math.hypot(mx, mz);
+        if (mr > 0.992) { const sc = 0.992 / mr; mx *= sc; mz *= sc; }
+        cur = ptAtDisk(mx, mz, 0.016);
+      }
+      olp.push(prev.x, prev.y, prev.z, cur.x, cur.y, cur.z);
+      pushC(olc, bVal); pushC(olc, bVal);
+      prev = cur;
     }
   }
   mushroom.add(makeLines(olp, olc, 0.3));
@@ -1423,7 +1769,7 @@ await yieldBuildFrame();
   const lp = [], lc = [], lt = [], walls = [], wallColors = [];
   const N_GILLS = 230, SUB = 12;
   const dG = Math.PI * 2 / N_GILLS;
-  for (let g = 0; g < N_GILLS; g++) {
+  function buildGill(g) {
     const a0 = (g / N_GILLS) * Math.PI * 2 + gauss() * 0.004;
     const wig = gauss() * 0.02;
     const boost = rand() < 0.08 ? 0.18 : 0;
@@ -1433,13 +1779,14 @@ await yieldBuildFrame();
     // room, while the outer fan retains its fine, closely spaced structure.
     const u0 = tier === 0 ? 0.045 + attach * 0.24
       : (tier === 1 ? 0.21 + attach * 1.55 : 0.39 + attach * 1.65);
-    const pointAt = t => {
+    function sample(t) {
       const u = u0 + t * (1 - u0);
       const a = a0 + wig * Math.sin(t * Math.PI);
       const p = capUnderPt(u, a);
+      const tangent = capUnderPt(u, a + dG).sub(p);
       p.y -= 0.012 + 0.044 * Math.sin(Math.PI * t);
-      return p;
-    };
+      return { p, tangent };
+    }
     const brightness = t => {
       const key = 0.78 + 0.22 * Math.cos(a0 - 2.3);
       const shoulder = THREE.MathUtils.smoothstep(t, 0, 0.14);
@@ -1447,21 +1794,18 @@ await yieldBuildFrame();
       return (0.20 + 0.28 * t * t + collar + boost * 0.5)
         * key * (tier === 0 ? 1 : 0.76) * (0.52 + 0.48 * shoulder);
     };
+    let last = sample(0);
     for (let s = 0; s <= SUB; s++) {
       // Keep the established RNG stream for all geometry built after gills.
       gauss();
       if (s === 0) continue;
       for (let sub = 0; sub < 3; sub++) {
         const t0 = (s - 1 + sub / 3) / SUB, t1 = (s - 1 + (sub + 1) / 3) / SUB;
-        const p = pointAt(t0), q = pointAt(t1);
-        const tangent = t => {
-          const u = u0 + t * (1 - u0);
-          return capUnderPt(u, a0 + wig * Math.sin(t * Math.PI) + dG)
-            .sub(capUnderPt(u, a0 + wig * Math.sin(t * Math.PI)));
-        };
-        const tp = tangent(t0), tq = tangent(t1);
-        lp.push(...p.toArray(), ...q.toArray());
-        lt.push(...tp.toArray(), ...tq.toArray());
+        const { p, tangent: tp } = last;
+        last = sample(t1);
+        const { p: q, tangent: tq } = last;
+        lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
+        lt.push(tp.x, tp.y, tp.z, tq.x, tq.y, tq.z);
         pushC(lc, brightness(t0)); pushC(lc, brightness(t1));
         // Thin opaque lamella walls give each bright edge a real recess.
         const h0 = 0.025 + 0.044 * Math.sin(Math.PI * t0);
@@ -1473,15 +1817,20 @@ await yieldBuildFrame();
           wallColors.push(c[0]*shade,c[1]*shade,c[2]*shade);
       }
       if (rand() < 0.05) {
-        const p = pointAt(s / SUB);
+        const { p } = last;
         beadM(p.x, p.y, p.z, brightness(s / SUB), 0.011 + rand() * 0.018);
       }
     }
   }
+  for (let g = 0; g < N_GILLS; g++) {
+    if (!(g % 8)) await yieldBuildFrame();
+    buildGill(g);
+  }
+  await yieldBuildFrame();
   const wallGeo = new THREE.BufferGeometry();
   wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(walls, 3));
   wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(wallColors, 3));
-  mushroom.add(growCapBody(new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({
+  mushroom.add(await growCapBody(new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   })), ...GROWTH.gills));
@@ -1503,12 +1852,14 @@ await yieldBuildFrame();
 // ---- rim: the hottest ring, following the wavy edge ----
 {
   const lp = [], lc = [], lt = [];
+  await yieldBuildFrame();
   const SEG = 340;
   // the rim is three stacked rings plus a doubled front arc: a line's nearest
   // neighbour is the ring above it, ~0.023 up and a hair further out
   const ringT = (du, a) => capTopPt(du + 0.012, a).add(new THREE.Vector3(0, 0.023, 0))
                              .sub(capTopPt(du, a));
   for (let ring = 0; ring < 3; ring++) {
+    await yieldBuildFrame();
     const dy = [0, 0.035, -0.012][ring];
     const du = [1.005, 1.0, 1.012][ring];
     const b = [0.8, 0.52, 0.57][ring];
@@ -1529,6 +1880,7 @@ await yieldBuildFrame();
   // weighted front arc: doubled strokes thicken the rim where it faces the
   // viewer, thinning to nothing as it turns away — width follows depth
   for (let pass = 0; pass < 2; pass++) {
+    await yieldBuildFrame();
     let prevF = null, prevFT = null;
     for (let j = 0; j <= SEG; j++) {
       const a = (j / SEG) * Math.PI * 2;
@@ -1567,6 +1919,7 @@ await yieldBuildFrame();
   // faded and shimmered against each other as the cap swayed. Draw every
   // tick's randomness first (keeping the RNG stream identical), then sort,
   // so each tick can carry its ACTUAL nearest neighbour as the fade tangent.
+  await yieldBuildFrame();
   const ticks = [];
   for (let k = 0; k < 430; k++) {
     const tick = { a: rand() * Math.PI * 2, b: 0.3 + rand() * 0.2, bead: null };
@@ -1693,7 +2046,7 @@ ctx.stemKey = stemKey;
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    stemGroup.add(growCapBody(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    stemGroup.add(await growCapBody(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       vertexColors: true, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
     })), ...GROWTH.stem, stemKey, shoot ? null : capThroat.y));
@@ -1702,6 +2055,7 @@ ctx.stemKey = stemKey;
   const RINGS = 46, SEGS = 34;
   const grid = [], tGrid = [];
   for (let i = 0; i <= RINGS; i++) {
+    if (!(i % 8)) await yieldBuildFrame();
     const y = (i / RINGS) * STEM_TOP;
     const ax = stemAxis(y);
     const r = stemR(y);
@@ -1718,6 +2072,7 @@ ctx.stemKey = stemKey;
     tGrid.push(tRow);
   }
   for (let i = 0; i <= RINGS; i++) {
+    if (!(i % 8)) await yieldBuildFrame();
     const yT = i / RINGS;
     for (let j = 0; j < SEGS; j++) {
       const p = grid[i][j], tp = tGrid[i][j];
@@ -1748,6 +2103,7 @@ ctx.stemKey = stemKey;
   const flp = [], flc = [], flt = [];
   const dF = Math.PI * 2 / 48; // azimuth to the neighbouring fibre
   for (let f = 0; f < 48; f++) {
+    if (!(f % 8)) await yieldBuildFrame();
     const a0 = (f / 48) * Math.PI * 2 + gauss() * 0.1;
     const b = 0.26 + rand() * 0.18;
     let prev = null, prevT = null;
@@ -1790,6 +2146,7 @@ ctx.stemKey = stemKey;
     const axis = new Float32Array(pos.count * 4);
     const centre = new THREE.Vector2();
     for (let i = 0; i < pos.count; i++) {
+      if (!(i % 1024)) await yieldBuildFrame();
       const y = pos.getY(i);
       const h = shoulderHeight(y);
       stemAxis(y, centre).toArray(axis, 4 * i);
@@ -1980,18 +2337,40 @@ ctx.groundGroup = groundGroup;
     }
   }
 
-  for (let hubIndex = 0; hubIndex < hubs.length; hubIndex++) {
-    const hub = hubs[hubIndex];
-    const near = hubs
-      .filter(m => m !== hub)
-      .map(m => ({ m, d: m.p.distanceTo(hub.p) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 3);
-    for (const { m, d } of near) {
-      if (d > 2.3) continue;
-      wigglyLine(hub.p, m.p, hub.h, m.h);
+  // No thread can span more than 2.3 units. Visit only the surrounding
+  // nine cells and retain three minima, with the old stable index tie break.
+  const span = 2.3;
+  const cells = new Map();
+  const cellKey = p => Math.floor(p.z / span) * 32 + Math.floor(p.x / span);
+  for (let i = 0; i < hubs.length; i++) {
+    const key = cellKey(hubs[i].p);
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(i);
+  }
+  function connectHub(i) {
+    const hub = hubs[i], key = cellKey(hub.p);
+    const near = [];
+    for (let row = key - 32; row <= key + 32; row += 32) {
+      for (let k = row - 1; k <= row + 1; k++) {
+        const list = cells.get(k);
+        if (!list) continue;
+        for (const j of list) {
+          if (j === i) continue;
+          const d = hubs[j].p.distanceTo(hub.p);
+          if (d > span) continue;
+          let n = 0;
+          while (n < near.length && (near[n].d < d || (near[n].d === d && near[n].j < j))) n++;
+          if (n >= 3) continue;
+          near.splice(n, 0, { d, j });
+          if (near.length > 3) near.pop();
+        }
+      }
     }
-    if ((hubIndex & 15) === 15) await yieldBuildFrame();
+    for (const { j } of near) wigglyLine(hub.p, hubs[j].p, hub.h, hubs[j].h);
+  }
+  for (let hubIndex = 0; hubIndex < hubs.length; hubIndex++) {
+    if (!(hubIndex % 16)) await yieldBuildFrame();
+    connectHub(hubIndex);
   }
   for (const i of starIdx) {
     const hub = hubs[i];
@@ -2237,6 +2616,7 @@ ctx.groundGroup = groundGroup;
     if (!pos) continue;
     const weight = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
+      if (!(i % 2048)) await yieldBuildFrame();
       const d = Math.hypot(pos.getX(i) - GROUND_ADOS_NEXUS.x,
                            pos.getZ(i) - GROUND_ADOS_NEXUS.z);
       let t = (d - ATTACHED_RADIUS) / (FEATHER_RADIUS - ATTACHED_RADIUS);
@@ -2285,6 +2665,7 @@ ctx.groundGroup = groundGroup;
       const col = child.geometry.getAttribute('color');
       if (!pos || !col) continue;
       for (let i = 0; i < col.count; i++) {
+        if (!(i % 2048)) await yieldBuildFrame();
         const x = pos.array[i * 3], z = pos.array[i * 3 + 2];
         const sgn = (x - RCX) * RSX + (z - RCZ) * RSZ;
         let t = (sgn - 0.9) / 2.2;
@@ -2341,7 +2722,8 @@ await yieldBuildFrame();
 // position the inline block held, so the deterministic RNG stream — and with
 // it every spore position/color/size — is byte-identical.
 // =====================================================================
-const sporeSys = createSpores(ctx);
+await yieldBuildFrame();
+const sporeSys = await runBuild(buildSpores(ctx));
 const sporePts = sporeSys.sporePts;
 ctx.sporePts = sporePts;
 
@@ -2471,8 +2853,20 @@ const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
     const progress = introApi.growthProgress;
-    const elapsed = progress * intro;
-    if (shoot && shoot.w < 1) {
+    // The macro clock advances only after a painted frame. A transport seek
+    // writes it directly, so rewinding never has to replay the live ramp.
+    const elapsed = ctx.macroEntry && introApi.started ? introApi.growthSeconds : progress * intro;
+    /* PURE `progress`, NO RATCHET (2026-12-20). The old `shoot.w < 1` guard
+       was a ONE-WAY LATCH: past the growth's end it stopped writing, so a
+       backward scrub left the stalk core's `uShoot` at its finished height
+       while the fibres had already retracted — the bare dark column above the
+       ink. Every term below is a function of `progress` alone, so at
+       `progress <= 0` the core folds back to `w = 0` with the fibres; forward
+       playback is BIT-IDENTICAL to the latched form, because past `w = 1`
+       these are the same values the latch froze at. `growCapBody` itself is
+       untouched (macro mode replaces its `onBeforeCompile` on the stalk core,
+       organism.js:1814), so `shaders.js` `DRAW_GLSL` S1–S4 stay byte-exact. */
+    if (shoot) {
       // Spread first, accelerate into the climb, then uncurl at the throat
       // as the first gills open. Follow the actual intro, even on a skip.
       const rise = THREE.MathUtils.clamp((progress - .024) / (GROWTH.gills[0] - .024), 0, 1);
@@ -2483,76 +2877,137 @@ const animationLifecycle = createAnimationLifecycle({
     }
     const groundStart = GROWTH.ground[0] * intro;
     const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
-    heroSpores.syncCamera(camera, _steadyProj, elapsed - groundStart, groundSpan);
-    if (macroEntry && deferIntro && (introApi.started || landingPulseSec >= 0)) {
-      const nowMs = performance.now();
-      if (landingPulseSec < 0) {
-        if (!introApi.complete) {
-          landingPulseSec = Math.max(0, elapsed - groundStart);
-          landingPulseLastNow = nowMs;
-        }
-      } else if (landingPulseSec < 6.8) {
-        const frameDt = Math.min(0.05, Math.max(0, (nowMs - landingPulseLastNow) / 1000));
-        landingPulseLastNow = nowMs;
-        landingPulseSec = Math.max(landingPulseSec + frameDt, Math.max(0, elapsed - groundStart));
-      }
-      if (landingPulseSec >= 0 && landingPulseSec < 6.8) {
-        if (landingPulseSec < 0.12) {
-          // Brief soft settle beat: keep 3D floor strictly unrevealed until the pulse wakes.
-          landingPulse.value.set(0, 0.60, 0, 1);
-        } else {
-          // Half-speed (~6.2s) unhurried radial crawl from (0, 0) out to r = 13 world units.
-          const sweepT = Math.min(1, (landingPulseSec - 0.12) / 6.20);
-          const glide = 0.55 * (sweepT * sweepT * (3 - 2 * sweepT)) + 0.45 * (1 - Math.pow(1 - sweepT, 1.75));
-          const rPulse = 13.0 * glide;
-          const width = 0.85 + 0.22 * rPulse;
-          const rise = THREE.MathUtils.smoothstep(landingPulseSec, 0.12, 0.45);
-          const decay = 1 - THREE.MathUtils.smoothstep(landingPulseSec, 1.40, 6.20);
-          const amp = 0.88 * rise * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(landingPulseSec, 5.50, 6.65));
-          const active = 1 - THREE.MathUtils.smoothstep(landingPulseSec, 6.10, 6.80);
-          landingPulse.value.set(rPulse, width, amp, active);
-        }
-      } else if (landingPulse.value.w !== 0) {
-        landingPulse.value.set(0, 1, 0, 0);
-      }
+    const landingSeconds = Math.max(0, elapsed - groundStart);
+    heroSpores.syncCamera(camera, _steadyProj, landingSeconds, groundSpan);
+    evaluateLanding(landingSeconds, groundSpan);
+    writeSporeDrawAt(introApi.growthSeconds);
+  },
+  render: () => {
+    composer.render();
+    // A warm-up draw behind the parked entry cannot advance live growth.
+    // The first draw after release must still sample the origin.
+    if (!heroSpores.ownsFrame || TUNING.enabled) introApi.didRender();
+  },
+  viewSize: visibleSize,
+});
+
+/* ---- THE LANDING FRONT, ONE EVALUATOR (Astra R2; audit B5) ---------------
+   The pulse, the traced filament twin and the landing roots all read the
+   SAME release-relative seconds, and the frame loop and the transport call
+   this one function. The old split — `landingPulseSec` advanced by its own
+   wall clock, `updateLandingRoots(elapsed - groundStart, …)` driven by the
+   scene's elapsed — is what let the land move independently of the specimen
+   after a pause or a rewind (B5). `seconds` is elapsed - groundStart. */
+function evaluateLanding(seconds, groundSpan) {
+  const s = Math.max(0, Number(seconds) || 0);
+  if (macroEntry && deferIntro && (introApi.started || s > 0)) {
+    landingPulseSec = s;
+    if (s < 0.12) {
+      // Brief soft settle beat: keep 3D floor strictly unrevealed until the
+      // pulse wakes.
+      landingPulse.value.set(0, 0.60, 0, 1);
+    } else if (s < 6.8) {
+      // Half-speed (~6.2s) unhurried radial crawl from (0, 0) out to r = 13.
+      const sweepT = Math.min(1, (s - 0.12) / 6.20);
+      const glide = 0.55 * (sweepT * sweepT * (3 - 2 * sweepT)) + 0.45 * (1 - Math.pow(1 - sweepT, 1.75));
+      // The wake itself lights the web even without crest amplification.
+      // Ease both from zero on the same painted-time envelope.
+      const rise = THREE.MathUtils.smoothstep(s, 0.12, 0.45);
+      const rPulse = 13.0 * glide * rise;
+      const width = 0.85 + 0.22 * rPulse;
+      const decay = 1 - THREE.MathUtils.smoothstep(s, 1.40, 6.20);
+      const amp = 0.88 * rise * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(s, 5.50, 6.65));
+      const active = 1 - THREE.MathUtils.smoothstep(s, 6.10, 6.80);
+      landingPulse.value.set(rPulse, width, amp, active);
     } else if (landingPulse.value.w !== 0) {
       landingPulse.value.set(0, 1, 0, 0);
     }
-    if (intro > 0 && (introApi.started || sporeRevealSec >= 0)) {
-      const sporeSpan = Math.max(.01, (GROWTH.spores[1] - GROWTH.spores[0]) * intro);
-      const sporeDur = sporeSpan * 1.5; // exact 2/3 speed
-      /* Ride the growth's OWN clock (introApi.growthSeconds), not wall time.
-         An early Mission -> Inspire handoff fast-forwards exactly that clock,
-         so the plume advances in lockstep with the specimen instead of being
-         left at ~44% behind a finished mushroom. An unaccelerated landing
-         leaves the clock at 1x, where the 1.5x duration above is the shipped
-         2/3 speed (~1.91 s). */
-      const grown = introApi.growthSeconds - GROWTH.spores[0] * intro;
-      if (sporeRevealSec < 0) {
-        if (drawU.value >= 2) {
-          sporeDrawU.value = 2;
-        } else if (drawU.value >= GROWTH.spores[0]) {
-          sporeRevealSec = Math.max(0, grown);
-          const frac = Math.min(1, sporeRevealSec / sporeDur);
-          sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
-        } else {
-          sporeDrawU.value = drawU.value;
-        }
-      } else if (sporeRevealSec < sporeDur) {
-        sporeRevealSec = Math.max(sporeRevealSec, grown);
-        const frac = Math.min(1, sporeRevealSec / sporeDur);
-        sporeDrawU.value = frac >= 1 ? 2 : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
-      } else {
-        sporeDrawU.value = 2;
-      }
-    } else {
-      sporeDrawU.value = drawU.value;
-    }
-    if (updateLandingRoots && (introApi.started || introApi.complete)) updateLandingRoots(elapsed - groundStart, groundSpan);
-  },
-  render: () => composer.render(),
-  viewSize: visibleSize,
-});
+  } else if (landingPulse.value.w !== 0) {
+    landingPulse.value.set(0, 1, 0, 0);
+  }
+  // The traced 3D twin of the canvas filaments. `updateLandingRoots` retires
+  // itself once its front has passed; a backward seek re-arms it, because
+  // buildLandingRoots() below is the same construction it performs.
+  if (updateLandingRoots && (introApi.started || s > 0)) updateLandingRoots(s, groundSpan);
+}
+
+/* ---- THE ?tune=1 TRANSPORT SURFACE (one implementation, two callers) ----
+   The frame loop above and the transport's scrub both need "the spore plume
+   at second s", and a second copy of that arithmetic would be a second
+   answer the moment either is edited. So the frame path calls this, and
+   applySporesAt() calls the same function; nothing else writes sporeDrawU.
+
+   THE ARITHMETIC IS THE ORIGIN/MAIN CHOREOGRAPHY UNCHANGED. It is written in
+   the intro's own 0..1 progress — `sporeSpan`/`sporeDur` from GROWTH, 1.5x
+   the painted span for the shipped 2/3 speed, and the latch in
+   `sporeRevealSec` — rather than through a second duration the page would
+   have to keep in step. Its ONLY caller is `beforeRender` below (the
+   ?tune=1 shadow evaluators that used to call it are gone; see the frame
+   loop), so a seek and a frame read the same function and the same instant. */
+/** Release-relative seconds at which the plume's reveal completes, from the
+ *  authored GROWTH.spores window and the shipped 2/3 painted speed. */
+function plumeEndSeconds() {
+  const sporeSpan = Math.max(.01, (GROWTH.spores[1] - GROWTH.spores[0]) * intro);
+  return GROWTH.spores[0] * intro + sporeSpan * 1.5;
+}
+/** THE SPECIMEN'S OWN CLOCK, ONE WRITER. `elapsed` is seconds SINCE RELEASE,
+ *  and the plume is a pure function of it — no historical maximum, no clamp
+ *  at `intro` (Astra R2; audit B4: the old `Math.min(intro, s)` cap left the
+ *  ordinary latched progression unable to reach the plume's real finish,
+ *  which is 1.11 x intro, so even bare `/` never completed it).
+ *
+ *  IT IS A FUNCTION, NOT A RATCHET (Astra R2 path independence, V3;
+ *  2026-12-20). Every branch below used to fold the previous reveal into the
+ *  next one — `sporeRevealSec = Math.max(sporeRevealSec, grown)` — which made
+ *  the same position render differently depending on how the transport ARRIVED
+ *  at it: scrubbed forward from 0 the plume had already been latched open, so
+ *  the backward arrival read a different frame. That is exactly the class of
+ *  bug the one-clock evaluator exists to remove, and a scrubber cannot be
+ *  built on it. The reveal is therefore DERIVED from `s` alone:
+ *
+ *    · before the plume's window      → the specimen's own drawn progress
+ *    · inside it                      → GROWTH.spores[0] + the eased fraction
+ *    · past `sporeDur`                → 2 (finished), and nowhere else
+ *
+ *  The one retained value is `sporeRevealSec`, kept ONLY as the "the plume has
+ *  begun" marker the early-return above reads (a started specimen stays
+ *  started across a rewind — that is the same contract the latch always had);
+ *  it is written from `grown`, never maximised against its own history. */
+function writeSporeDrawAt(s) {
+  /* REWOUND TO OR BEFORE THE RELEASE: THE PLUME'S LATCH IS CLEARED. The
+     marker exists so a started specimen stays started across a rewind, but it
+     must not survive a return to the moment BEFORE the plume — otherwise a
+     specimen scrubbed back to 0 kept `sporeRevealSec >= 0` true, took the
+     window branch below, and read a plume against a growth that had not begun.
+     Clearing it here makes the pre-release state a clean, path-independent
+     zero, exactly as a first arrival renders it. */
+  if (!(Number(s) > 0)) sporeRevealSec = -1;
+  if (!(intro > 0 && (introApi.started || sporeRevealSec >= 0))) {
+    sporeDrawU.value = drawU.value;
+    return;
+  }
+  const sporeSpan = Math.max(.01, (GROWTH.spores[1] - GROWTH.spores[0]) * intro);
+  const sporeDur = sporeSpan * 1.5; // exact 2/3 speed
+  /* Ride the growth's OWN clock (introApi.growthSeconds), not wall time.
+     An early Mission -> Inspire handoff fast-forwards exactly that clock, so
+     the plume advances in lockstep with the specimen instead of being left
+     behind a finished mushroom. An unaccelerated landing leaves the clock at
+     1x, where the 1.5x duration above is the shipped 2/3 speed (~1.91 s). A
+     scrub rewrites that clock (intro.seekToSeconds), so a seek and a frame
+     read the same instant. */
+  const elapsed = Math.max(0, s);
+  const painted = introApi.complete ? 2 : drawU.value;
+  const grown = elapsed - GROWTH.spores[0] * intro;
+  if (painted >= 2) { sporeDrawU.value = 2; return; }
+  if (painted < GROWTH.spores[0]) { sporeDrawU.value = drawU.value; return; }
+  // The plume's window is open. `grown` is the reveal's own reading; the
+  // marker records that it opened, and never runs ahead of the frame.
+  sporeRevealSec = Math.max(0, grown);
+  const frac = Math.min(1, sporeRevealSec / sporeDur);
+  sporeDrawU.value = frac >= 1
+    ? 2
+    : GROWTH.spores[0] + frac * (GROWTH.spores[1] - GROWTH.spores[0]);
+}
 const { animators, addAnimator } = animationLifecycle;
 /** Register a per-frame callback `fn(t, dt)`, run in insertion order every
  *  frame before the composer renders. Returns a function that removes it —
@@ -2689,16 +3144,25 @@ registerTrackers(ctx);
 // order-sensitive) and after all animator registrations above, so the
 // 'intro-draw' animator lands last in the hero's registration order.
 // Returns the intro lifecycle handle exposed on the public API (M5).
-const introApi = setupIntro(ctx);
+ctx.macroEntry = macroEntry && deferIntro;
+await yieldBuildFrame();
+const introApi = await runBuild(buildIntro(ctx));
 sporeDrawU.value = drawU.value;
 sporePts.material.uniforms.uProg = sporeDrawU;
 
 // The first-paint canvases trace their paths before Three is available.
 // Back-project the same bends onto the soil once, using the opening camera.
 // From here on they move, bloom and occlude with the rest of the specimen.
+/* A RE-ARMABLE EVALUATOR (Astra R2; audit B5). The old form retired itself
+   by nulling its own binding once the front had passed, so a backward seek
+   could never bring the root front back — the land was gone for good. The
+   evaluator now lives at module scope and reads `landingRoots` instead: past
+   its front it disposes the traced twin and clears the handle, and the next
+   call that asks for an earlier time rebuilds it from the retained canvas
+   paths, deterministically, exactly as a first arrival would. */
 let updateLandingRoots = null;
+let landingRoots = null;
 if (macroEntry && deferIntro) {
-  let filaments;
   const MAX_LANDING_DIST = 45;
   updateLandingRoots = (seconds, groundSpan) => {
     const span = Number.isFinite(groundSpan) && groundSpan > 0
@@ -2706,18 +3170,18 @@ if (macroEntry && deferIntro) {
       : Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
     const u = Math.max(0, seconds) / span;
     if (u >= .26) {
-      if (filaments) {
-        filaments.removeFromParent();
-        filaments.geometry.dispose();
-        filaments.material.dispose();
-        filaments = null;
+      if (landingRoots) {
+        landingRoots.removeFromParent();
+        landingRoots.geometry.dispose();
+        landingRoots.material.dispose();
+        landingRoots = null;
       }
-      updateLandingRoots = null;
       return;
     }
+    let filaments = landingRoots;
     if (!filaments) {
       const traced = heroSpores.takeRoots();
-      if (!traced?.paths.length || !traced.lastArrival) { updateLandingRoots = null; return; }
+      if (!traced?.paths.length || !traced.lastArrival) return;
       const {paths, rootAge, lastArrival, unit, origin} = traced;
       const view = new THREE.Matrix4().multiplyMatrices(_steadyProj, camera.matrixWorldInverse);
       const foot = new THREE.Vector3(0, groundY(0, 0), 0);
@@ -2767,13 +3231,14 @@ if (macroEntry && deferIntro) {
           chain = index;
         }
       }
-      if (!indices.length) { updateLandingRoots = null; return; }
+      if (!indices.length) return;
       filaments = makeLines(positions, colors, 0);
       filaments.name = 'landing-filaments';
       filaments.geometry.setIndex(indices);
       filaments.geometry.attributes.aDraw.array.set(birth);
       drawWin(filaments).value.set(-rootAge / (intro * 1000), (windowMs - rootAge) / (intro * 1000));
       scene.add(filaments);
+      landingRoots = filaments;
     }
     const sink = THREE.MathUtils.smoothstep(u, 0, .16);
     filaments.position.y = -.085 * sink;
@@ -2796,6 +3261,7 @@ for (const object of mushroom.children) {
   const draw = object.geometry.attributes.aDraw;
   if (!draw) continue;
   for (let i = 0; i < pos.count; i++) {
+    if (!(i % 2048)) await yieldBuildFrame();
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     draw.setX(i, way === 'round' ? rimKey(x, y, z) : way === 'in' ? capInKey(x, y, z) : capGrowthKey(x, y, z));
   }
@@ -2858,6 +3324,9 @@ const viewport = createViewportSync({
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
     taaPass.setSize(db.width, db.height);
+    // The histories never pass through the composer, so their viewports are
+    // ours to keep in step with the reallocated surfaces.
+    taaPass.onComposerSurfaceSwap();
     bloom.setSize(cssW, cssH);
     for (const m of _denseMats) m.uniforms.uRes.value.set(db.width, db.height);
   },
@@ -2949,10 +3418,27 @@ visibleViewport.subscribe(viewport.resize);
 // always declines. `intro + 1.4` is the callout power-up — a no-intro load has
 // no choreography to hide a step behind, so it decides early instead.
 // (PIN_PR is parsed once, in ../flags.js — THE flag registry.)
+/* THE CPU-RELIEF MEMORY IS BUILT HERE, not in ./renderer.js, because it has
+   nothing to do with the renderer: the pixel-ratio policy is per-DISPLAY and
+   is read at renderer construction, while this one describes what THIS
+   MACHINE was doing last visit and is only ever consulted by the governor.
+   Built under the same `?pr=` guard as the governor itself: a pinned ratio
+   means no governor, and a governor that does not exist has no cadence to
+   steer. */
+const cpuReliefPolicy = PIN_PR === null ? createCpuReliefPolicy() : null;
 if (PIN_PR === null)
   addAnimator('perf-governor', createAdaptiveResolution({
     renderer,
     policy: pixelRatioPolicy,
+    /* THE CPU-RELIEF MEMORY (./performance.js) and the frame loop it steers
+       (./animation.js). A machine whose main thread — not its display — is
+       what misses the budget is classified by the governor and answered HERE,
+       by lowering the frame cadence, never by dropping this display's pixel
+       ratio: the ratio is a GPU lever, and a CPU-bound desktop that loses its
+       crispness to a slow tick has paid the wrong price. Both halves are
+       optional additions: a page with neither behaves exactly as before. */
+    cpuPolicy: cpuReliefPolicy,
+    onCpuBound: (level) => animationLifecycle.setReliefSource(() => level),
     syncSizes: viewport.sync,
     calibrateAt: intro > 0 ? intro + 1.4 : 2.5,
     // The macro shot stays visible through calibration. Reallocating
@@ -3143,6 +3629,13 @@ const sceneApi = {
     // emerge around it at the same pace even after a long loading pause.
     groundEntryLead.value = macroEntry ? .6 : Math.max(0, Number(seconds) || 0);
   },
+  /** The outward ground crawl's time-ramp (momentum(k), 0 = linear). A live
+   *  composition preview re-publishes it; the shader bends TIME, never the
+   *  geometric reach, so the fingers keep their order and shape. */
+  setGroundRamp(k) {
+    groundRamp.value = Math.max(0, Math.min(0.95, Number(k) || 0));
+    return groundRamp.value;
+  },
   groups: {
     mushroom, stem: stemGroup, sway: swayGroup, ground: groundGroup,
     spores: sporePts, heroField: heroSporeField && heroSporeField.points,
@@ -3178,6 +3671,33 @@ const sceneApi = {
   consts: { CAP_Y, CAP_R },
   groundY, soundscape,
   landingPulseSec: () => landingPulseSec,
+  /** Release-relative seconds at which the drawn plume finishes, from the
+   *  authored schedule — the transport's tail bound (see B4). */
+  plumeEndSeconds,
+  /** The composition's desktop shift rule, re-exported so main.js's opening
+   *  solve and the canvas entry read the SAME eligibility test and the same
+   *  numbers as this module's own framing. */
+  desktopShift,
+  /* THE SHADOW EVALUATORS ARE GONE (2026-12-20). `applyLandingAt()` and
+     `applySporesAt()` existed so the ?tune=1 transport could state a frame of
+     its own, and they were a THIRD writer of the same state beside
+     `beforeRender` and `intro-draw` — three evaluators, three orders. There is
+     now ONE ordered evaluator, `beforeRender`, deriving camera → landing →
+     plume from `introApi.growthProgress` / `introApi.growthSeconds` every
+     frame; a seek moves that clock (`intro.seekToSeconds`) and the frame
+     follows. `updateCameraMatrices()` went with them: it only existed to
+     re-derive the projection after the transport's own `setView`, which the
+     renderer's render() does anyway. */
+  /** Rebuild the camera's world and projection matrices at the current pose.
+   *  A caller that has just moved the camera on its own path can use this to
+   *  project against the SAME lens the renderer will use this frame. */
+  updateCameraMatrices() {
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    return true;
+  },
+  /** The rendered plume progress, for the tuning inspection handle. */
+  sporeDrawU: () => sporeDrawU.value,
   /** Ease a highlighted region ('spores' | 'stem' | 'ground') toward on/off; unknown names are ignored. */
   setHighlight: highlights.setHighlight,
   /** Start the touch wave from an arbitrary WORLD point — the same single wave

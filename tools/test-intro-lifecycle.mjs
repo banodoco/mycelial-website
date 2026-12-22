@@ -8,6 +8,11 @@
 // The replacement contract is stricter about scope: acceleration may transform
 // intro-local elapsed time, but must never replace or define the realm-wide
 // performance.now.
+//
+// THE PAINTED PROGRESS IS RAW ELAPSED TIME. The Part-A revert restored the
+// origin/main intro, which carries no second transform between the local
+// clock and the picture, so the traces below ARE momentum(x, 0) at every
+// frame and the scene-state oracle compares them directly.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -57,6 +62,8 @@ async function loadIntro(introSource, label, clockSource = CLOCK_SOURCE) {
   assert.ok(introSource.includes("from '../flags.js'"), label + ': flags rewrite target');
   const dir = mkdtempSync(join(STAGE_ROOT, 'load-'));
   writeFileSync(join(dir, 'intro-clock.mjs'), clockSource, 'utf8');
+  // Relative specifiers are re-pointed at the repo, because the staged
+  // directory holds no three vendor copy and no flags.js.
   const rewritten = introSource
     .replace("from 'three'", "from '" + THREE_URL + "'")
     .replace("from '../flags.js'", "from '" + FLAGS_URL + "'")
@@ -647,4 +654,5 @@ assert.ok(loweredJoin.trace.some(frame => frame[3] === 3.32),
     assert.ok(intermediate && api.complete);
   } finally { env.dispose(); }
 }
+
 console.log('intro lifecycle/local-clock contract: PASS');

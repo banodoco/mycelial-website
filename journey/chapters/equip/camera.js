@@ -12,11 +12,13 @@
 //   arc      the Inspire -> Equip gesture, authored in GESTURE-LOCAL u
 //            (0 = the Inspire rest, 1 = the Equip rest); the composer maps
 //            global p over [restProgress('inspire') .. restProgress('equip')]
-//            onto u. It carries the arrival's own qualities verbatim: no roll,
-//            and azimuth / radius / height / fov / gaze all evolve TOGETHER on
-//            one shared trapezoid, so every channel peaks together and lands
-//            together (inspire/camera.js's 2026-08-04 re-shape, and the law
-//            connect/camera.js restates: one movement, not two).
+//            onto u. No roll, and azimuth / radius / height / fov / gaze all
+//            evolve TOGETHER on one shared trapezoid, so every channel peaks
+//            together and lands together (the law connect/camera.js restates:
+//            one movement, not two). Since Part A (2026-12-21) that is
+//            literally one clock — see the note on arc() below — where the
+//            azimuth used to ride its own azEase breath and the gaze bowed
+//            through a cap-flank PIN.
 //
 //   keys     the rest hold, in LEG-LOCAL t over the chapter's route span
 //            (0.26..0.38 on the shipped route). Never authored in global p, so
@@ -29,7 +31,7 @@
 // to the chapter it arrives at; re-authoring a second copy of them here would
 // have given Connect two owners for one movement.
 import * as THREE from 'three';
-import { trapEase, azEase, quadBezier } from '../../lib/ease.js';
+import { trapEase } from '../../lib/ease.js';
 import { INSPIRE } from '../inspire/camera.js';
 
 const DEG = Math.PI / 180;
@@ -37,16 +39,17 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // EQUIP rest — the underside pose.
 //
-// AZIMUTH 200, AND THE DIRECTION IS THE POINT. The arrival already turns one
-// way and one way only: hero az -12 -> Inspire az 115, a 127 deg swing to the
-// right. Carrying on in the SAME direction to 200 is what makes this read as
-// going round the specimen rather than doubling back past where the visitor has
-// already been — and 200 is behind it, 212 deg of turn from the hero pose, with
-// the front the visitor booted on now fully out of frame. Nothing reverses
-// until the Connect approach, and that reversal happens AT this rest, where
-// `hold: true` forces a zero tangent: the camera comes to a full stop before it
-// turns, which is the only place a reversal can sit without reading as a whip
-// (inspire/camera.js states the same rule for its own single reversal).
+// AZIMUTH 200, AND THE POSE IS THE POINT — NOT THE TURN COUNT. This is the
+// underside rest: behind and below the specimen. Under Part A (2026-12-21) the
+// way the camera gets here is no longer forced to be one rotational sense — a
+// click resolves the shortest signed displacement between the two COMPOSITIONS
+// (navigation-timing.js `shortestDeltaDeg`), so Inspire -> Equip turns +100.66
+// deg and comes back -100.66, which is why a visit reads as there-and-back
+// rather than as a lap that must be completed. The azimuth itself is unchanged:
+// 200 is behind the specimen, the front the visitor booted on is out of frame,
+// and the steep underside view this chapter is built around is intact. `hold:
+// true` on the rest key still forces a zero tangent, so the camera comes to a
+// full stop here rather than whipping through.
 //
 // WHY NOT FURTHER ROUND. Two ceilings, both measured on the built frame:
 //   · Inspire's exit furniture closes on a windowed azimuth ramp — its master
@@ -100,29 +103,36 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // 62, so the leg out of here keeps opening rather than turning around.
 export const EQUIP = { az: 200 * DEG, r: 2.4, y: 0.85, target: V(0.45, 3.85, 0), fov: 56 };
 
-// The gaze's mid-arc control point — the CONTROL POINT of a quadratic bezier
-// INSPIRE.target -> EQUIP.target, the same construction the arrival and the
-// approach both use. It sits on the cap's outer flank, between the rim-side
-// point the Inspire rest is aimed at and the underside centre this rest is
-// aimed at, so the gaze walks along the cap and in under it continuously
-// instead of cutting across open sky mid-swing.
-const PIN = V(1.05, 2.90, -0.55);
-
 /** The Inspire -> Equip gesture. `u` is gesture-local (0 = the Inspire rest,
  *  1 = the Equip rest); the composer maps global p over
- *  [restProgress('inspire') .. restProgress('equip')] onto u. */
+ *  [restProgress('inspire') .. restProgress('equip')] onto u.
+ *
+ *  ONE CONTINUOUS MOVEMENT (Part A, 2026-12-21). This gesture used to run on
+ *  TWO clocks — `azEase` for the azimuth (the trapezoid plus the windowed
+ *  orbit-breath) and `trapEase` for everything else — with the gaze bowed
+ *  through the cap-flank PIN waypoint. The storyboard read the result as two
+ *  moves: "a broad sideways swing while the mushroom remains relatively
+ *  distant ... then the cap suddenly fills the viewport and the camera dives
+ *  underneath". The two clocks were the separation: the azimuth was already
+ *  most of the way round while radius and height had barely started.
+ *
+ *  Now every channel — azimuth, radius, height, FOV and the gaze — rides ONE
+ *  shared `trapEase(u, RAMP)`, and the gaze is a straight lerp between the two
+ *  authored targets. At halfway the camera has completed half its descent AND
+ *  half its radial approach, and the arrival is one gesture rather than an arc
+ *  followed by a dive. `INSPIRE` is read live from its own module (imported
+ *  above), so the arrival rest may be re-framed by its owner without this leg
+ *  going stale.
+ *
+ *  The reverse runs the SAME samples played back-to-front, so the geometry is
+ *  identical in both directions by construction, not by a second derivation. */
 function arc(u, out) {
-  // ONE shared progression: the azimuth keeps the trapezoid plus the windowed
-  // orbit-breath (azEase — strictly monotonic, breath zeroed at both ends), and
-  // radius, height, fov and gaze all ride the SAME trapezoid (trapEase, no
-  // breath — the dolly must not wobble).
-  const e = azEase(u);
   const m = trapEase(u);
-  const az = INSPIRE.az + (EQUIP.az - INSPIRE.az) * e;
+  const az = INSPIRE.az + (EQUIP.az - INSPIRE.az) * m;
   const r = INSPIRE.r + (EQUIP.r - INSPIRE.r) * m;
   const y = INSPIRE.y + (EQUIP.y - INSPIRE.y) * m;
   out.pos.set(Math.sin(az) * r, y, Math.cos(az) * r);
-  quadBezier(m, INSPIRE.target, PIN, EQUIP.target, out.target);
+  out.target.lerpVectors(INSPIRE.target, EQUIP.target, m);
   out.fov = INSPIRE.fov + (EQUIP.fov - INSPIRE.fov) * m;
   return out;
 }

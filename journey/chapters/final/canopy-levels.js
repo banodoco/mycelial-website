@@ -23,12 +23,18 @@
 // EVERYTHING HERE IS PURE. No closure captures, no module-level side effect
 // beyond reading the chapter's own camera leg, and no THREE.
 
-import { CAMERA } from './camera.js';
+import { LOCAL_REST_KEY } from './camera.js';
 
 // The rest camera, read from the chapter's own leg (never mirrored — the
 // declutter round's stale copy of these numbers was exactly this bug class).
+//
+// LOCAL_REST_KEY, NOT CAMERA.keys — this is the LOCAL-space anchor every
+// canopy builder composes against, and ?arc=c turns the whole `final.group`
+// (and with it this network) rigidly. Reading the turned world key here would
+// rotate the canopy a second time relative to the ring it is laid over. At
+// FINAL_ROT_Y = 0 the copy is exact, so ?arc=a / ?arc=orig are unchanged.
 export const REST_CAM = (() => {
-  const k = CAMERA.keys.find(k => k.note === 'final-rest');
+  const k = LOCAL_REST_KEY;
   return {
     x: k.pos.x, y: k.pos.y, z: k.pos.z,
     head: Math.atan2(k.tgt.z - k.pos.z, k.tgt.x - k.pos.x),

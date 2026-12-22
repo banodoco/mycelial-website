@@ -1,155 +1,103 @@
 /* ==================================================================== *
- * organism/hero-spores.js — THE PRELUDE: a through-current of spores,
- * a few that take root, and the ground that answers them.
+ * organism/hero-spores.js — THE SEEDING FIELD, AND THE ONE AIRBORNE PRELUDE.
  *
- * WHY THIS FILE EXISTS, AND WHY IT IMPORTS NOTHING HEAVY.
- * The hero copy and the navigation are legible about one animation frame
- * after the parser reaches index.html's entry barrier. The mushroom is
- * not: `three.module.js` alone is 1.27 MB, and until the whole static
- * graph behind main.js has arrived and evaluated there is nothing in the
- * right-hand half of the frame but an empty WebGL clear. Measured on a
- * 6x-CPU / slow-network cold load that gap runs to tens of seconds.
+ * WHAT IS LEFT HERE, after the legacy WebGL preload layer was removed.
+ * This module is now two things and nothing else:
  *
- * So the atmosphere is decoupled from the organism. Every import in this
- * module is a LEAF with no imports of its own — journey/boot/hero-mode.js
- * for the viewport modes, organism/performance.js and flags.js for the one
- * number sizeCanvas() needs, organism/network-skeleton.js for the ground
- * data — and it is loaded by its OWN <script type="module"> in
- * index.html, ahead of main.js. It therefore paints as soon as its own
- * graph has arrived, in parallel with — not behind — the 1.8 MB the
- * scene needs. THE RULE THIS GRAPH LIVES UNDER: nothing that imports
- * `three`, and nothing that imports something that does.
+ *   1. THE SINGLETON  `heroSpores`, the handle main.js, journey/boot/
+ *      handoff.js and organism/organism.js speak. There is exactly ONE
+ *      airborne prelude on the page and it is the MACRO ENTRY
+ *      (organism/macro-entry.js) — a classic, import-free script index.html
+ *      runs ahead of this module. It paints the falling spore and its roots
+ *      as pre-rendered planes and owns the whole first-paint choreography;
+ *      macroPreload() below is the thin adapter that exposes that entry
+ *      behind the boot, prelude-exit, adopt and syncCamera surface asked of it.
+ *      On every path where __macroEntry is absent (a `?nointro`/`?capture`/
+ *      `?introat`/reduced-motion load, a `#/…` deep link) the singleton is
+ *      noopPreload(): the same surface, no canvas, no loop, no worker, no
+ *      GPU. The removed `createPreload()`/`preludeWorker()` layer is what
+ *      used to run on those paths; it is gone and nothing references it.
  *
- * THE CHOREOGRAPHY (hero-loading v3), in the order a visitor reads it:
+ *   2. THE SEEDING FIELD  createHeroSporeField(), the SAME through-current
+ *      of spores rebuilt as a THREE.Points inside the organism's scene
+ *      through ctx's own makePoints — so it inherits the bloom, the film
+ *      grade, the tap pulse and the fog the mushroom's own shed has. It is
+ *      called by organism.js. It takes no `three` import: the builder comes
+ *      down on `ctx`. What follows describes that field — the only field
+ *      this module still integrates.
  *
- *   STREAM    a broad current of spores is already crossing the page on
- *             first paint: in from off-screen top-left, through the upper
- *             and middle hero — at reduced brightness behind the copy —
- *             and OUT past the right edge. Most spores belong to that
- *             larger world and simply pass through. Three depth bands,
- *             ONE WIND — a coherent gust field with gusts and lulls that
- *             the whole river breathes with — gentle per-particle curl,
- *             and a few brighter HERO spores riding inside the flow, the
- *             same grain as the mushroom's own shed, only lit harder.
+ * WHY THIS FILE IMPORTS NOTHING HEAVY. The rule this graph lives under:
+ * nothing that imports `three`, and nothing that imports something that
+ * does. Every import is a LEAF with no imports of its own —
+ * journey/boot/hero-mode.js for the viewport modes, visible-viewport.js for
+ * the box, organism/network-skeleton.js for the ground data — and the
+ * module is loaded by its OWN <script type="module"> in index.html. Keeping
+ * the import graph a handful of leaves is what keeps a field the scene's
+ * own frames can lean on cheap to reach.
+ *
+ * THE FIELD, in the order a visitor reads it, once the scene adopts it:
+ *
+ *   STREAM    a broad current of spores crossing the hero: in from the
+ *             top-left, through the upper and middle frame — at reduced
+ *             brightness behind the copy — and OUT past the right edge.
+ *             Most spores belong to that larger world and simply pass
+ *             through. Three depth bands, ONE WIND — a coherent gust field
+ *             with gusts and lulls that the whole river breathes with —
+ *             gentle per-particle curl, and a few brighter HERO spores
+ *             riding inside the flow, the same grain as the mushroom's own
+ *             shed, only lit harder.
  *   SETTLING  during a lull, a hero spore riding low in the current loses
  *             lift and FLUTTERS down — a slow falling-leaf descent with
  *             lateral sway, decelerating into a soft settle at one of the
  *             real ground network's own points (site 0 IS the mushroom
  *             origin). Its glow swells as it settles — ignition is a
- *             landing, not a strike — and the warmth pools under it. The
- *             rest of the current keeps travelling right past it: the
- *             landings are chance, not a schedule the sky obeys.
- *   NETWORK   each landing wakes an island of the PreNetwork — a sparse,
- *             dim skeleton of the REAL ground web (network-skeleton.js),
- *             filaments creeping outward from the impact while the
- *             stream still moves above. Light travels along the branches
- *             in soft waves until the full scene is ready.
- *   HANDOFF   when the journey is prepared, a brightness pulse runs the
- *             branches inward and the intro is released as it reaches
- *             the origin — the real ground web radiates out from under the
- *             fading skeleton (organism/intro.js draws it outward over the
- *             same beat) and the mushroom grows from the same spot. One
- *             continuous event, not a crossfade between two worlds.
+ *             landing, not a strike. The rest of the current keeps
+ *             travelling right past it: the landings are chance, not a
+ *             schedule the sky obeys.
  *
- *   The machine is elastic, not a five-second movie. sceneReady can
- *   arrive at any time. The opening descent keeps its pace, causality
- *   (cloud -> landing -> ground -> convergence) is always preserved, and
- *   a slow load holds gracefully — the current keeps flowing (every
- *   recycle is a fresh draw, so it never reads as a loop), occasional
- *   extra spores peel away and land, and the woken network breathes.
- *
- * WHAT THIS SUPERSEDES (R4's overture), stated per piece:
- *   - the converging land-at-the-spot stream: the biggest correction —
- *     the current no longer terminates at the mushroom site. Most of it
- *     exits off-screen right; one ordinary stream spore can land.
- *   - the traveling amber light: replaced by the hero-spore landings.
- *     A repeating light aimed at the spot both pre-marked the target
- *     ("no ghost") and read as a finished loop waiting on a slow load.
- *   - the pre-lit breathing pool: the ground is earned by impact now.
- *     The pools exist but stay dark until a spore lands on them.
- *   - the ambient washes: the general back/right warmth is now the
- *     page's own constant `.spill` (hero.css), lit from the first paint
- *     ("meaningful darkness, never dead" — it marks nothing); the
- *     landing-zone ground wash fades in WITH the network's activation
- *     instead of preceding it.
- *   - the ignition contract survives with new semantics: handoff.js asks
- *     preludeMsUntilStrike() when the journey is ready, the convergence
- *     pulse is armed to arrive exactly then, and preludeStrike() fires
- *     as the intro releases.
- *
- * THE TWO HALVES, AND THE ONE LAW BETWEEN THEM.
- *
- *   heroSpores              a dependency-free WebGL layer on its own
- *                           canvas, above #stage — the singleton this
- *                           module exports and self-starts. Draws the
- *                           stream (points) and the PreNetwork (lines).
- *                           The stream half lives until the scene exists
- *                           and crossfades to the scene's own Points; the
- *                           network half lives on until the strike, then
- *                           the canvas releases its context: there is no
- *                           permanent second renderer.
- *   createHeroSporeField()  the SAME particles, rebuilt as a THREE.Points
- *                           inside the organism's scene through ctx's own
- *                           makePoints — so they inherit the bloom, the
- *                           film grade, the tap pulse and the fog that the
- *                           mushroom's own shed has. Called by
- *                           organism.js. Takes no `three` import: the
- *                           builder comes down on `ctx`.
- *
- * Both run `advance()` over the same `(a, b, d)` state in the same frozen
- * camera frame, so the handoff moves no particle — and because the
- * landing choreography lives INSIDE advance(), on the field itself, a
- * spore that is mid-peel across the seam keeps its arc to the pixel.
+ *   The machine is elastic, not a five-second movie. sceneReady can arrive
+ *   at any time. The opening descent keeps its pace, causality (cloud ->
+ *   landing -> ground) is always preserved, and a slow load holds
+ *   gracefully — the current keeps flowing (every recycle is a fresh draw,
+ *   so it never reads as a loop) and occasional extra spores peel away.
  *
  * THE FRAME IS CAMERA-RELATIVE AND THEN FROZEN, and that is the whole
  * trick. A particle is stored as `(a, b, d)`: two offsets across the hero
- * camera's view plane and one depth along its forward axis. At handoff
- * the basis is FROZEN at the hero pose and every later position is
- * derived through it, so the field is world-static from then on: the
- * journey's camera flies away from it and finds it again on the way
- * back, exactly as it does the mushroom's own shed. The landing sites
- * and the skeleton are WORLD points (network-skeleton.js) pushed through
- * the same camera, which is what makes the prelude's ground and the
- * loaded scene's ground the same place on screen.
+ * camera's view plane and one depth along its forward axis. At adoption
+ * the basis is FROZEN at the hero pose and every later position is derived
+ * through it, so the field is world-static from then on: the journey's
+ * camera flies away from it and finds it again on the way back, exactly as
+ * it does the mushroom's own shed. The landing sites are WORLD points
+ * (network-skeleton.js) pushed through the same camera, which is what
+ * makes the field's ground and the loaded scene's ground the same place on
+ * screen.
  *
  * WHAT IS DELIBERATELY THE SAME AS organism/spores.js, one for one:
  *   size draw      Math.pow(rand(), 1.8) * 0.072 + 0.019
  *   tone draw      0.64 + Math.pow(rand(), 1.9) * 0.36   (through heat())
  *   base speed     0.028 + rand() * 0.055
- *   sprite         the 64px radial gradient makeGlowTexture() bakes,
- *                  evaluated analytically from its four stops
  *   size law       psize * twinkle * (300 / depth) * (1 + 1.35 * blur),
- *                  with the MIN_PT 1.7 floor and its area dimming. Both
- *                  sides state it in DEVICE pixels, so when the two
- *                  renderers are on different device grids this layer
- *                  re-expresses the floored size on its own — same CSS
- *                  size, same subset floored (§ sizeCanvas)
+ *                  with the MIN_PT 1.7 floor and its area dimming
  *   twinkle        0.85 + 0.15 * sin(time * 1.4 + seed * 7)
  *   depth-of-field blur = |depth - 9.5| / 8, swelling the sprite and
  *                  dimming it by 1 - 0.55 * blur
- *   fog            the scene's own FOG_NEAR 7.0 / FOG_FAR 20
  *   blending       additive, no depth write
  *
- * WHAT IS DELIBERATELY DIFFERENT: direction (a through-current riding
- * the same left-to-right wind with a gentle descent, entering off the
- * top-left and leaving past the right edge), restraint (opacity 1.05
- * against the shed's 2.4 — "the headline remains dominant and calm" —
- * plus a measured extra dimming where the current crosses the hero
- * copy's own box), and the landing choreography above, which the shed
- * does not have.
+ * WHAT IS DELIBERATELY DIFFERENT: direction (a through-current riding the
+ * same left-to-right wind with a gentle descent, entering off the top-left
+ * and leaving past the right edge), restraint (opacity 1.05 against the
+ * shed's 2.4 — "the headline remains dominant and calm"), and the landing
+ * choreography above, which the shed does not have.
  * ==================================================================== */
 
 import { createHeroMode, growthView } from '../journey/boot/hero-mode.js';
-// Both leaves, both import-free, and both here for ONE number: the pixel ratio
-// the scene's renderer will be built with. See sizeCanvas() for why this layer
-// has to know it. (PIN_PR is parsed once, in ../flags.js — THE flag registry.)
-import { createPixelRatioPolicy } from './performance.js';
-import { PIN_PR, CAPTURE, INTROAT, NOINTRO, PRELUDE_THREAD } from '../flags.js';
-import { visibleViewport, visibleSize } from '../visible-viewport.js';
-// The PreNetwork's shared ground data — world-space polylines extracted from
-// the REAL ground web, and the three points the hero spores land on. A leaf.
-import { LANDING_SITES, SKELETON } from './network-skeleton.js';
-// The page's error channel, for the adoption's fallbacks (a leaf too).
+// The viewport geometry, for readView() and createHeroSporeField()'s compose.
+import { visibleSize } from '../visible-viewport.js';
+// The landing sites — the three world points at the base of the specimen,
+// one of which is the mushroom origin CONTACT_Y publishes. A leaf.
+import { LANDING_SITES } from './network-skeleton.js';
+// The page's error channel, for createHeroSporeField's render-hold ceiling
+// (a leaf too).
 import { reportPageError } from '../page-error.js';
 
 /* ---------------------------------------------------------------- *
@@ -298,20 +246,10 @@ const WOB_FREQ = [0.35, 1.0];       // Hz range, drawn per particle
 const GUST_WAVE = 0.24;             // spatial gust wave over the shared gust
 const GUST_LIFT = 0.30;             // world units/s of lift at full gust swing
 
-// The scene's own fog, from organism/renderer.js's createRendererSetup.
-// Named here rather than imported because importing it would pull `three`
-// and this module's whole reason to exist is that it does not.
-const FOG_NEAR = 7.0, FOG_FAR = 20;
 // organism/organism.js builds the shed with makePoints(..., 2.4). The
 // brief's words are "the headline remains dominant and calm", and one
 // global gain is the honest knob for that.
 const OPACITY = 1.05;
-// Extra dimming where the current crosses the hero copy's own box —
-// spec §2: travel BEHIND the text at reduced alpha rather than cutting a
-// hole around it. The box is measured off the live .hero element
-// (readCopyBox), the falloff is soft, and the factor keeps the dots
-// legible as weather while the words stay unmistakably in front.
-const QUIET_DIM = 0.55;
 
 // The opening spore gets the same time on cold and cached loads. Its first
 // second overlaps the layer fade-in, leaving at least 2.6 s in full view.
@@ -366,14 +304,9 @@ const RING_R = 0.62;            // world radius the glimmers reach
 // shimmer wake can light them again if the film asks for one.
 const TRAIL_N = 12;             // parked slots per bank (dark; see above)
 const TRAIL_BANKS = 3;          // concurrent descents (compression overlaps)
-// The ground's own tempo: how fast a woken island's filaments creep
-// outward, and the handoff pulse's run to the origin.
+// The glimmer ring's own tempo: how fast the ground light spreads from a
+// landing, read by advance()'s settle-glow pass.
 const NET_GROW_V = 1.85;        // world units / second of filament creep
-const NET_MIN_S = 0.68;         // let the threads open before gathering light back in
-const CONV_S = 0.48;            // return to the base of the stalk
-const BREATH_S = 2.2;           // a longer wait continues the same travelling pulse
-const POOL_FADE_S = 0.95;       // overlap the first part of the stalk's rise
-const NET_EXIT_S = 1.35;        // skeleton fade under the real web's draw-on
 
 /* ---------------------------------------------------------------- *
  * THE PALETTE, IN THE WORKING COLOR SPACE.
@@ -420,8 +353,8 @@ function heatLinear(t, out, at) {
 function makeRng(seed) {
   let s = seed >>> 0;
   const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  // Read or restore the generator's position, so a field that crosses a
-  // thread (fieldSnapshot / adoptSnapshot) keeps drawing the same future.
+  // Read or restore the generator's position, so a field that is carried
+  // across a seam keeps drawing the same future.
   rand.state = (v) => { if (v !== undefined) s = v >>> 0; return s; };
   return rand;
 }
@@ -479,19 +412,6 @@ function worldToFrame(view, B, x, y, z, out, at) {
   out[at] = px * B.rx + py * B.ry + pz * B.rz;
   out[at + 1] = px * B.ux + py * B.uy + pz * B.uz;
   out[at + 2] = px * B.fx + py * B.fy + pz * B.fz;
-}
-
-/** Frozen prelude coordinates -> the scene camera's current view coordinates.
- * Plain arrays keep the early-loading module independent of Three.js. */
-function cameraFrameMatrix(view, inverse) {
-  const b = basisOf(view);
-  const frame = [b.rx, b.ry, b.rz, 0, b.ux, b.uy, b.uz, 0,
-    b.fx, b.fy, b.fz, 0, view.camX, view.camY, view.camZ, 1];
-  const out = new Float32Array(16);
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-    for (let k = 0; k < 4; k++) out[c * 4 + r] += inverse[k * 4 + r] * frame[c * 4 + k];
-  }
-  return out;
 }
 
 /** The share of its light stream member i carries: 1 except on phones,
@@ -696,52 +616,6 @@ function planLandings(F) {
       state: 0, impactAt: 0, swayA: SWAY_AMP, phase: 0,
       p0: [0, 0, 0], p3: [0, 0, 0],
     });
-  }
-}
-
-/** Re-frame an existing field for a new viewport without re-seeding it:
- *  the particles keep their identity and their streamline, the aim is
- *  re-read for the new mode, and the composition follows the frame. */
-function reframe(F, view) {
-  const c = COMPOSITION[view.mode] || COMPOSITION.desktop;
-  const oldAspect = F.aspect;
-  const oldTanHalfFov = F.tanHalfFov;
-  // Crossing a breakpoint re-aims the whole field: each particle's own
-  // descent survives, rescaled onto the new mode's fan, and its streamline
-  // identity is re-derived so it still pours through the new entry window.
-  const fallScale = (c.fall[0] + c.fall[1]) / (F.comp.fall[0] + F.comp.fall[1]);
-  F.comp = c;
-  F.tanHalfFov = view.tanHalfFov;
-  F.aspect = view.aspect;
-  for (let i = 0; i < F.nA + F.nH; i++) {
-    const i3 = i * 3;
-    const d = F.frame[i3 + 2];
-    const halfH = d * oldTanHalfFov;
-    const xPrev = F.frame[i3] / (halfH * oldAspect);
-    if (F.landings.some(L => L.hi === i && L.state === 1 && L.aimed)) {
-      // A toolbar resize must not put a falling spore back on its former
-      // stream lane. Preserve its painted position before re-aiming below.
-      F.frame[i3] *= (F.aspect * F.tanHalfFov) / (oldAspect * oldTanHalfFov);
-      F.frame[i3 + 1] *= F.tanHalfFov / oldTanHalfFov;
-      continue;
-    }
-    // hold each particle on its own streamline, re-derived in the new frame
-    const e0 = Math.min(c.e[1], Math.max(c.e[0], F.q[i]));
-    const x = Math.min(c.xOut, Math.max(c.xIn, xPrev));
-    F.q[i] = e0;
-    F.fallJ[i] *= fallScale;
-    F.frame[i3] = x * halfH * F.aspect;
-    F.frame[i3 + 1] = (e0 - F.fallJ[i] * F.aspect * (x - c.xIn)) * halfH;
-  }
-  frameAnchors(F, view);
-  // a spore mid-flutter re-aims at the site's new frame: the descent
-  // restarts from where the spore is, over the time it had left
-  for (const L of F.landings) {
-    if (L.state === 1 && L.aimed) {
-      aimFlutter(F, L, F.frame, L.hi * 3);
-      L.dur = Math.max(0.5, L.dur - (F.t - L.t0));
-      L.t0 = F.t;
-    }
   }
 }
 
@@ -1041,7 +915,6 @@ function advance(F, dt, gust) {
         F.lastImpactAt = F.t;
         if (F.firstImpactAt < 0) F.firstImpactAt = F.t;
         spawnRing(F, L.site);
-        if (ground && !ground.gone) ground.wake(L.site, F.t);
       }
       continue;
     }
@@ -1192,1913 +1065,40 @@ function preloadGust(t) {
 }
 
 /* ---------------------------------------------------------------- *
- * HALF ONE — the preload layer. No three, no post-processing, no
- * textures, two draw calls (the stream's points, the PreNetwork's lines).
+ * THE SCENE-SIDE RENDER HOLD. createHeroSporeField holds the composer while
+ * it waits for a field to adopt (the worker path's deferred carry); this is
+ * the scene-side last resort, counted from the intro's release. If, for any
+ * reason this file has not thought of, the hold is still on that long after
+ * the growth began, the composer is released and the event is recorded. It
+ * is a little longer than the prelude's own teardown plus its watchdog, so
+ * it can only fire when both have failed.
  * ---------------------------------------------------------------- */
-
-/* THE MISSING PASS IS THE BLOOM, AND IT HAS TO BE ANSWERED FOR.
-   Measured: with the shed's numbers reproduced exactly — same size draw,
-   same MIN_PT 1.7 floor, same area dimming — a sparse field renders as
-   1-2px pinpricks and reads as a STARFIELD, which is the "snowfall or
-   glitter" the brief rules out. The mushroom's own 4,200 dots carry the
-   identical numbers and do not read that way for two reasons: they are
-   dense enough to sum into a cloud, and they pass through
-   UnrealBloomPass(0.62, 0.45, 0.1), which spreads every bright core into
-   a soft halo. This layer has neither, and post-processing is exactly
-   what the budget forbids in the preload path.
-
-   So the halo is folded into the sprite instead of being a pass: the
-   quad is drawn BLOOM_SPREAD times the sprite's own diameter, the
-   gradient still occupies the inner 1/BLOOM_SPREAD of it (unchanged,
-   which is the part that has to match), and a wide gaussian at
-   BLOOM_GAIN carries the light the composer would have spread. One draw
-   call, no target, no second pass — and the migrated field drops it
-   because by then the real bloom is doing the work. */
-const BLOOM_SPREAD = 5.0;
-// Halo knobs retuned with the size-parity pass: at GAIN 0.21 / SIGMA 1.60
-// the stand-in halo was most of a dot's rendered FOOTPRINT — the blob
-// sweep showed the current's bodies at ~3x the scene grain even after the
-// sprite sizes matched, because the composer's real bloom (radius 0.45)
-// is far tighter than the halo stood in for. The weather lost with the
-// tighter halo came back as count (COMPOSITION nA) and light (BANDS lum).
-const BLOOM_GAIN = 0.14;
-const BLOOM_SIGMA = 1.45;
-
-/* THE GRADE'S TWO TERMS THAT TOUCH AN EMPTY FRAME, mirrored from
-   journey/lens.js (GradeShader's uLift, its low-light `gain` and LOOK_BASE's
-   vig) because this file may not import `three`. The scene never shows its
-   raw clear colour: from its first frame it shows that colour LIFTED and
-   amber-gained by the grade, then darkened toward the corners by the grade's
-   vignette. This layer has to sit on that same frame — hero.css paints it as
-   the page background (--scene-bg + the body vignette) and the shaders below
-   add their light against it — or the scene's arrival re-tints the whole
-   page in one step: the reported "filter that switches on a second after
-   load" (2026-10-03: measured -2/-4/-3 per channel across the frame at the
-   handoff). Change one of these in lens.js, change it here and in hero.css. */
-const GRADE_LIFT = [0.0060, 0.0037, 0.0017];
-const GRADE_LOW_GAIN = [1.055, 1.015, 0.945];
-const GRADE_VIGNETTE = 0.34;
-/** The scene's clear colour as the grade hands it to the tonemap (linear). */
-function gradedBgLinear(srgbHex) {
-  const lin = srgbHex.map((v) => srgbToLinear(v / 255));
-  const lifted = lin.map((v, i) => GRADE_LIFT[i] + v * (1 - GRADE_LIFT[0]));
-  const lum = 0.2126 * lifted[0] + 0.7152 * lifted[1] + 0.0722 * lifted[2];
-  const k = 1 - Math.min(1, Math.max(0, lum * 1.6));
-  return lifted.map((v, i) => v * (1 + (GRADE_LOW_GAIN[i] - 1) * k));
-}
-// The grade's vignette, evaluated per vertex on the NDC position: the same
-// smoothstep over the same centred-uv radius lens.js uses, as a light factor.
-const VIGNETTE_GLSL = `(1.0 - ${GRADE_VIGNETTE.toFixed(2)} * smoothstep(0.42, 0.95, length(gl_Position.xy / gl_Position.w * 0.5)))`;
-
-const VERT = `
-precision highp float;
-attribute vec3 aFrame;   // (a, b, depth) in the hero camera's view plane
-attribute vec3 aColor;
-attribute vec2 aMeta;    // (size, seed)
-uniform mat4 uFrameToView;
-uniform mat4 uProjection;
-uniform float uTime;
-// This layer's device grid over the scene's — 1 when they agree. See
-// sizeCanvas(): it is applied AFTER the floor, so the sprite this layer draws
-// is the one the scene will draw, floored on the scene's grid and then
-// re-expressed on this one.
-uniform float uPxScale;
-// The hero copy's box in NDC (x0, y0, x1, y1), measured off the live DOM.
-// The current travels BEHIND the copy at reduced brightness — a soft dim,
-// not a hole (spec §2). Degenerate box = no dimming.
-uniform vec4 uQuiet;
-varying vec3 vColor;
-varying float vTw;
-varying float vFog;
-varying float vBlur;
-varying float vShrink;
-void main() {
-  vec4 view = uFrameToView * vec4(aFrame, 1.0);
-  float depth = max(0.001, -view.z);
-  vColor = aColor;
-  vTw = 0.85 + 0.15 * sin(uTime * 1.4 + aMeta.y * 7.0);
-  vFog = clamp((${FOG_FAR.toFixed(1)} - depth) / ${(FOG_FAR - FOG_NEAR).toFixed(1)}, 0.0, 1.0);
-  vBlur = clamp(abs(depth - 9.5) / 8.0, 0.0, 1.0);
-  float sz = aMeta.x * vTw * (300.0 / depth) * (1.0 + 1.35 * vBlur);
-  vShrink = 1.0;
-  if (sz < 1.7) { vShrink = (sz * sz) / (1.7 * 1.7); sz = 1.7; }
-  // The quad is enlarged to carry the halo the composer's bloom would put
-  // around this sprite (see BLOOM_SPREAD in the fragment). The SPRITE is
-  // unchanged: it occupies the inner 1/BLOOM_SPREAD of the quad, and the
-  // fragment rescales gl_PointCoord back so the gradient is identical.
-  gl_PointSize = sz * uPxScale * ${BLOOM_SPREAD.toFixed(1)};
-  gl_Position = uProjection * view;
-  // the copy-corridor dim rides vShrink — it is a light multiplier too
-  float S = 0.16;
-  vec2 p = gl_Position.xy / gl_Position.w;
-  float inQ = smoothstep(uQuiet.x - S, uQuiet.x + S, p.x)
-            * (1.0 - smoothstep(uQuiet.z - S, uQuiet.z + S, p.x))
-            * smoothstep(uQuiet.y - S, uQuiet.y + S, p.y)
-            * (1.0 - smoothstep(uQuiet.w - S, uQuiet.w + S, p.y));
-  vShrink *= 1.0 - ${QUIET_DIM.toFixed(2)} * inQ;
-  // ...and so does the grade's vignette, which the scene applies to these
-  // same spores the moment they migrate into it
-  vShrink *= ${VIGNETTE_GLSL};
-}`;
-
-/* THE LIGHT IS ADDED AS A DELTA, NOT AS A COLOUR, and that is what keeps
-   the seam invisible. The scene renders spores into a linear HDR target
-   over its own background and tone-maps the SUM once. Tone-mapping a
-   spore on its own and adding the result to an already-encoded page would
-   over-report it — ACES lifts small values hard. So this shader computes
-   what the real pipeline would produce for background+spore, subtracts
-   what it produces for the background alone, and contributes exactly that
-   difference through plus-lighter. A spore here lands on the pixel value
-   it will land on after the migration. */
-const FRAG = `
-precision highp float;
-varying vec3 vColor;
-varying float vTw;
-varying float vFog;
-varying float vBlur;
-varying float vShrink;
-uniform float uOpacity;
-uniform vec3 uBgLinear;
-uniform vec3 uBgEncoded;
-vec3 rrtAndOdtFit(vec3 v) {
-  vec3 a = v * (v + 0.0245786) - 0.000090537;
-  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-  return a / b;
-}
-vec3 encode(vec3 color) {
-  // organism/renderer.js: ACESFilmicToneMapping, exposure 0.95, then the
-  // renderer's sRGB output conversion. Both verbatim from three r169.
-  const mat3 inMat = mat3(
-    vec3(0.59719, 0.07600, 0.02840),
-    vec3(0.35458, 0.90834, 0.13383),
-    vec3(0.04823, 0.01566, 0.83777));
-  const mat3 outMat = mat3(
-    vec3(1.60475, -0.10208, -0.00327),
-    vec3(-0.53108, 1.10813, -0.07276),
-    vec3(-0.07367, -0.00605, 1.07602));
-  color *= 0.95 / 0.6;
-  color = outMat * rrtAndOdtFit(inMat * color);
-  color = clamp(color, 0.0, 1.0);
-  return mix(color * 12.92,
-             1.055 * pow(max(color, 1e-5), vec3(0.41666)) - 0.055,
-             step(vec3(0.0031308), color));
-}
-void main() {
-  // organism/organism.js makeGlowTexture(): a 64px radial gradient with
-  // stops at 0.00/1.0, 0.25/0.6, 0.60/0.12, 1.00/0.0. Evaluated rather
-  // than sampled — same curve, no texture in the preload path. The radius
-  // is rescaled by BLOOM_SPREAD so r <= 1 is the sprite proper and the
-  // rest of the enlarged quad is the stand-in bloom halo.
-  float r = length(gl_PointCoord - 0.5) * 2.0 * ${BLOOM_SPREAD.toFixed(1)};
-  float a = r < 0.25 ? mix(1.0, 0.6, r / 0.25)
-          : r < 0.60 ? mix(0.6, 0.12, (r - 0.25) / 0.35)
-          : r < 1.00 ? mix(0.12, 0.0, (r - 0.60) / 0.40)
-          : 0.0;
-  a += ${BLOOM_GAIN.toFixed(3)} * exp(-(r * r) / ${(BLOOM_SIGMA * BLOOM_SIGMA).toFixed(3)});
-  vec3 lin = vColor * a * vTw * uOpacity * vFog * vShrink * (1.0 - 0.55 * vBlur);
-  vec3 delta = max(encode(uBgLinear + lin) - uBgEncoded, 0.0);
-  gl_FragColor = vec4(delta, max(delta.r, max(delta.g, delta.b)));
-}`;
-
-/* The PreNetwork's own pair: thin additive lines, the same fog and the
-   same delta-encode as the points so a skeleton strand lands on the pixel
-   value the real web's strand will land on. All choreography — reveal,
-   breath, pulses, the convergence run — is CPU-lit into aColor per frame
-   (a few hundred vertices), so the shader stays this small. */
-const LINE_VERT = `
-precision highp float;
-attribute vec3 aFrame;
-attribute vec3 aOther;
-attribute vec2 aSide;
-uniform float uAspect;
-varying float vSide;
-attribute vec3 aColor;
-uniform mat4 uFrameToView;
-uniform mat4 uProjection;
-varying vec3 vColor;
-void main() {
-  vec4 view = uFrameToView * vec4(aFrame, 1.0);
-  float fog = clamp((${FOG_FAR.toFixed(1)} + view.z) / ${(FOG_FAR - FOG_NEAR).toFixed(1)}, 0.0, 1.0);
-  vColor = aColor * fog;
-  gl_Position = uProjection * view;
-  vColor *= ${VIGNETTE_GLSL};
-  // Give the thread a fine core and a soft fringe even at 1x. Project
-  // both ends before widening so mobile tilt preserves its thickness.
-  vec4 other = uProjection * uFrameToView * vec4(aOther, 1.0);
-  vec2 aspect = vec2(uAspect, 1.0);
-  vec2 dir = (other.xy / other.w - gl_Position.xy / gl_Position.w) * aspect;
-  vec2 normal = vec2(-dir.y, dir.x) / max(length(dir), 0.000001);
-  gl_Position.xy += normal / aspect * aSide.x * 0.01 * gl_Position.w;
-  vSide = aSide.y;
-}`;
-
-const LINE_FRAG = `
-precision highp float;
-varying float vSide;
-varying vec3 vColor;
-uniform vec3 uBgLinear;
-uniform vec3 uBgEncoded;
-vec3 rrtAndOdtFit(vec3 v) {
-  vec3 a = v * (v + 0.0245786) - 0.000090537;
-  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-  return a / b;
-}
-vec3 encode(vec3 color) {
-  const mat3 inMat = mat3(
-    vec3(0.59719, 0.07600, 0.02840),
-    vec3(0.35458, 0.90834, 0.13383),
-    vec3(0.04823, 0.01566, 0.83777));
-  const mat3 outMat = mat3(
-    vec3(1.60475, -0.10208, -0.00327),
-    vec3(-0.53108, 1.10813, -0.07276),
-    vec3(-0.07367, -0.00605, 1.07602));
-  color *= 0.95 / 0.6;
-  color = outMat * rrtAndOdtFit(inMat * color);
-  color = clamp(color, 0.0, 1.0);
-  return mix(color * 12.92,
-             1.055 * pow(max(color, 1e-5), vec3(0.41666)) - 0.055,
-             step(vec3(0.0031308), color));
-}
-void main() {
-  float d = vSide * vSide;
-  float light = 0.56 * exp(-d * 49.0) + 0.16 * exp(-d * 4.5);
-  vec3 delta = max(encode(uBgLinear + vColor) - uBgEncoded, 0.0) * light;
-  gl_FragColor = vec4(delta, max(delta.r, max(delta.g, delta.b)));
-}`;
-
-function compile(gl, type, src) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    throw new Error('hero-spores shader: ' + gl.getShaderInfoLog(s));
-  }
-  return s;
-}
-
-function linkProgram(gl, vertSrc, fragSrc) {
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, vertSrc));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fragSrc));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error('hero-spores link: ' + gl.getProgramInfoLog(prog));
-  }
-  return prog;
-}
-
-/* The graceful static hero. If WebGL is refused — a blocked context,
-   a driver the browser will not trust, a machine with no GPU left — the
-   visitor gets a restrained painted atmosphere rather than an empty
-   rectangle or a spinner: one low amber haze where the ground will be and
-   one soft warm pool where the specimen will stand. It is also what stays
-   on screen if the SCENE fails later, because nothing ever tells this
-   layer to leave in that case. */
-const STATIC_HAZE =
-  'radial-gradient(ellipse 66% 30% at 62% 104%, rgba(214,142,58,0.085), transparent 72%),'
-  + 'radial-gradient(ellipse 40% 44% at 64% 52%, rgba(226,160,74,0.045), transparent 74%)';
-
-/** The stream's ENTRY ramp, in ms. Named because handOff() has to know it:
- *  the crossfade out of this layer is only complementary if the ramp INTO it
- *  has finished, so the number belongs to both and can drift out of neither. */
-const ENTRY_MS = 900;
-
-/* THE ADOPTION IS BOUNDED (2026-11 — "the mushroom never appears").
-   The scene holds its composer from the moment it exists until the worker's
-   field is adopted (createHeroSporeField's deferred carry), so an adoption
-   that never settles is a scene that never draws again — with nothing in the
-   console. The reply is one message round trip: measured 5 ms in a headless
-   software-GL boot, so ADOPT_WAIT_MS is a stall budget, not a latency
-   budget — three hundred times the normal trip and still well inside the
-   3.05 s teardown after the strike (stopDelayAfterStrike), which settles
-   the adopter too. Past it the scene takes its own seeded copy, exactly as
-   workerFailed() does, and the growth is visible from that frame instead of
-   from never. HOLD_CEILING_MS is the scene-side last resort, counted from
-   the intro's release: if, for any reason this file has not thought of,
-   the hold is still on that long after the growth began, the composer is
-   released and the event is recorded. It is a little longer than the
-   teardown plus the watchdog, so it can only fire when both have failed. */
-const ADOPT_WAIT_MS = 1500;
 const HOLD_CEILING_MS = 7000;
-/** ...and its delay, which is the hero copy's own (hero.css: fade-on 0.9s
- *  ease 0.15s). index.html releases the copy in the same task as reveal()
- *  starts this ramp, so with the same duration, easing and delay the words
- *  and the weather are one fade, not two. */
-const ENTRY_DELAY_MS = 150;
 
 /** The field's seed — one number for the page, its worker and the scene, so
  *  every copy of the field is the same field. */
 const PRELUDE_SEED = 0x5be1;
 
-// The layer covers the visible viewport exactly as #stage does (hero.css):
-// inset 0 wherever the screen is the layout viewport.
-const LAYER_CSS = 'position:fixed;inset:0;top:var(--visible-top,0px);bottom:var(--visible-bottom,0px);'
-  + 'left:var(--visible-left,0px);right:var(--visible-right,0px);z-index:0;pointer-events:none;'
-  // The stream has to add light to the frame the way the shed does, not
-  // paint over it. plus-lighter IS addition; screen is the fallback for
-  // engines that lack it and is close enough on a field this dim.
-  + 'mix-blend-mode:screen;mix-blend-mode:plus-lighter;'
-  + `opacity:0;transition:opacity ${ENTRY_MS}ms ease ${ENTRY_DELAY_MS}ms;`;
-
 /* ---------------------------------------------------------------- *
- * THE GROUND — the PreNetwork singleton: skeleton choreography, the
- * landing pools, and the ambient warmth. Module-scope because advance()
- * reports impacts into it from EITHER integrator, the way the old
- * overture took ticks from both drivers.
+ * THE SINGLETON.
  * ---------------------------------------------------------------- *
- * The preload canvas draws the threads, the wash under the landing zone
- * and a small pool of light at each active site. All three are dark until
- * impact and share the same clock in both the worker and fallback.
- */
-const NET_ALPHA = 0.80;
-const RISE_S = 0.32;
-const groundBreath = age => Math.cos((age - RISE_S) * (2 * Math.PI / BREATH_S));
-const GROUND_FADE_S = 0.35;
-
-let ground = null;
-
-function createGround(view, reduced) {
-  // ---- geometry: skeleton polylines -> line-segment buffers ----
-  let segCount = 0;
-  for (const pl of SKELETON) segCount += pl.p.length / 3 - 1;
-  const nV = segCount * 2;
-  const pos = new Float32Array(nV * 3);      // frame coords, refreshed on reframe
-  const base = new Float32Array(nV * 3);     // heat(h) per vertex
-  const lit = new Float32Array(nV * 3);      // per-frame choreographed light
-  const dSite = new Float32Array(nV);        // world distance from the island's site
-  const dOrig = new Float32Array(nV);        // world distance from site 0
-  const island = new Uint8Array(nV);
-  const spine = new Uint8Array(nV);
-  {
-    let v = 0;
-    const c = [0, 0, 0];
-    for (const pl of SKELETON) {
-      const s = LANDING_SITES[pl.i];
-      const npt = pl.p.length / 3;
-      for (let k = 0; k < npt - 1; k++) {
-        for (const kk of [k, k + 1]) {
-          const x = pl.p[kk * 3], z = pl.p[kk * 3 + 2];
-          heatLinear(pl.h * (0.85 + 0.3 * (kk / npt)), c, 0);
-          base[v * 3] = c[0]; base[v * 3 + 1] = c[1]; base[v * 3 + 2] = c[2];
-          dSite[v] = Math.hypot(x - s[0], z - s[2]);
-          dOrig[v] = Math.hypot(x - LANDING_SITES[0][0], z - LANDING_SITES[0][2]);
-          island[v] = pl.i;
-          spine[v] = pl.s;
-          v++;
-        }
-      }
-    }
-  }
-  // Two triangles per segment. Each corner stores its end, the opposite
-  // end and its side signs. Positions only change on a camera reframe.
-  const corners = [0, 1, 2, 2, 1, 3];
-  let ribbon;
-  const colors = new Float32Array(segCount * 6 * 3);
-  let threadGain;
-  function projectAll(vw) {
-    // The rail still shades the ground directly behind its marks.
-    threadGain = vw.mode === 'mobile' ? 1.3 : 1;
-    const B = basisOf(vw);
-    let v = 0;
-    for (const pl of SKELETON) {
-      const npt = pl.p.length / 3;
-      for (let k = 0; k < npt - 1; k++) {
-        for (const kk of [k, k + 1]) {
-          worldToFrame(vw, B,
-            pl.p[kk * 3], pl.p[kk * 3 + 1], pl.p[kk * 3 + 2], pos, v * 3);
-          v++;
-        }
-      }
-    }
-    ribbon = new Float32Array(segCount * 6 * 8);
-    let j = 0;
-    for (let i = 0; i < nV; i += 2) {
-      for (const c of corners) {
-        const end = c >> 1;
-        const side = c & 1 ? 1 : -1;
-        for (let k = 0; k < 3; k++) ribbon[j++] = pos[(i + end) * 3 + k];
-        for (let k = 0; k < 3; k++) ribbon[j++] = pos[(i + 1 - end) * 3 + k];
-        ribbon[j++] = end ? -side : side;
-        ribbon[j++] = side;
-      }
-    }
-  }
-  projectAll(view);
-
-  // ---- the glows ----
-  /* THE GLOWS ARE DRAWN, NOT STYLED (2026-10-04 — Hannah: "an occasional
-     frame or two of lag at the beginning ... ZERO lag on the initial load").
-     They were DOM: a ground wash and one pool per landing site, each a
-     radial-gradient <div> whose opacity relight() wrote every frame, inside
-     a plus-lighter wrapper. That made the prelude's most important beat —
-     a spore settling and the ground answering it — a MAIN-THREAD paint,
-     exactly the thread the scene and the journey are being built on while
-     the prelude plays. Now each glow is the same gradient evaluated in
-     GLOW_FRAG and added into this layer's own canvas, which is what lets the
-     whole prelude run in a worker (preludeWorker below) where no build task
-     can stall it. The numbers are the CSS ones, read the way CSS reads them:
-     `ellipse W% H% at X% Y%` is a centre and two radii as fractions of the
-     frame, the stops are positions along that ellipse's ray, colours are
-     interpolated premultiplied, and plus-lighter is plain addition of the
-     premultiplied colour — which is the canvas's own blend (ONE, ONE). The
-     general back/right warmth is not here: that light is the page's
-     constant `.spill` (hero.css), which no longer fades in after load. */
-  // [cx, cy, rx, ry] per glow (wash first, then one pool per site), its
-  // stops as premultiplied rgba, and its stop positions [s1, end]
-  const glowEll = new Float32Array(4 * 4);
-  const glowC0 = new Float32Array(4 * 4);
-  const glowC1 = new Float32Array(4 * 4);
-  const glowStops = new Float32Array(4 * 2);
-  const glowO = new Float32Array(4);   // the per-frame opacity, as the divs had
-  const premul = (out, at, r, g, b, a) => {
-    out[at] = (r / 255) * a; out[at + 1] = (g / 255) * a; out[at + 2] = (b / 255) * a; out[at + 3] = a;
-  };
-
-  const state = {
-    wakeAt: [-1, -1, -1],
-    lastWake: [-1, -1, -1],
-    convStartAt: -1,     // choreography-clock time the pulse leaves the islands
-    struckAt: -1,        // wall-clock ms of the strike (releaseIntro's frame)
-    exitAt: -1,          // choreography-clock time the skeleton fade began
-    lightFadeAt: -1,     // choreography-clock time navigation began its fade
-    lightFadeRequested: false,
-    gone: false,
-    // The whole layer's exit, which was the wrapper's CSS opacity
-    // transition: wall-clock ms it begins and how long it runs.
-    layerFadeFrom: Infinity,
-    layerFadeMs: 1,
-  };
-
-  /** Screen anchors derive from the SAME landing sites the spores aim at
-   *  — projected per mode, so the glow sits under the impacts with no
-   *  second aim table to drift. */
-  function reframeGlow(vw) {
-    const B = basisOf(vw);
-    const out = [0, 0, 0];
-    const px = [];
-    for (const s of LANDING_SITES) {
-      worldToFrame(vw, B, s[0], s[1], s[2], out, 0);
-      const halfH = out[2] * vw.tanHalfFov;
-      px.push([
-        ((out[0] / (halfH * vw.aspect)) + 1) / 2,
-        (1 - out[1] / halfH) / 2,
-      ]);
-    }
-    // the wash: ellipse 52% 20%, rgba(224,152,66,0.10) -> transparent 70%
-    glowEll.set([px[0][0], Math.min(1.04, px[0][1] + 0.09), 0.52, 0.20], 0);
-    premul(glowC0, 0, 224, 152, 66, 0.10);
-    premul(glowC1, 0, 0, 0, 0, 0);
-    glowStops.set([0, 0.70], 0);
-    for (let s = 0; s < LANDING_SITES.length; s++) {
-      // Size the origin from the height in both axes. The pool keeps
-      // its shape on a portrait screen and follows the camera into growth.
-      const w = s === 0 ? 0.14 / vw.aspect : 0.11;
-      const h = s === 0 ? 0.045 : 0.048;
-      const a = s === 0 ? 0.86 : 0.5;
-      const k = s + 1;
-      glowEll.set([px[s][0], px[s][1], w, h], k * 4);
-      premul(glowC0, k * 4, 255, 196, 106, a);
-      premul(glowC1, k * 4, 224, 146, 60, 0.10);
-      glowStops.set([0.48, 0.72], k * 2);
-    }
-  }
-  reframeGlow(view);
-
-  if (reduced) {
-    // the still ground: a gentle resting ground illumination, painted
-    // once — no wake fronts, no pulses, no loop
-    glowO[0] = 0.4;
-  }
-
-  function wake(site, t) {
-    if (state.wakeAt[site] < 0) state.wakeAt[site] = t;
-    state.lastWake[site] = t;
-  }
-
-  const awakeCount = () => state.wakeAt.filter((w) => w >= 0).length;
-
-  /** The layer's exit multiplier at wall time `nowMs` — the old wrapper's
-   *  CSS opacity transition, run on the clock of whoever draws. */
-  function layerAlpha(nowMs) {
-    const u = (nowMs - state.layerFadeFrom) / state.layerFadeMs;
-    return u <= 0 ? 1 : Math.max(0, 1 - u);
-  }
-  function fadeLayer(delayMs, ms) {
-    const from = performance.now() + delayMs;
-    // a fade already running finishes on whichever clock ends first
-    if (from + ms < state.layerFadeFrom + state.layerFadeMs) {
-      state.layerFadeFrom = from;
-      state.layerFadeMs = ms;
-    }
-  }
-
-  /** The per-frame choreography, CPU-lit into `lit` (the skeleton) and
-   *  `glowO` (the glows). `t` is the FIELD's clock (advance's), so a hidden
-   *  tab freezes the ground exactly as it freezes the stream. Returns true
-   *  when any skeleton vertex carries light — the caller skips that draw
-   *  call entirely on a dark network. */
-  function relight(t, growthSeconds) {
-    if (state.gone) return false;
-    if (state.lightFadeRequested && state.lightFadeAt < 0) state.lightFadeAt = t;
-    const lightFade = state.lightFadeAt < 0
-      ? 1 : Math.max(0, 1 - (t - state.lightFadeAt) / GROUND_FADE_S);
-    let any = false;
-    // A crest follows the growing tips. During a longer wait the same
-    // motion travels out again, without restarting the geometry. Gather
-    // it back into the base on readiness, wherever the breath was.
-    const gather = state.convStartAt < 0 ? 0 : smooth01((t - state.convStartAt) / CONV_S);
-    // After adoption use the same progress as the visible stem, including
-    // any early navigation acceleration or a run of expensive frames.
-    const exitAge = state.exitAt < 0 ? 0 : (growthSeconds ?? (t - state.exitAt));
-    const exitK = 1 - smooth01(exitAge / NET_EXIT_S);
-    const poolFade = 1 - smooth01(exitAge / POOL_FADE_S);
-    // spine pulses once two islands are joined: quiet energy running the
-    // shared paths toward the origin every few seconds
-    const joined = awakeCount() >= 2;
-    const pulseU = joined ? (t * 0.38) % 1.6 : -1;
-    for (let v = 0; v < nV; v++) {
-      const w = state.wakeAt[island[v]];
-      if (w < 0) { lit[v * 3] = 0; lit[v * 3 + 1] = 0; lit[v * 3 + 2] = 0; continue; }
-      // filaments creep outward from the impact: a soft-edged front
-      const age = t - w - dSite[v] / NET_GROW_V;
-      let k = smooth01(age / RISE_S);
-      if (k <= 0) { lit[v * 3] = 0; lit[v * 3 + 1] = 0; lit[v * 3 + 2] = 0; continue; }
-      const breath = groundBreath(age);
-      k *= 0.64 + 0.29 * breath * (1 - gather);
-      if (spine[v] && pulseU >= 0) {
-        const d = dOrig[v] * 0.28 - pulseU + 0.45;
-        k *= 1 + 1.2 * Math.exp(-(d * d) / 0.012);
-      }
-      if (gather > 0) {
-        const d = dOrig[v] - 1.5 * (1 - gather);
-        k += k * gather * 1.25 * Math.exp(-(d * d) / 0.32);
-      }
-      // Feather the tips so a long wait never exposes the cut ends of
-      // the sampled paths. Navigation also retires any lit strands.
-      k *= NET_ALPHA * threadGain * exitK * lightFade * (1 - smooth01((dSite[v] - 0.68) / 1.45));
-      lit[v * 3] = base[v * 3] * k;
-      lit[v * 3 + 1] = base[v * 3 + 1] * k;
-      lit[v * 3 + 2] = base[v * 3 + 2] * k;
-      if (k > 0) any = true;
-    }
-    if (any) {
-      let j = 0;
-      for (let i = 0; i < nV; i += 2) {
-        for (const c of corners) {
-          const v = (i + (c >> 1)) * 3;
-          colors[j++] = lit[v]; colors[j++] = lit[v + 1]; colors[j++] = lit[v + 2];
-        }
-      }
-    }
-    // Keep the pool in phase with the roots. No new flash on strike:
-    // the light already at the centre recedes as the real stalk rises.
-    for (let s = 0; s < LANDING_SITES.length; s++) {
-      const w = state.wakeAt[s];
-      if (w < 0) continue;
-      const age = t - w;
-      const breath = groundBreath(age);
-      const crest = s === 0 ? gather : 0;
-      let o = smooth01(age / RISE_S) * ((0.60 + 0.26 * breath) * (1 - crest) + crest);
-      if (state.lastWake[s] > w) {
-        const repeat = (t - state.lastWake[s]) / RING_S;
-        o += 0.28 * smooth01(repeat / 0.25) * (1 - smooth01(repeat));
-      }
-      glowO[s + 1] = Math.min(1, o) * Math.sqrt(threadGain) * lightFade * poolFade;
-    }
-    const act = Math.max(
-      state.wakeAt[0] < 0 ? 0 : Math.min(1, (t - state.wakeAt[0]) / 1.2),
-      state.wakeAt[1] < 0 ? 0 : Math.min(0.8, (t - state.wakeAt[1]) / 1.5),
-      state.wakeAt[2] < 0 ? 0 : Math.min(0.8, (t - state.wakeAt[2]) / 1.5));
-    glowO[0] = 0.72 * act * exitK * lightFade * poolFade;
-    return any;
-  }
-
-  /** The glows to draw this frame: opacity already multiplied by the
-   *  layer's exit. Empty once the layer has finished leaving. */
-  function glowFrame(nowMs) {
-    const a = layerAlpha(nowMs);
-    if (a <= 0) { state.gone = true; return 0; }
-    return a;
-  }
-
-  return {
-    get ribbon() { return ribbon; },
-    colors, projectAll, reframeGlow, relight, wake, state,
-    glowEll, glowC0, glowC1, glowStops, glowO, glowFrame,
-    get gone() { return state.gone; },
-    /** True while the glows still have light to give — the layer can only
-     *  be taken down after this goes false. */
-    get glowing() { return layerAlpha(performance.now()) > 0; },
-    awakeCount,
-    /** Navigation retires the earned ground light without touching the
-     * stream or the one-shot landing clock. The request is latched, so a
-     * loop back to the hero cannot bring the pool or wake back. */
-    fadeLights() {
-      state.lightFadeRequested = true;
-      // relight() fades the skeleton and the pools on the field clock; the
-      // layer as a whole leaves on the wall clock, which still runs when
-      // the field has handed ownership to the scene and stopped ticking.
-      fadeLayer(0, GROUND_FADE_S * 1000);
-    },
-    /** Arm the convergence pulse so it ARRIVES at the origin in
-     *  `needSeconds` of field time. */
-    armConvergence(t, needSeconds) {
-      if (state.convStartAt < 0) {
-        state.convStartAt = t + Math.max(0, needSeconds - CONV_S);
-      }
-    },
-    /** The strike: the intro is releasing on this frame. The origin pool
-     *  swells under the stalk's draw-on, the skeleton begins handing its
-     *  light to the real web, and the whole layer leaves once the growth
-     *  carries the warmth itself. */
-    strike(t) {
-      if (state.gone || state.struckAt >= 0) return;
-      state.struckAt = performance.now();
-      // Fast navigation may bypass convergence entirely. Fade directly
-      // from the current intensity instead of jumping to a later phase.
-      if (state.convStartAt > t) state.convStartAt = -1;
-      state.exitAt = t;
-      // Its hold and fade are kept just long enough to hand the warmth to
-      // the scene (1.0 s + 2.0 s), and then the layer is done.
-      fadeLayer(1000, 2000);
-    },
-    /** The no-ceremony exit for paths with no intro to strike under —
-     *  ?nointro, ?capture, reduced motion. Fast but not a pop, and gone
-     *  long before any capture's readiness gate opens its shutter. */
-    dismiss() {
-      if (state.gone) return;
-      state.lightFadeRequested = true;
-      fadeLayer(0, 250);
-    },
-  };
-}
-
-/* The ground's glows, evaluated (see createGround's "THE GLOWS ARE DRAWN").
-   One full-frame triangle per glow, scissored to the glow's own extent, so
-   a pool costs the pixels it lights and not the whole frame. */
-const GLOW_VERT = `
-precision highp float;
-attribute vec2 aPos;
-void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
-
-const GLOW_FRAG = `
-precision highp float;
-uniform vec2 uSize;     // drawing buffer, device px
-uniform vec4 uEll;      // centre (x, y) and radii (rx, ry) as fractions of the frame, y down
-uniform vec4 uC0;       // first stop, premultiplied
-uniform vec4 uC1;       // middle stop, premultiplied (only when uStops.x > 0)
-uniform vec3 uStops;    // middle stop's position (0 = none), the end stop's, opacity
-void main() {
-  vec2 p = vec2(gl_FragCoord.x / uSize.x, 1.0 - gl_FragCoord.y / uSize.y);
-  float t = length((p - uEll.xy) / uEll.zw);
-  vec4 c = uStops.x > 0.0
-    ? (t < uStops.x ? mix(uC0, uC1, t / uStops.x)
-                    : mix(uC1, vec4(0.0), clamp((t - uStops.x) / (uStops.y - uStops.x), 0.0, 1.0)))
-    : mix(uC0, vec4(0.0), clamp(t / uStops.y, 0.0, 1.0));
-  // A pin of light keeps the landed spore legible between breaths.
-  if (uStops.x > 0.0) c += vec4(0.66, 0.47, 0.21, 0.66) * exp(-t * t * 280.0);
-  gl_FragColor = c * uStops.z;
-}`;
-
-/** THE DRAWING CORE: every GL call the prelude makes, over a context it is
- *  handed. It touches no DOM, so the same code draws on the page's main
- *  thread (the fallback) and inside preludeWorker (the normal path). */
-function createPreludeCore(gl, F) {
-  const progPoints = linkProgram(gl, VERT, FRAG);
-  const progLines = linkProgram(gl, LINE_VERT, LINE_FRAG);
-  const progGlow = linkProgram(gl, GLOW_VERT, GLOW_FRAG);
-  const attribs = {
-    frame: gl.getAttribLocation(progPoints, 'aFrame'),
-    color: gl.getAttribLocation(progPoints, 'aColor'),
-    meta: gl.getAttribLocation(progPoints, 'aMeta'),
-  };
-  const lineAttribs = {
-    frame: gl.getAttribLocation(progLines, 'aFrame'),
-    other: gl.getAttribLocation(progLines, 'aOther'),
-    side: gl.getAttribLocation(progLines, 'aSide'),
-    color: gl.getAttribLocation(progLines, 'aColor'),
-  };
-  const glowPos = gl.getAttribLocation(progGlow, 'aPos');
-  const uniforms = {
-    time: gl.getUniformLocation(progPoints, 'uTime'),
-    frame: gl.getUniformLocation(progPoints, 'uFrameToView'),
-    projection: gl.getUniformLocation(progPoints, 'uProjection'),
-    // Set from setPxScale() rather than per frame: it changes only when a
-    // device grid does, which is a resize and nothing else.
-    pxScale: gl.getUniformLocation(progPoints, 'uPxScale'),
-    quiet: gl.getUniformLocation(progPoints, 'uQuiet'),
-  };
-  const lineUniforms = {
-    aspect: gl.getUniformLocation(progLines, 'uAspect'),
-    frame: gl.getUniformLocation(progLines, 'uFrameToView'),
-    projection: gl.getUniformLocation(progLines, 'uProjection'),
-  };
-  const glowUniforms = {
-    size: gl.getUniformLocation(progGlow, 'uSize'),
-    ell: gl.getUniformLocation(progGlow, 'uEll'),
-    c0: gl.getUniformLocation(progGlow, 'uC0'),
-    c1: gl.getUniformLocation(progGlow, 'uC1'),
-    stops: gl.getUniformLocation(progGlow, 'uStops'),
-  };
-  const buffers = { frame: gl.createBuffer(), color: gl.createBuffer(), meta: gl.createBuffer() };
-  let uploadedRibbon = null;
-  const lineBuffers = { frame: gl.createBuffer(), color: gl.createBuffer() };
-  const glowBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, glowBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  // organism/renderer.js clears to bg 0x1c160b, and the grade lifts it
-  // before the tonemap ever sees it (see GRADE_LIFT): the delta has to be
-  // taken against the frame the scene actually shows, not its raw clear.
-  const bgLin = gradedBgLinear([0x1c, 0x16, 0x0b]);
-  const enc = encodeOnCpu(bgLin);
-  gl.useProgram(progPoints);
-  gl.uniform1f(gl.getUniformLocation(progPoints, 'uOpacity'), OPACITY);
-  gl.uniform3f(gl.getUniformLocation(progPoints, 'uBgLinear'), bgLin[0], bgLin[1], bgLin[2]);
-  gl.uniform3f(gl.getUniformLocation(progPoints, 'uBgEncoded'), enc[0], enc[1], enc[2]);
-  gl.useProgram(progLines);
-  gl.uniform3f(gl.getUniformLocation(progLines, 'uBgLinear'), bgLin[0], bgLin[1], bgLin[2]);
-  gl.uniform3f(gl.getUniformLocation(progLines, 'uBgEncoded'), enc[0], enc[1], enc[2]);
-  gl.disable(gl.DEPTH_TEST);
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE);
-
-  const meta = new Float32Array(F.n * 2);
-  const lit = new Float32Array(F.n * 3);   // per-frame colour scratch: F.color x F.fade x gain
-  // Three programs, three attribute layouts: each draw enables exactly its
-  // own arrays, so no array is ever left enabled without a buffer behind it.
-  let enabled = [];
-  function useArrays(list) {
-    for (const a of enabled) if (!list.includes(a)) gl.disableVertexAttribArray(a);
-    for (const a of list) if (!enabled.includes(a)) gl.enableVertexAttribArray(a);
-    enabled = list;
-  }
-
-  /** One frame: the stream at `gain`, the woken skeleton, the glows.
-   *  `still` is the reduced-motion paint, which never relights. */
-  let camera = null;
-  const heroFrame = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]);
-  function projectionUniforms(u) {
-    const projection = camera?.projection || [1 / (F.tanHalfFov * F.aspect), 0, 0, 0,
-      0, 1 / F.tanHalfFov, 0, 0, 0, 0, -1.0002, -1, 0, 0, -0.020002, 0];
-    gl.uniformMatrix4fv(u.frame, false, camera?.frame || heroFrame);
-    gl.uniformMatrix4fv(u.projection, false, projection);
-  }
-  const movedGlows = new Float32Array(16);
-  function glowEllipses() {
-    if (!camera) return ground.glowEll;
-    const project = (x, y, depth) => {
-      const a = (x * 2 - 1) * depth * F.tanHalfFov * F.aspect;
-      const b = (1 - y * 2) * depth * F.tanHalfFov;
-      const v = [0, 0, 0, 0], clip = [0, 0, 0, 0];
-      for (let r = 0; r < 4; r++) {
-        v[r] = camera.frame[r] * a + camera.frame[4 + r] * b + camera.frame[8 + r] * depth + camera.frame[12 + r];
-      }
-      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) clip[r] += camera.projection[c * 4 + r] * v[c];
-      return [(clip[0] / clip[3] + 1) / 2, (1 - clip[1] / clip[3]) / 2, clip[3]];
-    };
-    for (let k = 0; k < 4; k++) {
-      const j = k * 4, e = ground.glowEll;
-      const depth = F.sites[Math.max(0, k - 1) * 3 + 2];
-      const p = project(e[j], e[j + 1], depth);
-      const x = project(e[j] + e[j + 2], e[j + 1], depth);
-      const y = project(e[j], e[j + 1] + e[j + 3], depth);
-      movedGlows.set([p[0], p[1], p[2] > 0.01 ? Math.hypot(x[0] - p[0], x[1] - p[1]) : 0,
-        p[2] > 0.01 ? Math.hypot(y[0] - p[0], y[1] - p[1]) : 0], j);
-    }
-    return movedGlows;
-  }
-  function draw(now, gain, nowMs, still) {
-    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
-    gl.viewport(0, 0, W, H);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    if (gain > 0) {
-      gl.useProgram(progPoints);
-      useArrays([attribs.frame, attribs.color, attribs.meta]);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.frame);
-      gl.bufferData(gl.ARRAY_BUFFER, F.frame, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(attribs.frame, 3, gl.FLOAT, false, 0, 0);
-      // The choreography's fade and the crossfade's gain ride the colour,
-      // so the light — never the base palette — is what reaches the pixel.
-      // Uploaded per frame because both move per frame; at this count it
-      // is ~6 KB.
-      for (let i = 0; i < F.n; i++) {
-        const i3 = i * 3, f = F.fade[i] * gain;
-        lit[i3] = F.color[i3] * f;
-        lit[i3 + 1] = F.color[i3 + 1] * f;
-        lit[i3 + 2] = F.color[i3 + 2] * f;
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.color);
-      gl.bufferData(gl.ARRAY_BUFFER, lit, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(attribs.color, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.meta);
-      if (F.attrsDirty) {
-        for (let i = 0; i < F.n; i++) { meta[i * 2] = F.size[i]; meta[i * 2 + 1] = F.seed[i]; }
-        gl.bufferData(gl.ARRAY_BUFFER, meta, gl.DYNAMIC_DRAW);
-        F.attrsDirty = false;
-      }
-      gl.vertexAttribPointer(attribs.meta, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform1f(uniforms.time, now);
-      projectionUniforms(uniforms);
-      gl.drawArrays(gl.POINTS, 0, F.n);
-    }
-    if (!ground) return;
-    // the PreNetwork — only ever lit after a landing has woken an island.
-    // The reduced-motion still never calls relight: its ground illumination
-    // is createGround's own painted-once wash, and relight would overwrite it.
-    if (!ground.gone && !still && ground.relight(F.t, camera?.growthSeconds)) {
-      gl.useProgram(progLines);
-      useArrays([lineAttribs.frame, lineAttribs.other, lineAttribs.side, lineAttribs.color]);
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffers.frame);
-      if (uploadedRibbon !== ground.ribbon) {
-        uploadedRibbon = ground.ribbon;
-        gl.bufferData(gl.ARRAY_BUFFER, uploadedRibbon, gl.STATIC_DRAW);
-      }
-      gl.vertexAttribPointer(lineAttribs.frame, 3, gl.FLOAT, false, 32, 0);
-      gl.vertexAttribPointer(lineAttribs.other, 3, gl.FLOAT, false, 32, 12);
-      gl.vertexAttribPointer(lineAttribs.side, 2, gl.FLOAT, false, 32, 24);
-      gl.uniform1f(lineUniforms.aspect, W / H);
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffers.color);
-      gl.bufferData(gl.ARRAY_BUFFER, ground.colors, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(lineAttribs.color, 3, gl.FLOAT, false, 0, 0);
-      projectionUniforms(lineUniforms);
-      gl.drawArrays(gl.TRIANGLES, 0, ground.colors.length / 3);
-    }
-    // the glows, after the layer's own exit has been applied
-    const layer = ground.glowFrame(nowMs);
-    if (layer <= 0) return;
-    let first = true;
-    const ellipses = glowEllipses();
-    for (let k = 0; k < 4; k++) {
-      const o = ground.glowO[k] * layer;
-      if (!(o > 0.001)) continue;
-      const e = ellipses, k4 = k * 4, end = ground.glowStops[k * 2 + 1];
-      // the glow's extent, in device px (CSS y runs down, GL's up)
-      const x0 = Math.floor((e[k4] - e[k4 + 2] * end) * W);
-      const x1 = Math.ceil((e[k4] + e[k4 + 2] * end) * W);
-      const y0 = Math.floor((1 - (e[k4 + 1] + e[k4 + 3] * end)) * H);
-      const y1 = Math.ceil((1 - (e[k4 + 1] - e[k4 + 3] * end)) * H);
-      const sx = Math.max(0, x0), sy = Math.max(0, y0);
-      const sw = Math.min(W, x1) - sx, sh = Math.min(H, y1) - sy;
-      if (sw <= 0 || sh <= 0) continue;
-      if (first) {
-        first = false;
-        gl.useProgram(progGlow);
-        useArrays([glowPos]);
-        gl.bindBuffer(gl.ARRAY_BUFFER, glowBuffer);
-        gl.vertexAttribPointer(glowPos, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform2f(glowUniforms.size, W, H);
-        gl.enable(gl.SCISSOR_TEST);
-      }
-      gl.scissor(sx, sy, sw, sh);
-      gl.uniform4f(glowUniforms.ell, e[k4], e[k4 + 1], e[k4 + 2], e[k4 + 3]);
-      const c0 = ground.glowC0, c1 = ground.glowC1;
-      gl.uniform4f(glowUniforms.c0, c0[k4], c0[k4 + 1], c0[k4 + 2], c0[k4 + 3]);
-      gl.uniform4f(glowUniforms.c1, c1[k4], c1[k4 + 1], c1[k4 + 2], c1[k4 + 3]);
-      gl.uniform3f(glowUniforms.stops, ground.glowStops[k * 2], end, o);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
-    if (!first) gl.disable(gl.SCISSOR_TEST);
-  }
-
-  return {
-    draw,
-    setCamera(value) { camera = value; },
-    setPxScale(s) { gl.useProgram(progPoints); gl.uniform1f(uniforms.pxScale, s); },
-    /** The hero copy's box in NDC (x0, y0, x1, y1) -> VERT's uQuiet. */
-    setQuiet(q) { gl.useProgram(progPoints); gl.uniform4f(uniforms.quiet, q[0], q[1], q[2], q[3]); },
-  };
-}
-
-/** The ignition arithmetic, over the field's landing state — shared by the
- *  page (reading the worker's posted mirror of it) and the main-thread
- *  path (reading the field itself). Returns seconds until the convergence
- *  pulse can arrive at the origin. See preludeMsUntilStrike(). */
-function strikeNeed(S) {
-  if (S.firstImpactAt >= 0) {
-    return Math.max(0, NET_MIN_S - (S.t - S.firstImpactAt)) + CONV_S;
-  }
-  // Before impact, the worker and main thread both publish the same
-  // planned opening duration, including any remaining wait for selection.
-  const first = S.landings[0];
-  const start = first?.t0 ?? Math.max(S.t, first?.tPeel ?? S.t);
-  const eta = first ? Math.max(0, start + first.dur - S.t) : 0.8;
-  return eta + NET_MIN_S + CONV_S;
-}
-
-/** Wall-clock milliseconds since the epoch, comparable across the page
- *  and its worker (each has its own performance.timeOrigin). */
-const epochMs = () => performance.timeOrigin + performance.now();
-
-/** The field, as a message: everything but its random source, whose state
- *  travels as a number so the copy draws the same future. */
-function fieldSnapshot(F) {
-  const snap = { ...F, rand: undefined, rngState: F.rand.state() };
-  delete snap.rand;
-  return snap;
-}
-function adoptSnapshot(F, snap) {
-  for (const k of Object.keys(snap)) {
-    if (k === 'rngState') continue;
-    const v = snap[k];
-    if (ArrayBuffer.isView(v) && ArrayBuffer.isView(F[k]) && F[k].length === v.length) F[k].set(v);
-    else F[k] = v;
-  }
-  F.rand.state(snap.rngState);
-  F.attrsDirty = true;
-}
-
-/* ---------------------------------------------------------------- *
- * THE WORKER HALF. organism/hero-spores-worker.js is a two-line module
- * that hands its global scope to this function; everything it runs is the
- * code above — the same field, the same integrator, the same ground and
- * the same drawing core the main-thread path uses.
+ * THE ONE AIRBORNE PRELUDE IS THE MACRO ENTRY (organism/macro-entry.js),
+ * a classic, import-free script index.html runs before this module. It
+ * paints the falling spore and the roots as pre-rendered planes and owns
+ * the whole first-paint choreography; this module's job is only to expose
+ * that entry behind the API main.js, journey/boot/handoff.js and
+ * organism.js already speak (see macroPreload below).
  *
- * WHY THE PRELUDE RUNS OFF THE PAGE'S THREAD (2026-10-04, Hannah: "an
- * occasional frame or two of lag at the beginning ... we need to have ZERO
- * lag on the initial load, no excuses are acceptable"). The prelude is the
- * only thing moving while the scene and the journey are built, and every
- * one of those builds is a long main-thread task: createScene's stages
- * (85-470 ms each on a loaded machine), each chapter (up to ~565 ms), the
- * journey's boot. On the main thread, every one of them froze the current
- * mid-flight. Slicing them all below a frame is not a realistic contract;
- * moving the one animation that has to survive them is. An OffscreenCanvas
- * transferred to a worker commits its frames straight to the compositor, so
- * the stream, the landings, the waking network and its glows keep their
- * frame rate whatever the page's thread is doing — and the copy's entrance
- * is CSS opacity, also composited. The page only posts it the view, the
- * size, the copy's box and the choreography's commands, and reads back a
- * small mirror of the landing state (preludeLandingStatus / MsUntilStrike).
- * ---------------------------------------------------------------- */
-export function preludeWorker(scope) {
-  let F = null, core = null, gl = null, canvas = null;
-  let live = false, visible = true, timer = null;
-  let epoch0 = 0, last = 0;
-  let fadeFrom = Infinity, fadeMs = 0;   // the stream's crossfade, epoch ms
-  const hasRaf = typeof scope.requestAnimationFrame === 'function';
-  const raf = hasRaf ? (fn) => scope.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
-  const cancelRaf = hasRaf ? (id) => scope.cancelAnimationFrame(id) : (id) => clearTimeout(id);
-
-  function gain(nowEpoch) {
-    if (fadeFrom === Infinity) return 1;
-    const p = (nowEpoch - fadeFrom) / fadeMs;
-    return p <= 0 ? 1 : p >= 1 ? 0 : 1 - p;
-  }
-  let frameMs = 0;   // this thread's last frame interval, for the page's QA probes
-  function status() {
-    const S = ground ? ground.state : null;
-    scope.postMessage({
-      type: 'status', t: F.t, firstImpactAt: F.firstImpactAt, released: F.released, frameMs,
-      landings: F.landings.map((L) => ({ state: L.state, t0: L.t0, tPeel: L.tPeel,
-        dur: L.dur, aimed: !!L.aimed })),
-      struck: !!S && S.struckAt >= 0,
-      groundGone: !ground || ground.gone,
-      glowing: !!ground && ground.glowing,
-    });
-  }
-  // After adoption the page's scene paces this layer: one frame per scene
-  // frame, on its 'tick', instead of this thread's own clock (see 'adopt').
-  let driven = false;
-  function frame() {
-    timer = null;
-    if (!live || !visible || !F) return;
-    const nowEpoch = epochMs();
-    const now = (nowEpoch - epoch0) / 1000;
-    frameMs = last === 0 ? 0 : (now - last) * 1000;
-    const dt = last === 0 ? 0 : Math.min(0.05, now - last);
-    last = now;
-    advance(F, dt, preloadGust(now));
-    core.draw(now, gain(nowEpoch), performance.now(), false);
-    status();
-    if (!driven) timer = raf(frame);
-  }
-  function size(m) {
-    canvas.width = m.width;
-    canvas.height = m.height;
-    core.setPxScale(m.pxScale);
-    core.setQuiet(m.quiet);
-  }
-
-  scope.onmessage = (e) => {
-    const m = e.data;
-    if (m.type === 'init') {
-      canvas = m.canvas;
-      epoch0 = m.epoch0;
-      try {
-        gl = canvas.getContext('webgl', {
-          alpha: true, antialias: false, depth: false, stencil: false,
-          premultipliedAlpha: true, powerPreference: 'low-power',
-          failIfMajorPerformanceCaveat: false,
-        });
-        if (!gl) throw new Error('no webgl in worker');
-        F = createField(m.view, m.seed);
-        F.preloadDriven = true;
-        ground = createGround(m.view, false);
-        core = createPreludeCore(gl, F);
-        size(m);
-      } catch (err) {
-        scope.postMessage({ type: 'failed', message: String(err && err.message) });
-        return;
-      }
-      live = true;
-      core.draw(0, 1, performance.now(), false);
-      status();
-      timer = raf(frame);
-      return;
-    }
-    if (!live) return;
-    switch (m.type) {
-      case 'resize':
-        reframe(F, m.view);
-        if (ground && !ground.gone) { ground.projectAll(m.view); ground.reframeGlow(m.view); }
-        size(m);
-        break;
-      case 'visible':
-        visible = m.visible;
-        if (visible && timer === null && !driven) { last = 0; timer = raf(frame); }
-        break;
-      case 'sceneReady': F.sceneReady = true; break;
-      case 'arm': if (ground) ground.armConvergence(m.at, m.need); break;
-      case 'adopt':
-        scope.postMessage({ type: 'snapshot', field: fieldSnapshot(F), epoch: epochMs() });
-        /* FROM HERE THE SCENE SETS THE PACE (2026-10-04). Until adoption this
-           thread's own clock is the point: the page's thread is busy building
-           and the prelude must not wait for it. After it, the page's thread is
-           drawing the growth every frame, and a second canvas committing on
-           an unrelated cadence made the two contend for each frame —
-           measured in an interleaved A/B, 3-9 dropped scene frames through
-           the growth against 0-3 with the prelude on the page's thread. So
-           the remaining seconds of this layer (the stream's half of the
-           crossfade, the skeleton's and the glows' exits) are drawn once per
-           scene frame, on the scene's 'tick' (from the first one on). */
-        break;
-      case 'tick':
-        if (m.camera) core.setCamera(m.camera);
-        // the first tick hands the pace over (this thread keeps its own
-        // until then, so the stream never waits on the snapshot's trip)
-        if (!driven) {
-          driven = true;
-          if (timer !== null) { cancelRaf(timer); timer = null; }
-        }
-        if (timer === null) frame();
-        break;
-      case 'fade': fadeFrom = m.from; fadeMs = m.ms; break;
-      case 'strike': if (ground) ground.strike(F.t); F.released = true; break;
-      case 'dismiss': if (ground) ground.dismiss(); F.released = true; break;
-      case 'fadeLights': if (ground && !ground.gone) ground.fadeLights(); break;
-      case 'stop': {
-        // The context goes on THIS thread: shrink, then lose it. Nothing here
-        // can stall the page.
-        live = false;
-        try {
-          canvas.width = 1; canvas.height = 1;
-          const lose = gl.getExtension('WEBGL_lose_context');
-          if (lose) lose.loseContext();
-        } catch { /* already gone */ }
-        F = null; core = null; gl = null;
-        break;
-      }
-      default: break;
-    }
-  };
-}
-
-function createPreload() {
-  const state = {
-    live: false, failed: false, handedOff: false,
-    field: null, view: null, heroMode: null,
-    wrap: null, el: null, gl: null, reduced: false,
-    // 'worker' (the normal path) or 'main' (no OffscreenCanvas, reduced
-    // motion, or a capture/QA path that pins the old single-thread timing)
-    mode: null,
-  };
-  let rafId = null;
-  let t0 = 0;
-  let last = 0;
-  let onVisibility = null;
-  let onResize = null;
-  let offResize = null;
-  let core = null;
-  // the worker path's handle, its posted mirror of the landing state, and
-  // the scene-side adopter waiting for the field (see handOff / adopt)
-  let worker = null;
-  let mirror = null;
-  let adopter = null;
-  let adoptAsked = false;
-  let adoptWanted = false;
-  let retiredWorker = null;   // see stop(): kept, idle, never terminated
-  let releasedEarly = false;
-  // the adoption's bound (ADOPT_WAIT_MS) and the moment the growth was
-  // released, which the scene side's last-resort ceiling counts from
-  let adoptTimer = null;
-  let adoptAskedAt = -1;
-  let introReleasedAt = -1;
-  // See sizeCanvas(): the ratio between THIS layer's device grid and the one
-  // the scene's renderer will draw the same particles on. 1 whenever they
-  // agree, which is every capture and every first visit to a retina desktop.
-  let pxScale = 1;
-  // When the ENTRY_MS ramp began. -Infinity until it has, so a handOff() that
-  // somehow precedes boot() waits for nothing.
-  let entryAt = -Infinity;
-  // The stream's half of the crossfade (see handOff): linear on the wall
-  // clock, complementary to the scene-side Points' own linear ramp. The
-  // canvas itself STAYS — the PreNetwork keeps drawing on it until the
-  // strike — so the fade rides the per-frame colour upload, not the wrap.
-  let fadeFrom = Infinity;
-  let fadeMs = 0;
-
-  /** ONE requestAnimationFrame site in this module, deliberately. The
-   *  hidden-tab gate parks the loop by clearing `rafId` and comes
-   *  back through this same door, so the file keeps a single request and
-   *  a single matching cancel. (The worker path's frames are the worker's
-   *  own; this loop runs only on the main-thread path.) */
-  function schedule() {
-    if (rafId === null && !state.reduced && state.mode === 'main') rafId = requestAnimationFrame(tick);
-  }
-
-  function stopLoop() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  function streamGain() {
-    if (fadeFrom === Infinity) return 1;
-    const p = (performance.now() - fadeFrom) / fadeMs;
-    return p <= 0 ? 1 : p >= 1 ? 0 : 1 - p;
-  }
-
-  function draw(now) {
-    core.draw(now, streamGain(), performance.now(), state.reduced);
-  }
-
-  function tick(ms) {
-    rafId = null;
-    if (!state.live) return;
-    const now = (ms - t0) / 1000;
-    const dt = last === 0 ? 0 : Math.min(0.05, now - last);
-    last = now;
-    // Through the crossfade this layer stays the INTEGRATOR while the
-    // scene-side Points is only a second view of the same buffer — one
-    // advance per frame, two projections of it, so the two pictures are
-    // pixel-identical for as long as both are on screen. Ownership
-    // transfers when this layer stops, not when the scene arrives.
-    advance(state.field, dt, preloadGust(now));
-    // After handoff the scene presents this layer with its final camera
-    // pose in syncCamera(); retain this loop only as the field integrator.
-    if (!state.handedOff) draw(now);
-    // the stream may be long gone; the glows decide when the layer is done
-    schedule();
-  }
-
-  /* THE TWO DEVICE GRIDS, AND THE ONLY THING THAT EVER CROSSED THE SEAM.
-   *
-   * Both halves of this field write `gl_PointSize` in DEVICE pixels, from the
-   * identical law and through the identical 1.7-device-pixel floor. That is
-   * deliberate — a sub-pixel sprite has to be floored on the grid it is drawn
-   * to — but it means the ON-SCREEN size of a spore is `sz / pixelRatio`, and
-   * the two halves choose their pixel ratio independently:
-   *
-   *   this layer   min(devicePixelRatio, COMPOSITION[mode].dpr)  — 2 on
-   *                desktop, 1.5 on phone and tablet, a cost ceiling for a
-   *                layer that exists to be cheap.
-   *   the scene    createPixelRatioPolicy().initial — `?pr=`, else the
-   *                verdict REMEMBERED for this display, else min(dPR, 2).
-   *
-   * On a first visit to a retina desktop both are 2 and nothing shows. Every
-   * other case they differ, and at the instant the scene adopts the field
-   * every spore in the stream changes size by their ratio, in one frame:
-   *
-   *   returning desktop visitor, remembered 1.5   2 / 1.5 = 1.33x coarser
-   *   returning desktop visitor, remembered 1     2 / 1   = 2x coarser
-   *   any phone or tablet, first visit            1.5 / 2 = 0.75x finer
-   *
-   * Measured at 1440x900 with 1 remembered, flagless, over the seam: the dots
-   * in the corridor above the headline go from 3.3 px^2 to 5.7 px^2 of area
-   * and from 12 to 35 px of light per frame — 2.9x more light in one frame,
-   * on a frame where nothing else has arrived yet to distract from it.
-   *
-   * That is the "reset when the main animation starts" — and it is invisible
-   * to a probe, because a probe runs in a fresh profile where the display has
-   * no remembered verdict and both sides happen to land on 2.
-   *
-   * So this layer keeps its cost ceiling and compensates for it. `pxScale` is
-   * this grid over the scene's, and VERT applies it AFTER the 1.7 floor: the
-   * sprite is sized and floored exactly as the scene will size and floor it,
-   * then re-expressed on whatever grid this layer could afford. Both the size
-   * and the area dimming the floor causes therefore match, which is stronger
-   * than scaling the size law would be — flooring on two different grids
-   * dims a different subset of the smallest sprites, and those are most of
-   * this field.
-   *
-   * `pxScale` is exactly 1 whenever the two ratios agree, which is every
-   * capture (tools/capture.py shoots at device scale 1, where both resolve to
-   * 1) and every first visit to a retina desktop — so no shot frame moves.
-   *
-   * WHAT THIS DOES NOT FIX, stated because it is the same root: the scene's
-   * OWN sprites are in device pixels too, so when the resolution governor
-   * steps the ratio mid-visit (organism/performance.js) every point cloud on
-   * the page changes size in one frame. That is a scene-wide question with
-   * every golden behind it, not a seam, and it does not fire at all for a
-   * visitor whose display already has a remembered verdict — which is the
-   * visitor this seam was breaking for.
-   *
-   * Returns the numbers rather than applying them, because on the worker
-   * path the canvas and the uniform live on the other thread. */
-  function measureCanvas() {
-    const cap = (COMPOSITION[state.view.mode] || COMPOSITION.desktop).dpr || 2;
-    const pr = Math.min(devicePixelRatio || 1, cap);
-    // The number the scene's renderer will be constructed with. Read through
-    // performance.js's own policy rather than re-derived here: the storage key
-    // encodes the calibration RULE, and a second copy of that derivation is
-    // exactly the drift the key was introduced to prevent.
-    const scenePr = createPixelRatioPolicy(PIN_PR).initial;
-    pxScale = scenePr > 0 ? pr / scenePr : 1;
-    const vp = visibleSize();
-    return {
-      width: Math.max(1, Math.round(vp.width * pr)),
-      height: Math.max(1, Math.round(vp.height * pr)),
-      pxScale,
-    };
-  }
-  function sizeCanvas() {
-    const m = measureCanvas();
-    state.el.width = m.width;
-    state.el.height = m.height;
-    if (core) core.setPxScale(m.pxScale);
-  }
-
-  /** The hero copy's live box -> the corridor-dim uniform (VERT's uQuiet).
-   *  Measured off the DOM so every viewport gets its own corridor and no
-   *  mode table can drift from a layout change. */
-  function measureCopyBox() {
-    const hero = document.querySelector('.hero');
-    let x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    if (hero) {
-      const r = hero.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        const vp = visibleSize();
-        x0 = ((r.left - vp.left) / vp.width) * 2 - 1;
-        x1 = ((r.right - vp.left) / vp.width) * 2 - 1;
-        y0 = 1 - ((r.bottom - vp.top) / vp.height) * 2;
-        y1 = 1 - ((r.top - vp.top) / vp.height) * 2;
-      }
-    }
-    return [x0, y0, x1, y1];
-  }
-
-  /** index.html holds the hero copy until this layer has a first frame
-   *  (its ENTRY BARRIER); this lets it go, in the caller's task. */
-  function releaseCopy() {
-    const go = typeof window !== 'undefined' ? window.__heroEntryRelease : null;
-    if (typeof go === 'function') go();
-  }
-
-  function showStatic() {
-    releaseCopy();
-    state.failed = true;
-    state.live = false;
-    stopLoop();
-    if (!state.wrap) return;
-    state.wrap.style.mixBlendMode = 'normal';
-    state.wrap.style.background = STATIC_HAZE;
-    state.wrap.style.opacity = '1';
-  }
-
-  /** Which thread draws the prelude. The worker whenever the platform can
-   *  hand a canvas to one; the page itself for reduced motion (one still
-   *  frame, nothing to protect), for the capture / frozen / no-intro paths
-   *  (the render goldens were shot against the single-thread timing and
-   *  must not move), and when `?prelude=main` asks for the A/B. */
-  function chooseMode() {
-    if (state.reduced || CAPTURE !== null || INTROAT !== null || NOINTRO !== null
-        || PRELUDE_THREAD === 'main') return 'main';
-    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function'
-        || typeof HTMLCanvasElement === 'undefined'
-        || typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function') return 'main';
-    return 'worker';
-  }
-
-  /** The entry ramp, run once, from the frame the stream first has
-   *  something on screen. The forced reflow — journey/boot/handoff.js's own
-   *  trick at the preboot rail swap — is what makes the transition run from 0
-   *  rather than being collapsed into the same style recalculation.
-   *  Deliberately NOT a second requestAnimationFrame: this file keeps exactly
-   *  one request site and one matching cancel, which is what holds M8's
-   *  per-file pin and M19's zero-slack ceiling flat. */
-  function reveal() {
-    if (entryAt !== -Infinity || !state.wrap || state.failed) return;
-    void state.wrap.offsetWidth;
-    state.wrap.style.opacity = '1';
-    releaseCopy();
-    // WHEN the entry ramp starts, because handOff() needs to know whether it
-    // is still running. Taken after the reflow above, which is the point the
-    // transition is armed from 0, plus the shared delay before it moves.
-    entryAt = performance.now() + ENTRY_DELAY_MS;
-    // The sequencing this module exists for is only a claim until somebody
-    // can measure it. This mark sits beside index.html's 'hero-entry-start'
-    // and journey/boot/handoff.js's 'hero-intro-start', so a cold-load trace
-    // reads copy -> atmosphere -> mushroom off one timeline.
-    performance.mark('hero-spores-live');
-  }
-
-  /** The prelude thread, started as early as the page can start it:
-   *  index.html's head creates it (window.__preludeWorker) before the
-   *  parser reaches main.js, so the thread's own module fetches are not
-   *  queued behind the organism's whole graph — that queue, not WebGL setup
-   *  (~60 ms), was most of the measured delay before its first frame. A
-   *  thread the page did not start early is started here, as before. */
-  function takeWorker() {
-    const early = typeof window !== 'undefined' ? window.__preludeWorker : null;
-    if (early) {
-      window.__preludeWorker = null;
-      return early;
-    }
-    const worker = globalThis.__runtimeBase
-      ? new URL('organism/hero-spores-worker.js', new URL(globalThis.__runtimeBase, document.baseURI))
-      : new URL('./hero-spores-worker.js', import.meta.url);
-    return new Worker(worker, { type: 'module' });
-  }
-
-  /** An early thread this page then decided not to use (a QA flag or a
-   *  platform check that index.html's head does not repeat exactly). It has
-   *  loaded code and nothing else — no context — so letting it go is cheap. */
-  function dropEarlyWorker() {
-    const early = typeof window !== 'undefined' ? window.__preludeWorker : null;
-    if (!early) return;
-    window.__preludeWorker = null;
-    early.terminate();
-  }
-
-  function bootWorker(canvas) {
-    let off;
-    try {
-      off = canvas.transferControlToOffscreen();
-      worker = takeWorker();
-    } catch {
-      return false;
-    }
-    worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === 'status') {
-        mirror = m;
-        reveal();
-      }
-      else if (m.type === 'snapshot') installSnapshot(m);
-      else if (m.type === 'failed') workerFailed(m.message);
-    };
-    worker.onerror = (e) => workerFailed(e && e.message);
-    // a message that cannot be deserialised is a snapshot that will never
-    // arrive: the same answer as a worker that failed
-    worker.onmessageerror = () => workerFailed('a worker message could not be read');
-    const box = measureCanvas();
-    entryEpoch0 = epochMs();
-    worker.postMessage({
-      type: 'init', canvas: off, view: state.view, seed: PRELUDE_SEED,
-      epoch0: entryEpoch0, quiet: measureCopyBox(), ...box,
-    }, [off]);
-    return true;
-  }
-
-  /** The worker's field arrives: copy it into the scene's own, catch it up
-   *  to this frame on the same gust the worker is integrating with, and
-   *  start the complementary pair of fades on one wall clock. */
-  function installSnapshot(m) {
-    if (!adopter) return;
-    const F = adopter.field;
-    adoptSnapshot(F, m.field);
-    F.preloadDriven = false;
-    if (releasedEarly) F.released = true;
-    const nowEpoch = epochMs();
-    // the worker kept integrating while the message crossed: so does this copy
-    let behind = Math.max(0, (nowEpoch - m.epoch) / 1000);
-    let t = (m.epoch - entryEpoch0) / 1000;
-    while (behind > 1e-4) {
-      const step = Math.min(0.05, behind);
-      t += step;
-      advance(F, step, preloadGust(t));
-      behind -= step;
-    }
-    const wait = Math.max(0, Math.round(ENTRY_MS - (performance.now() - entryAt)));
-    const from = nowEpoch + wait;
-    worker.postMessage({ type: 'fade', from, ms: fadeMs });
-    fadeFrom = performance.now() + wait;
-    const begin = adopter.begin;
-    adopter = null;
-    clearAdoptWatch();
-    begin({ fadeFromEpoch: from, fadeMs, epoch0: entryEpoch0 });
-  }
-
-  /** THE ONE FALLBACK DOOR for a scene that is waiting on the worker's
-   *  field. Every way the adoption can end without a snapshot — the
-   *  teardown, a worker error, a worker that never answers, a page that was
-   *  hidden past the bound, a scene-side ceiling — comes through here, and
-   *  here only: the scene takes its own seeded copy at once and its render
-   *  hold is released by its own begin. Exactly once: the adopter is
-   *  cleared before begin runs, so a second exit (or a snapshot that lands
-   *  late) finds nothing to settle and installSnapshot() ignores it. If the
-   *  worker is still drawing, its half fades on the same wall clock, so the
-   *  stream is never drawn at full strength twice. */
-  function settleAdopter(why) {
-    clearAdoptWatch();
-    if (!adopter) return false;
-    const { field, begin } = adopter;
-    adopter = null;
-    if (why) reportPageError(`[hero-spores] adoption fell back (${why})`);
-    field.preloadDriven = false;
-    if (releasedEarly) field.released = true;
-    const from = epochMs();
-    if (worker) {
-      worker.postMessage({ type: 'fade', from, ms: Math.max(1, fadeMs) });
-      fadeFrom = performance.now();
-    }
-    begin({ fadeFromEpoch: from, fadeMs: Math.max(1, fadeMs), epoch0: entryEpoch0 });
-    return true;
-  }
-
-  function clearAdoptWatch() {
-    if (adoptTimer !== null) { clearTimeout(adoptTimer); adoptTimer = null; }
-  }
-
-  /** Ask the worker for its field, with the bound armed. A timer that fires
-   *  late was itself stuck behind a blocked thread, and the snapshot may be
-   *  sitting in the same queue: such a timer gives the queue one more short
-   *  turn before it falls back. */
-  function requestAdoption() {
-    adoptAsked = true;
-    adoptAskedAt = performance.now();
-    worker.postMessage({ type: 'adopt' });
-    clearAdoptWatch();
-    const arm = (ms, due) => {
-      adoptTimer = setTimeout(() => {
-        adoptTimer = null;
-        if (!adopter) return;
-        if (performance.now() - due > 250 && ms > 100) { arm(100, performance.now() + 100); return; }
-        settleAdopter(`no snapshot ${Math.round(performance.now() - adoptAskedAt)} ms after the request`);
-      }, ms);
-    };
-    arm(ADOPT_WAIT_MS, adoptAskedAt + ADOPT_WAIT_MS);
-  }
-  // the worker's clock origin, so the scene-side copy can ride the same gust
-  let entryEpoch0 = 0;
-
-  /** The worker could not draw. The page keeps the static haze (the same
-   *  answer as a refused context on the main thread), and a scene that is
-   *  already waiting on the worker's field takes its own seeded copy at
-   *  once rather than waiting for a snapshot that will never come. */
-  function workerFailed(message) {
-    console.error('[hero-spores] worker prelude failed:', message);
-    // an error path, never the normal one: a failed worker is let go
-    if (worker) { worker.terminate(); worker = null; }
-    mirror = null;
-    showStatic();
-    settleAdopter(`worker failed: ${message}`);
-  }
-
-  function boot() {
-    if (state.live || state.failed) return;
-    // ?prelude=none: the scene carries the load on its own (one context)
-    if (PRELUDE_THREAD === 'none') { dropEarlyWorker(); return; }
-    const stage = document.getElementById('stage');
-    if (!stage || !stage.parentNode) return;
-    state.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    state.heroMode = createHeroMode();
-    const builtFor = visibleSize();   // the box this layer is composed for
-    state.view = readView(state.heroMode);
-    state.mode = chooseMode();
-    if (state.mode !== 'worker') dropEarlyWorker();
-
-    // The mobile spore lands within the ground shadow on .spill. Let the
-    // light sit above that shadow, still behind the copy scrim and rail.
-    const el = document.createElement('div');
-    el.setAttribute('aria-hidden', 'true');
-    el.style.cssText = LAYER_CSS;
-    const canvas = document.createElement('canvas');
-    canvas.style.cssText = 'display:block;width:100%;height:100%;';
-    el.appendChild(canvas);
-    const spill = stage.nextElementSibling;
-    const anchor = spill?.classList.contains('spill') ? spill : stage;
-    stage.parentNode.insertBefore(el, anchor.nextSibling);
-    state.el = canvas;
-    state.wrap = el;
-
-    if (state.mode === 'worker' && !bootWorker(canvas)) {
-      // a canvas that has been transferred cannot come back; one that has
-      // not can still serve the main-thread path
-      state.mode = 'main';
-      dropEarlyWorker();
-    }
-    if (state.mode === 'worker') {
-      state.live = true;
-    } else {
-      state.field = createField(state.view, PRELUDE_SEED);
-      let gl = null;
-      try {
-        gl = canvas.getContext('webgl', {
-          alpha: true, antialias: false, depth: false, stencil: false,
-          premultipliedAlpha: true, powerPreference: 'low-power',
-          failIfMajorPerformanceCaveat: false,
-        });
-      } catch { /* a refused context is the static-hero path below, not an error */ }
-      if (!gl) {
-        showStatic();
-        return;
-      }
-      state.gl = gl;
-      // The ground rides the live path only: the static hero already
-      // composes its own haze, and a page with no working WebGL has no
-      // landings to answer.
-      ground = createGround(state.view, state.reduced);
-      try {
-        core = createPreludeCore(gl, state.field);
-      } catch (err) {
-        console.error('[hero-spores] preload layer failed to start', err);
-        showStatic();
-        return;
-      }
-      sizeCanvas();
-      core.setQuiet(measureCopyBox());
-      state.live = true;
-      // While this layer is on screen it is the field's integrator; the
-      // scene-side animator reads the flag and only projects. See tick().
-      state.field.preloadDriven = true;
-      t0 = performance.now();
-      draw(0);
-    }
-    // The main-thread path has drawn its first frame above, so its entry
-    // ramp starts now. The worker's starts on that thread's first frame
-    // (bootWorker's first 'status'), never before: a ramp that ran while the
-    // worker was still loading faded in an empty canvas and the spores then
-    // popped in partway through it (measured 0.33-0.96 s late, 2026-10-04).
-    if (state.mode !== 'worker') reveal();
-
-    onResize = () => {
-      if (!state.live) return;
-      state.view = readView(state.heroMode);
-      if (state.mode === 'worker') {
-        worker.postMessage({ type: 'resize', view: state.view, quiet: measureCopyBox(), ...measureCanvas() });
-        return;
-      }
-      reframe(state.field, state.view);
-      if (ground && !ground.gone) {
-        ground.projectAll(state.view);
-        ground.reframeGlow(state.view);
-      }
-      sizeCanvas();
-      core.setQuiet(measureCopyBox());
-      if (state.reduced) draw(0);
-    };
-    // iPhone browser chrome can resize the visible viewport without a window
-    // resize. The visible viewport publishes both (and the changes no event
-    // announces), so the worker's anchor stays on the same measured rail as
-    // the scene; reframe preserves the current spore and re-aims its flight.
-    offResize = visibleViewport.subscribe(onResize, builtFor);
-    // A hidden tab pays for nothing. rAF is already suspended by
-    // every current engine when the document is hidden; parking the loop
-    // explicitly also covers the cases where it is not (an occluded but
-    // "visible" window, a restored bfcache entry) and makes the intent
-    // reviewable rather than inherited from the platform. The field's own
-    // clock (F.t) advances only in ticks, so the choreography — landings,
-    // wake fronts, the armed convergence — freezes with the pixels.
-    onVisibility = () => {
-      if (state.mode === 'worker') {
-        if (worker) worker.postMessage({ type: 'visible', visible: !document.hidden });
-        // a hidden page's timers are throttled: a bound that came due while
-        // it was hidden is honoured on the way back, not a minute later
-        if (!document.hidden && adopter && adoptAskedAt >= 0
-            && performance.now() - adoptAskedAt > ADOPT_WAIT_MS) {
-          settleAdopter('no snapshot by the time the page was shown again');
-        }
-        return;
-      }
-      if (document.hidden) stopLoop();
-      else if (state.live) { last = 0; schedule(); }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    // Reduced motion gets the composed field, painted once, and no loop
-    // at all. A few slow ambient spores' worth of light, the gentle
-    // ground illumination (createGround's reduced path), then the
-    // crossfade when the scene arrives — no trajectories, no flashes.
-    if (!state.reduced) schedule();
-  }
-
-  /** Release everything this layer attached, and take its canvas off the
-   *  page. Idempotent, and safe before boot() ever ran.
-   *
-   *  NOTHING SYNCHRONOUS WITH THE GPU HAPPENS HERE (2026-10-04 — load lag).
-   *  This runs a second or so into the growth, so it must cost the page's
-   *  thread nothing it can see. It used to shrink the canvas to 1x1 here
-   *  (a synchronous reallocation: 92 ms measured in one task) and call
-   *  loseContext() from an idle callback (77 ms more — an idle callback is
-   *  still a task, and it blocked the frame after it). On the worker path
-   *  the worker releases its own context on its own thread; on the
-   *  main-thread path the context goes with its canvas when the collector
-   *  takes it. */
-  function stop() {
-    stopLoop();
-    state.live = false;
-    // hand integration to whoever else holds this field
-    if (state.field) state.field.preloadDriven = false;
-    if (onResize) {
-      if (offResize) offResize();
-      offResize = null;
-      onResize = null;
-    }
-    if (onVisibility) {
-      document.removeEventListener('visibilitychange', onVisibility);
-      onVisibility = null;
-    }
-    if (state.wrap && state.wrap.parentNode) state.wrap.parentNode.removeChild(state.wrap);
-    if (worker) {
-      // NOT terminate(): the page's thread pays for tearing a worker down
-      // (DidTerminateWorkerThread — 53 ms measured, three seconds into the
-      // growth). The worker releases its own context and then idles, which
-      // costs nothing; it is kept referenced so the collector never tears it
-      // down at some later moment instead.
-      // A scene still waiting on the worker's field takes its own copy NOW:
-      // after the next line no snapshot can reach it, and a waiting scene
-      // holds its composer until one does (2026-11, the lost adoption).
-      settleAdopter('the prelude stopped before its snapshot arrived');
-      worker.postMessage({ type: 'stop' });
-      worker.onmessage = null;
-      worker.onmessageerror = null;
-      retiredWorker = worker;
-      worker = null;
-    }
-    core = null;
-    state.gl = null;
-  }
-
-  /** How long the layer must stay up after the strike: the skeleton's
-   *  hand-down, the stream's crossfade if it is still running, and the
-   *  glows' own hold and fade (createGround's strike: 1.0 s + 2.0 s). */
-  function stopDelayAfterStrike() {
-    const fadeLeft = fadeFrom === Infinity ? 0
-      : Math.max(0, fadeFrom + fadeMs - performance.now());
-    return Math.max((NET_EXIT_S + 0.25) * 1000, 3050, fadeLeft + 100);
-  }
-
-  return {
-    boot,
-    stop,
-    /* THE IGNITION CONTRACT, one consumer: journey/boot/handoff.js asks
-       preludeMsUntilStrike() when the journey is prepared, delays its
-       normal releaseIntro() by exactly that long, and calls
-       preludeStrike() as it starts the intro. The number is the earliest
-       moment the causal chain can deliver a convergence pulse to the
-       mushroom origin: if a landing has already happened, that is the
-       remainder of NET_MIN_S plus the pulse's travel. Before impact,
-       the estimate includes the remaining opening descent. A
-       gesture never waits — beginFastHandoff() releases immediately and
-       the current light fades from its existing phase.
-       On the worker path the arithmetic reads the worker's posted mirror
-       of the landing state, and the arming crosses as a message stamped
-       with the mirror's own field time, so the pulse still arrives at the
-       moment this returns. */
-    preludeMsUntilStrike() {
-      if (state.reduced || !state.live) return 0;
-      if (state.mode === 'worker') {
-        if (!mirror || mirror.groundGone || mirror.struck) return 0;
-        const need = strikeNeed(mirror);
-        worker.postMessage({ type: 'arm', at: mirror.t, need });
-        return Math.round(need * 1000);
-      }
-      if (!ground || ground.gone) return 0;
-      const F = state.field;
-      if (ground.state.struckAt >= 0) return 0;
-      const need = strikeNeed(F);
-      ground.armConvergence(F.t, need);
-      return Math.round(need * 1000);
-    },
-    /** Read-only landing truth for the boot handoff. The ETA above is a
-     * bounded scheduling hint, but only this state says that a real visible
-     * particle has reached the origin. Consumers that want causal release
-     * should wait for firstImpactAt rather than treating the ETA as proof. */
-    preludeLandingStatus() {
-      const S = state.mode === 'worker' ? mirror : state.field;
-      if (!S) return { firstImpact: false, firstImpactAt: -1, pending: false };
-      return {
-        firstImpact: S.firstImpactAt >= 0,
-        firstImpactAt: S.firstImpactAt,
-        impactAgeSeconds: S.firstImpactAt >= 0 ? Math.max(0, S.t - S.firstImpactAt) : 0,
-        falling: S.landings.some(L => L.state === 1 && S.t >= L.t0),
-        pending: S.landings.some((L) => L.state < 2),
-        released: S.released,
-      };
-    },
-    preludeStrike() {
-      if (introReleasedAt < 0) introReleasedAt = performance.now();
-      if (state.mode === 'worker') {
-        if (worker) worker.postMessage({ type: 'strike' });
-        releasedEarly = true;
-        if (state.field) state.field.released = true;
-      } else {
-        if (ground) ground.strike(state.field ? state.field.t : 0);
-        if (state.field) state.field.released = true;
-      }
-      // the canvas carries the skeleton and the glows through their fades —
-      // and a strike that arrives inside the stream's own crossfade (a
-      // gesture on a fast machine) must not cut that fade's preload half
-      // short either
-      if (state.live) setTimeout(stop, stopDelayAfterStrike());
-    },
-    preludeDismiss() {
-      if (state.mode === 'worker') {
-        if (worker) worker.postMessage({ type: 'dismiss' });
-        releasedEarly = true;
-      } else if (ground) ground.dismiss();
-      if (state.field) state.field.released = true;
-      if (state.live && state.handedOff) setTimeout(stop, 400);
-    },
-    /** Fade earned landing light when an accepted navigation intent leaves
-     * the hero, while preserving the ordinary intro and stream handoff. */
-    preludeFadeGround() {
-      if (state.mode === 'worker') { if (worker) worker.postMessage({ type: 'fadeLights' }); return; }
-      if (ground && !ground.gone) ground.fadeLights();
-    },
-    /** THE ADOPTION, on the worker path (journey/boot/handoff.js calls it
-     *  once the journey is prepared — the first moment the page's thread is
-     *  guaranteed to stay light). The worker sends its field; the scene's
-     *  copy takes it and the two halves crossfade exactly as handOff()
-     *  describes. Idempotent, and a no-op on the main-thread path, where
-     *  the scene adopts at handOff() itself. */
-    adopt() {
-      adoptWanted = true;
-      if (introReleasedAt < 0) introReleasedAt = performance.now();
-      if (state.mode !== 'worker' || adoptAsked || !adopter) return;
-      // a scene waiting on a worker that is already gone takes its own copy
-      if (!worker) { settleAdopter('no worker to adopt from'); return; }
-      requestAdoption();
-    },
-    /** The growth's release could not complete its prelude half (a throw
-     *  in journey/boot/handoff.js releaseIntro): the scene takes its own
-     *  copy and the prelude leaves on its normal teardown beat. */
-    preludeAbandon(why) {
-      if (introReleasedAt < 0) introReleasedAt = performance.now();
-      settleAdopter(why || 'abandoned');
-      if (state.live) setTimeout(stop, 400);
-    },
-    /** Run after the journey has positioned the camera, immediately before
-     * the scene renders. The retained overlay follows the same world, not
-     * the previous frame's camera or a separate CSS approximation. */
-    syncCamera(camera, projection, growthSeconds) {
-      if (!state.live || !state.handedOff || !state.view) return;
-      camera.updateMatrixWorld();
-      const pose = {
-        growthSeconds,
-        frame: cameraFrameMatrix(state.view, camera.matrixWorldInverse.elements),
-        projection: Array.from(projection.elements),
-      };
-      if (state.mode === 'worker') {
-        if (worker && adoptAsked) worker.postMessage({ type: 'tick', camera: pose });
-      } else if (core) {
-        core.setCamera(pose);
-        draw((performance.now() - t0) / 1000);
-      }
-    },
-    get failed() { return state.failed; },
-    /** True while this layer draws the stream through its OWN projection
-     *  (state.view), i.e. live and not yet following the scene's camera.
-     *  The scene must not ease its framing then (organism.js VIEW_EASE_S):
-     *  the layer re-frames in one step, so both have to. */
-    get ownsFrame() { return !!(state.live && !state.handedOff); },
-    get field() { return state.field; },
-    get view() { return state.view; },
-    get reduced() { return state.reduced; },
-    get mode() { return state.mode; },
-    /** THE HANDOFF. The scene-side field takes this exact state, so the
-     *  first frame it draws is the frame this layer was showing.
-     *
-     *  THE TWO FADES ARE LINEAR AND COMPLEMENTARY, and they have to be.
-     *  Both layers add light, so through the crossfade the frame carries
-     *  `p * scene + (1 - p) * preload` of the same spore; with an eased
-     *  pair the sum bulges in the middle and the stream visibly flares. On
-     *  a linear pair it is flat, and the only thing that changes across
-     *  the seam is that the light acquires the composer's bloom. The
-     *  preload's half rides the per-frame colour upload (streamGain) so
-     *  the canvas can stay behind for the PreNetwork; it is the same
-     *  linear wall-clock ramp the wrap's CSS fade used to be.
-     *
-     *  ...AND THEY ARE ONLY COMPLEMENTARY IF THE ENTRY RAMP IS DONE, which
-     *  is a RACE this file used to lose silently. The wrap enters on its own
-     *  ENTRY_MS transition; the scene arrives whenever `three` does. Hand off
-     *  at entry opacity `a` and the pair carries `a(1 - p) + p`, which is not
-     *  flat at all — it climbs from `a` to 1 across the crossfade, so the
-     *  whole stream BRIGHTENS over 0.9 s at the exact moment its light also
-     *  acquires the composer's bloom. Together those read as a filter being
-     *  switched on over spores that had already arrived, about a second in.
-     *  Nobody saw it in a probe because losing the race needs a machine fast
-     *  enough to build the scene inside 900 ms.
-     *
-     *  So the crossfade WAITS OUT the remainder of the entry ramp — on a
-     *  timer here, and as the same number handed to the scene side in
-     *  `fadeDelay` so both halves start on the same frame. Through the wait
-     *  this layer is still the only one drawing and is still the integrator,
-     *  so what is on screen is exactly the entry the visitor was already
-     *  watching; nothing is held back but the swap. The wait is zero whenever
-     *  the ramp has already finished — every capture, and every load that
-     *  takes longer than ENTRY_MS to reach a scene.
-     *
-     *  ON THE WORKER PATH THE SWAP IS DEFERRED, not performed here. The
-     *  scene exists at this call, but the journey is about to be built on
-     *  the page's thread, and a stream drawn by the scene would freeze with
-     *  every build task. So this returns a DEFERRED carry: a field of the
-     *  right shape for the scene's Points, held dark, and a `whenAdopted`
-     *  door the scene side registers through. The crossfade runs when
-     *  adopt() fetches the worker's live field, which journey/boot/
-     *  handoff.js asks for once preparation is done.
-     *
-     *  Called only when a scene exists to hand to. If the scene never
-     *  builds, nothing calls this, and the layer — stream, landings,
-     *  network and all, or the static haze if WebGL was refused — simply
-     *  stays as the hero. Only extra landings can be accelerated. */
-    handOff(seconds) {
-      if (state.handedOff) return null;
-      state.handedOff = true;
-      const ms = Math.max(1, Math.round(seconds * 1000));
-      if (state.mode === 'worker' && state.live && worker) {
-        worker.postMessage({ type: 'sceneReady' });
-        fadeMs = ms;
-        const field = createField(state.view, PRELUDE_SEED);
-        state.field = field;
-        return {
-          field, view: state.view, fadeDelay: 0, deferred: true,
-          /** The scene side's door: `begin` is called once the worker's
-           *  field has been copied into `field`. */
-          whenAdopted(begin) {
-            adopter = { field, begin };
-            if (!worker) workerFailed('worker gone before the scene arrived');
-            else if (adoptWanted) requestAdoption();
-          },
-          /** performance.now() of the growth's release, or -1 before it:
-           *  what the scene side's HOLD_CEILING_MS counts from. */
-          releasedAt() { return introReleasedAt; },
-          /** The scene side's last resort (see HOLD_CEILING_MS). */
-          settle(why) { return settleAdopter(why); },
-        };
-      }
-      if (state.field) state.field.sceneReady = true;
-      const wait = state.wrap
-        ? Math.max(0, Math.round(ENTRY_MS - (performance.now() - entryAt)))
-        : 0;
-      const carried = state.field
-        ? { field: state.field, view: state.view, fadeDelay: wait / 1000 }
-        : null;
-      if (!state.live || state.reduced) {
-        // The paths with no frame loop to carry a per-frame gain — the
-        // reduced-motion still and the no-WebGL static haze — cross over
-        // on the wrap's own CSS fade instead, exactly the old contract:
-        // CSS transitions run without rAF, so the still fades under the
-        // arriving scene and the canvas (or haze) then leaves entirely.
-        // Restyling the property would replace a still-running entry
-        // transition at once, so the fade is armed on a timer, after it.
-        const fadeOut = () => {
-          if (!state.wrap) return;
-          state.wrap.style.transition = `opacity ${ms}ms linear`;
-          state.wrap.style.opacity = '0';
-        };
-        if (wait > 0) setTimeout(fadeOut, wait);
-        else fadeOut();
-        setTimeout(stop, wait + ms + 60);
-        return carried;
-      }
-      fadeMs = ms;
-      fadeFrom = performance.now() + wait;
-      return carried;
-    },
-  };
-}
-
-/** ACES + sRGB on the CPU, matching `encode()` in FRAG exactly — the
- *  background's encoded value is a constant and does not belong in the
- *  inner loop. */
-function encodeOnCpu(lin) {
-  const c = lin.map((v) => v * (0.95 / 0.6));
-  const m = [
-    0.59719 * c[0] + 0.35458 * c[1] + 0.04823 * c[2],
-    0.07600 * c[0] + 0.90834 * c[1] + 0.01566 * c[2],
-    0.02840 * c[0] + 0.13383 * c[1] + 0.83777 * c[2],
-  ].map((v) => {
-    const a = v * (v + 0.0245786) - 0.000090537;
-    const b = v * (0.983729 * v + 0.432951) + 0.238081;
-    return a / b;
-  });
-  const o = [
-    1.60475 * m[0] - 0.53108 * m[1] - 0.07367 * m[2],
-    -0.10208 * m[0] + 1.10813 * m[1] - 0.00605 * m[2],
-    -0.00327 * m[0] - 0.07276 * m[1] + 1.07602 * m[2],
-  ].map((v) => Math.min(1, Math.max(0, v)));
-  return o.map((v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
-}
-
-/* ---------------------------------------------------------------- *
- * THE SINGLETON. index.html loads this module ahead of main.js, so the
- * current is crossing the frame before the scene's graph has finished
- * arriving; main.js imports the same specifier and therefore the same
- * instance (ESM module cache), and hands the field over when the scene
- * exists.
+ * THERE IS NO SECOND PRELUDE. The legacy WebGL spore intro that used to
+ * live here — createPreload(), its worker half (preludeWorker +
+ * organism/hero-spores-worker.js), its raw-GL drawing core and shader
+ * pair — has been removed: the macro entry superseded it, and the paths
+ * that still evaluated it (`?nointro=1`, `#/inspire`, `?capture`,
+ * `?introat`, reduced motion) only ever composed a canvas the scene then
+ * discarded. When __macroEntry is absent the module therefore exposes an
+ * INERT stand-in (noopPreload): the same surface, no canvas, no loop, no
+ * work. HALF TWO — createHeroSporeField() — is untouched: it is the scene's
+ * own THREE.Points copy of the field and is unrelated to the removed layer.
  * ---------------------------------------------------------------- */
 // The compositor entry owns the only airborne spore. The mushroom's
 // own shed supplies all subsequent spores. Keep the existing boot API so
@@ -3113,17 +1113,35 @@ function macroPreload(entry) {
     get ownsFrame() { return !entry.released && !entry.gone; },
     preludeLandingStatus: () => entry.status(),
     preludeMsUntilStrike: () => entry.gather(),
-    preludeStrike: () => entry.strike(),
-    preludeAbandon: entry.dismiss,
-    preludeFadeGround: entry.dismiss,
-    preludeDismiss: entry.dismiss,
+    /* `true` IS THE USER'S GESTURE, AND ONLY THAT (Astra R2; audit B7 root
+       cause D). Every call below is an exit from the prelude, and an exit
+       taken before the spore has touched down used to fade the still-falling
+       spore out from under the visitor — the reported mid-air disappearance.
+       The entry decides that for itself now (see `strike()` in
+       organism/macro-entry.js), so an ordinary handover passes nothing and
+       keeps the flight alive until it lands. Only an explicit fast handoff —
+       a chapter request the visitor actually made — accelerates it. */
+    preludeStrike: (fast = false) => entry.strike(fast),
+    /* Each of these is an exit from the prelude. They take NO argument: the
+       one decision they used to be handed (may this exit destroy the entry?)
+       lives on the entry as `retainOnExit`, set once by main.js from the URL
+       — see PARK / DISPOSE in organism/macro-entry.js. */
+    preludeAbandon: () => entry.dismiss(),
+    preludeFadeGround: () => entry.dismiss(),
+    preludeDismiss: () => entry.dismiss(),
     stop: entry.stop,
     adopt() {},
+    /* The macro entry owns the only airborne prelude, so there is no
+       preload field to carry across the seam: organism/organism.js skips
+       createHeroSporeField() entirely on this path (macroEntry is true).
+       The method exists so the singleton's surface is uniform; `null`
+       matches what handOff() returns when there is no carry. */
+    handOff: () => null,
     syncCamera(camera, projection, seconds, groundSpan) {
       if (!entry.released || entry.gone) return;
       camera.updateMatrixWorld();
       const m = camera.matrixWorldInverse.elements, p = projection.elements;
-      const y = LANDING_SITES[0][1];
+      const y = CONTACT_Y;
       const depth = -(m[14] + m[6] * y);
       if (!Number.isFinite(depth) || depth < .01) return entry.stop();
       firstDepth ??= depth;
@@ -3136,7 +1154,53 @@ function macroPreload(entry) {
   };
 }
 
-export const heroSpores = globalThis.__macroEntry ? macroPreload(globalThis.__macroEntry) : createPreload();
+/* THE CONTACT POINT, PUBLISHED (Astra R2; audit B5). The specimen meets the
+   ground at the first landing site's own y, and main.js and this module must
+   project to the SAME place: `y = 0` and `y = 0.031` are ~10 px apart at the
+   shipped framing, which is the mismatch between `/` and `?tune=1` this
+   export closes. One home, read by syncCamera below, by main.js's contact
+   projection, and by whatever the growth needs next. */
+export const CONTACT_Y = LANDING_SITES[0][1];
+
+/** The inert stand-in, for every load that is NOT the macro entry's: a
+ *  QA/deep-link/capture/reduced-motion path where __macroEntry is absent.
+ *  It holds the singleton's whole surface so main.js, handoff.js and
+ *  organism.js read it without a branch, and it does nothing at all — no
+ *  canvas, no animation frame, no worker, no GPU. Every status answer is
+ *  the settled one the callers already handle: nothing has landed and
+ *  nothing is pending, so journey/boot/handoff.js releases on the short
+ *  bound rather than waiting on a landing that cannot come; the strike is
+ *  now; and no roots were traced. */
+function noopPreload() {
+  return {
+    mode: 'none',
+    boot() {},
+    stop() {},
+    adopt() {},
+    syncCamera() {},
+    get ownsFrame() { return false; },
+    get failed() { return false; },
+    preludeLandingStatus: () => ({
+      firstImpact: false, firstImpactAt: -1, impactAgeSeconds: 0,
+      falling: false, pending: false, released: false,
+    }),
+    preludeMsUntilStrike: () => 0,
+    preludeStrike() {},
+    preludeAbandon() {},
+    preludeFadeGround() {},
+    preludeDismiss() {},
+    /* No preload canvas exists on this path, so there is no live field to
+       hand the scene. `null` is the documented signal for exactly that:
+       createHeroSporeField() then seeds its OWN field from readView()
+       (organism/hero-spores.js § HALF TWO) instead of adopting one. This
+       is the ONLY caller — organism/organism.js:2701 — and it runs only
+       when heroSpores.mode !== 'macro', i.e. here. */
+    handOff: () => null,
+    takeRoots: () => null,
+  };
+}
+
+export const heroSpores = globalThis.__macroEntry ? macroPreload(globalThis.__macroEntry) : noopPreload();
 
 // A module script is deferred by definition, so the parser has already
 // reached </body> and #stage exists. boot() is guarded and idempotent
@@ -3258,16 +1322,17 @@ export function createHeroSporeField(ctx, carried, fadeSeconds = 0) {
   let fading = fadeMs > 0;
   if (fading) gain.value = 0;
 
-  /* THE DEFERRED CARRY (the worker path; see heroSpores.handOff). The field
-     handed in is the right shape but not yet the live one: the live field
-     is in the prelude's worker, which keeps drawing the stream while the
-     journey is built on this thread. Until adoption this object is held
-     dark and still — nothing to integrate, nothing to draw. When the worker's
-     field lands (adoptSnapshot has already copied it in), the pair of linear
-     fades starts on the wall-clock instant both halves were given, and for
-     the length of that crossfade this copy rides the worker's own gust
-     (preloadGust on the worker's clock), so the two pictures of each spore
-     stay on top of each other until the worker's half is gone. */
+  /* THE DEFERRED CARRY. A carry may arrive `deferred`: the right field
+     SHAPE, but not yet the live one — the caller is still producing it by
+     the time the scene wants to seed. Until it is adopted this object is
+     held dark and still — nothing to integrate, nothing to draw — and the
+     scene's render hold (ctx.holdRender) keeps the frame clear for it. Once
+     begin() lands (the caller having copied the field in), the pair of
+     linear fades starts on the wall-clock instant both halves were given,
+     and for the length of that crossfade this copy rides the field's own
+     gust so the two pictures of each spore stay on top of each other until
+     the carried half is gone. Every live caller today passes a plain
+     (non-deferred) carry; the branch stays because the contract allows one. */
   let adopted = !(carried && carried.deferred);
   let gustEpoch0 = 0;
   let gustUntil = -Infinity;
