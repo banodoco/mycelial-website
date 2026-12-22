@@ -44,6 +44,76 @@ DYNAMIC_IMPORT = re.compile(
 )
 
 
+ASSET_GROUPS = ("three", "geom", "portraits")
+
+
+def asset_paths(root: Path, group: str) -> set[str]:
+    """Enumerate the complete group, including Three addons unused by today's graph."""
+    if group == "three":
+        return {"vendor/three/three.module.js"} | {
+            path.relative_to(root).as_posix()
+            for path in (root / "vendor/three/addons").rglob("*.js") if path.is_file()
+        }
+    if group == "geom":
+        geometry = json.loads((root / "static/geom/manifest.json").read_text(encoding="utf-8"))
+        paths = {"static/geom/manifest.json"}
+        for chapter in geometry["chapters"].values():
+            if not re.fullmatch(r"[^/\\]+\.bin", chapter["file"]):
+                raise ValueError(f"invalid geometry file: {chapter['file']}")
+            paths.add("static/geom/" + chapter["file"])
+        return paths
+    return {"assets/contributor-portraits/profile-sprite.jpg"}
+
+
+def runtime_hash(checksums: dict[str, str], assets: dict[str, str]) -> str:
+    digest = hashlib.sha256()
+    for path, checksum in checksums.items():
+        digest.update(path.encode() + b"\0" + checksum.encode() + b"\n")
+    if assets:
+        for group in ASSET_GROUPS:
+            digest.update(f"@assets/{group}\0{assets[group]}\n".encode())
+    return digest.hexdigest()
+
+
+def verify_snapshot(directory: Path, *, pack: bool) -> tuple[dict[str, str], dict[str, str]]:
+    if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r"[a-f0-9]{64}", directory.name):
+        raise ValueError(f"unexpected runtime directory: {directory}")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest.get("version") != 1 or manifest.get("hash") != directory.name
+            or not isinstance(manifest.get("files"), list) or not manifest["files"]):
+        raise ValueError(f"invalid runtime manifest: {directory.name}")
+    assets = manifest.get("assets", {})
+    if "assets" in manifest:
+        if (pack or not isinstance(assets, dict) or set(assets) != set(ASSET_GROUPS)
+                or not all(isinstance(h, str) and re.fullmatch(r"[a-f0-9]{64}", h) for h in assets.values())):
+            raise ValueError(f"invalid runtime asset references: {directory.name}")
+    checksums = {}
+    for entry in manifest["files"]:
+        path = entry["path"]
+        relative = PurePosixPath(path)
+        if (relative.is_absolute() or "\\" in path or ".." in relative.parts or relative.as_posix() != path
+                or path in checksums or path == "manifest.json" or path.startswith("@assets/")):
+            raise ValueError(f"invalid runtime manifest path: {path}")
+        if assets and (path.startswith(("vendor/three/", "static/geom/"))
+                       or path == "assets/contributor-portraits/profile-sprite.jpg"):
+            raise ValueError(f"duplicated runtime asset: {path}")
+        data = (directory / relative).read_bytes()
+        checksum = hashlib.sha256(data).hexdigest()
+        if checksum != entry["sha256"] or (pack and entry.get("bytes") != len(data)):
+            raise ValueError(f"modified immutable runtime: {directory.name}/{path}")
+        checksums[path] = checksum
+    # Release order is historical. Packs always use sorted repository paths.
+    if pack and list(checksums) != sorted(checksums):
+        raise ValueError(f"unsorted runtime asset pack: {directory.name}")
+    if runtime_hash(checksums, assets) != directory.name:
+        raise ValueError(f"runtime hash mismatch: {directory.name}")
+    for item in directory.rglob("*"):
+        path = item.relative_to(directory).as_posix()
+        if item.is_symlink() or (not item.is_dir() and path != "manifest.json" and path not in checksums):
+            raise ValueError(f"unexpected runtime file: {directory.name}/{path}")
+    return checksums, assets
+
+
 def verify_runtime_release(root: Path) -> dict:
     """Check committed release bytes without requiring Node in the host image."""
     bootstrap = (root / "runtime-release.js").read_text(encoding="utf-8")
@@ -54,34 +124,45 @@ def verify_runtime_release(root: Path) -> dict:
     compact = json.loads((root / "deploy/compact/manifest.json").read_text(encoding="utf-8"))
     if compact.get("version") != 1 or compact.get("hash") != current:
         raise ValueError("compact manifest disagrees with current runtime; run npm run runtime:build")
-    sources = hashlib.sha256()
     runtime = root / "runtime"
+    store = runtime / "assets"
+    packs = {}
+    if store.is_symlink():
+        raise ValueError("unexpected runtime asset symlink")
+    if store.exists():
+        for directory in store.iterdir():
+            packs[directory.name], _ = verify_snapshot(directory, pack=True)
+
+    referenced = set()
+    sources = {}
     for release in runtime.iterdir():
-        if not release.is_dir() or not re.fullmatch(r"[a-f0-9]{64}", release.name):
-            raise ValueError(f"unexpected runtime release: {release.name}")
-        manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
-        if manifest.get("version") != 1 or manifest.get("hash") != release.name:
-            raise ValueError(f"invalid runtime manifest: {release.name}")
-        digest = hashlib.sha256()
-        for entry in manifest["files"]:
-            relative = PurePosixPath(entry["path"])
-            if relative.is_absolute() or ".." in relative.parts:
-                raise ValueError("unsafe runtime manifest path")
-            data = (release / relative).read_bytes()
-            checksum = hashlib.sha256(data).hexdigest()
-            if checksum != entry["sha256"]:
-                raise ValueError(f"modified immutable runtime: {release.name}/{relative}")
-            digest.update(entry["path"].encode() + b"\0" + checksum.encode() + b"\n")
-            # Shared chunks are generated from the same source modules
-            # recorded above. Their bytes still count in the release hash.
-            if release.name == current and not re.fullmatch(r"_build/shared/[A-Z0-9]+\.js", entry["path"]):
-                source_checksum = hashlib.sha256((root / relative).read_bytes()).hexdigest()
-                sources.update(entry["path"].encode() + b"\0" + source_checksum.encode() + b"\n")
-        if digest.hexdigest() != release.name:
-            raise ValueError(f"runtime release hash mismatch: {release.name}")
+        if release == store:
+            continue
+        files, assets = verify_snapshot(release, pack=False)
+        for group, key in assets.items():
+            if key not in packs:
+                raise ValueError(f"missing runtime asset pack: {group}/{key}")
+            if packs[key].keys() != asset_paths(store / key, group):
+                raise ValueError(f"invalid runtime asset pack: {group}/{key}")
+            referenced.add(key)
+        if release.name != current:
+            continue
+        # Shared chunks count in the release hash but have no source file of their own.
+        for path in files:
+            if not re.fullmatch(r"_build/shared/[A-Z0-9]+\.js", path):
+                sources[path] = hashlib.sha256((root / path).read_bytes()).hexdigest()
+        for group, key in assets.items():
+            if packs[key].keys() != asset_paths(root, group):
+                raise ValueError(f"runtime asset list is stale: {group}; run npm run runtime:build")
+            for path, checksum in packs[key].items():
+                if hashlib.sha256((root / path).read_bytes()).hexdigest() != checksum:
+                    raise ValueError(f"runtime asset is stale: {path}; run npm run runtime:build")
+                sources[path] = checksum
+    if packs.keys() - referenced:
+        raise ValueError("unreferenced runtime asset pack")
     if not (runtime / current / "main.js").is_file():
         raise ValueError("current runtime release is absent")
-    if sources.hexdigest() != compact.get("sourceHash"):
+    if runtime_hash(dict(sorted(sources.items())), {}) != compact.get("sourceHash"):
         raise ValueError("runtime sources are stale; run npm run runtime:build")
     return compact["styles"]
 
@@ -116,6 +197,10 @@ def selected_files(config: dict, styles: dict) -> list[tuple[Path, Path]]:
     missing = [relative for relative, source in selected.items() if not source.is_file()]
     if missing:
         raise ValueError("allowlisted files are missing: " + ", ".join(missing))
+    # Import maps and fetch() URLs aren't covered by the relative module check.
+    for source in (ROOT / "runtime/assets").rglob("*"):
+        if source.is_file() and source.relative_to(ROOT).as_posix() not in selected:
+            raise ValueError(f"runtime asset omitted from public selection: {source.relative_to(ROOT)}")
     # Only substitute checked, pre-built styles at already allowlisted URLs.
     # This preserves relative asset paths and the byte-for-byte copy check.
     if set(styles) != set(config["compactStyles"]):

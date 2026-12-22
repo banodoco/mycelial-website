@@ -48,7 +48,10 @@
 import * as THREE from 'three';
 import { LIVEBUILD, BAKEDUMP } from '../../flags.js';
 
-const MANIFEST_URL = new URL('../../static/geom/manifest.json', import.meta.url).href;
+const geomBase = globalThis.__runtimeAssets?.geom;
+const MANIFEST_URL = geomBase
+  ? new URL('static/geom/manifest.json', new URL(geomBase, document.baseURI)).href
+  : new URL('../../static/geom/manifest.json', import.meta.url).href;
 const MANIFEST_VERSION = 1;
 const EXPECTED_CHAPTERS = ['owned', 'final', 'connect', 'inspire'];
 const ATTRIBUTE_KINDS = new Set(['f32', 'u32']);

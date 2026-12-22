@@ -42,7 +42,7 @@ const row = (id, name, fn) => {
 
 /** A governor under a recording renderer. `stored` seeds the display memory
  *  (null = first visit, so calibration runs). */
-function governor({ stored = null, cpuPolicy = null, onCpuBound = null, calibrateAt = 1, canStep = null, saveCalibrationOnly = false } = {}) {
+function governor({ stored = null, cpuPolicy = null, onCpuBound = null, calibrateAt = 1, bootSettled, introComplete, canStep = null, saveCalibrationOnly = false } = {}) {
   const g = {
     ratio: stored !== null ? stored : 1.5,
     saved: [],
@@ -60,6 +60,7 @@ function governor({ stored = null, cpuPolicy = null, onCpuBound = null, calibrat
     policy: g.policy,
     syncSizes: () => { g.syncs++; },
     calibrateAt,
+    bootSettled, introComplete,
     canStep,
     saveCalibrationOnly,
     cpuPolicy,
@@ -198,6 +199,23 @@ row('G6', 'a calibration run that ends early on a clamp writes no verdict', () =
   for (let i = 0; i < 120; i++) { g.frame(t, 0.05); t += 0.05; }
   assert.deepEqual(g.saved, [], 'G6: a starved calibration run remembers nothing');
   assert.deepEqual(g.changes, [], 'G6: and writes no ratio either');
+});
+
+row('G6a', 'boot frames are excluded and calibration ends before the first warm slice', () => {
+  for (const [calibrateAt, introEnd] of [[6.4, 5], [6.4, 1], [2.5, 0]]) {
+    let settled = false, complete = false;
+    const g = governor({ calibrateAt, bootSettled: () => settled, introComplete: () => complete });
+    // Clean samples here would prevent the starved branch, or write an early verdict.
+    drive(g, { frames: 500, dtMs: 20 });
+    assert.deepEqual(g.saved, []);
+    settled = true;
+    for (let i = 0; i <= introEnd * 20 + 79; i++) {
+      complete = i >= introEnd * 20;
+      g.frame(10 + i / 20, .05, 44);
+    }
+    assert.deepEqual(g.saved, []);
+    assert.deepEqual(g.relief, [1], 'starved verdict by 3.95 s after completion');
+  }
 });
 
 row('G6b', 'starvation on a high-DPR display leaves no calibration verdict', () => {

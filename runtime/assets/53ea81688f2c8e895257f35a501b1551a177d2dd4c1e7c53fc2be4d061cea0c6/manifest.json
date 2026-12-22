@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "hash": "53ea81688f2c8e895257f35a501b1551a177d2dd4c1e7c53fc2be4d061cea0c6",
+  "files": [
+    {
+      "path": "static/geom/connect.bin",
+      "sha256": "6db6d8cc85f5b2d76e8c8113f0f002a093b26cf40bb295e0ddf8d3c5071fce2b",
+      "bytes": 316608
+    },
+    {
+      "path": "static/geom/final.bin",
+      "sha256": "ea6d53c4a829d080b65afd378bc6e23688f93264edfe108c52002848bd8f9598",
+      "bytes": 3557580
+    },
+    {
+      "path": "static/geom/inspire.bin",
+      "sha256": "604e3855456819136e7e24dd34021cb6a11f77895fdc2a4cfa8c5641a59e05e9",
+      "bytes": 80948
+    },
+    {
+      "path": "static/geom/manifest.json",
+      "sha256": "8c1b4adc7a3eda2713502e1dae926fbff82e1367184a6e45711de7c788f8b162",
+      "bytes": 125408
+    },
+    {
+      "path": "static/geom/owned.bin",
+      "sha256": "9e525bb97ee68e4abdae047cb776e80518b19960ce358ca0e61978c2117fbf96",
+      "bytes": 2309768
+    }
+  ]
+}

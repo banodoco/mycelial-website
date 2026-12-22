@@ -242,7 +242,7 @@ class PackagePublicEndToEndTests(unittest.TestCase):
                 "main.js",
                 "runtime-release.js",
             ],
-            "trees": [{"path": "runtime", "include": ["*.js", "*.json"]}],
+            "trees": [{"path": "runtime", "include": ["*.js", "*.json", "*.jpg", "*.bin"]}],
             "required": [
                 "404.html",
                 "index.html",
@@ -306,6 +306,124 @@ class PackagePublicEndToEndTests(unittest.TestCase):
              str(self.out_dir), "--origin", origin, "--revision", revision],
             cwd=str(self.fixture_root), capture_output=True, text=True, timeout=30, env=env,
         )
+
+    def _add_packed_release(self, geometry=b"\x00\xff"):
+        """Keep the original legacy snapshot alongside a current release with packs."""
+        root = self.fixture_root
+        groups = {
+            "three": {"vendor/three/three.module.js": b"export const three = 1;",
+                      "vendor/three/addons/loaders/File.js": b"export const addon = 2;"},
+            "geom": {"static/geom/manifest.json": b'{"chapters":{"one":{"file":"one.bin"}}}',
+                     "static/geom/one.bin": geometry},
+            "portraits": {"assets/contributor-portraits/profile-sprite.jpg": b"sprite"},
+        }
+
+        def checksum(data):
+            return hashlib.sha256(data).hexdigest()
+
+        def fingerprint(records):
+            return checksum(b"".join(f"{name}\0{digest}\n".encode() for name, digest in records))
+
+        def snapshot(parent, files, assets=None):
+            records = [(name, checksum(data)) for name, data in files.items()]
+            refs = [(f"@assets/{group}", key) for group, key in (assets or {}).items()]
+            key = fingerprint(records + refs)
+            manifest = {"version": 1, "hash": key, "files": []}
+            if assets:
+                manifest["assets"] = assets
+            for name, digest in records:
+                target = parent / key / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(files[name])
+                entry = {"path": name, "sha256": digest}
+                if not assets:
+                    entry["bytes"] = len(files[name])
+                manifest["files"].append(entry)
+            (parent / key / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            return key
+
+        sources = {"main.js": (root / "main.js").read_bytes()}
+        packs = {}
+        for group, files in groups.items():
+            for name, data in files.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                sources[name] = data
+            packs[group] = snapshot(root / "runtime/assets", dict(sorted(files.items())))
+        current = snapshot(root / "runtime", {
+            "main.js": b"export const fixture=1;",
+            "_build/shared/ABC123.js": b"// generated",
+        }, packs)
+        (root / "runtime-release.js").write_text(f'const base = "./runtime/{current}/";\n', encoding="utf-8")
+        compact = root / "deploy/compact/manifest.json"
+        metadata = json.loads(compact.read_text(encoding="utf-8"))
+        metadata["hash"] = current
+        metadata["sourceHash"] = fingerprint((name, checksum(sources[name])) for name in sorted(sources))
+        compact.write_text(json.dumps(metadata), encoding="utf-8")
+        return root / "runtime" / current, root / "runtime/assets" / packs["geom"]
+
+    def test_packed_and_legacy_snapshots_ship_together(self):
+        # Two releases share Three and portraits but pin different geometry.
+        self._add_packed_release(geometry=b"old")
+        self._add_packed_release()
+        proc = self._run()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for source in (self.fixture_root / "runtime").rglob("*"):
+            if source.is_file():
+                shipped = self.out_dir / source.relative_to(self.fixture_root)
+                self.assertEqual(source.read_bytes(), shipped.read_bytes())
+
+    def test_packs_reject_tampering_and_stale_sources(self):
+        release, geom = self._add_packed_release()
+        manifest = json.loads((geom / "manifest.json").read_text())
+        manifest["files"][0]["bytes"] += 1
+        snapshot = json.loads((release / "manifest.json").read_text())
+        snapshot["assets"]["geom"] = "0" * 64
+        cases = [
+            (geom / "static/geom/one.bin", b"xx", "modified immutable"),
+            (geom / "manifest.json", json.dumps(manifest).encode(), "modified immutable"),
+            (geom / "extra.bin", b"extra", "unexpected runtime file"),
+            (release / "manifest.json", json.dumps(snapshot).encode(), "hash mismatch"),
+            (self.fixture_root / "static/geom/one.bin", b"xx", "stale"),
+            (self.fixture_root / "vendor/three/addons/new.js", b"// new addon", "stale"),
+        ]
+        for path, data, error in cases:
+            with self.subTest(path=path):
+                original = path.read_bytes() if path.exists() else None
+                path.write_bytes(data)
+                proc = self._run()
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(error, proc.stderr)
+
+    def test_missing_pack_is_rejected(self):
+        _, geom = self._add_packed_release()
+        shutil.rmtree(geom)
+        proc = self._run()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("missing runtime asset pack", proc.stderr)
+
+    def test_orphan_pack_is_rejected(self):
+        older, _ = self._add_packed_release(geometry=b"old")
+        self._add_packed_release()
+        shutil.rmtree(older)
+        proc = self._run()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unreferenced runtime asset pack", proc.stderr)
+
+    def test_public_selection_cannot_skip_packed_bins(self):
+        self._add_packed_release()
+        config = self.fixture_root / "deploy/public-files.json"
+        data = json.loads(config.read_text())
+        data["trees"][0]["include"].remove("*.bin")
+        config.write_text(json.dumps(data))
+        proc = self._run()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("runtime asset omitted", proc.stderr)
 
     def test_empty_build_origin_uses_public_default(self):
         proc = self._run(origin="", env={**os.environ, "PUBLIC_ORIGIN": ""})

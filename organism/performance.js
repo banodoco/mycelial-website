@@ -240,6 +240,7 @@ export function createCpuReliefPolicy() {
  *        `bootSettled()` first returns true, not at shared-clock zero — the
  *        two were the same thing before the prelude existed, and
  *        CAL_SAMPLE_WINDOW above is the whole story of why they are not now.
+ * @param {function} [deps.introComplete] Has the four-second wait for rest warming become eligible?
  * @param {function} [deps.bootSettled] Returns true once the page's own
  *        start-up has stopped polluting the frame times — in practice, once
  *        the intro has been released. Omitted, every frame counts, which is
@@ -266,7 +267,7 @@ export function createCpuReliefPolicy() {
  *        first post-work rAF interval in seconds, before the motion clamp.
  */
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
-                                           bootSettled = null, canStep = null, saveCalibrationOnly = false,
+                                           bootSettled = null, introComplete = null, canStep = null, saveCalibrationOnly = false,
                                            cpuPolicy = null, onCpuBound = null }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
   let perfWork = 0, perfJs = 0, watchBad = 0;
@@ -287,6 +288,7 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
      from here, which is what restores its authored meaning (see
      CAL_SAMPLE_WINDOW). Null until that frame arrives. */
   let calZero = null;
+  let calDeadline = calibrateAt + 2.5;
   // A remembered calibration (applied at renderer construction) IS the
   // calibration: skip the per-visit measurement entirely so no step can occur —
   // only the catastrophic backstop below stays armed, and its steps update the
@@ -327,8 +329,12 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
       }
       // Past the grace deadline, clamped frames can justify CPU relief,
       // but only the sustained-load watch can lower the pixel ratio.
-      const starved = tc >= calibrateAt + 2.5 && calN < 30;
-      if ((tc < calibrateAt || calN < 30) && !starved) return;
+      // A skipped or accelerated intro can finish before its nominal end.
+      // Bound the grace period by actual completion so the first rest slice
+      // (WARM_START_MS = 4000) cannot become part of the calibration sample.
+      if (introComplete?.()) calDeadline = Math.min(calDeadline, tc + 3.9);
+      if (tc < calDeadline && (tc < calibrateAt || calN < 30)) return;
+      const starved = calN < 30;
       calDone = true;
       /* THE INTRO UNDERESTIMATES THE SETTLED PAGE (2026-08-17 — Hannah, on the
          stubborn residual: "it flashes a TINY bit lighter and stalls just
