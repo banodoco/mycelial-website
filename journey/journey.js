@@ -372,6 +372,7 @@ const DRAMATIC_LEG = Object.freeze({
   // Give the climb time to clear the soil without slowing any other exit.
   'owned>mission': { extraSeconds: 1.30, maxSeconds: 3.30 },
   'owned>connect': { extraSeconds: 1.00, maxSeconds: 2.80 },
+  'equip>connect': { extraSeconds: 0.65, maxSeconds: 3.50 },
   'connect>final': { extraSeconds: 1.37, maxSeconds: 4.25 },   // -> ~4.20 s
   // The ride-home beat REVERSE_EXTRA_S used to carry here (0.84) is folded
   // into this number. THE RIDE HOME IS NOW A SHADE BRISKER THAN THE READ-OUT

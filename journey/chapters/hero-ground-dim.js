@@ -99,7 +99,7 @@ function createLedgerClaim(sceneApi, {
 
 /** A direct flight inherits the outgoing treatment even when the chapter's
  * own meshes retire early. Keep this independent of the destination name.
- * The bookend lap has its own reversible relight in Final. */
+ * The bookend lap and Manifesto-to-Mission descent own their relight in Final. */
 export function createHeroGroundDimClaim(sceneApi, options) {
   const live = createLedgerClaim(sceneApi, options);
   const departure = createHeroGroundDepartureHold(sceneApi, options);
@@ -108,7 +108,7 @@ export function createHeroGroundDimClaim(sceneApi, options) {
     setPointThreshold: live.setPointThreshold,
     clear: live.clear,
     get active() { return live.active; },
-    setFlight(on, isWrap = false) { departure.setFlight(on && !isWrap, live.reach); },
+    setFlight(on, ownsRelight = false) { departure.setFlight(on && !ownsRelight, live.reach); },
     step: departure.step,
     resetFlight: departure.clear,
   };
