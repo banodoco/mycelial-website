@@ -11,7 +11,7 @@
 
 import { visibleSize } from '../visible-viewport.js';
 import { CONTENT } from '../content/content.js';
-import { CARD_ICONS } from './cards/index.js';
+import { CARD_ICONS, warmCard } from './cards/index.js';
 import { createRail } from './rail.js';
 import { createRailExclusion, railBox } from './layout/rail-geometry.js';
 import { createPurposeCopyFit } from './layout/purpose-copy-fit.js';
@@ -431,6 +431,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
      more than one sub-owner, and the reason `update()`'s first statement was
      a conditional rather than a call. */
   const policies = createLabelPolicies({ hotspots, chapters });
+  const warmingPreviews = new Map();
 
   /** Register a named node. `world()` returns a THREE.Vector3 or null.
    *  Registration order within a chapter is the label stagger order.
@@ -546,7 +547,14 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
       cardTier.sync();
     };
 
-    hotspotsOwner.listen(btn, 'pointerdown', (e) => { h.pointer = e.pointerType || 'mouse'; });
+    function warmPreview() {
+      const cancel = warmCard(id);
+      if (cancel) warmingPreviews.set(h, cancel);
+    }
+    hotspotsOwner.listen(btn, 'pointerdown', (e) => {
+      h.pointer = e.pointerType || 'mouse';
+      warmPreview();
+    });
     hotspotsOwner.listen(btn, 'click', () => {
       const via = h.pointer;
       h.pointer = null;
@@ -603,13 +611,17 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
     // these are the mouse's channel; `armed` is the finger's.
     hotspotsOwner.listen(btn, 'pointerenter', (e) => {
       if (e.pointerType === 'touch') return;
+      warmPreview();
       h.hover = true; h.refresh();
     });
     hotspotsOwner.listen(btn, 'pointerleave', (e) => {
       if (e.pointerType === 'touch') return;
       h.hover = false; h.refresh();
     });
-    hotspotsOwner.listen(btn, 'focus', () => { h.focused = true; h.refresh(); });
+    hotspotsOwner.listen(btn, 'focus', () => {
+      warmPreview();
+      h.focused = true; h.refresh();
+    });
     hotspotsOwner.listen(btn, 'blur', () => {
       h.focused = false;
       h.armed = false;             // the arm is the record's; nothing else holds it
@@ -1050,6 +1062,14 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
       travelP = p,
       departureOpacity = null,
     } = {}) {
+    // A hidden chip need not receive pointerleave or blur on navigation.
+    if (warmingPreviews.size) {
+      for (const [h, cancel] of warmingPreviews) {
+        if (h.chapter === chapterId) continue;
+        cancel();
+        warmingPreviews.delete(h);
+      }
+    }
     const readingOwnership = syncOwnership?.(chapterId);
     fitPurposeCopy();
     policies.resolve();

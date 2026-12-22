@@ -2001,14 +2001,14 @@ mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
   // sliced top reads flat across the stipe-to-cap cut (zero inner dome bulge).
   const evalFlat = (dx, dz, microY = 0) => {
     const u = Math.hypot(dx, dz);
-    if (u > 0.892) return null;
+    if (u > 0.745) return null;
     const a = u > 1e-6 ? Math.atan2(dz, dx) : 0;
     const r = u * rimRad(a);
     const x = Math.cos(a) * r - 0.075 * (1 - u * u);
     const z = Math.sin(a) * r;
     const tb = topBoundsAt(x, z);
     const ub = underBoundsAt(x, z);
-    if (tb.uT > 0.900 || ub.uU > 0.908 || tb.yHi <= ub.yLo + 0.008) return null;
+    if (tb.uT > 0.760 || ub.uU > 0.768 || tb.yHi <= ub.yLo + 0.012) return null;
     const flatLift = 0.105 * Math.exp(-Math.pow(ub.uU / 0.21, 2));
     const yRaw = ub.yLo + 0.008 + flatLift + microY;
     const y = Math.max(ub.yLo, Math.min(tb.yHi, yRaw));
@@ -2024,7 +2024,7 @@ mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
   );
   // Keep the stipe center calm & interwoven rather than a bright bullseye
   const centerCalm = u => 0.78 + 0.22 * THREE.MathUtils.smoothstep(u, 0.0, 0.24);
-  const edgeFade = u => 1 - 0.32 * THREE.MathUtils.smoothstep(u, 0.74, 0.89);
+  const edgeFade = u => 1 - 0.55 * THREE.MathUtils.smoothstep(u, 0.56, 0.74);
 
   const ip = [], ic = [], it1 = [], it2 = [];
   const pushSeg = (p, q, t1p, t1q, t2p, t2q, bp, bq) => {
@@ -2034,7 +2034,7 @@ mushroom.add(makePoints(mbP, mbC, mbS, 0.9));
     const mz = 0.5 * (p.z + q.z);
     const tb = topBoundsAt(mx, mz);
     const ub = underBoundsAt(mx, mz);
-    if (tb.uT > 0.902 || ub.uU > 0.910 || my > tb.yHi || my < ub.yLo) return;
+    if (tb.uT > 0.765 || ub.uU > 0.772 || my > tb.yHi || my < ub.yLo) return;
     ip.push(p.x, p.y, p.z, q.x, q.y, q.z);
     it1.push(t1p.x, t1p.y, t1p.z, t1q.x, t1q.y, t1q.z);
     it2.push(t2p.x, t2p.y, t2p.z, t2q.x, t2q.y, t2q.z);
@@ -3135,7 +3135,9 @@ const animationLifecycle = createAnimationLifecycle({
     evaluateLanding(landingSeconds, groundSpan);
     writeSporeDrawAt(introApi.growthSeconds);
     if (ctx.capInterior && !ctx.capInterior.userData.__zeroHidden) {
-      ctx.capInterior['visible'] = !introApi.complete && drawU.value < GROWTH.dome[1] + 0.02;
+      ctx.capInterior['visible'] = !introApi.complete
+        && drawU.value < GROWTH.dome[1] + 0.02
+        && camera.position.y > capThroat.y + 0.55;
     }
   },
   render: () => {
@@ -3713,6 +3715,7 @@ if (PIN_PR === null)
        A page with no intro to wait for (?nointro, a skipped or frozen entry)
        has no boot window to sit out and settles immediately. */
     bootSettled: () => introApi.started || introApi.complete || intro <= 0,
+    introComplete: () => introApi.complete || intro <= 0,
     // A late journey may still be loading while growth runs.
     canStep: () => introApi.complete && globalThis.journey?.atRest !== false,
   }));

@@ -36,7 +36,7 @@ DECK_SUFFIXES = frozenset({
 DECK_COOKIE_MESSAGE = b'banodoco-deck-angel/v1'
 
 # The packager verifies the hash and file contents of every retained release.
-RUNTIME_ASSET = re.compile(r'/runtime/[a-f0-9]{64}/.+\.(?:js|json|bin|jpg)')
+RUNTIME_ASSET = re.compile(r'/runtime/(?:assets/)?[a-f0-9]{64}/.+\.(?:js|json|bin|jpg)')
 
 # Text and raw geometry compress well. Media, images and fonts are already compressed
 # (or are fetched by byte range), so they are always sent as stored.
@@ -515,6 +515,7 @@ PORT = int(os.environ.get('PORT', 8137))
 # response is still being written.  ThreadingHTTPServer exists specifically
 # for browsers that pre-open sockets, and daemon threads keep Ctrl-C/restarts
 # prompt during local development.
-with ParallelHTTPServer(('', PORT), NoCacheHandler) as httpd:
-    print(f'serving glowshroom/ on :{PORT} in {RUNTIME_MODE} mode with range support + gzip')
-    httpd.serve_forever()
+if __name__ == '__main__':
+    with ParallelHTTPServer(('', PORT), NoCacheHandler) as httpd:
+        print(f'serving glowshroom/ on :{PORT} in {RUNTIME_MODE} mode with range support + gzip')
+        httpd.serve_forever()

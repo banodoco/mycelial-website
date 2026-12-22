@@ -113,6 +113,7 @@ const BUILDER_FILES = ['arca.js', 'artcompute.js', 'tworp.js', 'ados.js', 'hivem
  * copied from a run's output.                                        *
  * ------------------------------------------------------------------ */
 
+const PRE_EXPORTS = ['CARD_ASSETS', 'CARD_BUILDERS', 'CARD_ICONS', 'REDUCE', 'startCardWarming'];
 const HAND_DERIVED = {
   // The CARD_ICONS object literal's field order, top to bottom.
   // 2026-10-26: `agent` and `app` were appended (the Equip pair's glyphs, moved
@@ -126,7 +127,7 @@ const HAND_DERIVED = {
   iconValuesAreSvgElements: [true, true, true, true, true, true, true, true],
   // journey/cards/index.js's public surface, unchanged by this move.
   // Namespace keys come back sorted.
-  exportNames: ['CARD_ASSETS', 'CARD_BUILDERS', 'CARD_ICONS', 'REDUCE', 'startCardWarming'],
+  exportNames: [...PRE_EXPORTS, 'warmCard'],
   // THE ACCEPTANCE CRITERION'S QUALIFIER. Re-based 2026-11 (P1): the SHIPPED
   // index.js no longer self-starts, so importing it schedules nothing. The
   // pre-move FIXTURE still does (PRE_SELF_START_DELAYS) -- it is history.
@@ -430,7 +431,7 @@ async function main() {
   const post = await materialise('post');
   check(deepEq(pre.record, PRE_MOVE_RECORD()), 'PRE-move tree matches the hand-derived expectation (the expectation describes the code that shipped before U01c)');
   check(deepEq(post.record, HAND_DERIVED_RECORD()), 'POST-move tree matches the same hand-derived expectation');
-  check(deepEq(pre.record, movedOnly(post.record)), 'pre-move and post-move trees are observationally identical on the moved six: icon key order, value shape, index.js export names (the self-start is the one deliberate difference, P1 -- compared as PRE_SELF_START_DELAYS vs []).');
+  check(deepEq(pre.record, movedOnly(post.record)), 'pre-move and post-move trees are observationally identical on the moved six: icon key order, value shape, index.js export names (allowing for removal of self-start and addition of warmCard).');
   check(pre.mapIsIconsOwn === null, 'the pre-move tree has no icons module, so table-identity has no pre-move counterpart (recorded as null, not silently as false)');
   check(post.mapIsIconsOwn === true, 'POST: index.js FORWARDS the glyph owner\'s own CARD_ICONS object rather than copying it');
 
@@ -656,7 +657,7 @@ function PRE_MOVE_RECORD() {
   return {
     iconKeys: [...HAND_DERIVED.movedKeys],
     iconValuesAreSvgElements: HAND_DERIVED.iconValuesAreSvgElements.slice(0, n),
-    exportNames: [...HAND_DERIVED.exportNames],
+    exportNames: [...PRE_EXPORTS],
     selfStartDelays: [...PRE_SELF_START_DELAYS],
   };
 }
@@ -664,7 +665,7 @@ function PRE_MOVE_RECORD() {
 /** A shipped record restricted to the moved six, for the pre/post comparison. */
 function movedOnly(record) {
   const n = HAND_DERIVED.movedKeys.length;
-  return { ...record, iconKeys: record.iconKeys.slice(0, n), iconValuesAreSvgElements: record.iconValuesAreSvgElements.slice(0, n), selfStartDelays: [...PRE_SELF_START_DELAYS] };
+  return { ...record, exportNames: record.exportNames.filter(name => name !== 'warmCard'), iconKeys: record.iconKeys.slice(0, n), iconValuesAreSvgElements: record.iconValuesAreSvgElements.slice(0, n), selfStartDelays: [...PRE_SELF_START_DELAYS] };
 }
 
 /** The hand-derived record, rebuilt per comparison so no assertion can mutate

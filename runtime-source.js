@@ -2,6 +2,7 @@
 (() => {
   const base = './';
   window.__runtimeBase = base;
+  window.__runtimeAssets = { three: base, geom: base, portraits: base };
   const map = document.createElement('script');
   map.type = 'importmap';
   map.textContent = JSON.stringify({ imports: {

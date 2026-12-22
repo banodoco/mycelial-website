@@ -2629,9 +2629,8 @@ export function boot(opts = {}) {
     let lastLargeAt = -Infinity;
     let rescanMs = WARM_RESCAN_MS;
     let backoffFrom = 0;           // when the last slow slice ended
-    /* CARD MEDIA warming (fonts, posters, preview clips: ~6 MB) rides this
-       queue: one job per rest slice, fetched at priority 'low'. Cards fetch
-       their own media on demand when built, so never resting costs nothing. */
+    // Only fonts and light assets ride the rest queue. Hotspot interaction
+    // starts preview prefetches for the selected card alone.
     startCardWarming({ enqueue: (job) => registerRestWarmTask(() => { job(); return false; }) });
 
     const busy = () => !isAtRest();

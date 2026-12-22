@@ -584,10 +584,13 @@
   // Discover the renderer and Three before main's dependency graph
   // finishes. Use the same release as the import map, including rollbacks.
   if (window.__runtimeBase && window.__macroEntry) {
-    for (const file of ['organism/organism.js', 'vendor/three/three.module.js']) {
+    for (const href of [
+      window.__runtimeBase + 'organism/organism.js',
+      (window.__runtimeAssets?.three || window.__runtimeBase) + 'vendor/three/three.module.js',
+    ]) {
       const module = document.createElement('link');
       module.rel = 'modulepreload';
-      module.href = window.__runtimeBase + file;
+      module.href = href;
       module.addEventListener('load', () => window.__macroEntry?.startupProgress?.(), { once: true });
       document.head.appendChild(module);
     }
@@ -599,7 +602,7 @@
     hint.rel = 'preload';
     hint.as = 'fetch';
     hint.crossOrigin = 'anonymous';
-    hint.href = window.__runtimeBase + 'static/geom/manifest.json';
+    hint.href = (window.__runtimeAssets?.geom || window.__runtimeBase) + 'static/geom/manifest.json';
     document.head.appendChild(hint);
   }
 </script>

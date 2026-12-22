@@ -112,6 +112,7 @@ const ALL_BUILDER_FILES = BUILDER_FILES.concat(ADDED_BUILDER_FILES);
 
 /** The six builder modules, in the order registry.js's import declarations
  *  name them — which is the order the ES module graph evaluates them in. */
+const PRE_EXPORTS = ['CARD_ASSETS', 'CARD_BUILDERS', 'CARD_ICONS', 'REDUCE', 'startCardWarming'];
 const HAND_DERIVED = {
   builderEvalOrder: ['arca', 'artcompute', 'tworp', 'ados', 'hivemind', 'discord'],
   // Object.entries() over `{ arca, artcompute, tworp, ados, hivemind, discord }`
@@ -121,7 +122,7 @@ const HAND_DERIVED = {
   // CARD_BUILDERS[id] must BE the module's default export object.
   builderIsModuleDefault: [true, true, true, true, true, true],
   // journey/cards/index.js's public surface. Namespace keys come back sorted.
-  exportNames: ['CARD_ASSETS', 'CARD_BUILDERS', 'CARD_ICONS', 'REDUCE', 'startCardWarming'],
+  exportNames: [...PRE_EXPORTS, 'warmCard'],
   // Re-exported straight off the runtime leaf, so both must be the leaf's own.
   cardAssets: './assets/cards',
   cardAssetsIsRuntimeBinding: true,
@@ -141,7 +142,7 @@ const HAND_DERIVED_NULLS = {
   builderKeys: ['arca', 'artcompute', 'ados', 'discord'],
   builderMarks: ['arca', 'artcompute', 'ados', 'discord'],
   builderIsModuleDefault: [true, true, true, true],
-  exportNames: ['CARD_ASSETS', 'CARD_BUILDERS', 'CARD_ICONS', 'REDUCE', 'startCardWarming'],
+  exportNames: [...PRE_EXPORTS, 'warmCard'],
   cardAssets: './assets/cards',
   cardAssetsIsRuntimeBinding: true,
   reduceIsRuntimeBinding: true,
@@ -414,18 +415,18 @@ async function main() {
   console.log('\n-- 3. all six builders present: pre vs post, and both vs hand-derived --');
   const pre = await materialise('pre', []);
   const post = await materialise('post', []);
-  check(deepEq(pre.record, { ...HAND_DERIVED, selfStartDelays: [...PRE_SELF_START_DELAYS] }), 'PRE-move tree matches the hand-derived expectation (the expectation describes the code that shipped before U01b)');
+  check(deepEq(pre.record, { ...HAND_DERIVED, exportNames: PRE_EXPORTS, selfStartDelays: [...PRE_SELF_START_DELAYS] }), 'PRE-move tree matches the hand-derived expectation (the expectation describes the code that shipped before U01b)');
   check(deepEq(post.record, HAND_DERIVED), 'POST-move tree matches the same hand-derived expectation');
-  check(deepEq({ ...pre.record, selfStartDelays: [] }, post.record), 'pre-move and post-move trees are observationally identical (the self-start, 1500 -> none, being the one deliberate P1 difference, asserted above): builder evaluation order, CARD_BUILDERS key order, per-key module-default identity, export names, CARD_ASSETS/REDUCE binding identity, and the self-start epoch');
+  check(deepEq({ ...pre.record, exportNames: [...pre.record.exportNames, 'warmCard'], selfStartDelays: [] }, post.record), 'pre-move and post-move trees are observationally identical (allowing for removal of self-start and addition of warmCard): builder evaluation order, CARD_BUILDERS key order, per-key module-default identity, export names, CARD_ASSETS/REDUCE binding identity, and the self-start epoch');
   check(pre.mapIsRegistryOwn === null, 'the pre-move tree has no registry module, so map-identity has no pre-move counterpart (recorded as null, not silently as false)');
   check(post.mapIsRegistryOwn === true, 'POST: index.js FORWARDS the registry owner\'s own CARD_BUILDERS object rather than copying it');
 
   console.log('\n-- 4. the null filter (a module still under construction) --');
   const preNulls = await materialise('pre', ['tworp', 'hivemind']);
   const postNulls = await materialise('post', ['tworp', 'hivemind']);
-  check(deepEq(preNulls.record, { ...HAND_DERIVED_NULLS, selfStartDelays: [...PRE_SELF_START_DELAYS] }), 'PRE-move tree drops null builders and keeps the survivors\' relative order');
+  check(deepEq(preNulls.record, { ...HAND_DERIVED_NULLS, exportNames: PRE_EXPORTS, selfStartDelays: [...PRE_SELF_START_DELAYS] }), 'PRE-move tree drops null builders and keeps the survivors\' relative order');
   check(deepEq(postNulls.record, HAND_DERIVED_NULLS), 'POST-move tree drops null builders identically');
-  check(deepEq({ ...preNulls.record, selfStartDelays: [] }, postNulls.record), 'pre and post agree under the null-builder case too');
+  check(deepEq({ ...preNulls.record, exportNames: [...preNulls.record.exportNames, 'warmCard'], selfStartDelays: [] }, postNulls.record), 'pre and post agree under the null-builder case too');
 
   console.log('\n-- 5. the shipped modules themselves (no stubs) --');
   // Node has no ambient `document` here, so index.js's self-start guard is

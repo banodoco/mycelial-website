@@ -59,73 +59,85 @@ const WARM_LIGHT = [
   'artcompute/loreweavr.jpg', 'artcompute/ashmotv.jpg', 'artcompute/persoon.jpg',
   'tworp/cover.jpg', 'hivemind/mascot.png', 'discord/fallback.json',
 ];
-const WARM_HEAVY = [
-  'ados/paris-2026-preview.mp4', 'ados/la-2025-preview.mp4', 'ados/paris-2025-preview.mp4',
-  'arca/video-1.mp4', 'arca/video-2.mp4', 'arca/video-3.mp4', 'arca/video-4.mp4',
-];
+const WARM_HEAVY_BY_ID = {
+  ados: ['ados/paris-2026-preview.mp4', 'ados/la-2025-preview.mp4', 'ados/paris-2025-preview.mp4'],
+  arca: ['arca/video-1.mp4', 'arca/video-2.mp4', 'arca/video-3.mp4', 'arca/video-4.mp4'],
+};
 
-// Returns cancelCardWarming(): idempotent, safe to call before the 1500ms
-// timer fires (no fetch ever happens), mid-cascade (remaining idle slices
-// stop; whatever fetch was already in flight for the current slice is left
-// to finish/abort on its own -- this does not attempt to abort in-flight
-// requests), or after the cascade has already finished (no-op).
-//
-// `overrides.enqueue(job)` (2026-11, hitch pass P1): the production caller.
-// The journey's rest-time warm queue (journey.js warmHiddenChapters) passes
-// it once the journey is interactive, and each job runs in one of its idle
-// slices, never during a flight. Media fetches then ask for low priority so
-// they cannot outbid anything the page is still loading. Without `enqueue`
-// the timer cascade below uses the same policy.
+// The journey starts one warming session on activation. Before that (or
+// with ?nowarm), hotspot events never initiate speculative requests.
+let activeWarming = null;
+
+// Hover, focus and press often arrive together. Share one batch per card
+// until the UI calls its cancellation handle on chapter departure.
+export function warmCard(id) {
+  return activeWarming?.warm(id);
+}
+
 export function startCardWarming(overrides = {}) {
   const setTimeoutFn = overrides.setTimeoutFn || setTimeout;
   const clearTimeoutFn = overrides.clearTimeoutFn || clearTimeout;
   const fetchFn = overrides.fetchFn || fetch;
   const doc = overrides.doc || document;
-
   const connection = overrides.connection ?? globalThis.navigator?.connection;
-  if (connection?.saveData) return () => {};
-  const skipVideo = (overrides.reduceMotion ?? REDUCE.matches)
-    || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
-  const media = skipVideo ? WARM_LIGHT : [...WARM_LIGHT, ...WARM_HEAVY];
-  let cancelled = false;
 
-  if (typeof overrides.enqueue === 'function') {
-    overrides.enqueue(() => { if (!cancelled) for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); });
-    for (const p of media) {
-      overrides.enqueue(() => { if (!cancelled) fetchFn(`${CARD_ASSETS}/${p}`, { priority: 'low' }).catch(() => {}); });
-    }
-    return function cancelCardWarming() { cancelled = true; };
+  activeWarming?.cancel();
+  if (connection?.saveData) return () => {};
+
+  const light = new AbortController();
+  const previews = new Map();
+  let timerId;
+  function prefetch(path, signal) {
+    fetchFn(`${CARD_ASSETS}/${path}`, { priority: 'low', signal }).catch(() => {});
   }
 
-  function warmCardAssets() {
-    const ric = typeof overrides.requestIdleCallbackFn === 'function'
-      ? overrides.requestIdleCallbackFn
-      : (typeof requestIdleCallback === 'function' ? requestIdleCallback : (fn) => setTimeoutFn(fn, 400));
-    const queue = [
-      () => { for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); },
-      ...media.map((path) => () =>
-        fetchFn(`${CARD_ASSETS}/${path}`).catch(() => {})),
-    ];
+  function warm(id) {
+    if (!Object.hasOwn(WARM_HEAVY_BY_ID, id) || connection?.saveData
+        || (overrides.reduceMotion ?? REDUCE.matches)
+        || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) return;
+    if (previews.has(id)) return previews.get(id);
+    const controller = new AbortController();
+    const cancel = () => {
+      if (controller.signal.aborted) return;
+      previews.delete(id);
+      controller.abort();
+    };
+    previews.set(id, cancel);
+    for (const path of WARM_HEAVY_BY_ID[id]) prefetch(path, controller.signal);
+    return cancel;
+  }
+
+  function cancelCardWarming() {
+    if (light.signal.aborted) return;
+    activeWarming = null;
+    if (timerId !== undefined) clearTimeoutFn(timerId);
+    light.abort();
+    for (const cancel of previews.values()) cancel();
+  }
+  activeWarming = { warm, cancel: cancelCardWarming };
+
+  // Both schedulers run the same light-only jobs. Check Save-Data again
+  // when a slice runs, as registration may precede it by several seconds.
+  const queue = [
+    () => { for (const f of WARM_FONTS) doc.fonts.load(`1em '${f}'`).catch(() => {}); },
+    ...WARM_LIGHT.map(path => () => prefetch(path, light.signal)),
+  ];
+  const run = job => {
+    if (!light.signal.aborted && !connection?.saveData) job();
+  };
+  if (typeof overrides.enqueue === 'function') {
+    for (const job of queue) overrides.enqueue(() => run(job));
+  } else {
+    const ric = overrides.requestIdleCallbackFn
+      || (typeof requestIdleCallback === 'function' ? requestIdleCallback : fn => setTimeoutFn(fn, 400));
     const step = () => {
-      if (cancelled) return;
-      const job = queue.shift();
-      if (!job) return;
-      job();
+      if (light.signal.aborted || !queue.length) return;
+      run(queue.shift());
       ric(step);
     };
-    ric(step);
+    timerId = setTimeoutFn(() => ric(step), 1500);
   }
-
-  const timerId = setTimeoutFn(() => {
-    if (cancelled) return;
-    warmCardAssets();
-  }, 1500);
-
-  return function cancelCardWarming() {
-    if (cancelled) return;
-    cancelled = true;
-    clearTimeoutFn(timerId);
-  };
+  return cancelCardWarming;
 }
 
 /* NO SELF-START any more (2026-11, hitch pass P1). The import-time

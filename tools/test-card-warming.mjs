@@ -1,36 +1,7 @@
-// tools/test-card-warming.mjs
-//
-// Focused test for journey/cards/index.js's U01a change: the idle-time card
-// warming cascade (fonts -> light images -> heavy video) moved from a bare
-// import-time `setTimeout(warmCardAssets, 1500)` to an explicit, cancellable
-// owner: `export function startCardWarming(overrides)`, returning a cancel
-// handle. No browser, no jsdom -- every clock/idle/fetch/document dependency
-// is injected via `overrides`, and the module's own import-time self-start
-// (which U01a deliberately preserves) is proven inert in a plain Node
-// process where `document` is genuinely undefined.
-//
-// Covers, in order:
-//   A. Import-time guard: importing the real module with no ambient
-//      `document` schedules nothing (the pre-existing guard still holds).
-//   B. Behavior of startCardWarming() via a fully deterministic fake
-//      clock/idle scheduler:
-//        B1. the RIC-absent / setTimeout(400) fallback path (delay, order,
-//            pacing, asset set)
-//        B2. the RIC-present path (an injected requestIdleCallbackFn),
-//            proving the same order/pacing when the real browser API would
-//            be used
-//        B3. cancel-before-fire: zero fetches ever happen
-//        B4. cancel-mid-cascade: remaining slices stop; already-issued
-//            fetches are not required to (and are not) aborted
-//        B5. cancel is idempotent (double-cancel, cancel-after-completion)
-//   C. (re-based 2026-11) No import-time self-start; `enqueue` mode hands
-//      one job per unit to the journey's rest queue and every fetch asks
-//      for priority 'low'. (The old Part C diffed against pre-U01a bytes via
-//      `git show <sha>`; that timer contract no longer exists.)
-//
+// Card warming contract. Drive both idle scheduling paths and the journey's
+// rest queue with fake clocks. Only explicit card intent may request video,
+// and cancellation must reach every outstanding fetch.
 // Run directly: node tools/test-card-warming.mjs
-// (not yet wired into package.json's test:contracts -- a concurrent order
-// owns that file; see the report for the reviewer.)
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -88,6 +59,7 @@ function makeFakeScheduler() {
 function makeDoubles() {
   const fontsLoaded = [];
   const fetchCalls = [];
+  const fetchOptions = [];
   const doc = {
     fonts: {
       load: (spec) => {
@@ -96,11 +68,12 @@ function makeDoubles() {
       },
     },
   };
-  const fetchFn = (url) => {
+  const fetchFn = (url, options) => {
+    fetchOptions.push(options);
     fetchCalls.push(url);
     return Promise.resolve();
   };
-  return { fontsLoaded, fetchCalls, doc, fetchFn };
+  return { fontsLoaded, fetchCalls, fetchOptions, doc, fetchFn };
 }
 
 async function main() {
@@ -120,7 +93,8 @@ async function main() {
   );
   check(typeof realModule.startCardWarming === 'function', 'module exports startCardWarming');
 
-  const { startCardWarming } = realModule;
+  const { startCardWarming, warmCard } = realModule;
+  assert.equal(warmCard('ados'), undefined, 'before activation hotspot events are inert');
 
   console.log('-- B1. RIC-absent fallback path: delay, order, pacing, asset set --');
   const sch1 = makeFakeScheduler();
@@ -140,26 +114,10 @@ async function main() {
 
   const fontsCount = d1.fontsLoaded.length;
   const fetchCount = d1.fetchCalls.length;
-  // QA-02 P3: the warmed asset-set size was pinned nowhere -- only
-  // `> 0` -- so halving the set (e.g. 21 -> 10 assets) still satisfied
-  // every check downstream, including the derived expectedTimerCount
-  // relation below (Part C's cross-check is differential against HEAD, so
-  // both sides shrink together and would not catch it either). Absolute
-  // literal pins anchor the relation to the actual current values.
   check(fontsCount === 6, `fonts were warmed -- exactly 6 (got ${fontsCount})`);
-  check(fetchCount === 20, `assets were fetched -- exactly 20 (got ${fetchCount})`);
-
-  // fonts -> light -> heavy: once a .mp4 URL appears, every URL after it
-  // must also be .mp4 (heavy strictly follows light; nothing interleaves).
-  let sawHeavy = false;
-  let orderOk = true;
-  for (const url of d1.fetchCalls) {
-    const isHeavy = url.endsWith('.mp4');
-    if (isHeavy) sawHeavy = true;
-    else if (sawHeavy) orderOk = false;
-  }
-  check(orderOk, 'no light asset is fetched after the first heavy (.mp4) asset -- light strictly precedes heavy');
-  check(sawHeavy, 'at least one heavy (.mp4) asset was fetched');
+  check(fetchCount === 13, `exactly 13 light assets were fetched (got ${fetchCount})`);
+  assert.equal(d1.fetchCalls.some(url => url.endsWith('.mp4')), false);
+  assert.ok(d1.fetchOptions.every(o => o.signal instanceof AbortSignal && o.priority === 'low'));
   check(
     d1.fontsLoaded.every((spec) => typeof spec === 'string' && spec.startsWith("1em '")),
     'all font warms use the documented `1em \'<family>\'` spec'
@@ -242,10 +200,12 @@ async function main() {
   const snapshotFonts = d4.fontsLoaded.length;
   const snapshotFetches = d4.fetchCalls.length;
   check(snapshotFonts > 0 && snapshotFetches > 0, `cascade is genuinely mid-flight before cancel (${snapshotFonts} font warm(s), ${snapshotFetches} fetch(es) so far)`);
+  assert.ok(d4.fetchOptions.every(o => !o.signal.aborted));
   cancel4();
+  assert.ok(d4.fetchOptions.every(o => o.signal.aborted), 'cancel aborts outstanding timer-based fetches');
   // The currently-pending idle slice (already scheduled by the last step())
   // is NOT individually tracked/cleared by cancel() -- only the initial
-  // 1500ms timerId is. Cancellation instead works via the `cancelled` flag
+  // 1500ms timerId is. Cancellation instead works via the abort signal
   // checked at the top of every step(), so that pending slice, once fired,
   // is a guaranteed no-op. Draining it here proves exactly that: it fires,
   // but produces no further side effects.
@@ -299,15 +259,6 @@ async function main() {
   );
 
   console.log('-- C. no import-time self-start; enqueue mode defers every fetch (low priority) --');
-  // Re-based 2026-11 (hitch pass P1). The old Part C diffed this module
-  // against its pre-U01a bytes (`git show <sha>`) to prove the 1500 ms
-  // self-start; that contract is deliberately gone. The new contract:
-  //   1. importing index.js with a document present schedules NOTHING.
-  //   2. startCardWarming({ enqueue }) runs nothing itself: it hands one job
-  //      per unit (1 fonts job + 20 fetches) to `enqueue`, no timers.
-  //   3. each fetch job asks for { priority: 'low' }, in fonts -> light ->
-  //      heavy order, and does nothing until the queue runs it.
-  //   4. cancel() turns not-yet-run jobs into no-ops.
   const realDoc = global.document;
   const realFetch = global.fetch;
   const realSetTimeout2 = global.setTimeout;
@@ -332,48 +283,79 @@ async function main() {
 
   const sch7 = makeFakeScheduler();
   const d7 = makeDoubles();
-  const fetchOpts = [];
-  const fetchWithOpts = (url, opts) => { fetchOpts.push(opts); return d7.fetchFn(url); };
   const jobs = [];
   const cancel7 = startCardWarming({
     setTimeoutFn: sch7.setTimeoutFn,
     clearTimeoutFn: sch7.clearTimeoutFn,
-    fetchFn: fetchWithOpts,
+    fetchFn: d7.fetchFn,
     doc: d7.doc,
     enqueue: (job) => jobs.push(job),
   });
   check(typeof cancel7 === 'function', 'enqueue mode still returns a cancel handle');
-  check(jobs.length === 21, `enqueue mode hands over exactly 21 jobs (1 fonts + 20 fetches); got ${jobs.length}`);
+  check(jobs.length === 14, `enqueue mode hands over exactly 14 jobs (1 fonts + 13 fetches); got ${jobs.length}`);
   check(sch7.calls.length === 0, 'enqueue mode schedules no timer of its own');
   check(d7.fontsLoaded.length === 0 && d7.fetchCalls.length === 0, 'nothing is fetched or loaded until the queue runs a job');
   jobs[0]();
   check(d7.fontsLoaded.length === 6 && d7.fetchCalls.length === 0, 'job 0 warms the 6 fonts and fetches nothing');
   for (let i = 1; i < 11; i++) jobs[i]();
   check(d7.fetchCalls.length === 10, 'each later job issues exactly one fetch (one per queue slice)');
+  assert.ok(d7.fetchOptions.every(o => !o.signal.aborted));
   cancel7();
+  assert.ok(d7.fetchOptions.every(o => o.signal.aborted), 'cancel aborts outstanding rest queue fetches');
   for (let i = 11; i < jobs.length; i++) jobs[i]();
   check(d7.fetchCalls.length === 10, 'after cancel(), the remaining queued jobs are no-ops');
   const d8 = makeDoubles();
-  const opts8 = [];
   const jobs8 = [];
-  startCardWarming({ fetchFn: (u, o) => { opts8.push(o); return d8.fetchFn(u); }, doc: d8.doc, enqueue: (j) => jobs8.push(j) });
-  jobs8.forEach((j) => j());
-  check(d8.fetchCalls.length === 20 && opts8.every((o) => o && o.priority === 'low'), 'all 20 enqueued fetches ask for priority "low"');
-  check(
-    JSON.stringify(d8.fetchCalls) === JSON.stringify(d1.fetchCalls),
-    'enqueue mode fetches the identical asset set, in the identical fonts -> light -> heavy order, as the timer cascade'
-  );
+  const cancel8 = startCardWarming({ ...d8, enqueue: job => jobs8.push(job) });
+  jobs8.forEach(job => job());
+  assert.deepEqual(d8.fetchCalls, d1.fetchCalls, 'same 13 light assets in both schedulers');
+  assert.ok(d8.fetchOptions.every(o => o.priority === 'low' && o.signal instanceof AbortSignal));
+  assert.equal(d8.fetchCalls.some(url => url.endsWith('.mp4')), false, 'no rest queue video');
 
+  console.log('-- D. per-card intent and chapter cancellation --');
+  for (const id of ['discord', 'tworp', 'unknown', 'constructor']) assert.equal(warmCard(id), undefined);
+  const endArca = warmCard('arca');
+  assert.equal(warmCard('arca'), endArca, 'multiple intent events share one batch');
+  assert.deepEqual(d8.fetchCalls.slice(13), [1, 2, 3, 4].map(i => `./assets/cards/arca/video-${i}.mp4`));
+  warmCard('ados');
+  assert.deepEqual(d8.fetchCalls.slice(17), ['paris-2026', 'la-2025', 'paris-2025']
+    .map(name => `./assets/cards/ados/${name}-preview.mp4`));
+  assert.ok(d8.fetchOptions.every(o => o.priority === 'low' && !o.signal.aborted));
+  endArca();
+  assert.ok(d8.fetchOptions.every((o, i) => o.signal.aborted === (i >= 13 && i < 17)),
+    'leaving the Arca chapter aborts only its clips');
+  const retry = warmCard('arca');
+  endArca();
+  assert.equal(warmCard('arca'), retry, 'a stale handle cannot cancel re-entry');
+  assert.equal(d8.fetchCalls.length, 24);
+  cancel8();
+  assert.ok(d8.fetchOptions.every(o => o.signal.aborted), 'session cancellation includes all previews');
+  assert.equal(warmCard('ados'), undefined, 'intent after cancellation is inert');
+  assert.equal(d8.fetchCalls.length, 24);
+
+  console.log('-- E. motion and connection preferences --');
   for (const options of [{ reduceMotion: true }, ...['slow-2g', '2g', '3g'].map(effectiveType => ({ connection: { effectiveType } }))]) {
     const d = makeDoubles();
     startCardWarming({ ...options, ...d, enqueue: job => job() });
-    assert.deepEqual(d.fetchCalls, d8.fetchCalls.filter(url => !url.endsWith('.mp4')));
+    warmCard('ados');
+    assert.deepEqual(d.fetchCalls, d1.fetchCalls);
     assert.equal(d.fontsLoaded.length, 6);
   }
   const cancelSaving = startCardWarming({
     connection: { saveData: true }, ...makeDoubles(), enqueue: () => assert.fail('no speculative work on Save-Data'),
   });
+  assert.equal(warmCard('arca'), undefined);
   cancelSaving();
+  const connection = { saveData: false };
+  const jobs9 = [];
+  const d9 = makeDoubles();
+  const cancel9 = startCardWarming({ connection, ...d9, enqueue: job => jobs9.push(job) });
+  connection.saveData = true;
+  jobs9.forEach(job => job());
+  warmCard('ados');
+  assert.deepEqual(d9.fetchCalls, [], 'Save-Data is rechecked when work runs');
+  assert.deepEqual(d9.fontsLoaded, []);
+  cancel9();
   console.log('');
   if (failures > 0) {
     console.error(`${failures} check(s) FAILED`);

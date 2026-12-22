@@ -21,8 +21,9 @@
 // site with no build step and a ten-deep module waterfall already.
 
 // The release bundle lives alongside the journey, away from the sprite.
-const BASE = globalThis.__runtimeBase
-  ? new URL('assets/contributor-portraits/', new URL(globalThis.__runtimeBase, document.baseURI)).href
+const portraitsBase = globalThis.__runtimeAssets?.portraits;
+const BASE = portraitsBase
+  ? new URL('assets/contributor-portraits/', new URL(portraitsBase, document.baseURI)).href
   : new URL('./', import.meta.url).href;
 
 /** The published sprite sheet and its grid. TILE * COLS/ROWS must equal the

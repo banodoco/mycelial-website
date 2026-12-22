@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { mock } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 const loaderUrl = new URL('../journey/lib/baked.js', import.meta.url);
 const manifestUrl = new URL('../static/geom/manifest.json', import.meta.url);
@@ -14,7 +16,8 @@ const loaderSource = (await readFile(loaderUrl, 'utf8'))
     "import { LIVEBUILD, BAKEDUMP } from '../../flags.js';",
     'const LIVEBUILD = false; const BAKEDUMP = false;',
   );
-const baked = await import(`data:text/javascript;base64,${Buffer.from(loaderSource).toString('base64')}`);
+const loaderModule = `data:text/javascript;base64,${Buffer.from(loaderSource).toString('base64')}`;
+const baked = await import(loaderModule);
 await baked.ready;
 
 const valid = JSON.parse(await readFile(manifestUrl, 'utf8'));
@@ -206,27 +209,42 @@ for (const stage of ['manifest-fetch', 'manifest-body', 'bin-fetch', 'bin-body']
   };
   const manifestResponse = { ok: true, json: async () => small };
   const binResponse = { ok: true, arrayBuffer: async () => body };
-  const started = performance.now();
-  const result = await baked.fetchBakedAssets(async (url, options) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('final.bin')) return binResponse;
     signal = options.signal;
     if (url.endsWith('manifest.json')) {
       if (stage === 'manifest-fetch') return stalled;
       if (stage === 'manifest-body') return { ok: true, json: () => stalled };
       return manifestResponse;
     }
-    if (url.endsWith('final.bin')) return binResponse;
     if (stage === 'bin-fetch') return stalled;
     return { ok: true, arrayBuffer: () => stalled };
-  }, { timeoutMs: 20 });
-  assert(performance.now() - started < 1000, `${stage} settles without waiting for the asset`);
-  assert.equal(signal.aborted, true, `${stage} cancels the underlying request`);
-  if (stage.startsWith('manifest')) assert.equal(result, null);
-  else assert.deepEqual([...result.bins.keys()], ['final'], `${stage} keeps a usable sibling`);
-  release(stage === 'manifest-fetch' ? manifestResponse
-    : stage === 'manifest-body' ? small
-      : stage === 'bin-fetch' ? binResponse : body);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  if (result) assert.deepEqual([...result.bins.keys()], ['final'], `${stage} cannot commit late bytes`);
+  });
+  try {
+    // A fresh singleton exercises the real startup path and its default deadline.
+    const startup = await import(`${loaderModule}#${stage}`);
+    let settled = false;
+    startup.ready.then(() => { settled = true; });
+    await setImmediate(); // Let all non-stalled requests and bodies finish.
+    mock.timers.tick(7999);
+    await setImmediate();
+    assert.equal(signal.aborted, false, `${stage} still downloading at 7999ms`);
+    assert.equal(settled, false, `${stage} still awaiting the asset at 7999ms`);
+    mock.timers.tick(1);
+    await setImmediate();
+    assert.equal(signal.aborted, true, `${stage} cancels the underlying request at 8000ms`);
+    assert.equal(settled, true, `${stage} releases startup at 8000ms`);
+    assert.equal(startup.isBaked('owned'), false, `${stage} falls back to live`);
+    assert.equal(startup.isBaked('final'), stage.startsWith('bin'), `${stage} keeps a usable sibling`);
+    release(stage === 'manifest-fetch' ? manifestResponse
+      : stage === 'manifest-body' ? small
+        : stage === 'bin-fetch' ? binResponse : body);
+    await setImmediate();
+    assert.equal(startup.isBaked('owned'), false, `${stage} cannot commit late bytes`);
+  } finally {
+    mock.reset();
+  }
 }
 
 console.log('baked manifest contract: PASS');
