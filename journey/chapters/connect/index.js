@@ -63,7 +63,8 @@ import { railDock } from '../../layout/rail-geometry.js';
 import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
 import { createPlumeFade } from '../../plume-fade.js';
 import {
-  CONNECT_ENTRY_DURATION_S, CONNECT_BEAT_S, connectMarkerGain, connectEntryLeadS,
+  CONNECT_ENTRY_DURATION_S, CONNECT_BEAT_S, CONNECT_LABEL_LEAD_S,
+  connectMarkerGain, connectEntryLeadS,
 } from './entry-timing.js';
 
 const smooth01 = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
@@ -1197,6 +1198,10 @@ export function createConnect(sceneApi) {
   let entryReveal = 1;
   let replaying = false;
   const hubIgnite = [0, 0, 0];
+  // The signs' own view of the arrival, CONNECT_LABEL_LEAD_S ahead of the
+  // drawn light: each hub's ignition and its front's distance along the route.
+  const labelIgnite = [0, 0, 0];
+  const labelHead = [0, 0, 0];
   const coreGlow = [0, 0, 0];
   // One envelope for the strands, glints and cores, including the last
   // frame of a dissolve and departures during an unfinished welcome.
@@ -1372,7 +1377,13 @@ export function createConnect(sceneApi) {
       if (dissolveDrawn === null && visualAmount > 0.02 && headAt > 0)
         sceneApi.soundscape?.trail(hm.id, headAt / hm.along, dt, hubX);
       if (!replaying) {
-        hubIgnite[i] = sm(nodeRevealLead(hm.along), hm.along + FRONT_TIP * 2.2, headAt);
+        hubIgnite[i] = hubRamp(hm.along, headAt);
+        // Scroll has no clock, so the lead is the road the front covers in
+        // that time at its paced tempo. Position-pure: reverse mirrors it.
+        labelHead[i] = headAlong(hm.route, frontAt(hm.route,
+          litShownT + LIGHT_PACE_RATE * CONNECT_LABEL_LEAD_S,
+          Math.min(1, adosU + CONNECT_LABEL_LEAD_S / ADOS_MIN_S)));
+        labelIgnite[i] = hubRamp(hm.along, labelHead[i]);
       }
       const core = net.cores[i];
       const a = amt[hm.id];
@@ -1461,12 +1472,34 @@ export function createConnect(sceneApi) {
     adosU = (dt === 0 || u <= adosU) ? u : Math.min(u, adosU + dt / ADOS_MIN_S);
   }
 
+  function frontAt(route, legT, u) {
+    const [start, end] = LIT_WIN[route];
+    return frontEase(route === ADOS_ROUTE ? u : (legT - start) / (end - start));
+  }
+
+  function headAlong(route, front) {
+    return front * U.uLitMax.value.getComponent(route);
+  }
+
+  /** The navigation replay's schedule, pure in its own clock. */
+  function entryLegT(elapsed) {
+    const beat = elapsed / CONNECT_BEAT_S;
+    const i = Math.min(Math.floor(beat), LIGHT_ORDER.length - 1);
+    const [start, end] = LIT_WIN[LIGHT_ORDER[i]];
+    const next = LIT_WIN[LIGHT_ORDER[i + 1]]?.[0] ?? end;
+    return start + (next - start) * Math.min(1, beat - i);
+  }
+
+  function entryAdosU(elapsed) {
+    const age = elapsed - (LIGHT_ORDER.length - 1) * CONNECT_BEAT_S + adosAdvanceS;
+    return Math.max(0, Math.min(1, age / ADOS_MIN_S));
+  }
+
   function applyFronts(legT) {
     const peak = connectLightProfile(!!phoneMedia?.matches).head;
     litMin = 1; litAvg = 0;
     for (let i = 0; i < 3; i++) {
-      const L = i === ADOS_ROUTE ? frontEase(adosU)
-        : frontEase((legT - LIT_WIN[i][0]) / (LIT_WIN[i][1] - LIT_WIN[i][0]));
+      const L = frontAt(i, legT, adosU);
       litR[i] = L;
       headR[i] = L > 0 && L < 1 ? peak * Math.sin(Math.PI * L) ** 0.6 : 0;
       if (L < litMin) litMin = L;
@@ -1509,53 +1542,24 @@ export function createConnect(sceneApi) {
   // Project only when a front first sounds. nodeWorld returns a safe copy.
   function hubX(id) { return sceneApi.steadyProject(nodeWorld(id)).x; }
 
-  /** Per-node chip gate (2026-08-16 — see the CHIPS NOW DO FOLLOW note at
-   *  LIGHT_ORDER): the drawn amount and the hub core's ignition, held until
-   *  the ground under the hub is lit. The core starts to kindle while the
-   *  front is still arriving (its ramp closes at along + 0.03, where the
-   *  strand there is only ~6% lit), so a name riding ignition alone stood up
-   *  over dark ground. `groundReady` is the strand shader's own litMask at
-   *  the hub, read from the uniform on screen, so no clock (beat, pace floor,
-   *  slow frames) can run the label ahead of the light. On a departing flight
-   *  the dissolve's drawn amount stands in for the product (THE NETWORK
-   *  DISSOLVES ON THE FLIGHT), so chips and cores leave with the paths. */
+  /** Per-node chip gate: the drawn amount, the hub's ignition and the ground
+   *  under it, the latter two read CONNECT_LABEL_LEAD_S ahead of the drawn
+   *  light so the name blooms as its line lands. The line must have left the
+   *  base on screen first. On a departing flight the dissolve's drawn amount
+   *  stands in (THE NETWORK DISSOLVES ON THE FLIGHT), so chips and cores leave
+   *  with the paths. */
   function nodeReveal(id) {
     const i = HUB_IDS.indexOf(id);
+    if (i < 0) return 0;
+    const { route, along } = net.hubMeta[i];
+    if (!(U.uLit.value.getComponent(route) > 0)) return 0;
     const drawn = dissolveDrawn !== null ? dissolveDrawn : amount * resolve * entryReveal;
-    return i < 0 ? 0 : drawn * hubIgnite[i] * groundReady(net.hubMeta[i]);
+    return drawn * labelIgnite[i] * hubRamp(along, labelHead[i]);
   }
 
-   /* THE NAME OPENS WHEN THE LINE LANDS ON THE HUB, NOT WHEN THE GROUND HAS
-      FINISHED BRIGHTENING (2026-12-23). The gate used to be the strand
-      shader's own litMask read at three-quarters — `sm(0.75, 1, lit)` — and
-      that is a LATE gate, not a safe one. litMask's soft ramp trails the head
-      by FRONT_SOFT (0.23 along-units, the quiet->lit gradient the six
-      "slower" passes bought), so at the moment the bright tip touches the hub
-      (head === along) the ground under it is lit only 1 - smoothstep(-0.23,
-      0.004, 0) = 0.648. The old gate therefore did not open until the head had
-      run a further ~0.05-0.08 along past the hub- a measured 0.5-0.6 s at the
-      released-gesture glide- so the whole band played with three named dots
-      sitting dark over already-bright ground.
-
-      THE TIP IS THE TRIGGER. `FRONT_TIP` (0.032) is the half-width of the
-      brighter glint riding the very front of the front, and it is centred on
-      `head`; the glowing tip visually touches the hub the instant
-      `head === along`. So the window opens ON that instant and blooms over
-      ~0.07 along-units- about a third of FRONT_TIP's own diameter, i.e. the
-      label resolves as the tip merges with the core rather than after the
-      trail has caught up. Below `along - FRONT_TIP * 0.5` (0.016 before
-      impact) the gate is EXACTLY 0, so no frame can ever pop a name in over
-      ground the light has not reached; at `along` it is already 0.11 and
-      ~1.7 s later (once the trail is home) it is 1, matching hubIgnite's own
-      close at along + 0.03 rather than lagging it.
-
-      Read from the LIVE uniform on screen, not a clock, so the pace floor, a
-      dropped frame or a reverse scrub cannot run the label ahead of the light
-      it names; on a departing flight the dissolve's drawn amount stands in for
-      the product (THE NETWORK DISSOLVES ON THE FLIGHT), so chips and cores
-      leave with the paths. */
-  function groundReady({ route, along }) {
-    const head = U.uLit.value.getComponent(route) * U.uLitMax.value.getComponent(route);
+  /** The spatial ignition ramp: closed until the bright tip's leading edge
+   *  reaches the hub, open just past it. Scroll cores and signs share it. */
+  function hubRamp(along, head) {
     return sm(nodeRevealLead(along), along + FRONT_TIP * 2.2, head);
   }
 
@@ -1566,13 +1570,9 @@ export function createConnect(sceneApi) {
    *  the shipped `along * 0.5` expressed — which keeps a first-name never
    *  appearing before its route has visibly departed the stipe.
    *
-   *  Shared with `hubIgnite`'s window ON PURPOSE. THE NAME RIDES THE CORE, so
-   *  tuning only `groundReady` could never fix the early pop-in: `hubIgnite`
-   *  was the earlier of the two by a wide margin (its ramp opened at
-   *  `along - FRONT_SOFT`, 0.23 along-units before the hub), and the label
-   *  gates on the PRODUCT of the two. Both now open on the tip's arrival and
-   *  close on the same `along + FRONT_TIP * 2.2`, so the name lands WITH the
-   *  line and the core it names. */
+   *  Shared by the core and the name ON PURPOSE: THE NAME RIDES THE CORE, and
+   *  tuning only the name's ground could never fix an early pop-in, because
+   *  the label gates on the PRODUCT of the two. */
   function nodeRevealLead(along) {
     return Math.max(along * 0.5, along - FRONT_TIP * 0.5);
   }
@@ -1727,6 +1727,8 @@ export function createConnect(sceneApi) {
       entryReveal = 0;
       replaying = true;
       hubIgnite.fill(0);
+      labelIgnite.fill(0);
+      labelHead.fill(0);
       // Owned is below the floor and Purpose already dims it more deeply.
       // Keep at least Connect's rest treatment until its fronts take over.
       crossingGroundHold = arrivalFromId === 'final' || arrivalFromId === 'owned'
@@ -1751,15 +1753,16 @@ export function createConnect(sceneApi) {
       // Finish the shared fade by the first onset so multiplying the
       // different tip and hub curves cannot shift their 10% crossings.
       entryReveal = sm(0, onsetS, elapsed);
-      const beat = elapsed / CONNECT_BEAT_S;
-      const i = Math.min(Math.floor(beat), LIGHT_ORDER.length - 1);
-      const [start, end] = LIT_WIN[LIGHT_ORDER[i]];
-      const next = LIT_WIN[LIGHT_ORDER[i + 1]]?.[0] ?? end;
-      litPureT = start + (next - start) * Math.min(1, beat - i);
-      const adosAge = elapsed - (LIGHT_ORDER.length - 1) * CONNECT_BEAT_S + adosAdvanceS;
-      adosU = Math.max(0, Math.min(1, adosAge / ADOS_MIN_S));
+      litPureT = entryLegT(elapsed);
+      adosU = entryAdosU(elapsed);
+      // The signs sample the same schedule CONNECT_LABEL_LEAD_S later.
+      const ahead = elapsed + CONNECT_LABEL_LEAD_S;
+      const aheadT = entryLegT(ahead), aheadU = entryAdosU(ahead);
       for (let n = 0; n < LIGHT_ORDER.length; n++) {
-        hubIgnite[LIGHT_ORDER[n]] = connectMarkerGain(elapsed - n * CONNECT_BEAT_S, onsetS);
+        const route = LIGHT_ORDER[n];
+        hubIgnite[route] = connectMarkerGain(elapsed - n * CONNECT_BEAT_S, onsetS);
+        labelIgnite[route] = connectMarkerGain(ahead - n * CONNECT_BEAT_S, onsetS);
+        labelHead[route] = headAlong(route, frontAt(route, aheadT, aheadU));
       }
       updateAdosExclusion();
     },

@@ -137,7 +137,10 @@
     }
     const sky = layer(root, 'inset:0');
     const air = layer(sky, 'inset:-28% -14%;background:radial-gradient(ellipse at 70% 53%,#a9581917,transparent 48%),radial-gradient(ellipse at 86% 34%,#ca762411,transparent 37%)'
-      + (portrait ? ',radial-gradient(ellipse at 24% 54%,#a9581914,transparent 42%)' : ''));
+      // Desktop's mid-left glow rests just left of the landed spore, clear of
+      // the headline column.
+      + (portrait ? ',radial-gradient(ellipse at 24% 54%,#a9581914,transparent 42%)'
+        : ',radial-gradient(ellipse at 53% 55%,#a9581912,transparent 30%)'));
     play(air, [{ transform:'translate(2%,14%) scale(1.06)' }, { transform:'translate(-2%,-16%) scale(1)' }], fall, {easing:'cubic-bezier(.27,.29,.55,1)'});
     // A closed, lopsided breeze loop, sampled so linear playback stays curved.
     // It starts at rest sideways but not vertically, and never stops on both.
@@ -183,6 +186,18 @@
       const c = plane.getContext('2d');
       c.globalCompositeOperation = 'lighter';
       const w = plane.width, h = plane.height;
+      // Desktop grain, hushed under the headline column. `at` is the speck's
+      // place down the oversized plane, in viewport units.
+      const speck = (x, at, soft, quiet) => {
+        const size = Math.pow(rand(), 3);
+        const r = depth === 0 ? 1.35 + size * 4.7 : depth === 1 ? 1.55 + size * 6.6 : 3 + size * 16;
+        const alpha = depth === 0 ? .09 + rand() * .58 : depth === 1 ? .12 + rand() * .63 : .04 + rand() * .18;
+        // Soften the outermost edge of the overscan as it comes into view.
+        const feather = smooth(Math.min(1.07 - x, x + .07, at + .1) / .12);
+        glow(c, (x + .07) * w / 1.14, (at + .1) * h * 100 / extent, r,
+          feather * quiet * alpha * (portrait ? .68 : .86), soft);
+      };
+      const deskQuiet = x => .09 + .91 * smooth((x - .27) * 3.5);
       for (let i = 0; i < count; i++) {
         const clustered = depth < 2 && i % 5 < (depth === 0 ? 4 : 3);
         let x, y;
@@ -198,14 +213,29 @@
         // Let the low current take over as the first speckles drift past Explore.
         const lowCurrent = portrait && depth === 0 && clustered && i % 3 === 0;
         const quiet = portrait ? Math.max(lowCurrent ? .76 : 0, .23 + .77 * smooth(Math.abs(x - .5) * 3.9))
-          : .09 + .91 * smooth((x - .27) * 3.5);
-        const size = Math.pow(rand(), 3);
-        const r = depth === 0 ? 1.35 + size * 4.7 : depth === 1 ? 1.55 + size * 6.6 : 3 + size * 16;
-        const alpha = depth === 0 ? .09 + rand() * .58 : depth === 1 ? .12 + rand() * .63 : .04 + rand() * .18;
-        // Soften the outermost edge of the overscan as it comes into view.
-        const feather = smooth(Math.min(1.07 - x, x + .07, y + .1) / .12);
-        glow(c, (x + .07) * w / 1.14, (y + .1) * h * 100 / extent, r, feather * quiet * alpha * (portrait ? .68 : .86),
-          depth === 2 || (depth === 1 && !clustered && i % 3 === 0));
+          : deskQuiet(x);
+        speck(x, y, depth === 2 || (depth === 1 && !clustered && i % 3 === 0), quiet);
+      }
+      // On desktop the lead pockets have left the frame by touchdown, leaving
+      // the sky left of the landed spore bare. Hold two loose currents below
+      // it, `rise` viewport-percent down, so they arrive with the landing.
+      if (!portrait && depth < 2) {
+        const savedSeed = seed;
+        // Undo the plane's final shear so both depths settle where authored.
+        const shear = [-2.4, 3.6][depth] * 1.14 / 100;
+        for (const [currentSeed, cx, cy, sx, sy, slope, count] of [
+          [3301, .53, .31, .095, .065, -.24, depth ? 44 : 120],
+          [4421, .43, .21, .075, .060,  .30, depth ? 24 : 66],
+        ]) {
+          seed = currentSeed + depth;
+          for (let i = 0; i < count; i++) {
+            const dx = bell() * sx;
+            const x = cx + dx;
+            const y = cy + slope * dx + bell() * sy;
+            speck(x - shear, y + rise / 100, depth === 1 && i % 3 === 0, deskQuiet(x));
+          }
+        }
+        seed = savedSeed;
       }
       // On phones the spore starts below the copy, inside the quiet centre
       // of the field. Let loose currents pass above it and to its left from
