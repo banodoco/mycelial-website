@@ -494,6 +494,42 @@ test('the stalled phone sky is as alive on the left as on the right', async t =>
   assert.ok(counts.every(({ left, right }) => right > 0 && left >= .6 * right), JSON.stringify(counts));
 });
 
+test('the landed desktop sky keeps golden dust left of the spore, not over the headline', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const counts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const entry = document.querySelector('#macro-entry');
+    for (const a of entry.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 6000; }
+    const ground = window.__macroEntry.landingY * innerHeight;
+    // Lit 10px patches in equal-width columns of the sky above the ground.
+    const headline = new Set(), beside = new Set();
+    for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
+      const bounds = plane.getBoundingClientRect();
+      const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
+      const { data } = plane.getContext('2d').getImageData(0, 0, plane.width, plane.height);
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 45) continue;
+        const pixel = (i - 3) / 4;
+        const x = bounds.left + (pixel % plane.width) / sx;
+        const y = bounds.top + Math.floor(pixel / plane.width) / sy;
+        if (x < 0 || y < 0 || y >= ground) continue;
+        const column = x < innerWidth * .3 ? headline
+          : x >= innerWidth * .35 && x < innerWidth * .65 ? beside : null;
+        column?.add(Math.floor(x / 10) + ',' + Math.floor(y / 10));
+      }
+    }
+    return { headline: headline.size, beside: beside.size };
+  });
+  assert.ok(counts.beside >= 120 && counts.headline < counts.beside * .4, JSON.stringify(counts));
+});
+
 test('an upright phone that cold-loads reporting a 980px viewport still paints phone dust', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());

@@ -2,11 +2,11 @@
   "version": 1,
   "about": "Retain up to MAX_RETAINED_RELEASES (6) snapshots, oldest first, including the current build. Older pre-cleanup ?rt= snapshots are in git tag archive/pre-cleanup-2026-12-22.",
   "releases": [
-    {"hash": "6245fd2c56ccd9a2fe7163a9b5106b687aea78f59ea2e4c7620c1ae4c7cc055c", "date": "2026-12-23T15:56:33Z", "release": true, "label": "", "manifestSha256": "e9cd93d95bff3f5b9e66a63ba0fc1eb4da39b150f5153521a9ecf57b2e3bb6f0"},
     {"hash": "f1c2f860d7891964ff9eb91bb02f00f0dbed169b1928761e917a9b4d19fc35f8", "date": "2026-12-23T16:01:09Z", "release": true, "label": "", "manifestSha256": "1d5ac065a4c82052c0075d3225c18e1a3026882408eeb36ef2a63a146e4c60ba"},
     {"hash": "9e0bda9a7c400a53e950a6dc004cf877194c62c6c177e4042659da7c011b5eae", "date": "2026-12-23T16:03:26Z", "release": true, "label": "", "manifestSha256": "a92026c0d3177441ef7fae5e01ff690259cb1bfd004f49685b964814b06e7c6b"},
     {"hash": "4f7a5d3dc674b46ede5cfb101785e7fe7b21b925e47acd5af67100a3bda46d19", "date": "2026-12-23T16:03:43Z", "release": true, "label": "", "manifestSha256": "765eaf1ea87928e42b683496b48b6cbcd49602a8907c3cbaa8c92263b70fa48e"},
     {"hash": "8a4c35b7fb2e163cee99215eabd6b0f97fa4aece6339a9d58149fc311a2cfc51", "date": "2026-12-23T16:04:10Z", "release": true, "label": "", "manifestSha256": "6c2932e0041c6640bc2591533a3bb36de7cb1d42430d751a8ec5b1326e7089c3"},
-    {"hash": "0d95bf24dd42a6daa2bb9446e486ac17346078a5cf8d472b8fcd2f08be8cd060", "date": "2026-12-23T16:09:42Z", "release": true, "label": "", "manifestSha256": "fb55a05b2ac825783107f88640dabb34f9327d8a6e0dc4de72c09dfb91963bc9"}
+    {"hash": "0d95bf24dd42a6daa2bb9446e486ac17346078a5cf8d472b8fcd2f08be8cd060", "date": "2026-12-23T16:09:42Z", "release": true, "label": "", "manifestSha256": "fb55a05b2ac825783107f88640dabb34f9327d8a6e0dc4de72c09dfb91963bc9"},
+    {"hash": "a363de6dd6d9a07002b3d9f8dc4f4975905178ffe1a013e9f37bfb37879b60b8", "date": "2026-12-23T16:34:54Z", "release": true, "label": "", "manifestSha256": "6cc2e5ea45cefe5969efa3b6e8388dfaff1aace8a371440da363a9bb2686c115"}
   ]
 }

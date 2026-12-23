@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "hash": "6245fd2c56ccd9a2fe7163a9b5106b687aea78f59ea2e4c7620c1ae4c7cc055c",
+  "hash": "a363de6dd6d9a07002b3d9f8dc4f4975905178ffe1a013e9f37bfb37879b60b8",
   "entries": [
     "main.js",
     "organism/hero-spores.js",
@@ -66,11 +66,11 @@
     },
     {
       "path": "journey/audio/score.js",
-      "sha256": "834d9c35068082a4a462102ce862f73354e297f693995c559104b3a280269958"
+      "sha256": "8f122abc17025a60375363f947f6e3961fc38a9c8deae4d624d240791cb86a66"
     },
     {
       "path": "journey/audio/soundscape.js",
-      "sha256": "878d67e89f65c01c5275ea056c007dfe26748b7cc806be2fe0884db425b431f4"
+      "sha256": "3f80f2fc170675b8614fcd7dee16405218fa58e496bc87a2dff0ede2a82c6588"
     },
     {
       "path": "journey/backdrop.js",
@@ -118,11 +118,11 @@
     },
     {
       "path": "journey/camera-blend.js",
-      "sha256": "5a9249007b162aa552be4c4058da5b758f130d7d73c45e694e9dea4e85e8336e"
+      "sha256": "de42ced46c01a3421af5bf915c0294be51c3fe9dd0ad7a03e87ba64e188050bc"
     },
     {
       "path": "journey/camera-path.js",
-      "sha256": "92aea5f89072b6e612b0c83a2694748b0f0d960c75f11b44375ee69a8e45a897"
+      "sha256": "e652c4fdd169debb3271073555fe201be603e8526bba07451df3a977250bf13e"
     },
     {
       "path": "journey/camera-roll.js",
@@ -198,11 +198,11 @@
     },
     {
       "path": "journey/chapters/connect/entry-timing.js",
-      "sha256": "f6046e5eabe3f76ef0348e79330a67a6a1cf1668597ab7d567eaa185b29b686d"
+      "sha256": "f9a2c881d6fae23fc6fffee72b39ece56b6c2bb7e526d7b884378b93be598b83"
     },
     {
       "path": "journey/chapters/connect/index.js",
-      "sha256": "8b56cdae714d2b0fe3b1d478bf61f39050cfb79988a7cf2f168a5bd84a2607e7"
+      "sha256": "8930b9779461773ca81dc142c036d3ed66b2d1e9878d6ae3b5b1619a70c8136a"
     },
     {
       "path": "journey/chapters/connect/phone-light.js",
@@ -450,7 +450,7 @@
     },
     {
       "path": "journey/journey.js",
-      "sha256": "22407c01423776577fdc0c94bbaeb77eef1b0d4343eb22ee148ab7eede16849f"
+      "sha256": "18759b771628afba55dfdd4eff598f07d13825e2717bda84af2313337f287083"
     },
     {
       "path": "journey/layout/final-composition.js",
@@ -690,7 +690,7 @@
     },
     {
       "path": "main.js",
-      "sha256": "533126eec578cbccfd2863e0986a63927738bc92bf379ef93800d03b19e1a4da"
+      "sha256": "6f50fddf63991c916aa406312ac34972eff35e2ccf3ca0fd99a54e9dedce28bd"
     },
     {
       "path": "manifesto-link-tooltip.js",

@@ -8,6 +8,9 @@ export const CONNECT_ENTRY_LEAD_S = 1.35;
 export const CONNECT_EQUIP_ENTRY_LEAD_S = CONNECT_ENTRY_LEAD_S + 0.25;
 export const CONNECT_OWNED_ENTRY_LEAD_S = CONNECT_ENTRY_LEAD_S + 0.33;
 export const CONNECT_BEAT_S = 0.70;
+// The hub signs read the light this far ahead of what is drawn, so each name
+// blooms as its line reaches the hub rather than after it.
+export const CONNECT_LABEL_LEAD_S = 0.25;
 
 export function connectEntryLeadS(fromChapterId) {
   if (fromChapterId === 'equip') return CONNECT_EQUIP_ENTRY_LEAD_S;
