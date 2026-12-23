@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ignitionAge, ignitionCrest, ignitionFront, ignitionLight } from '../organism/ignition.js';
+import { ignitionAge, ignitionCrest, ignitionLight } from '../organism/ignition.js';
 import { claimSpore } from '../organism/spore-territories.js';
 import { EXITS, EXIT_SLOT } from '../inspire-exits.js';
 import { INSPIRE_GAP_S, INSPIRE_IGNITE_S } from '../journey/constants/copy.js';
@@ -112,7 +112,8 @@ for (const channel of [0, 1]) {
   assert.ok(Math.abs(peaks[TIP] / steps * INSPIRE_IGNITE_S - INSPIRE_GAP_S) < 0.06,
     'the tip peaks within one stagger of the next beat');
   assert.deepEqual(samples[peaks[LIP]][TIP], ambient[TIP], 'tip still dark');
-  assert.deepEqual(samples[peaks[SKY]][LIP], samples.at(-1)[LIP], 'lip has settled');
+  const [atSky, atRest, atPeak] = [peaks[SKY], steps, peaks[LIP]].map(n => samples[n][LIP][channel]);
+  assert.ok(atSky - atRest < 0.15 * (atPeak - atRest), 'the lip has all but settled');
   const x = peaks[SKY] / steps;
   assert.deepEqual(wave(x, { reducedMotion: true }), samples.at(-1), 'no reduced-motion ripple');
   assert.deepEqual(wave(peaks[FAR] / steps, { reducedMotion: true }), samples.at(-1));
@@ -248,13 +249,70 @@ for (const [innerWidth, innerHeight] of [[1440, 900], [390, 844]]) {
   });
 }
 
+// Phone's `skyCrest` removes one exit's off-lane cloud and nothing along its
+// own lane. Exits 0 and 1 are settled, so only exit 2 has a wave.
+const skyOff = [1, 1, 0];
+const lane = x => ({ lit: [1, 1, x], skyCrest: skyOff });
+assert.deepEqual(drive({ lit: [1, 1, 1], skyCrest: skyOff }), drive({ lit: [1, 1, 1] }),
+  'resting light is byte-identical');
+assert.deepEqual(drive({ lit: [1, 1, 0.6], skyCrest: null }),
+  drive({ lit: [1, 1, 0.6], skyCrest: [1, 1, 1] }), 'null keeps every sky crest');
+// A dot on exit 2's rising lane, mid-height (the drive above built EXITS).
+const laneStart = seg.stA.indexOf(2, 2 * seg.stA.length / 3);
+onSegment(LIP, laneStart + 4, 0.5);
+position.setXYZ(FAR, 6.7, 7.5, 0); // sky beyond exit 2's lane
+const at = (i, options) => { drive(options); return [color.getX(i), psize.getX(i)]; };
+assert.notDeepEqual(at(FAR, { lit: [1, 1, 0.6] }), ambient[FAR], 'the probe sits in exit 2 sky reach');
+const laneSamples = Array.from({ length: 41 }, (_, i) => {
+  drive(lane(i / 40));
+  return [[color.getX(FAR), psize.getX(FAR)], [color.getX(LIP), psize.getX(LIP)]];
+});
+for (const [far] of laneSamples) assert.deepEqual(far, ambient[FAR], 'no off-lane lift');
+for (const channel of [0, 1]) {
+  const values = laneSamples.map(([, dot]) => dot[channel]);
+  assert.ok(Math.max(...values) > values.at(-1), 'the lane still crests above its rest');
+}
+
+// Phone's `laneSwell` only enlarges the passing crest on the lane.
+{
+  const before = position.array.slice();
+  const growth = Array.from({ length: 41 }, (_, i) => {
+    const [narrow, far] = [at(LIP, lane(i / 40)), at(FAR, { lit: [1, 1, i / 40] })];
+    const wide = at(LIP, { ...lane(i / 40), laneSwell: 3 });
+    assert.deepEqual(at(FAR, { lit: [1, 1, i / 40], laneSwell: 3 }), far, 'off-lane sky is not swelled');
+    assert.ok(wide[1] >= narrow[1], 'a swelled crest never shrinks a lane dot');
+    return wide[1] - narrow[1];
+  });
+  assert.ok(Math.max(...growth) > 0, 'laneSwell enlarges the on-lane crest');
+  assert.deepEqual(drive({ lit: [1, 1, 1], laneSwell: 3 }), drive({ lit: [1, 1, 1] }),
+    'resting light is byte-identical');
+  assert.deepEqual(position.array, before, 'swell cannot move spores');
+}
+
 // Even the last, maximally staggered particle must settle exactly.
-assert.equal(ignitionCrest(ignitionFront(0)), 0);
-assert.equal(ignitionCrest(0.12), 1);
+assert.equal(ignitionCrest(0), 0);
 for (const riseStart of [0.22, 0.42]) {
-  const age = ignitionAge(1, 1, riseStart, 1);
-  assert.equal(ignitionLight(age), 1);
-  assert.equal(ignitionCrest(age), 0);
+  assert.equal(ignitionLight(ignitionAge(1, 1, riseStart, 1)), 1);
+}
+// At the display's frame rate, every dot's crest swells once, melts without a
+// cliff, and is already at rest when its exit stops drawing it at x = 1.
+const frames = Math.round(INSPIRE_IGNITE_S * 60);
+for (const offset of [0, 0.25, 0.5, 0.8, 0.9, 1]) {
+  for (const stagger of [0, 0.5, 1]) {
+    const crest = Array.from({ length: frames + 1 },
+      (_, n) => ignitionCrest(n / frames, offset, stagger));
+    const top = crest.indexOf(Math.max(...crest));
+    const at = `offset ${offset}, stagger ${stagger}`;
+    assert.ok(crest[top] > 0.98, `full swell at ${at}`);
+    assert.ok(ignitionCrest(1 - 1e-9, offset, stagger) < 1e-6, `no snap at x = 1: ${at}`);
+    crest.slice(1).forEach((v, n) => {
+      if (n < top) return;
+      assert.ok(v <= crest[n], `one deflash at ${at}`);
+      assert.ok(crest[n] - v < 0.06, `gentle frame step ${crest[n] - v} at ${at}`);
+    });
+    const faded = crest.findIndex((v, n) => n > top && v < 0.1);
+    assert.ok((faded - top) / 60 > 0.3, `long tail at ${at}`);
+  }
 }
 assert.equal(random.rand(), 0.953096286393702, 'next scene draw after construction and drives');
 console.log('PASS Inspire spore ignition, sky ripple, settled lighting and reduced motion');

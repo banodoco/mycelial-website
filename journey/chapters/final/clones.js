@@ -295,6 +295,28 @@ const DEPART_LIT_CEIL = 1.106;
 const drawWOutOf = (reveal) =>
   Math.min(DEPART_W, Math.max(DRAW_W_LO, DEPART_LIT_CEIL - reveal));
 
+/* ---- SPORES LEAVE BEFORE THEIR BODY -----------------------------------
+   A body departs as the pull falls through [reveal, reveal + width]. Its
+   spores are swept out first, the highest ones first, over a short window that
+   closes while the body is still 70% of the way through that fold — so a spore
+   can never hang where its mushroom has already gone. Pure in the pull, so a
+   reverse scrub or a return to Purpose grows them back with no state.
+   `departWidth` is drawWOutOf for the cloned bodies; batched bodies pass
+   REVEAL_W. The window is capped at DEPART_LIT_CEIL, under the rest pull, so
+   the Purpose rest frame is untouched. */
+export const SPORE_RETRACT_GLSL = `
+  float departWidth(float reveal) {
+    return min(${DEPART_W.toFixed(3)}, max(${DRAW_W_LO.toFixed(3)}, ${DEPART_LIT_CEIL.toFixed(3)} - reveal));
+  }
+  float sporeRetract(float reveal, float width, float height01, float pull) {
+    float lo = reveal + 0.7 * width;
+    float hi = min(lo + 0.25, ${DEPART_LIT_CEIL.toFixed(3)});
+    float soft = 0.25 * (hi - lo);
+    float thr = mix(lo, hi - soft, height01);
+    return smoothstep(thr, thr + soft, pull);
+  }
+`;
+
 /* ---- THE ARRIVAL CHARACTER: CHARGE, TAKE, SETTLE (2026-08-09 §14) --------
    One body's whole arrival, as a pure function of its own clock
    s = (pullRaw − reveal) / drawW:

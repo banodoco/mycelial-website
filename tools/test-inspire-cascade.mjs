@@ -11,8 +11,9 @@ assert.equal(INSPIRE_COPY_VISIBLE, 0.20);
 assert.equal(INSPIRE_FORM_S, 0.70);
 assert.equal(INSPIRE_GAP_S, 0.54);
 assert.equal(INSPIRE_IGNITE_S, 1.55);
-assert.equal(INSPIRE_CASCADE_S, 2.85);
-assert.deepEqual([...INSPIRE_ONSETS_S], [0, 0.54, 1.30]);
+assert.ok(Math.abs(INSPIRE_CASCADE_S - 3.07) < 1e-12);
+assert.deepEqual([...INSPIRE_ONSETS_S], [0, 0.76, 1.52]);
+assert.equal(INSPIRE_ONSETS_S[1] - INSPIRE_ONSETS_S[0], INSPIRE_ONSETS_S[2] - INSPIRE_ONSETS_S[1]);
 
 const rest = restProgress('inspire');
 const past = rest + 0.03;

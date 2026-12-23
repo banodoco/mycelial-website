@@ -71,9 +71,9 @@ const FOCAL_D = 10.5, FOCAL_R = 14.0;
 const SHED_GAIN = 2.4;
 
 import * as THREE from 'three';
-import { makeGlowTexture, capUnderPt } from '../../anatomy.js';
+import { makeGlowTexture, capUnderPt, CAP_Y } from '../../anatomy.js';
 import { makeRng, gaussOf, heat } from './world.js';
-import { breeze } from './clones.js';
+import { breeze, SPORE_RETRACT_GLSL } from './clones.js';
 
 const SHED_N = 256;            // pool: ~9 full-strength sheds live at once
 const LIFE = 7.0;              // seconds from release to gone
@@ -141,6 +141,8 @@ export function createShed(uniforms) {
   const col = new Float32Array(SHED_N * 3);
   // per-particle seed: the hero's twinkle phase (organism.js makePoints vTw)
   const seed = new Float32Array(SHED_N);
+  // the body it fell from: departure rung, departure width, foot y, scale
+  const owner = new Float32Array(SHED_N * 4);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -148,6 +150,7 @@ export function createShed(uniforms) {
   geo.setAttribute('psize', new THREE.BufferAttribute(size, 1));
   geo.setAttribute('aAge', new THREE.BufferAttribute(age, 1));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  geo.setAttribute('aOwner', new THREE.BufferAttribute(owner, 4));
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -156,18 +159,27 @@ export function createShed(uniforms) {
       uFogNear: uniforms.uFogNear,
       uFogFar: uniforms.uFogFar,
       uTime: uniforms.uTime,
+      uRevIn: uniforms.uRevIn,
+      uPullRaw: uniforms.uPullRaw,
     },
     vertexShader: /* glsl */ `
       #define MIN_PT 1.7
       #define LIFE ${LIFE.toFixed(1)}
-      uniform float uTime;
+      uniform float uTime, uRevIn, uPullRaw;
       attribute float psize, aAge, aSeed;
+      attribute vec4 aOwner;
+      ${SPORE_RETRACT_GLSL}
       varying vec3 vColor;
       varying float vA, vFog, vShrink, vBlur, vTw;
       void main() {
         float u = aAge / LIFE;
         // in over the first breath, out over the last third
         vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.62, 1.0, u));
+        // leaving: swept out top-down ahead of the body it fell from
+        if (uRevIn < 0.5) {
+          float high = clamp((position.y - aOwner.z) / (aOwner.w * ${CAP_Y.toFixed(3)}), 0.0, 1.0);
+          vA *= sporeRetract(aOwner.x, aOwner.y, high, uPullRaw);
+        }
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vFog = -mv.z;
@@ -216,8 +228,9 @@ export function createShed(uniforms) {
   /** A rap on this body's cap. `(bx, by, bz)` is the body's SOIL point and `s`
    *  its uniform scale in hero units; everything else falls out of the
    *  species' own proportions, so a clone and a batched body shed the same
-   *  way from the same place under their caps. */
-  function burst(bx, by, bz, s) {
+   *  way from the same place under their caps. `reveal`/`width` are that
+   *  body's departure window, so the shed leaves before it does. */
+  function burst(bx, by, bz, s, reveal, width) {
     const n = Math.max(10, Math.round(28 * s));
     for (let k = 0; k < n; k++) {
       const i = cursor; cursor = (cursor + 1) % SHED_N;
@@ -322,6 +335,7 @@ export function createShed(uniforms) {
       size[i]     = SZ_MIN + Math.pow(rand(), SZ_POW) * SZ_SPAN;
       seed[i]     = rand();
       age[i]      = 0;
+      owner.set([reveal, width, by, s], i * 4);
       // the hero's own tone draw (pow 1.4 → 1.9 on 2026-08-09, with
       // organism/spores.js and sky.js — one substance, one white tail)
       heat(0.64 + Math.pow(rand(), 1.9) * 0.36, c);
@@ -330,6 +344,7 @@ export function createShed(uniforms) {
     geo.attributes.color.needsUpdate = true;
     geo.attributes.psize.needsUpdate = true;
     geo.attributes.aSeed.needsUpdate = true;
+    geo.attributes.aOwner.needsUpdate = true;
     points.visible = true;
   }
 

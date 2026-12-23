@@ -82,7 +82,7 @@ import {
 } from '../../constants/copy.js';
 import { smooth01 } from '../../lib/ease.js';
 import { mediaQuery, REDUCE_MOTION } from '../../ui/media.js';
-import { ignitionFront, ignitionCrest } from '../../../organism/ignition.js';
+import { ignitionCrest } from '../../../organism/ignition.js';
 import { createTerritories } from '../../../organism/spore-territories.js';
 // Registration order for the three plumes, authored once in the schema.
 // structure.js imports nothing, so this adds no cycle.
@@ -791,6 +791,17 @@ export function createInspire(sceneApi) {
       chipOut: 0.26, chipY: -0.03, restFocus: 1.24,
     }),
   ]);
+  // Phone portrait keeps the shared EXITS geometry, with a wider, taller 2RP
+  // lane, sized to read beside its two neighbours. Its crest stays on that
+  // lane: in the surrounding dust it reads as a cloud detached from the stream.
+  const PHONE_EXITS = Object.freeze([
+    EXITS[EXIT_SLOT.CENTER],
+    EXITS[EXIT_SLOT.LEFT],
+    Object.freeze({ ...EXITS[EXIT_SLOT.RIGHT],
+      az: 5.00, strandAz: 0.26, riseMin: 1.60, riseMax: 2.60,
+      r0: 0.19, r1: 0.56, rCore: 0.25, tipFade0: 0.80 }),
+  ]);
+  const PHONE_SKY_CREST = Object.freeze([1, 1, 0]);
   const desktopFocus = DESKTOP_EXITS.map((spec) => spec.restFocus);
 
   const inspireRest = restProgress('inspire');
@@ -1013,27 +1024,27 @@ export function createInspire(sceneApi) {
     const rev = landingReveal(i);
     // The lip is the unstaggered first point on the rise. Add its flash
     // independently of the slower label fade or the peak is barely visible.
-    const pulse = reduceMotion.matches ? 0 : ignitionCrest(ignitionFront(lit[i]));
+    const pulse = reduceMotion.matches ? 0 : ignitionCrest(lit[i]);
     const flare = furnOf(i) * pulse;
     if (desktopMode) {
       const hoverBoost = focused ? 1 : 0;
       const dimOther = anyFocus && !focused ? 0.68 : 1;
       lg.sprite.position.copy(desktopLips[i].worldPos);
-      const haloScale = 0.44 + 0.26 * pulse + 0.10 * hoverBoost;
+      const haloScale = 0.44 + 0.18 * pulse + 0.10 * hoverBoost;
       lg.sprite.scale.set(haloScale, haloScale, 1);
-      const lo = ((0.16 + 0.15 * hoverBoost) * rev + 0.34 * flare) * dimOther * T * facing;
+      const lo = ((0.16 + 0.15 * hoverBoost) * rev + 0.26 * flare) * dimOther * T * facing;
       lg.sprite.visible = lo > 0.01;
       lg.mat.opacity = lo;
-      const coreScale = 0.14 + 0.11 * pulse + 0.04 * hoverBoost;
+      const coreScale = 0.14 + 0.08 * pulse + 0.04 * hoverBoost;
       lc.sprite.scale.set(coreScale, coreScale, 1);
-      const co = ((0.34 + 0.24 * hoverBoost) * rev + 0.48 * flare) * dimOther * T * facing;
+      const co = ((0.34 + 0.24 * hoverBoost) * rev + 0.36 * flare) * dimOther * T * facing;
       lc.sprite.visible = co > 0.01;
       lc.mat.opacity = co;
     } else {
       lg.sprite.position.copy(lg.worldPos);
-      const mScale = 0.70 + 0.24 * pulse;
+      const mScale = 0.70 + 0.18 * pulse;
       lg.sprite.scale.set(mScale, mScale, 1);
-      const lo = (0.22 * rev + 0.38 * flare) * T * facing;
+      const lo = (0.22 * rev + 0.44 * flare) * T * facing;
       lg.sprite.visible = lo > 0.01;
       lg.mat.opacity = lo;
       lc.sprite.visible = false;
@@ -1601,9 +1612,12 @@ export function createInspire(sceneApi) {
       eff, time: t, matrixWorld: mw, leanScale: uLean.value, transform: T,
       regions: activeRegions, grad: _grad,
       lit, reducedMotion: reduceMotion.matches,
-      routeExits: desktopMode ? DESKTOP_EXITS : null,
+      routeExits: desktopMode ? DESKTOP_EXITS : PHONE_EXITS,
       focus: desktopMode ? desktopFocus : null,
       territories: desktopMode ? desktopTerritories : phoneTerritories,
+      skyCrest: desktopMode ? null : PHONE_SKY_CREST,
+      // Phone dots are small on screen; swell the lane's passing crest more.
+      laneSwell: desktopMode ? 1 : 3,
       quiet: approachHush(dt),
     });
 

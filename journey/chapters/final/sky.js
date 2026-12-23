@@ -123,6 +123,7 @@ import { scaleFor } from './species.js';
 import { bodyVariation, varyPoint } from './variation.js';
 import { isBaked, geometry, payload } from '../../lib/baked.js';
 import { LOCAL_REST_KEY } from './camera.js';
+import { SPORE_RETRACT_GLSL } from './clones.js';
 import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVAL_GLSL } from '../../manifesto/retirement.js';
 
 // Final rest camera (build-time composition anchor). Read from the chapter's
@@ -458,10 +459,21 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
   })();
   }
 
+  // A plume belongs to its body on the way out too: ring.js deals departures
+  // on their own rung (`revealOut`), which the baked aGate does not carry.
+  {
+    const outOf = new Map(SPORE_SOURCES.map(m => [Math.fround(m.reveal), m.revealOut ?? m.reveal]));
+    const gate = sporeGeo.getAttribute('aGate');
+    const out = new Float32Array(gate.count);
+    for (let i = 0; i < gate.count; i++) out[i] = outOf.get(gate.getX(i)) ?? gate.getX(i);
+    sporeGeo.setAttribute('aOut', new THREE.BufferAttribute(out, 1));
+  }
+
   const sporeMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: uniforms.uTime,
       uPull: uniforms.uPull,
+      uPullRaw: uniforms.uPullRaw,
       uRevIn: uniforms.uRevIn,
       uAmount: uniforms.uAmount,
       uBodyAmount: bodyAmount,
@@ -476,7 +488,9 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
       attribute vec4 aCycle;   // period, phase, size, carry
       attribute vec2 aClump;   // clump phase, peel flag
       attribute vec3 aGate;    // reveal threshold, mode, arrival threshold
-      uniform float uTime, uPull, uRevIn, uAmount, uBodyAmount;
+      attribute float aOut;    // the owner's departure rung
+      uniform float uTime, uPull, uPullRaw, uRevIn, uAmount, uBodyAmount;
+      ${SPORE_RETRACT_GLSL}
       uniform vec3 uWind;
       varying vec3 vColor;
       varying float vAlpha, vFog, vShrink, vBlur, vTw;
@@ -515,7 +529,7 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
         // uRevIn): the depth-dealt arrival rung while the field kindles out
         // of the dark, the authored rung on every departure — so a plume
         // kindles WITH its body under either deal, never over a dark one.
-        float th = uRevIn > 0.5 ? aGate.z : aGate.x;
+        float th = uRevIn > 0.5 ? aGate.z : aOut;
         float reveal = aGate.x < -0.5 ? 1.0
                      : smoothstep(th, th + ${REVEAL_W.toFixed(2)}, uPull);
         // the broad band forms as the sky opens
@@ -596,6 +610,11 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
         // drift band belongs to the sky's deliberately longer fade.
         vAlpha = life * reveal * bandGate * mix(1.0, 0.55 + 0.45 * h2, mode)
           * mix(uBodyAmount, uAmount, mode);
+        // leaving: the plume is swept out top-down ahead of its own body
+        if (mode < 0.5 && uRevIn < 0.5) {
+          float high = clamp((p.y - position.y + 0.5) / 3.5, 0.0, 1.0);
+          vAlpha *= sporeRetract(aOut, departWidth(aOut), high, uPullRaw);
+        }
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vFog = -mv.z;
@@ -913,6 +932,7 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
         uniform float uAerialSeatAmount, uAerialSeatStagger;
         varying float vAlpha;
         varying vec3 vColor;
+        ${SPORE_RETRACT_GLSL}
         float hash(float n) { return fract(sin(n) * 43758.5453); }
         void main() {
           float th = uRevIn > 0.5 ? aGate.z : aGate.x;
@@ -960,6 +980,10 @@ export function createFinalSky(sceneApi, uniforms, bodyAmount = uniforms.uAmount
             colonySeatArrival(uAerialSeatAmount, position.xz), uAerialSeatStagger);
           float seatRetire = uAerialSeatAmount > 0.000001
             ? colonySeatPresence(uAerialSeatAmount, position.xz) / uAerialSeatAmount : 0.0;
+          if (uRevIn < 0.5) {
+            float high = clamp((p.y - position.y) / (s * 5.0), 0., 1.);
+            reveal *= sporeRetract(aGate.x, ${REVEAL_W.toFixed(2)}, high, uPullRaw);
+          }
           float owner = min(1., reveal * uBodyAmount * max(uOriginalRingPresence, uPurposeAerial) +
             seatBase * seatRetire);
           vAlpha = life * glow * owner * fogF * tw;

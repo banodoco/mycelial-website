@@ -260,20 +260,21 @@ export const INSPIRE_GAP_S = HOTSPOT_ARRIVAL.beatGapMs / 1000;
 export const INSPIRE_FORM_S = HOTSPOT_ARRIVAL.formMs / 1000;
 export const INSPIRE_IGNITE_S = 1.55;
 
-// THE THIRD BEAT GETS ITS OWN BREATH (owner report, 2026-12-22: watching
-// Inspire live, the third marker "needs to be a fraction of a second longer
-// before the 3rd one comes in"). The floor above is a FLOOR — a sibling may
-// arrive later than beatGapMs, never earlier — so the first two beats keep
-// their 540 ms exactly as heard and the extra air is spent in exactly one
-// place: before 2RP. Both halves of beat 3 read this one array, so the pill
-// (landingReveal) and the spore stream (lit) share the onset by construction
-// rather than by two numbers that happen to agree.
-export const INSPIRE_THIRD_EXTRA_S = 0.22;
+// EVERY BEAT GETS THE SAME BREATH (owner report, 2026-12-22: pacing Inspire
+// live, the 1 -> 2 gap read shorter than the 2 -> 3 gap and the cascade felt
+// lopsided). The floor above is a FLOOR — a sibling may arrive later than
+// beatGapMs, never earlier — so each beat is placed one equal interval apart,
+// adding the same extra air on top of beatGapMs before every later marker.
+// Both halves of a beat read this one array, so the pill (landingReveal) and
+// the spore stream (lit) share each onset by construction rather than by two
+// numbers that happen to agree.
+export const INSPIRE_BEAT_EXTRA_S = 0.22;
 export const INSPIRE_ONSETS_S = Object.freeze([
   0,
-  INSPIRE_GAP_S,
-  2 * INSPIRE_GAP_S + INSPIRE_THIRD_EXTRA_S,
+  INSPIRE_GAP_S + INSPIRE_BEAT_EXTRA_S,
+  2 * (INSPIRE_GAP_S + INSPIRE_BEAT_EXTRA_S),
 ]);
-// The cascade still runs until the last rim finishes igniting, so beat 3 keeps
-// its whole INSPIRE_IGNITE_S window (pushing the end out by the extra breath).
+// The cascade still runs until the last rim finishes igniting, so the last
+// beat keeps its whole INSPIRE_IGNITE_S window (pushing the end out by the
+// extra breath).
 export const INSPIRE_CASCADE_S = INSPIRE_ONSETS_S[INSPIRE_ONSETS_S.length - 1] + INSPIRE_IGNITE_S;

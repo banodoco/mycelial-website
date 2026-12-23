@@ -16,7 +16,7 @@ const launchOptions = {
 // Keep the native animation timeline independent of JS frames. Advancing
 // Playwright's page.clock moves timers and rAF together, leaving WAAPI on
 // real time, so it cannot reproduce a stall at a precise point in the fall.
-function flightClock(search = '') {
+function flightClock(search = '', hash = '', { reveal = true } = {}) {
   const animations = [], elements = [];
   const noop = () => {};
   const gradient = () => ({ addColorStop: noop });
@@ -43,7 +43,17 @@ function flightClock(search = '') {
         startTime: now, timing, playState: 'running', playbackRate: 1,
         get currentTime() { return held ?? now - this.startTime; },
         set currentTime(ms) { writes++; held = ms; },
-        pause() { this.playState = 'paused'; },
+        pause() {
+          if (this.playState === 'paused') return;
+          held ??= now - this.startTime;
+          this.startTime = null;
+          this.playState = 'paused';
+        },
+        play() {
+          this.startTime = now - (held ?? 0);
+          held = undefined;
+          this.playState = 'running';
+        },
         cancel() { this.playState = 'idle'; },
         updatePlaybackRate(rate) { this.playbackRate = rate; },
       };
@@ -59,20 +69,50 @@ function flightClock(search = '') {
     addEventListener(type, fn) { if (type === 'visibilitychange') visibility = fn; }, removeEventListener: noop,
   };
   runInNewContext(readFileSync(new URL('../organism/macro-entry.js', import.meta.url), 'utf8'), {
-    window, document, Element, URLSearchParams, location: { search, hash: '' },
+    window, document, Element, URLSearchParams, location: { search, hash },
     matchMedia: () => ({ matches: false }), innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     performance: { now: () => now, mark: noop }, addEventListener: noop, removeEventListener: noop,
     requestAnimationFrame(fn) { frame = fn; }, cancelAnimationFrame() { frame = null; },
     setTimeout: noop, clearTimeout: noop, console: { warn(message, error) { throw error; } },
   });
+  if (reveal) window.__macroEntry?.launch();
   return {
     entry: window.__macroEntry, stage, animations, horizon: elements.find(el => el.className === 'entry-horizon'),
-    light: elements.find(el => el.className === 'entry-above-ground').firstElementChild,
+    light: elements.find(el => el.className === 'entry-above-ground')?.firstElementChild,
     aura: elements.find(el => el.className === 'entry-aura'), paints: () => paints,
     advance(ms) { now += ms; }, paint() { frame?.(now); }, writes: () => writes,
     hide(hidden) { document.hidden = hidden; visibility(); },
   };
 }
+
+test('the flight plays at home, including #/mission, but not on deeper routes', () => {
+  assert.ok(flightClock('', '#/mission').entry);
+  for (const hash of ['#/inspire', '#/equip', '#/connect', '#/purpose']) {
+    assert.equal(flightClock('', hash).entry, undefined, hash);
+  }
+});
+
+test('delayed fonts hold the flight at its first frame until the reveal', () => {
+  const run = flightClock('', '', { reveal: false });
+  run.advance(1500);
+  run.paint();
+  assert.equal(run.entry.elapsedMs(), 0);
+  assert.ok(run.animations.every(a => a.playState === 'paused' && a.currentTime === 0));
+  run.entry.launch();
+  assert.equal(run.entry.elapsedMs(), 0);
+  run.advance(100);
+  run.entry.launch();
+  assert.ok(run.animations.every(a => a.playState === 'running' && a.currentTime === 100));
+});
+
+test('a reveal in a hidden tab waits for the tab before flying', () => {
+  const run = flightClock('', '', { reveal: false });
+  run.hide(true);
+  run.entry.launch();
+  assert.ok(run.animations.every(a => a.playbackRate === 0));
+  run.hide(false);
+  assert.ok(run.animations.every(a => a.playbackRate === 1));
+});
 
 test('airborne effects run independently of the 700 ms ground reveal', () => {
   const run = flightClock();
@@ -365,6 +405,115 @@ test('phone entry stays between the fixed Explore cue and navigation', async t =
   }
 });
 
+test('golden specks still surround the phone spore through a stalled load', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  for (const [width, height] of [[390, 684], [390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    for (const name of ['main.js', 'hero-spores.js']) {
+      await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    }
+    await page.goto(base);
+    await page.waitForSelector('body.hero-entry-ready');
+    const counts = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const entry = document.querySelector('#macro-entry');
+      const animations = entry.getAnimations({ subtree: true });
+      return [6000, 10000].map(ms => {
+        for (const a of animations) { a.pause(); a.currentTime = ms; }
+        const spore = entry.querySelector('canvas[width="80"]').getBoundingClientRect();
+        // Distinct lit patches in the current's band beside and above the spore.
+        const left = innerWidth * .25, top = spore.top - innerHeight * .24;
+        const cells = new Set();
+        for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
+          const bounds = plane.getBoundingClientRect();
+          const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
+          const area = plane.getContext('2d').getImageData((left - bounds.left) * sx,
+            (top - bounds.top) * sy, innerWidth * .5 * sx, innerHeight * .24 * sy);
+          for (let i = 3; i < area.data.length; i += 4) {
+            if (area.data[i] < 45) continue;
+            const pixel = (i - 3) / 4;
+            cells.add(Math.floor(pixel % area.width / sx / 10) + ',' + Math.floor(pixel / area.width / sy / 10));
+          }
+        }
+        return cells.size;
+      });
+    });
+    assert.ok(counts.every(n => n >= 20), JSON.stringify({ width, height, counts }));
+    await page.close();
+  }
+});
+
+// Lit specks either side of the spore's column, read from the dust planes as
+// they sit on screen at each flight time.
+function sideSpecks(page, times) {
+  return page.evaluate(async times => {
+    await document.fonts.ready;
+    const entry = document.querySelector('#macro-entry');
+    const animations = entry.getAnimations({ subtree: true });
+    const view = entry.getBoundingClientRect();
+    return times.map(ms => {
+      for (const a of animations) { a.pause(); a.currentTime = ms; }
+      const ground = window.__macroEntry.landingY * view.height;
+      const left = new Set(), right = new Set();
+      for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
+        const bounds = plane.getBoundingClientRect();
+        const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
+        const { data } = plane.getContext('2d').getImageData(0, 0, plane.width, plane.height);
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] < 45) continue;
+          const pixel = (i - 3) / 4;
+          const x = bounds.left + (pixel % plane.width) / sx;
+          const y = bounds.top + Math.floor(pixel / plane.width) / sy;
+          // Only sky that can be seen: on screen and above the ground.
+          if (x < 0 || x >= view.width || y < 0 || y >= ground) continue;
+          const side = x < view.width * .35 ? left : x > view.width * .65 ? right : null;
+          side?.add(Math.floor(x / 10) + ',' + Math.floor(y / 10));
+        }
+      }
+      return { ms, left: left.size, right: right.size };
+    });
+  }, times);
+}
+
+async function stalledPhone(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  return page;
+}
+
+test('the stalled phone sky is as alive on the left as on the right', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await stalledPhone(browser);
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const counts = await sideSpecks(page, [500, 2500, 6000, 10000]);
+  assert.ok(counts.every(({ left, right }) => right > 0 && left >= .6 * right), JSON.stringify(counts));
+});
+
+test('an upright phone that cold-loads reporting a 980px viewport still paints phone dust', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await stalledPhone(browser);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 980 });
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 3 });
+    Object.defineProperty(screen, 'width', { configurable: true, get: () => 390 });
+    Object.defineProperty(screen, 'height', { configurable: true, get: () => 844 });
+  });
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  assert.equal(await page.evaluate(() => innerWidth), 980, 'the misread must be in force');
+  // Phone: the 780px floor times the near plane's .88. Desktop would be ~1207.
+  const dustWidth = await page.locator('#macro-entry canvas[data-depth="0"]').evaluate(el => el.width);
+  assert.equal(dustWidth, 686);
+  const [{ left, right }] = await sideSpecks(page, [500]);
+  assert.ok(left > 0 && left >= .6 * right, JSON.stringify({ left, right }));
+});
+
 test('the moving sky is occluded below the earth during a slow load', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
@@ -406,6 +555,7 @@ test('the moving sky is occluded below the earth during a slow load', async t =>
   await page.waitForFunction(() => +getComputedStyle(document.querySelector('h1 .hl')).opacity === 1);
   await page.evaluate(() => Promise.all(document.querySelector('#macro-entry')
     .getAnimations({ subtree: true }).map(animation => animation.ready.then(() => true))));
+  await page.waitForFunction(() => +getComputedStyle(document.querySelector('.entry-horizon')).opacity === 1);
   const sky = await crop(145);
   const earth = await crop(475);
   await page.evaluate(() => { document.querySelector('#macro-entry').firstElementChild.style.visibility = 'hidden'; });

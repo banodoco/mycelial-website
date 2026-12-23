@@ -272,8 +272,15 @@ assert.equal(cardWarmCalls.length, 1, 'W7 journey.js hands card-media warming to
 assert.equal(typeof cardWarmCalls[0].enqueue, 'function', 'W7 via the enqueue option (no timers of its own)');
 assert.equal(q.isAtRest(), false);
 assert.equal(report().lastSkip, 'flight', 'W12 the report names the last skip');
-// lands at Connect; nothing within the 300 ms rest window
+// lands at Connect with its entry show still playing: not yet at rest
 transition.blend = null; progressId = 'connect';
+transition.chapterEntry = { id: 'connect' };
+await advance(3000);
+assert.equal(log.length, 0, 'W1 nothing runs while a chapter entry is playing');
+assert.equal(q.isAtRest(), false);
+assert.equal(report().lastSkip, 'chapter entry');
+// the entry completes; nothing within the 300 ms rest window
+transition.chapterEntry = null;
 await advance(200);
 assert.equal(log.length, 0, 'W1 nothing runs in the first WARM_REST_MS of rest');
 

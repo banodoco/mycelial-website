@@ -35,3 +35,57 @@ export function arcLength(a, b, az1) {
   const d = az1 === undefined || az1 === null ? azDelta(a, b) : az1;
   return Math.hypot(Math.abs(d) * 0.5 * (rA + rB), rB - rA, b.y - a.y);
 }
+/** Where `anchor` sits on the screen from one pose, in tangent space (NDC
+ *  divided by the pose's own tan(fov/2), so two poses with different lenses
+ *  compare). `out` receives [x, y]. The anchor must be in front of the eye. */
+function anchorOnScreen(anchor, pos, tgt, fov, out) {
+  let fx = tgt.x - pos.x, fy = tgt.y - pos.y, fz = tgt.z - pos.z;
+  const fl = Math.hypot(fx, fy, fz);
+  fx /= fl; fy /= fl; fz /= fl;
+  const h = Math.hypot(fx, fz);
+  const rx = -fz / h, rz = fx / h;                 // right = forward x world-up
+  const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;   // right x forward
+  const dx = anchor.x - pos.x, dy = anchor.y - pos.y, dz = anchor.z - pos.z;
+  const k = (dx * fx + dy * fy + dz * fz) * Math.tan(fov * Math.PI / 360);
+  out[0] = (dx * rx + dz * rz) / k;
+  out[1] = (dx * ux + dy * uy + dz * uz) / k;
+}
+
+const _from = [0, 0], _to = [0, 0];
+
+/** Aim a flight so `anchor` crosses the screen in a STRAIGHT LINE on the
+ *  flight's own eased clock, from where the departing pose paints it to where
+ *  the arriving pose does. Both screen axes then decelerate together: neither
+ *  can finish early, overshoot or turn back. (Lerping the gaze point in world
+ *  space instead does not survive a flight that triples its radius: distance
+ *  shrinks the sideways offset long before the vertical one, and the tail of
+ *  the move reads as a second, separate slide.)
+ *
+ *  `from` / `to` are {pos, tgt, fov}; `pos` / `fov` are the eye and lens of this
+ *  frame. Writes the gaze point into `outTgt`; the eye's path is untouched.
+ *  Roll is applied by the caller. At e = 0 and 1 the gaze is exactly the
+ *  endpoint's. */
+export function anchorGaze(anchor, from, to, pos, fov, e, outTgt) {
+  anchorOnScreen(anchor, from.pos, from.tgt, from.fov, _from);
+  anchorOnScreen(anchor, to.pos, to.tgt, to.fov, _to);
+  // The camera-space ray that must hit the anchor...
+  const k = Math.tan(fov * Math.PI / 360);
+  let x = (_from[0] + (_to[0] - _from[0]) * e) * k;
+  let y = (_from[1] + (_to[1] - _from[1]) * e) * k;
+  const n = Math.hypot(x, y, 1);
+  x /= n; y /= n;
+  const z = -1 / n;
+  // ...and the roll-free pitch then yaw that turn it onto the anchor.
+  let dx = anchor.x - pos.x, dy = anchor.y - pos.y, dz = anchor.z - pos.z;
+  const d = Math.hypot(dx, dy, dz);
+  dx /= d; dy /= d; dz /= d;
+  const pitch = -Math.acos(Math.max(-1, Math.min(1, dy / Math.hypot(y, z)))) - Math.atan2(z, y);
+  const yaw = Math.atan2(dx, dz) - Math.atan2(x, y * Math.sin(pitch) + z * Math.cos(pitch));
+  const ax = from.tgt.x - from.pos.x, ay = from.tgt.y - from.pos.y, az = from.tgt.z - from.pos.z;
+  const reach0 = Math.hypot(ax, ay, az);
+  const reach = reach0 + (Math.hypot(
+    to.tgt.x - to.pos.x, to.tgt.y - to.pos.y, to.tgt.z - to.pos.z) - reach0) * e;
+  const flat = Math.cos(pitch) * reach;
+  return outTgt.set(pos.x - Math.sin(yaw) * flat, pos.y + Math.sin(pitch) * reach,
+    pos.z - Math.cos(yaw) * flat);
+}
