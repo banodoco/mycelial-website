@@ -130,6 +130,7 @@ import { claimInput, releaseInput } from './scroll.js';
 import { createOwner } from './ui/owner.js';
 import { createPurposeLabelFade } from './ui/purpose-label-fade.js';
 import { mediaQuery, REDUCE_MOTION } from './ui/media.js';
+import { createCueGate, clearWave, startWave, waveMs } from './cue-gate.js';
 import {
   RAIL_HANDOFF,
   applyRailHandoffState,
@@ -948,29 +949,36 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   document.body.appendChild(root);
 
   /* Scroll is no longer a journey input. A wheel, one-finger vertical drag,
-     or scroll key points back to this navigator instead: one throttled wave
-     across the five marks, never a camera move. A physical gesture emits a
-     stream of events, so the cooldown owns the whole stream rather than
-     restarting the animation on every trackpad sample. */
-  let lastNavigationCueAt = -Infinity;
+     or scroll key points back to this navigator instead: a wave across the
+     five marks, never a camera move. Each new gesture or press restarts it at
+     once, and asking again on the same section escalates it (cue-gate.js).
+     update() resets the count when the section changes. */
+  const admitCue = createCueGate();
+  let cueCount = 0;
   let navigationCueTimer = null;
   function stopNavigationCue() {
     if (navigationCueTimer) clearTimeout(navigationCueTimer);
     navigationCueTimer = null;
-    root.classList.remove('j-rail-wave');
+    clearWave(root);
   }
-  function cueNavigation() {
-    const now = performance.now();
-    if (now - lastNavigationCueAt < 1000) return false;
-    lastNavigationCueAt = now;
+  function playCue(elapsed = 0) {
     stopNavigationCue();
-    void root.offsetWidth;
-    root.classList.add('j-rail-wave');
+    startWave(root, cueCount, elapsed);
     navigationCueTimer = owner.timer(() => {
-      root.classList.remove('j-rail-wave');
+      clearWave(root);
       navigationCueTimer = null;
-    }, 980);
+    }, waveMs(cueCount) - elapsed);
+  }
+  function cueNavigation(kind) {
+    if (!admitCue(kind, performance.now())) return false;
+    cueCount += 1;
+    playCue();
     return true;
+  }
+  /** Take over from the preboot shell: its count, and any unfinished wave. */
+  function carryCue(count, elapsed) {
+    cueCount = count;
+    if (count && elapsed < waveMs(count)) playCue(elapsed);
   }
 
   /* ------------------------------------------------------------------ */
@@ -3091,6 +3099,9 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     // setManifesto) and the epilogue is its parent rather than the page.
     const semanticNow = manifestoOpen ? 'manifesto' : nowNext;
     if (semanticNow !== semanticId) {
+      // A new section starts the cue again from its first level (not the
+      // first paint, which may hold a count carried from the shell).
+      if (semanticId !== null) cueCount = 0;
       semanticId = semanticNow;
       for (const s of slots) {
         if (s.id === semanticId) s.item.setAttribute('aria-current', 'true');
@@ -3154,7 +3165,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   return {
     root, menu, update, releaseModal, reveal, setHeroEase, setReady,
     setEntrance, setFailed, setPending,
-    cueNavigation, stopNavigationCue,
+    cueNavigation, carryCue, stopNavigationCue,
     setOnNav(fn) { navigate = typeof fn === 'function' ? fn : () => {}; },
     /** The journey's intent sink, installed once its `state` exists (see the
      *  INTENT block above and journey.js's adoptRailIntent). Passing null

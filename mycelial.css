@@ -1314,7 +1314,14 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 }
 /* Intro shares the chapter palette. Each mark inherits its item's
    progress, hover and keyboard-focus colour, including during preboot. */
-.j-rail .j-rail-item { -webkit-tap-highlight-color: transparent; }
+/* Quick taps are presses, never a double-tap zoom; pinch zoom stays. :where()
+   adds no specificity, so a surface's own touch-action still wins. */
+:where(html, body, .ui, .hero-cues, .hero-cue, .j-rail, .j-rail-item, .j-menu, .j-detail, button, a) {
+  touch-action: manipulation;
+}
+:where(button, a, .j-rail, .hero-cues, .j-menu) { -webkit-tap-highlight-color: transparent; }
+/* Chrome, not prose: repeated taps must not select it. */
+:where(.j-rail, .hero-cues, .j-rail-menu, #stage) { -webkit-user-select: none; user-select: none; }
 /* On touch, :hover can outlive a tap. Leave the selected state and
    keyboard focus in charge of brightness and scale. */
 @media (hover: none), (pointer: coarse) {

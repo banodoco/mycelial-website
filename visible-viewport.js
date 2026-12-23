@@ -17,7 +17,9 @@
 //     what fixed-position CSS really lays out in; innerWidth/innerHeight only
 //     when there is no document);
 //   · under pinch zoom (scale != 1) the visual viewport is a magnifier, not
-//     the screen: fall back to the layout box;
+//     the screen: fall back to the layout box. innerWidth/innerHeight are not
+//     read then either (iOS WebKit shrinks them with the magnifier), and a
+//     box already measured unzoomed is KEPT while the layout box holds;
 //   · THE FIRST READ IS NOT TRUSTED. It is re-read on visualViewport resize
 //     and scroll, window resize, orientationchange, pageshow and load, and
 //     once per animation frame for SETTLE_MS after start and after any event
@@ -64,13 +66,15 @@ const SCALE_EPS = 0.01;
  *  stop early (see the policy note above). */
 export const QUICK_FRAMES = 3;
 
+const isZoomed = (vv) => !!vv && Math.abs((+vv.scale || 1) - 1) >= SCALE_EPS;
+
 /** Pure: the visible box from one set of readings. */
 export function computeVisible({ layoutWidth, layoutHeight, innerWidth = layoutWidth,
   innerHeight = layoutHeight, openingHeight = 0, vv, dpr = 1, coarse = false }) {
   const lw = Math.max(0, +layoutWidth || 0), lh = Math.max(0, +layoutHeight || 0);
   const facts = { dpr: +dpr || 1, coarse: !!coarse };
-  const usable = vv && Math.abs((+vv.scale || 1) - 1) < SCALE_EPS
-    && vv.width > 0 && vv.height > 0;
+  if (isZoomed(vv)) return { width: lw, height: lh, top: 0, left: 0, layoutWidth: lw, layoutHeight: lh, ...facts };
+  const usable = vv && vv.width > 0 && vv.height > 0;
   // innerHeight can settle before fixed-position CSS. It can bound what
   // is visible, but subtract the visible bottom from the FULL fixed box
   // or the canvases and the navigation extend under the phone toolbar.
@@ -149,7 +153,14 @@ export function createVisibleViewport({ read, now, raf = null, publish = null,
   }
 
   function refresh() {
-    const raw = computeVisible(read());
+    const input = read();
+    let raw = computeVisible(input);
+    // Zooming magnifies the page; it does not move the screen's box.
+    if (isZoomed(input.vv) && raw.layoutWidth === current.layoutWidth
+      && raw.layoutHeight === current.layoutHeight) {
+      const { width, height, top, left } = current;
+      raw = { ...raw, width, height, top, left };
+    }
     const agree = same(raw, lastRaw);
     lastRaw = raw;
     if (moved(raw, current)) {

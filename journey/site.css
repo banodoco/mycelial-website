@@ -2770,12 +2770,76 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    authored transforms. It never moves the row, labels, camera, or progress. */
 @keyframes j-rail-navigation-wave {
   0%, 100% { transform: translateY(0) scale(var(--glyph-scale, 1)); }
-  38% { transform: translateY(-7px) scale(calc(var(--glyph-scale, 1) * 1.035)); }
+  38% { transform: translateY(var(--wave-lift, -7px)) scale(calc(var(--glyph-scale, 1) * var(--wave-pop, 1.035))); }
   68% { transform: translateY(1px) scale(var(--glyph-scale, 1)); }
 }
 .j-rail.j-rail-wave .j-rail-slot .j-rail-mark {
-  animation: j-rail-navigation-wave 0.68s cubic-bezier(0.22, 0.75, 0.25, 1)
-    calc(var(--i, 0) * 65ms) both;
+  animation: j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
+    calc(var(--i, 0) * var(--wave-stagger, 65ms)) both;
+}
+/* A thumb covers part of the screen and a phone's marks are small: the same
+   wave jumps higher, quicker and lit. (The row's hero scale adds about 15%
+   to the lift on screen.) */
+@media (pointer: coarse), (max-width: 720px) {
+  .j-rail {
+    --wave-lift: -15px;
+    --wave-pop: 1.14;
+    --wave-duration: 0.56s;
+    --wave-stagger: 48ms;
+    --wave-ease: cubic-bezier(0.2, 0.85, 0.3, 1);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .j-rail.j-rail-wave .j-rail-slot :is(.j-sym, .j-rail-name) {
+      animation: j-rail-navigation-wave-glow var(--wave-duration) ease-out
+        calc(var(--i, 0) * var(--wave-stagger)) both;
+    }
+  }
+}
+/* No 0%/100% frames: each mark leaves from, and returns to, its own filter. */
+@keyframes j-rail-navigation-wave-glow {
+  38% { filter: brightness(1.25) drop-shadow(0 0 4px rgba(255, 186, 84, 0.6)); }
+}
+
+/* ASKED AGAIN ON THE SAME SECTION (cue-gate.js). Level 2 lights each mark and
+   word white as it hops; level 3 hops higher and sweeps across and back. */
+@keyframes j-rail-navigation-wave-flash {
+  38% {
+    color: #fffaf0;
+    filter: brightness(1.7) drop-shadow(0 0 7px rgba(255, 244, 214, 0.95));
+    text-shadow: 0 0 9px rgba(255, 244, 214, 0.9);
+  }
+}
+.j-rail.j-rail-wave-3 { --wave-lift: -11px; --wave-pop: 1.1; }
+@media (pointer: coarse), (max-width: 720px) {
+  .j-rail.j-rail-wave-3 { --wave-lift: -21px; --wave-pop: 1.22; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .j-rail:is(.j-rail-wave-2, .j-rail-wave-3) .j-rail-slot :is(.j-sym, .j-rail-name) {
+    animation: j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
+      calc(var(--i, 0) * var(--wave-stagger, 65ms)) both;
+  }
+  /* The return pass turns round at the last mark. It fills forwards only, so
+     it does not mask the first pass while it waits. */
+  .j-rail.j-rail-wave-3 .j-rail-slot .j-rail-mark {
+    animation:
+      j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
+        calc(var(--i, 0) * var(--wave-stagger, 65ms)) both,
+      j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
+        calc(var(--wave-duration, 0.68s) * 0.8 + (8 - var(--i, 0)) * var(--wave-stagger, 65ms)) forwards;
+  }
+  .j-rail.j-rail-wave-3 .j-rail-slot :is(.j-sym, .j-rail-name) {
+    animation:
+      j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
+        calc(var(--i, 0) * var(--wave-stagger, 65ms)) both,
+      j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
+        calc(var(--wave-duration, 0.68s) * 0.8 + (8 - var(--i, 0)) * var(--wave-stagger, 65ms)) forwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .j-rail.j-rail-wave:is(.j-rail-wave-2, .j-rail-wave-3) .j-rail-slot :is(.j-sym, .j-rail-name) {
+    color: #fffaf0;
+    text-shadow: 0 0 9px rgba(255, 244, 214, 0.9);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .j-rail.j-rail-wave .j-rail-slot .j-rail-mark { animation: none; }

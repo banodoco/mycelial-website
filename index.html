@@ -392,6 +392,8 @@
         let lastLift = null;
         let measuredWidth, measuredPortrait, measuredHeight;
         const measureLift = () => {
+          // Zoomed, iOS reports the magnified window: keep the pose on screen.
+          if (lastLift !== null && vv && Math.abs(vv.scale - 1) >= 0.01) return;
           const width = document.documentElement.clientWidth;
           const samePose = released && width === measuredWidth && portrait.matches === measuredPortrait;
           if (samePose && (width > 600 || !body.classList.contains('scene-preparing'))) return;
@@ -510,7 +512,8 @@
           const visible = visual ? Math.max(floor, Math.min(innerHeight, vv.height)) : innerHeight;
           const top = visual ? Math.max(0, vv.offsetTop) : 0;
           const bottom = Math.max(0, height - visible - top);
-          if (bottom !== lastInset) {
+          // Zoomed, neither height describes the screen; leave the inset be.
+          if (bottom !== lastInset && !(vv && Math.abs(vv.scale - 1) >= .01)) {
             document.documentElement.style.setProperty('--visible-bottom', bottom + 'px');
             lastInset = bottom;
           }

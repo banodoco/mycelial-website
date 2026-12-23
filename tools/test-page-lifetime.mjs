@@ -1164,10 +1164,10 @@ pin('D1', 'THE ANTECEDENT: every module in the shipped graph has one bare specif
        early-worker <script> was never a scanned module. */
     // Inspire shares organism/ignition.js and organism/spore-territories.js
     // with the spore renderer. Each is one new target and one scanned file.
-    referenced: 189,
+    referenced: 190,
     multiForm: [],
     cacheBusted: [],
-    scanned: 180,
+    scanned: 181,
   },
   'the empty multiForm set is a zero over a DISCOVERED world, not over a string: `referenced` and `scanned` are pinned beside it so a scan that read nothing reports 0/0 rather than a clean empty set (D102)');
 

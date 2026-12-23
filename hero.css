@@ -14,7 +14,7 @@
     font-size: calc(100% * var(--journey-scale, 1));
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
   body {
     /* the grade's vignette (smoothstep 0.42 -> 0.95 of the centred-uv radius,
        strength 0.34, in linear light) re-expressed as an encoded-space black

@@ -544,13 +544,14 @@ export function boot(opts = {}) {
   let ui = null;
   let manifestoBranch = null;
 
-  function cueNavigation() {
+  function cueNavigation(kind) {
     // The hint is an answer to a blocked gesture at REST. During a camera
     // flight the moving navigator already explains the active transport, and
     // a second wave laid over it reads as a competing navigation animation.
-    if (transition.cameraStateDisagree) return false;
+    // An Explore press is a button, though, and always answers.
+    if (kind !== 'explore' && transition.cameraStateDisagree) return false;
     const fired = !!(ui && ui.rail && ui.rail.cueNavigation
-      && ui.rail.cueNavigation());
+      && ui.rail.cueNavigation(kind));
     if (fired && ui.announce) {
       ui.announce('Use the navigation buttons to move between sections.');
     }

@@ -1,11 +1,7 @@
 // Explore cues the same destinations before and after the rail handoff.
-const NAVIGATION_HINT = 'Use the navigation buttons to move between sections.';
-// rail.js cueNavigation(): the class stays 980ms (0.68s wave plus the 65ms
-// stagger across five marks) and a second cue inside 1s is ignored.
-const WAVE_MS = 980;
-const WAVE_COOLDOWN_MS = 1000;
-const WAVE_ANIMATION = 'j-rail-navigation-wave';
+import { createCueGate, clearWave, startWave, waveMs } from './journey/cue-gate.js';
 
+const NAVIGATION_HINT = 'Use the navigation buttons to move between sections.';
 function layoutCentre(node) {
   let x = node.offsetWidth / 2;
   let y = node.offsetHeight / 2;
@@ -34,43 +30,35 @@ export function attachHeroCues(root) {
 
   /* ---- Explore ---- */
   let shellWave = null;   // { shell, startedAt, timer } while the shell waves
-  let lastShellWaveAt = -Infinity;
+  let shellCues = 0;      // the shell only ever shows the hero section
+  const admitShellWave = createCueGate();
   const endShellWave = () => {
     if (!shellWave) return;
     clearTimeout(shellWave.timer);
-    shellWave.shell.classList.remove('j-rail-wave');
+    clearWave(shellWave.shell);
     shellWave = null;
   };
   const waveShell = () => {
     const shell = document.querySelector('.j-rail-preboot');
     if (!shell) return false;
     const now = performance.now();
-    if (now - lastShellWaveAt < WAVE_COOLDOWN_MS) return false;
-    lastShellWaveAt = now;
+    if (!admitShellWave('explore', now)) return false;
     endShellWave();
-    void shell.offsetWidth;
-    shell.classList.add('j-rail-wave');
-    shellWave = { shell, startedAt: now, timer: setTimeout(endShellWave, WAVE_MS) };
+    startWave(shell, ++shellCues);
+    shellWave = { shell, startedAt: now, timer: setTimeout(endShellWave, waveMs(shellCues)) };
     return true;
   };
-  // The handoff removes the shell in the same task that hands us the rail.
-  // Carry an unfinished wave across: same class, animations seeked to the
-  // elapsed time, removed when the shell's would have been.
+  // The handoff removes the shell in the same task that hands us the rail,
+  // which takes the count and carries an unfinished wave on.
   const carryShellWave = (live) => {
-    if (!shellWave || !live.root) return;
-    const elapsed = performance.now() - shellWave.startedAt;
+    const elapsed = shellWave ? performance.now() - shellWave.startedAt : Infinity;
     endShellWave();
-    if (elapsed >= WAVE_MS || live.root.classList.contains('j-rail-wave')) return;
-    live.root.classList.add('j-rail-wave');
-    for (const animation of live.root.getAnimations({ subtree: true })) {
-      if (animation.animationName === WAVE_ANIMATION) animation.currentTime = elapsed;
-    }
-    setTimeout(() => live.root.classList.remove('j-rail-wave'), WAVE_MS - elapsed);
+    live.carryCue(shellCues, elapsed);
   };
 
   explore?.addEventListener('click', () => {
-    if (window.journey) { window.journey.cueNavigation(); return; }
-    const fired = rail ? rail.cueNavigation() : waveShell();
+    if (window.journey) { window.journey.cueNavigation('explore'); return; }
+    const fired = rail ? rail.cueNavigation('explore') : waveShell();
     if (fired) announce(NAVIGATION_HINT);
   });
 

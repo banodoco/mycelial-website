@@ -573,7 +573,7 @@ assert.equal(
   'the ordinary duration policy must be applied exactly once',
 );
 assert.match(journeySource,
-  /if \(transition\.cameraStateDisagree\) return false;/,
+  /if \(kind !== 'explore' && transition\.cameraStateDisagree\) return false;/,
   'scroll cue must be suppressed for the entire camera flight');
 assert.match(journeySource,
   /function navigateTo\([\s\S]*?ui\.rail\.stopNavigationCue\(\);[\s\S]*?directJumpTo/,
