@@ -692,19 +692,10 @@ export function createConnect(sceneApi) {
      hub of the network moves together; `along`/`route` are rotation-
      invariant (they are route coordinates, not positions). */
   for (const hm of net.hubMeta) rotVecY(hm.pos, CONNECT_ROT_Y);
-  /* `uHivemindWelcome` is a LOCAL-space shader disc (tendrils.js builds it
-     from `hivemind.pos` against the group-local vertices), so it must be
-     rotated with them: it dims the plume where the Hivemind hub stands, and
-     a disc left in the old frame would dim the wrong patch of ground. */
-  if (U.uHivemindWelcome) {
-    const [wx, wz] = rotXZ(U.uHivemindWelcome.value.x, U.uHivemindWelcome.value.z, CONNECT_ROT_Y);
-    U.uHivemindWelcome.value.x = wx;
-    U.uHivemindWelcome.value.z = wz;
-  }
   /* `uWell` is the copy brightness well, a LOCAL-space world-xz centre (see
      its own note: strength is 0 at the shipped pose, so this is inert today,
-     but it is turned for the same reason as the disc above — it names a world
-     patch and the ground under it has moved). */
+     but it is turned because it names a world patch and the ground under it
+     has moved). */
   if (U.uWell) {
     const [wx, wz] = rotXZ(U.uWell.value.x, U.uWell.value.y, CONNECT_ROT_Y);
     U.uWell.value.x = wx;
@@ -1296,8 +1287,9 @@ export function createConnect(sceneApi) {
       return;
     }
     U.uTime.value = t;
-    // Keep the undergrowth dark until the first front is visibly underway.
-    U.uQuiet.value = QUIET_LEVEL * (replaying ? sm(0.10, 0.85, litR[LIGHT_ORDER[0]]) : 1);
+    // Keep the undergrowth dark until the first front is visibly underway,
+    // then lift it across all three beats rather than with Hivemind alone.
+    U.uQuiet.value = QUIET_LEVEL * (replaying ? sm(0.10 / 3, 1, litAvg) : 1);
     U.uLit.value.set(litR[0], litR[1], litR[2]);
     U.uHead.value.set(headR[0], headR[1], headR[2]);
 

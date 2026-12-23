@@ -104,7 +104,7 @@ export function makeStrandMat(U) {
       uPulseAmp: U.uPulseAmp,     // vec3: pulse strengths
       uExit: U.uExit,             // x: exit convergence amount (camera-driven)
       uWell: U.uWell,             // xy: world-xz centre of the copy brightness well, z: strength, w: radius
-      uHivemindWelcome: U.uHivemindWelcome, // hub XZ, full-light radius, outer radius
+      uHivemindWelcome: U.uHivemindWelcome, // group-local hub XZ, outer radius, far-web along cutoff
       uBase: { value: 1.05 },
       uNear: { value: 0.9 },
       uFar: { value: 0.055 },     // soft distance dim (own, gentler than scene fog)
@@ -163,13 +163,16 @@ export function makeStrandMat(U) {
         // the arriving head glows a touch brighter, fading once the light lands
         float dTip = (along - head) / uTipW;
         float tip = exp(-dTip * dTip) * headAmp;
-        // The arrival front also owns Hivemind's distant background web.
-        // Keep that web's ordinary reveal, but spend the welcome flash near
-        // its marker rather than across the whole far-field lighting region.
+        // Hivemind's distant web belongs to the whole arrival, not its hub.
+        // Its along-distances are packed inside one ramp width, so on the
+        // route's own front the back-right corner switches on as one sheet.
+        float far = 0.0;
         if (litRoute > 0.5 && litRoute < 1.5) {
-          tip *= 1.0 - smoothstep(uHivemindWelcome.z, uHivemindWelcome.w,
-            distance(placed.xz, uHivemindWelcome.xy));
+          far = step(uHivemindWelcome.w, along)
+              * smoothstep(1.2, uHivemindWelcome.z, distance(placed.xz, uHivemindWelcome.xy));
         }
+        litMask = mix(litMask, (uLit.x + uLit.y + uLit.z) / 3.0, far);
+        tip *= 1.0 - far;
 
         /* ---- ambient shimmer (tw idiom, slow: 0.1–0.4 Hz) ---- */
         float tw = 0.5 + 0.5 * sin(uTime * (0.63 + fract(seed * 7.31) * 1.88) + seed * 41.0);
@@ -183,6 +186,8 @@ export function makeStrandMat(U) {
         if (route < 0.5)      { routeAmp = uRouteAmp.x; float d = (rAlong - uPulseHead.x) * 9.0; pulse = uPulseAmp.x * exp(-d * d); }
         else if (route < 1.5) { routeAmp = uRouteAmp.y; float d = (rAlong - uPulseHead.y) * 9.0; pulse = uPulseAmp.y * exp(-d * d); }
         else if (route < 2.5) { routeAmp = uRouteAmp.z; float d = (rAlong - uPulseHead.z) * 9.0; pulse = uPulseAmp.z * exp(-d * d); }
+        // hovering Hivemind lifts its own road, not the distant web
+        routeAmp = mix(routeAmp, uHairAmp, far);
         // Ghost-pulse fix (audit 2026-08-04): continuations/frame-exits carry
         // their route's id (so hover lift reaches them) but restart rAlong at
         // 0 past the hub — without this gate a base-departing pulse lit them
@@ -267,6 +272,7 @@ export function makePointMat(U, tex) {
       uLitMax: U.uLitMax,
       uAdosShift: U.uAdosShift,
       uAdosHubAlong: U.uAdosHubAlong,
+      uHivemindWelcome: U.uHivemindWelcome,
       uSoft: { value: FRONT_SOFT },
       uPartAmp: U.uPartAmp,      // particle visibility gate (fully lit only)
       uMap: { value: tex },
@@ -284,6 +290,7 @@ export function makePointMat(U, tex) {
       attribute float aAdosShiftW;
       uniform float uTime, uQuiet, uSize, uPartAmp, uSoft, uAdosHubAlong;
       uniform vec3 uLit, uLitMax, uAdosShift;
+      uniform vec4 uHivemindWelcome;
       varying vec2 vA;        // alpha, seed
       void main() {
         float along = aP.x, seed = aP.y, kind = aP.z, baseA = aP.w;
@@ -308,6 +315,13 @@ export function makePointMat(U, tex) {
         else               { lit = uLit.z; litMax = uLitMax.z; }
         float head = lit * litMax;
         float litMask = 1.0 - smoothstep(head - uSoft, head + 0.004, along);
+        // same far-web law as the strands underneath
+        float far = 0.0;
+        if (aR > 0.5 && aR < 1.5) {
+          far = step(uHivemindWelcome.w, along)
+              * smoothstep(1.2, uHivemindWelcome.z, distance(placed.xz, uHivemindWelcome.xy));
+        }
+        litMask = mix(litMask, (uLit.x + uLit.y + uLit.z) / 3.0, far);
         float tw = 0.5 + 0.5 * sin(uTime * (0.7 + fract(seed * 9.13) * 1.6) + seed * 57.0);
         float a = baseA * mix(uQuiet, 1.0, litMask) * (0.45 + 0.55 * tw) * aLife;
         a *= mix(1.0, uPartAmp, step(0.5, kind));

@@ -61,6 +61,11 @@ function touchListHas(list, id) {
 export function createTransport(host) {
   let blockedTouch = false;
   let blockedTouchY = null;
+  // One swipe asks for one cue, however far it drags.
+  let blockedTouchCued = false;
+  // Pinch-zoomed, the finger and the trackpad belong to the browser: claiming
+  // them would leave the visitor unable to pan around the magnified page.
+  const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
   // WHICH finger the live gesture is riding. touchend and touchcancel fire
   // once per finger, so a contact may only be closed by the lift of the touch
   // that opened it — see onTouchEnd.
@@ -68,6 +73,8 @@ export function createTransport(host) {
 
   function onWheel(e) {
     if (!host.enabled()) return;
+    // ctrl+wheel is the desktop pinch / zoom chord: the browser's, never travel.
+    if (e.ctrlKey || window.visualViewport?.scale > 1.01) return;
     // A registered owner (dialog card / bottom sheet) scrolls itself: no
     // travel, and crucially no preventDefault, so the native scroll runs.
     if (host.ownerOf(e.target)) return;
@@ -94,7 +101,8 @@ export function createTransport(host) {
     trackedTouchId = e.touches[0] ? (e.touches[0].identifier ?? null) : null;
     const owned = !!host.ownerOf(e.target);
     if (!owned && host.blocksTravel && host.blocksTravel()) {
-      blockedTouch = true;
+      blockedTouch = !zoomed();
+      blockedTouchCued = false;
       blockedTouchY = e.touches[0] ? e.touches[0].clientY : null;
       return;
     }
@@ -115,9 +123,9 @@ export function createTransport(host) {
       if (!e.touches[0]) return;
       const y = e.touches[0].clientY;
       if (e.cancelable) e.preventDefault();
-      if (blockedTouchY !== null && Math.abs(y - blockedTouchY) >= 8) {
+      if (!blockedTouchCued && blockedTouchY !== null && Math.abs(y - blockedTouchY) >= 8) {
+        blockedTouchCued = true;
         if (host.attempt) host.attempt('touch');
-        blockedTouchY = y;
       }
       return;
     }
@@ -175,7 +183,7 @@ export function createTransport(host) {
     if (host.targetOwnsKey(e)) return;
     if (host.blocksTravel && host.blocksTravel()) {
       e.preventDefault();
-      if (host.attempt) host.attempt('key');
+      if (host.attempt && !e.repeat) host.attempt('key');
       return;
     }
     if (k === 'home') { e.preventDefault(); host.jump(0, 'key'); return; }

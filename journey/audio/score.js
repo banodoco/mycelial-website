@@ -3,7 +3,7 @@
 // Each project keeps the same fundamental on arrival, hover and touch.
 // The second number is the answering partial: some open up, others fold in.
 const projects = new Map([
-  ['arca', [1.25, 1.5]], ['tworp', [1.5, 2]], ['artcompute', [2, 1.125]],
+  ['arca', [1.25, 1.5]], ['artcompute', [1.5, 2]], ['tworp', [2, 1.125]],
   ['agent', [1.875, 0.8]], ['app', [2.5, 0.75]],
   ['hivemind', [2.25, 4 / 3]], ['discord', [1.5, 0.75]], ['ados', [2, 1.5]],
 ]);
