@@ -2,11 +2,11 @@
   "version": 1,
   "about": "Retain up to MAX_RETAINED_RELEASES (6) snapshots, oldest first, including the current build. Older pre-cleanup ?rt= snapshots are in git tag archive/pre-cleanup-2026-12-22.",
   "releases": [
-    {"hash": "4f7a5d3dc674b46ede5cfb101785e7fe7b21b925e47acd5af67100a3bda46d19", "date": "2026-12-23T16:03:43Z", "release": true, "label": "", "manifestSha256": "765eaf1ea87928e42b683496b48b6cbcd49602a8907c3cbaa8c92263b70fa48e"},
-    {"hash": "8a4c35b7fb2e163cee99215eabd6b0f97fa4aece6339a9d58149fc311a2cfc51", "date": "2026-12-23T16:04:10Z", "release": true, "label": "", "manifestSha256": "6c2932e0041c6640bc2591533a3bb36de7cb1d42430d751a8ec5b1326e7089c3"},
-    {"hash": "0d95bf24dd42a6daa2bb9446e486ac17346078a5cf8d472b8fcd2f08be8cd060", "date": "2026-12-23T16:09:42Z", "release": true, "label": "", "manifestSha256": "fb55a05b2ac825783107f88640dabb34f9327d8a6e0dc4de72c09dfb91963bc9"},
-    {"hash": "a363de6dd6d9a07002b3d9f8dc4f4975905178ffe1a013e9f37bfb37879b60b8", "date": "2026-12-23T16:34:54Z", "release": true, "label": "", "manifestSha256": "6cc2e5ea45cefe5969efa3b6e8388dfaff1aace8a371440da363a9bb2686c115"},
     {"hash": "bf54807d9b0625b09241c426d976cfa553cfee5a843bb4b7fa83da1b166b57ca", "date": "2026-12-23T18:04:23Z", "release": true, "label": "", "manifestSha256": "32de5282c724bd573afea668e75a2979dc0e8aef723e22cc1596ffc95ee580ec"},
-    {"hash": "2b4d587699d8f824c2e347ca98a659f52a0882d7b36d66958eb2081cacd25387", "date": "2026-12-23T18:18:35Z", "release": true, "label": "", "manifestSha256": "0648d940a3bca5f8fc741db1558c344ce922df41f7c1a7c30634e2ed4631fd48"}
+    {"hash": "2b4d587699d8f824c2e347ca98a659f52a0882d7b36d66958eb2081cacd25387", "date": "2026-12-23T18:18:35Z", "release": true, "label": "", "manifestSha256": "0648d940a3bca5f8fc741db1558c344ce922df41f7c1a7c30634e2ed4631fd48"},
+    {"hash": "09af47d9aecc4f13099420ec93c14a427c8b6abd2092fe4c1fef7b5f4f91e2ca", "date": "2026-12-23T20:02:21Z", "release": true, "label": "", "manifestSha256": "1febf0259a85964b3f1b603fd2448869f7db42929be517ae201a12573170e040"},
+    {"hash": "e69c1e4ac554062bb138e197f0196f9eac4cf1c24b40e3e5d67f23d66c392c2b", "date": "2026-12-23T20:32:49Z", "release": true, "label": "", "manifestSha256": "04fbf17549fb14adf10dac4e76d18779ecf26105aaeadce933b75ca8728969e5"},
+    {"hash": "63a3dd5044707325f2369be146b488b3f06f0cf763ec13527a09763436096cbd", "date": "2026-12-23T20:45:27Z", "release": true, "label": "", "manifestSha256": "d4ae81f99e9b3315477e5bc0bd4a42e16e5586ac742c9c94244a008a0e216055"},
+    {"hash": "27735b3cea1533ed03c505110a341549d7d54361d79737290cf7833ae60830e7", "date": "2026-12-23T21:10:14Z", "release": true, "label": "", "manifestSha256": "551769077871241626e6481294372033263399ff7eb1ee19ac7af08ab5e0fe94"}
   ]
 }

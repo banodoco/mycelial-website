@@ -15,6 +15,7 @@ import {
   shortestDeltaDeg,
 } from '../journey/navigation-timing.js';
 import { createTransport } from '../journey/transport.js';
+import { createCueWaves } from '../journey/cue-gate.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
 import { createTransitionController } from '../journey/transition/controller.js';
 import { createHeroGroundDimClaim } from '../journey/chapters/hero-ground-dim.js';
@@ -413,6 +414,7 @@ function rig({ blocked = true } = {}) {
   };
 
   const calls = { attempts: [], pushes: [], jumps: [], touchMoves: [], touchEnds: 0 };
+  let contactOwned = false;
   let owner = null;
   const transport = createTransport({
     enabled: () => true,
@@ -420,10 +422,10 @@ function rig({ blocked = true } = {}) {
     attempt: (kind) => { calls.attempts.push(kind); return true; },
     push: (...args) => calls.pushes.push(args),
     jump: (...args) => calls.jumps.push(args),
-    beginTouchContact() {},
+    beginTouchContact(_y, _at, owned) { contactOwned = owned; },
     moveTouchContact: (y) => calls.touchMoves.push(y),
     endTouchContact() { calls.touchEnds += 1; },
-    touchContactLive: () => true,
+    touchContactLive: () => !contactOwned,
     ownerOf: () => owner,
     modalLive: () => false,
     targetOwnsKey: () => false,
@@ -486,6 +488,70 @@ const prevented = () => {
   });
   assert.equal(owned.value, false, 'owned modal content keeps native scrolling');
   assert.deepEqual(r.calls.attempts, ['wheel', 'key', 'touch']);
+}
+
+{
+  const r = rig();
+  const control = { closest: () => control };
+  const [move, preventDefault] = prevented();
+  r.fire('touchstart', { target: control, touches: [{ clientY: 400 }] });
+  for (const clientY of [390, 380]) {
+    r.fire('touchmove', { target: control, touches: [{ clientY }], cancelable: true, preventDefault });
+  }
+  r.fire('touchend', { target: control, touches: [] });
+  assert.equal(move.value, false, 'a control must retain its native click');
+  assert.deepEqual(r.calls.attempts, [], 'a control contact cannot also launch a scroll wave');
+  for (let swipe = 0; swipe < 2; swipe++) {
+    r.fire('touchstart', { target: {}, touches: [{ clientY: 400 }] });
+    for (const clientY of [390, 370]) r.fire('touchmove', { touches: [{ clientY }] });
+    r.fire('touchend', { touches: [] });
+  }
+  assert.deepEqual(r.calls.attempts, ['touch', 'touch'], 'one cue per contact, with no delay');
+}
+
+// A single transport attempt used to make every mark hop twice from the
+// third swipe onwards. Count crests, not departures from zero: the last
+// mark could start rising again before it had landed.
+{
+  const { matchMedia, requestAnimationFrame } = globalThis;
+  const now = performance.now;
+  let ms = 0, frame;
+  const marks = Array.from({ length: 5 }, () => ({
+    style: {
+      setProperty(key, value) { this[key] = value; },
+      removeProperty(key) { delete this[key]; },
+    },
+  }));
+  const slots = marks.map(mark => ({ querySelector: selector => selector === '.j-rail-mark' ? mark : null }));
+  try {
+    globalThis.matchMedia = query => ({ matches: query.includes('pointer: coarse') });
+    globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
+    performance.now = () => ms;
+    const waves = createCueWaves({ querySelectorAll: () => slots, classList: { toggle() {} } });
+    for (let swipe = 1; swipe <= 6; swipe++) {
+      const crests = [];
+      const heights = marks.map(() => 0);
+      const rising = marks.map(() => false);
+      waves.launch(swipe);
+      for (let end = ms + 1200; ms < end; ms += 10) {
+        const tick = frame;
+        frame = null;
+        tick?.();
+        marks.forEach(({ style }, slot) => {
+          const y = -parseFloat(style['--wave-y']) || 0;
+          if (y < heights[slot] && rising[slot]) crests.push(slot);
+          if (y !== heights[slot]) rising[slot] = y > heights[slot];
+          heights[slot] = y;
+        });
+      }
+      assert.deepEqual(crests, swipe === 4 || swipe === 6 ? [4, 3, 2, 1, 0] : [0, 1, 2, 3, 4],
+        `swipe ${swipe} sends exactly one sweep`);
+    }
+  } finally {
+    performance.now = now;
+    globalThis.matchMedia = matchMedia;
+    globalThis.requestAnimationFrame = requestAnimationFrame;
+  }
 }
 
 {

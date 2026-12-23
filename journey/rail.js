@@ -130,7 +130,7 @@ import { claimInput, releaseInput } from './scroll.js';
 import { createOwner } from './ui/owner.js';
 import { createPurposeLabelFade } from './ui/purpose-label-fade.js';
 import { mediaQuery, REDUCE_MOTION } from './ui/media.js';
-import { createCueGate, clearWave, startWave, waveMs } from './cue-gate.js';
+import { createCueWaves } from './cue-gate.js';
 import {
   RAIL_HANDOFF,
   applyRailHandoffState,
@@ -671,6 +671,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     if (id === pendingChapter) { /* latest intent, same chapter: already marked */ }
     else if (id === 'manifesto' || id === (activeId || semanticId) || id === (nowId || 'mission')) setPending(null);
     else setPending(id);
+    stopNavigationCue();
     navigate(id);
   }
   root.dataset.layout = 'mission';
@@ -950,35 +951,49 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
 
   /* Scroll is no longer a journey input. A wheel, one-finger vertical drag,
      or scroll key points back to this navigator instead: a wave across the
-     five marks, never a camera move. Each new gesture or press restarts it at
-     once, and asking again on the same section escalates it (cue-gate.js).
-     update() resets the count when the section changes. */
-  const admitCue = createCueGate();
+     five marks, never a camera move. Each new gesture or press sends another
+     after it at once, and asking again on the same section escalates it (cue-gate.js).
+
+     Keep the gesture count, not just the level: after the third gesture
+     the direction alternates with each new request. A lull or a change
+     of section (update(), below) starts a fresh run from the left. */
+  const CUE_ESCALATION_RESET_MS = 2800;
+  /* WHEEL QUIET: a trackpad's inertia tail is continuous with the flick that
+     started it, and a macOS tail's gaps run 160-250 ms — past the old 150 ms,
+     which let one physical flick's coast fire a second wave. 350 ms outlasts
+     the tail and is still inside a person's deliberate re-flick. */
+  const CUE_WHEEL_QUIET_MS = 350;
+  let cueWaves = null;
   let cueCount = 0;
-  let navigationCueTimer = null;
-  function stopNavigationCue() {
-    if (navigationCueTimer) clearTimeout(navigationCueTimer);
-    navigationCueTimer = null;
-    clearWave(root);
-  }
-  function playCue(elapsed = 0) {
-    stopNavigationCue();
-    startWave(root, cueCount, elapsed);
-    navigationCueTimer = owner.timer(() => {
-      clearWave(root);
-      navigationCueTimer = null;
-    }, waveMs(cueCount) - elapsed);
-  }
+  let lastEscalationAt = -Infinity;
+  let lastWheelAt = -Infinity;
+  // Navigating: the waves give way to the press's own acknowledgement.
+  const stopNavigationCue = () => cueWaves?.stop(140);
   function cueNavigation(kind) {
-    if (!admitCue(kind, performance.now())) return false;
-    cueCount += 1;
-    playCue();
+    // Only the wheel has an inertia stream. Taps, swipes and key presses
+    // arrive once per action; Explore is a demonstration, not frustration.
+    if (kind === 'wheel') {
+      const now = performance.now();
+      const quiet = now - lastWheelAt;
+      lastWheelAt = now;
+      if (quiet < CUE_WHEEL_QUIET_MS) return false;
+    }
+    // Explore always shows the first level and never counts: it is a
+    // demonstration of the navigator, not a blocked gesture against it.
+    if (kind !== 'explore') {
+      const now = performance.now();
+      if (now - lastEscalationAt > CUE_ESCALATION_RESET_MS) cueCount = 0;
+      lastEscalationAt = now;
+      cueCount += 1;
+    }
+    cueWaves ??= createCueWaves(root);
+    cueWaves.launch(kind === 'explore' ? 1 : cueCount);
     return true;
   }
-  /** Take over from the preboot shell: its count, and any unfinished wave. */
-  function carryCue(count, elapsed) {
-    cueCount = count;
-    if (count && elapsed < waveMs(count)) playCue(elapsed);
+  /** Keep the shell's timeline, including its already scheduled frame. */
+  function carryCue(shellWaves) {
+    cueWaves = shellWaves;
+    cueWaves.moveTo(root);
   }
 
   /* ------------------------------------------------------------------ */
@@ -3099,9 +3114,12 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     // setManifesto) and the epilogue is its parent rather than the page.
     const semanticNow = manifestoOpen ? 'manifesto' : nowNext;
     if (semanticNow !== semanticId) {
-      // A new section starts the cue again from its first level (not the
-      // first paint, which may hold a count carried from the shell).
-      if (semanticId !== null) cueCount = 0;
+      if (semanticId !== null) {
+        cueCount = 0;
+        lastEscalationAt = -Infinity;
+        lastWheelAt = -Infinity;
+        stopNavigationCue();
+      }
       semanticId = semanticNow;
       for (const s of slots) {
         if (s.id === semanticId) s.item.setAttribute('aria-current', 'true');

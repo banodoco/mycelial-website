@@ -2767,82 +2767,16 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 
 /* A blocked scroll attempt points to the actual controls. The five marks
    rise in sequence like a small wave, then settle exactly back onto their
-   authored transforms. It never moves the row, labels, camera, or progress. */
-@keyframes j-rail-navigation-wave {
-  0%, 100% { transform: translateY(0) scale(var(--glyph-scale, 1)); }
-  38% { transform: translateY(var(--wave-lift, -7px)) scale(calc(var(--glyph-scale, 1) * var(--wave-pop, 1.035))); }
-  68% { transform: translateY(1px) scale(var(--glyph-scale, 1)); }
-}
-.j-rail.j-rail-wave .j-rail-slot .j-rail-mark {
-  animation: j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
-    calc(var(--i, 0) * var(--wave-stagger, 65ms)) both;
-}
-/* A thumb covers part of the screen and a phone's marks are small: the same
-   wave jumps higher, quicker and lit. (The row's hero scale adds about 15%
-   to the lift on screen.) */
-@media (pointer: coarse), (max-width: 720px) {
-  .j-rail {
-    --wave-lift: -15px;
-    --wave-pop: 1.14;
-    --wave-duration: 0.56s;
-    --wave-stagger: 48ms;
-    --wave-ease: cubic-bezier(0.2, 0.85, 0.3, 1);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .j-rail.j-rail-wave .j-rail-slot :is(.j-sym, .j-rail-name) {
-      animation: j-rail-navigation-wave-glow var(--wave-duration) ease-out
-        calc(var(--i, 0) * var(--wave-stagger)) both;
-    }
-  }
-}
-/* No 0%/100% frames: each mark leaves from, and returns to, its own filter. */
-@keyframes j-rail-navigation-wave-glow {
-  38% { filter: brightness(1.25) drop-shadow(0 0 4px rgba(255, 186, 84, 0.6)); }
-}
-
-/* ASKED AGAIN ON THE SAME SECTION (cue-gate.js). Level 2 lights each mark and
-   word white as it hops; level 3 hops higher and sweeps across and back. */
-@keyframes j-rail-navigation-wave-flash {
-  38% {
-    color: #fffaf0;
-    filter: brightness(1.7) drop-shadow(0 0 7px rgba(255, 244, 214, 0.95));
-    text-shadow: 0 0 9px rgba(255, 244, 214, 0.9);
-  }
-}
-.j-rail.j-rail-wave-3 { --wave-lift: -11px; --wave-pop: 1.1; }
-@media (pointer: coarse), (max-width: 720px) {
-  .j-rail.j-rail-wave-3 { --wave-lift: -21px; --wave-pop: 1.22; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .j-rail:is(.j-rail-wave-2, .j-rail-wave-3) .j-rail-slot :is(.j-sym, .j-rail-name) {
-    animation: j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
-      calc(var(--i, 0) * var(--wave-stagger, 65ms)) both;
-  }
-  /* The return pass turns round at the last mark. It fills forwards only, so
-     it does not mask the first pass while it waits. */
-  .j-rail.j-rail-wave-3 .j-rail-slot .j-rail-mark {
-    animation:
-      j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
-        calc(var(--i, 0) * var(--wave-stagger, 65ms)) both,
-      j-rail-navigation-wave var(--wave-duration, 0.68s) var(--wave-ease, cubic-bezier(0.22, 0.75, 0.25, 1))
-        calc(var(--wave-duration, 0.68s) * 0.8 + (8 - var(--i, 0)) * var(--wave-stagger, 65ms)) forwards;
-  }
-  .j-rail.j-rail-wave-3 .j-rail-slot :is(.j-sym, .j-rail-name) {
-    animation:
-      j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
-        calc(var(--i, 0) * var(--wave-stagger, 65ms)) both,
-      j-rail-navigation-wave-flash var(--wave-duration, 0.68s) ease-out
-        calc(var(--wave-duration, 0.68s) * 0.8 + (8 - var(--i, 0)) * var(--wave-stagger, 65ms)) forwards;
-  }
-}
+   authored transforms. It never moves the row, labels, camera, or progress.
+   journey/cue-gate.js draws it, frame by frame, through --wave-y and
+   --wave-scale on each mark (so overlapping waves add instead of restarting);
+   .j-rail-wave, -2 and -3 say which level is running. Reduced motion keeps
+   the marks still and states the highlight here. */
 @media (prefers-reduced-motion: reduce) {
   .j-rail.j-rail-wave:is(.j-rail-wave-2, .j-rail-wave-3) .j-rail-slot :is(.j-sym, .j-rail-name) {
     color: #fffaf0;
     text-shadow: 0 0 9px rgba(255, 244, 214, 0.9);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .j-rail.j-rail-wave .j-rail-slot .j-rail-mark { animation: none; }
   .j-rail.j-rail-wave .j-rail-slot .j-rail-mark::after {
     border-color: rgba(248, 208, 112, 0.88);
     box-shadow: 0 0 7px rgba(240, 190, 90, 0.22);
@@ -3759,7 +3693,8 @@ body.j-manifesto-open .j-manifesto {
   box-shadow: none;
   translate: 0 0;
   scale: 1;
-  transform: scale(var(--glyph-scale, 1));
+  transform: translateY(var(--wave-y, 0px))
+             scale(calc(var(--glyph-scale, 1) * var(--wave-scale, 1)));
   transform-origin: center;
   /* Keep transform instant so frame-stepped --glyph-scale never lags the
      travelling node; only the orthogonal tactile press/rebound eases here. */
@@ -3931,7 +3866,8 @@ body.j-manifesto-open .j-manifesto {
   .j-rail-item:is(:hover, :focus-visible) .j-rail-mark,
 .j-rail .j-rail-slot.at:is(.now, .active)
   .j-rail-item .j-rail-mark {
-  transform: scale(calc(var(--glyph-scale, 1) * 1.04));
+  transform: translateY(var(--wave-y, 0px))
+             scale(calc(var(--glyph-scale, 1) * var(--wave-scale, 1) * 1.04));
 }
 .j-rail .j-rail-slot.j-rail-major.active
   .j-rail-item:is(:hover, :focus-visible) .j-rail-mark::after,
@@ -4400,6 +4336,10 @@ body.j-manifesto-open .j-manifesto {
   }
 }
 
+/* Touch browsers can hold :active through a synthetic click, or release it
+   before click. Only a mouse has a separate down-state; touch feedback
+   starts once, on activation, and never moves the hit area. */
+@media (hover: hover) and (pointer: fine) {
 /* 1. Instant 60 ms inward press-in on pointerdown / :active.
    THE `.is-loading` GUARD IS GONE (2026-12-21), the same correction as the
    `.j-rail-engaged` rule below: readiness is a PAINT on an already-live rail
@@ -4445,6 +4385,8 @@ body.j-manifesto-open .j-manifesto {
   scale: 0.94;
   transition: translate 60ms cubic-bezier(0.2, 0.9, 0.3, 1),
               scale 60ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
 }
 
 /* 2. Damped organic settle & warm lumen glow decay on click (.j-rail-engaged).
@@ -4523,6 +4465,32 @@ body.j-manifesto-open .j-manifesto {
 }
 .j-rail .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-name {
   transition-duration: 0ms;
+}
+
+/* The pressed destination fades straight to selected gold, not to the
+   travelling dot's still-dim position and back up on arrival. The dot and
+   layout continue to follow the camera. Use the same ink for the end of
+   the flash and after its class is removed. */
+.j-rail .j-rail-list > .j-rail-slot .j-rail-item:is(.j-rail-engaged, [aria-current]) {
+  --glyph-r: 246;
+  --glyph-g: 208;
+  --glyph-b: 126;
+  --glyph-alpha: 1;
+  --glyph-glow: 0.28;
+  --glyph-scale: 1.05;
+  opacity: 1;
+  transition: none;
+}
+.j-rail .j-rail-list > .j-rail-slot.j-rail-major .j-rail-item:is(.j-rail-engaged, [aria-current]) .j-rail-name {
+  color: var(--gold-bright);
+  opacity: 1;
+}
+@media (hover: none), (pointer: coarse) {
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-mark,
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item.j-rail-engaged .j-rail-name,
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item.j-rail-engaged::before {
+    animation: none;
+  }
 }
 
 /* Top-right menu switch: matching inward press-in & warm glow settle.

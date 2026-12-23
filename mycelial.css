@@ -1330,7 +1330,8 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   }
   .j-rail .j-rail-slot:is(.now, .active)
     .j-rail-item:hover:not(:focus-visible) .j-rail-mark {
-    transform: scale(var(--glyph-scale, 1));
+    transform: translateY(var(--wave-y, 0px))
+               scale(calc(var(--glyph-scale, 1) * var(--wave-scale, 1)));
   }
 }
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-mark > .j-sym {

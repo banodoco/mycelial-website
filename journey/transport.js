@@ -50,6 +50,7 @@
 //   targetOwnsKey(e)                the focused control's own key semantics
 
 import { WHEEL_LINE_PX, KEY_STEP_PX } from './constants.js';
+import { ownsTouch, SWIPE_PX } from './ownership.js';
 
 /** Does this TouchList carry the touch with `id`? A TouchList is array-LIKE
  *  and has no `.some`, so this is a loop. */
@@ -99,7 +100,7 @@ export function createTransport(host) {
     // tracked one. A synthetic touch with no identifier records null, which
     // onTouchEnd reads as "unidentifiable" and closes exactly as it always did.
     trackedTouchId = e.touches[0] ? (e.touches[0].identifier ?? null) : null;
-    const owned = !!host.ownerOf(e.target);
+    const owned = !!host.ownerOf(e.target) || ownsTouch(e.target);
     if (!owned && host.blocksTravel && host.blocksTravel()) {
       blockedTouch = !zoomed();
       blockedTouchCued = false;
@@ -123,7 +124,7 @@ export function createTransport(host) {
       if (!e.touches[0]) return;
       const y = e.touches[0].clientY;
       if (e.cancelable) e.preventDefault();
-      if (!blockedTouchCued && blockedTouchY !== null && Math.abs(y - blockedTouchY) >= 8) {
+      if (!blockedTouchCued && blockedTouchY !== null && Math.abs(y - blockedTouchY) >= SWIPE_PX) {
         blockedTouchCued = true;
         if (host.attempt) host.attempt('touch');
       }
