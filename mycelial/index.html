@@ -314,7 +314,8 @@
   .vc-host .vc-spreading .lens-next { --vc-ink: 215 171 114; text-shadow: none; transition: none; }
   .vc-host .vc-spreading .lens-next::after { transform: none; transition: none; }
   /* The subtitle: quieter and smaller than the headline, set in even lines. */
-  .vc-host .split .body { max-width: 18em; text-wrap: balance; }
+  /* Every lens reserves the same three-line block, so the ring and the next-lens line never move as the copy switches. */
+  .vc-host .split .body { max-width: 18em; text-wrap: balance; min-height: 3lh; }
   /* If a critical font cannot load, keep the chosen fallback for this document.
      A font arriving after the startup deadline must not rewrap visible copy. */
   html.dt-type-fallback .slide :is(h1, .num, .body),
@@ -1119,7 +1120,9 @@
   html[data-ver="f"] .fl-host { justify-content: flex-end; padding-bottom: max(84px, 14vh); padding-left: max(16px, 7vw); text-align: left; }
   html[data-ver="f"] .fl-host > .split { grid-template-columns: minmax(0, 36vw); }
   html[data-ver="f"] .fl-host h1 { max-width: 13.6em; font-size: clamp(1.7rem, 2.55vw, 2.9rem); text-wrap: balance; }
-  html[data-ver="f"] .fl-host .body, html[data-ver="f"] .fl-host .vis { display: none; }
+  /* The line under the headline keeps the same column as it, so the left side reads as one block of copy. */
+  html[data-ver="f"] .fl-host .body { max-width: 36ch; text-wrap: pretty; }
+  html[data-ver="f"] .fl-host .vis { display: none; }
   html[data-ver="f"].fl-quiet .dt-net.is-on { opacity: .5; transition: opacity .6s ease; }
   .fl-host > .num, .fl-host > .split { position: relative; z-index: 1; }
   .fl { position: absolute; inset: 0; z-index: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
@@ -1139,6 +1142,7 @@
     html[data-ver="f"] .fl-host { justify-content: flex-start; padding: 64px 16px 90px max(16px, 6.2vw); } /* upright: the text on top */
     html[data-ver="f"] .fl-host > .split { grid-template-columns: minmax(0, 1fr); }
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.4rem, 6vw, 1.9rem); max-width: 20ch; }
+    html[data-ver="f"] .fl-host .body { margin-top: .8rem; max-width: 28ch; line-height: 1.45; text-wrap: pretty; }
   }
   /* Version F, slides 9–11: the community's flywheel (flywheel.js), one picture evolving across three slides on a
      fixed layer under the text. 9 and 10 keep the text centred at the bottom, as on slides 4 and 8; 11 centres it,
@@ -1950,6 +1954,7 @@
     html[data-ver="f"] .pa-host h1 { font-size: clamp(1.25rem, 6.2svh, 1.75rem); }
     html[data-ver="f"] .fl-host > .split { grid-template-columns: minmax(0, 46vw); }
     html[data-ver="f"] .fl-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); }
+    html[data-ver="f"] .fl-host .body { margin-top: .7rem; max-width: 32ch; font-size: .95rem; line-height: 1.45; }
     html[data-ver="f"] .fw-host { padding-bottom: 80px; }
     html[data-ver="f"] .fw-host h1 { font-size: clamp(1.2rem, 5.8svh, 1.65rem); max-width: 30em; }
     .fw-host h1 em.fw-community-stripe, .fw-host .fw-stripe-lines { --fw-stripe-dash: 5.5px; --fw-stripe-period: 9.5px; --fw-stripe-h: 1.5px; }
@@ -2089,7 +2094,7 @@
     <div class="split">
       <div class="vc-copy">
         <h1><span class="nb">Open-source</span> AI has unimaginable <button type="button" class="lens-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="lens-menu">creative</button> potential <em>waiting to be unlocked.</em></h1>
-        <div class="body" aria-live="polite" aria-atomic="true">The next artistic renaissance could begin on a laptop.</div>
+        <div class="body" aria-live="polite" aria-atomic="true">A laptop can now produce a film studio’s output — and a piece made in one place can find an audience anywhere.</div>
         <button type="button" class="lens-next">Explore economic potential</button>
       </div>
       <div class="vis">
@@ -2137,7 +2142,7 @@
     <div class="num">02<span class="act">The problem</span></div>
     <div class="split">
       <div>
-        <h1>But its capabilities are inaccessible <em>and scattered across thousands of repos and threads.</em></h1>
+        <h1>But its capabilities are <em>scattered across thousands of repos.</em></h1>
         <p class="body wf-copy" id="workflow-summary"></p>
       </div>
     </div>
@@ -2311,7 +2316,7 @@
     <div class="split">
       <div class="gap-copy">
         <div class="gap-copy-content">
-          <h1><span class="gap-plain">What's missing: </span><em>an accessible place to create with all of it.</em></h1>
+          <h1><span class="gap-plain">What’s missing? </span><em>An accessible place to create with these capabilities.</em></h1>
           <div class="body">Hubs host the models; node graphs wire them together — both built for engineers. Closed tools are easy but limited. Nothing gives artists the power of open source without the nerd hole.</div>
         </div>
       </div>
@@ -2357,7 +2362,7 @@
     <div class="num">04<span class="act">The solution</span></div>
     <div class="split">
       <div>
-        <h1>We’re building that place: a new kind of <span class="ac-nw">agent-powered</span> <span class="ac-nw">creative workspace</span> that <em>unlocks the community’s collective intelligence.</em></h1>
+        <h1>We’re building that place: <em>an agent-powered creative workspace</em> to unlock <span class="ac-nw">open-source AI’s</span> creative potential.</h1>
       </div>
     </div>
   </section>
@@ -2411,7 +2416,7 @@
     <div class="num">07<span class="act">How it pays</span></div>
     <div class="split">
       <div>
-        <h1>Nerds run Astrid locally and build on it; <em>the rest of the world pays for an accessible hosted version.</em></h1>
+        <h1>Nerds run Astrid locally and extend it. Everyone else <em>pays to create with it.</em></h1>
         <div class="body desktop-subtitle">Everything is built to run both locally and in the cloud.</div>
         <p class="e-note">from D: who pays, and the share back to toolmakers. Pricing and the split still to confirm.</p>
       </div>
@@ -2429,8 +2434,8 @@
     <div class="num">08<span class="act">A thousand flowers</span></div>
     <div class="split">
       <div>
-        <h1>And Astrid isn’t just one app: it’s the foundation for <em>thousands more agent-driven creative tools, each focused on different niches and modalities.</em></h1>
-        <div class="body">With first-class forking, anyone can spin off their own version to focus the community's output on a particular niche: a style, a medium, an audience. Every fork draws from, and adds to, the same shared pool of tools, so each one makes all the others more valuable.</div>
+        <h1>Astrid is the foundation for <em>thousands more agent-driven creative tools.</em></h1>
+        <div class="body">We’re building the foundation for something like a Shopify for AI-powered creative tooling.</div>
       </div>
       <div class="vis"><svg viewBox="0 0 400 340" class="m-fill">
 <ellipse cx="200" cy="300" rx="170" ry="22" fill="#e0ab5e" opacity=".08"/><ellipse cx="200" cy="300" rx="170" ry="22" fill="none" stroke="#e0ab5e55" stroke-dasharray="3 4"/>
@@ -2477,7 +2482,7 @@
     <div class="num">10<span class="act">How we accelerate it</span></div>
 <div class="split">
       <div>
-        <h1>Our initiatives give the ecosystem the tools, energy and incentives to <em>create more and think bigger.</em></h1>
+        <h1>We give the ecosystem the tools, energy and incentives to <em>create more and think bigger.</em></h1>
     <div class="body">Prizes that reward ambition, compute for people whose ideas outrun their hardware, a stage for the best work — and a share of what they help build.</div>
       </div>
       <div class="vis"><div class="m-cards3">
@@ -2494,7 +2499,7 @@
     <div class="num">11<span class="act">The raise</span></div>
     <div class="split">
       <div>
-        <h1>Join us: we’re raising $1M from angels and small funds <em>who want the open ecosystem to win.</em></h1>
+        <h1>We’re raising $1M from angels and small funds <em>who want the open ecosystem to win.</em></h1>
         <p class="fw-sub">We believe a thriving open-source ecosystem can profoundly improve humanity’s relationship with AI.</p>
         <div class="body">[What it gets us to — e.g. Astrid opened up as a platform, the first community-built tools, N active creators — and over what timeframe.]</div>
       </div>

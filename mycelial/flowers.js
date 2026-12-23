@@ -331,7 +331,13 @@
     const rel = (r) => ({ l: r.left - b.left, t: r.top - b.top, r: r.right - b.left, b: r.bottom - b.top });
     const h1 = slide.querySelector('h1'), num = slide.querySelector('.num');
     const th = rel(h1.getBoundingClientRect()), tn = rel(num.getBoundingClientRect());
-    textBox = { l: Math.min(th.l, tn.l), t: Math.min(th.t, tn.t), r: Math.max(th.r, tn.r), b: th.b };
+    // The line under the headline is copy too: the crowd keeps the same distance from it as from the heading.
+    const tail = [...slide.querySelectorAll('.split > :first-child > .body')]
+      .map((el) => rel(el.getBoundingClientRect())).filter((r) => r.b > r.t);
+    textBox = {
+      l: Math.min(th.l, tn.l, ...tail.map((r) => r.l)), t: Math.min(th.t, tn.t, ...tail.map((r) => r.t)),
+      r: Math.max(th.r, tn.r, ...tail.map((r) => r.r)), b: Math.max(th.b, ...tail.map((r) => r.b)),
+    };
     // The counter's size, to stack Astrid and it beside the text. Its type, Astrid's name's and the app names' are all
     // set first and then measured together: one layout, not one for each.
     count.style.fontSize = `${(small ? 13 : 16 * k).toFixed(1)}px`;
