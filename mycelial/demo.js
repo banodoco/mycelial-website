@@ -556,10 +556,7 @@
     root.style.opacity = oldOpacity;
     avatarImage.style.opacity = oldAvatarOpacity;
     flight.canvas.remove(); flight = null;
-    if (!back && slide.classList.contains('on') && ctx?.isCurrent?.()) {
-      softenNet(true, ctx);
-      window.warmDeckMedia?.(slide);
-    }
+    if (!back && slide.classList.contains('on') && ctx?.isCurrent?.()) window.warmDeckMedia?.(slide);
     done?.('completed');
   };
   const roundFrame = (b, n) => {
@@ -729,16 +726,9 @@
     if (busy || requested) { requested = false; raf = requestAnimationFrame(() => tick(ctx)); }
   };
   const wake = () => { if (!running || paused) return; if (ticking) { requested = true; return; } if (!raf) { last = now(); const ctx = entryCtx; raf = requestAnimationFrame(() => tick(ctx)); } };
-  const net = document.querySelector('.dt-net');
-  const softenNet = (on, ctx = entryCtx) => {
-    if (!net) return;
-    if (!on) { window.deckClearNetMask?.(ctx, 'demo'); return; }
-    const b = slide.querySelector('.split').getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 14;
-    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><filter id='f'><feGaussianBlur stdDeviation='12'/></filter><rect width='${W}' height='${H}' fill='white'/><rect x='${Math.round(b.left - pad)}' y='${Math.round(b.top - pad)}' width='${Math.round(b.width + 2 * pad)}' height='${Math.round(b.height + 2 * pad)}' rx='18' fill='black' fill-opacity='.75' filter='url(%23f)'/></svg>`;
-    const value = `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
-    window.deckSetNetMask?.(ctx, 'demo', { image: value, mode: 'luminance', size: '100% 100%' });
-  };
-  const layout = (skipSoften = false) => { sizePic(); measureTl(); placeHead(); toBottom(); if (!skipSoften && !flight && slide.classList.contains('on')) softenNet(true, entryCtx); };
+  // The network behind this slide's words is softened by dot-transitions' own per-line zones, which ease in and out
+  // with the copy. No mask of this slide's own: applied at the flight's end it dimmed a whole band in one frame.
+  const layout = () => { sizePic(); measureTl(); placeHead(); toBottom(); };
   new ResizeObserver((es) => { for (const e of es) if (e.target === tl) { measureTl(e.contentRect.width); placeHead(); } }).observe(tl);
   const start = (ctx) => {
     entryCtx = ctx;
@@ -759,7 +749,7 @@
       entryCompletion?.(ctx, 'completed'); wake(); return;
     }
     clearAll();
-    layout(flying);
+    layout();
     td = 0; wait = 0; eventIndex = 0; videoGateSeeking = false; guideGateSeeking = false; imageGate = null; imageGateWait = 0;
     primeCompactChat();
     if (motionOff() || ctx?.rest || ctx?.direct) {
@@ -790,7 +780,6 @@
     if (raf) cancelAnimationFrame(raf);
     if (oneFrame) cancelAnimationFrame(oneFrame);
     raf = 0; oneFrame = 0; requested = false;
-    softenNet(false);
     videos.forEach((v) => v.pause());
   };
 
@@ -854,7 +843,7 @@
     if (ctx.to !== 4) return true;
     if (!root.getBoundingClientRect().width || !root.getBoundingClientRect().height) return false;
     picKey = ''; // a restore repaints, whatever was last drawn
-    drawPic(now()); softenNet(true, ctx);
+    drawPic(now());
     return true;
   };
   window.deckRegisterScene?.([4], { enter, exit, restore, resize });
