@@ -97,6 +97,15 @@ export function modalLive() {
   return false;
 }
 
+// A control owns the whole contact, including the small moves WebKit may
+// deliver before a click. This is separate from scrollable region ownership:
+// the wheel still belongs to the page over a button.
+export function ownsTouch(target) {
+  return !!target?.closest?.('a, button, input, select, textarea, [role="button"], [contenteditable], .j-rail-item');
+}
+
+export const SWIPE_PX = 8;
+
 /* ---- platform key semantics (the "controls-first" half) ---- */
 
 // Keys whose default action is scrolling — a scrollable ancestor outranks the

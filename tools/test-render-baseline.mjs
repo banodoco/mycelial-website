@@ -1032,6 +1032,9 @@ const RAF_SITES_BY_FILE = [
        unchanged (x1), file key changed; the old agent.js card no longer
        exists. */
     "journey/cards/app.js x1",
+    /* The navigation-cue wave composer: one request site, cancelled by stop(),
+       and requested only while a wave is running. */
+    "journey/cue-gate.js x1",
     "journey/journey.js x1",
     "journey/ui/owner.js x1",
     "organism/animation.js x1",
@@ -1163,6 +1166,7 @@ manifestFloor('M7', 'every recorded removeEventListener site still exists',
 // the floor passed (nothing vanished) and reported the new site rather than
 // failing, which is precisely the behaviour a monotonic pin exists to give.
 const CANCEL_RAF_SITES = [
+    "journey/cue-gate.js :: cancelAnimationFrame(frame);",
     "organism/animation.js :: cancelAnimationFrame(rafId);",
     /* The local-clock extraction moved the ramp callback behind an injected
        requestFrame function. setupIntro still owns and cancels the exact
@@ -1753,6 +1757,7 @@ const SOURCE_MANIFEST = [
     "journey/constants/fog.js",
     "journey/constants/hero.js",
     "journey/constants/scroll.js",
+    "journey/cue-gate.js",
     "journey/dial.js",
     "journey/director.js",
     "journey/failure-guard.js",

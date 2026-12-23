@@ -70,7 +70,7 @@
  * ==================================================================== */
 
 import { FREE_CAM } from '../../flags.js';
-import { ownerOf, modalLive, targetOwnsKey } from '../ownership.js';
+import { ownerOf, modalLive, ownsTouch, SWIPE_PX, targetOwnsKey } from '../ownership.js';
 import { NOTE } from './scene-note.js';
 import { prepareHeroGpu } from './hero-gpu.js';
 import { continueRailEntry } from './rail-entry.js';
@@ -242,7 +242,9 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
       if (!touch) return null;
       pendingTouch.latestY = touch.clientY;
       pendingTouch.latestAt = now;
-      if (!bootInput) return { kind: 'touch', contact: pendingTouch };
+      if (!bootInput && Math.abs(touch.clientY - pendingTouch.startY) >= SWIPE_PX) {
+        return { kind: 'touch', contact: pendingTouch };
+      }
       return null;
     }
     if (e.type === 'touchend' || e.type === 'touchcancel') {
@@ -724,6 +726,14 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     // removes this capture listener. Its native scroll owns the gesture
     // throughout that overlap, exactly as in the active transport.
     if (ownerOf(e.target)) return;
+    if (e.type.startsWith('touch')) {
+      if (e.touches?.length > 1 || window.visualViewport?.scale > 1.01) {
+        pendingTouch = null;
+        return;
+      }
+      if (ownsTouch(e.target)) return;
+    }
+    if (e.type === 'wheel' && (e.ctrlKey || window.visualViewport?.scale > 1.01)) return;
     if (e.type === 'keydown' && (modalLive() || targetOwnsKey(e))) return;
     if (e.type === 'keydown') {
       if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Spacebar',

@@ -1,5 +1,5 @@
 // Explore cues the same destinations before and after the rail handoff.
-import { createCueGate, clearWave, startWave, waveMs } from './journey/cue-gate.js';
+import { createCueWaves } from './journey/cue-gate.js';
 
 const NAVIGATION_HINT = 'Use the navigation buttons to move between sections.';
 function layoutCentre(node) {
@@ -29,37 +29,16 @@ export function attachHeroCues(root) {
   };
 
   /* ---- Explore ---- */
-  let shellWave = null;   // { shell, startedAt, timer } while the shell waves
-  let shellCues = 0;      // the shell only ever shows the hero section
-  const admitShellWave = createCueGate();
-  const endShellWave = () => {
-    if (!shellWave) return;
-    clearTimeout(shellWave.timer);
-    clearWave(shellWave.shell);
-    shellWave = null;
-  };
-  const waveShell = () => {
-    const shell = document.querySelector('.j-rail-preboot');
-    if (!shell) return false;
-    const now = performance.now();
-    if (!admitShellWave('explore', now)) return false;
-    endShellWave();
-    startWave(shell, ++shellCues);
-    shellWave = { shell, startedAt: now, timer: setTimeout(endShellWave, waveMs(shellCues)) };
-    return true;
-  };
-  // The handoff removes the shell in the same task that hands us the rail,
-  // which takes the count and carries an unfinished wave on.
-  const carryShellWave = (live) => {
-    const elapsed = shellWave ? performance.now() - shellWave.startedAt : Infinity;
-    endShellWave();
-    live.carryCue(shellCues, elapsed);
-  };
-
+  let shellWaves = null;
   explore?.addEventListener('click', () => {
     if (window.journey) { window.journey.cueNavigation('explore'); return; }
-    const fired = rail ? rail.cueNavigation('explore') : waveShell();
-    if (fired) announce(NAVIGATION_HINT);
+    if (rail) rail.cueNavigation('explore');
+    else {
+      if (!prebootShell?.isConnected) return;
+      shellWaves ??= createCueWaves(prebootShell);
+      shellWaves.launch(1);
+    }
+    announce(NAVIGATION_HINT);
   });
 
   /* ---- THE PREBOOT SHELL'S PRESSES ----
@@ -87,7 +66,7 @@ export function attachHeroCues(root) {
     });
   }
 
-  const unavailable = endShellWave;
+  const unavailable = () => shellWaves?.stop();
   // handoff.js marks a journey that failed to start; main.js reports a scene
   // that never existed (no handoff, so no rail) through unavailable().
   new PerformanceObserver((list, observer) => {
@@ -132,7 +111,10 @@ export function attachHeroCues(root) {
     railReady(live) {
       if (!live || rail) return;
       rail = live;
-      carryShellWave(live);
+      if (shellWaves) {
+        live.carryCue(shellWaves);
+        shellWaves = null;
+      }
     },
     unavailable,
   };
