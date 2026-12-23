@@ -261,6 +261,10 @@ let WRAP_TURN = 0;       // 0 = the law's sense (each wrap continues its own
    than an arc. Leg-specific SHAPING — the wrap's bow/rise, the flyby's
    skim, pacing seconds — stays with its leg below. */
 
+/* The mushroom cap, the subject the Equip -> Connect climb carries across the
+   screen (camera-path.js anchorGaze). */
+const EQUIP_CONNECT_ANCHOR = Object.freeze({ x: 0, y: 3.3, z: 0 });
+
 /* The Connect -> Final flyby's authored numbers (see directJumpTo's FLYBY
    block). `let`, and reachable through window.journey.flybyTuning, only so the
    path can be swept and re-rendered without a reload — the shipped values are
@@ -1555,6 +1559,10 @@ export function boot(opts = {}) {
         depth: FLYBY_DEPTH * flybyShare, lift: FLYBY_LIFT * flybyShare,
         gx: 0, gy: FLYBY_GAZE_Y, gz: 0,
       } : null;
+      // Equip -> Connect frames the cap (see anchorGaze). An overtaken leg
+      // departs from a painted pose that may not show it, so keeps the plain arc.
+      const anchor = !wrap && !overtaken && fromChapterId === 'equip' && chapterId === 'connect'
+        ? EQUIP_CONNECT_ANCHOR : null;
       // A route-faithful flight presents its route coordinate along the path it
       // actually rides (buildRoutePace above), not along the cylindrical arc it
       // no longer follows — the same "measured along the path actually
@@ -1715,7 +1723,7 @@ export function boot(opts = {}) {
       // Sample the destination grade without overwriting the presented one.
       const look1 = lens.lookOf(targetP);
       transition.beginBlend({ t: 0, dur, play: 1, pos0, tgt0, fov0, roll0, fog, fogN0, fogF0, fogN1, fogF1,
-        az1, bow, rise, tgtDip, skim, look0, look1, look: { ...look1 },
+        az1, bow, rise, tgtDip, skim, anchor, look0, look1, look: { ...look1 },
         // The direct descent passes through Inspire's rail coordinates,
         // but never visits its plumes. Keep their buffers out of this shot.
         directRoots: chapterId === 'owned' && fromChapterId === 'mission' && !overtaken,
@@ -2539,8 +2547,10 @@ export function boot(opts = {}) {
   );
   /** THE ONE "AT REST" PREDICATE: no camera blend or rail/camera
    *  disagreement, the hero growth finished, no Manifesto ascent or descent
-   *  under way. The warm queue below and the resolution governor
-   *  (organism/performance.js canStep, through `state.atRest`) both ask it. */
+   *  under way, and no chapter entry clock still playing (it outlives its
+   *  flight; applyChapterFrame drops the ticket once it completes). The warm
+   *  queue below and the resolution governor (organism/performance.js
+   *  canStep, through `state.atRest`) both ask it. */
   function isAtRest() { return restBlocker() === null; }
   /** What keeps the journey from resting, named for the warm report. */
   function restBlocker() {
@@ -2549,6 +2559,7 @@ export function boot(opts = {}) {
     if (sceneApi.intro && sceneApi.intro.complete === false) return 'intro';
     if (manifestoBranch && manifestoBranch.active
       && (manifestoBranch.returning || manifestoBranch.progress < 1)) return 'manifesto flight';
+    if (transition.chapterEntry) return 'chapter entry';
     return null;
   }
   let warmStarted = false;

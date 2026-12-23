@@ -3,7 +3,7 @@
 (() => {
   const query = new URLSearchParams(location.search);
   if (['prelude', 'capture', 'nointro', 'introat', 'rt'].some(key => query.has(key))
-      || location.hash.startsWith('#/') || matchMedia('(prefers-reduced-motion: reduce)').matches
+      || (location.hash.startsWith('#/') && location.hash !== '#/mission') || matchMedia('(prefers-reduced-motion: reduce)').matches
       || !Element.prototype.animate) return;
 
   const root = document.createElement('div');
@@ -12,10 +12,20 @@
   root.style.cssText = 'position:fixed;inset:var(--visible-top,0px) var(--visible-right,0px) var(--visible-bottom,0px) var(--visible-left,0px);overflow:hidden;pointer-events:none;z-index:0;mix-blend-mode:screen;mix-blend-mode:plus-lighter';
   document.currentScript.before(root);
   try {
-    const portrait = innerHeight > innerWidth && innerWidth <= 900;
+    // A cold iOS load can report the 980px layout viewport (or a landscape
+    // box) before the viewport settles. The dust is painted once, so an
+    // upright phone falls back to its screen size.
+    const phoneUpright = matchMedia('(pointer: coarse)').matches
+      && Math.min(screen.width, screen.height) <= 600
+      && (screen.orientation?.type ? screen.orientation.type.startsWith('portrait') : screen.height >= screen.width);
+    const misread = phoneUpright && screen.width > 0 && screen.height > 0
+      && (innerWidth > screen.width + 1 || innerHeight <= innerWidth);
+    const viewW = misread ? screen.width : innerWidth;
+    const viewH = misread ? screen.height : innerHeight;
+    const portrait = viewH > viewW && viewW > 0 && viewW <= 900;
     const fall = portrait ? 4950 : 4750;
-    const width = Math.min(1800, Math.max(780, innerWidth * Math.min(devicePixelRatio, 1.4)));
-    const height = Math.min(1440, width * innerHeight / innerWidth);
+    const width = Math.min(1800, Math.max(780, viewW * Math.min(devicePixelRatio, 1.4)));
+    const height = Math.min(1440, width * viewH / viewW);
     const layers = [];
     let seed = 19377;
     const rand = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
@@ -101,10 +111,15 @@
       parent.appendChild(el);
       return el;
     }
+    // The page starts the flight as it reveals it (launch()). Until then every
+    // effect holds its first frame, so a slow font load cannot spend the
+    // descent behind a hidden sky.
+    let launched = false;
     function play(el, frames, duration, options) {
       // All flight effects start together on the document timeline. Only
       // renderAt takes control of their local times for the tuning transport.
       const anim = el.animate(frames, { duration, fill: 'both', ...options });
+      if (!launched) anim.pause();
       layers.push(anim);
       return anim;
     }
@@ -121,8 +136,21 @@
       c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
     const sky = layer(root, 'inset:0');
-    const air = layer(sky, 'inset:-28% -14%;background:radial-gradient(ellipse at 70% 53%,#a9581917,transparent 48%),radial-gradient(ellipse at 86% 34%,#ca762411,transparent 37%)');
+    const air = layer(sky, 'inset:-28% -14%;background:radial-gradient(ellipse at 70% 53%,#a9581917,transparent 48%),radial-gradient(ellipse at 86% 34%,#ca762411,transparent 37%)'
+      + (portrait ? ',radial-gradient(ellipse at 24% 54%,#a9581914,transparent 42%)' : ''));
     play(air, [{ transform:'translate(2%,14%) scale(1.06)' }, { transform:'translate(-2%,-16%) scale(1)' }], fall, {easing:'cubic-bezier(.27,.29,.55,1)'});
+    // A closed, lopsided breeze loop, sampled so linear playback stays curved.
+    // It starts at rest sideways but not vertically, and never stops on both.
+    function breeze(el, x, y, duration, property = 'transform') {
+      play(el, Array.from({ length: 25 }, (_, i) => {
+        const a = i / 24 * 2 * Math.PI;
+        const dx = (x * (1 - Math.cos(a))).toFixed(3) + '%';
+        const dy = (y * (Math.sin(a) + .25 * Math.sin(2 * a))).toFixed(3) + '%';
+        return { [property]: property === 'translate' ? dx + ' ' + dy : 'translate(' + dx + ',' + dy + ')' };
+      }), duration, { iterations:Infinity });
+    }
+    // `translate` composes with the descent's transform on the same wash.
+    breeze(air, -1.6, 1.3, 11300, 'translate');
     const field = layer(sky, 'inset:0;transform-origin:0 0');
     field.className = 'entry-particles';
     // Each pocket has a centre and spread in viewport units, and a local
@@ -142,8 +170,12 @@
       zoomLayers.push(zoomLayer);
       play(zoomLayer, stage1Frames(dustScales[depth], panWeights[depth]), fall);
       const current = layer(zoomLayer, 'inset:0');
-      play(current, [{ transform:'translate(0,0)' }, { transform:'translate(1.7%,-3%)' }],
-        9500 - 1650 * depth, { iterations:Infinity, direction:'alternate', easing:'ease-in-out' });
+      // Each depth loops at its own pace, nearer dust wider and quicker. The
+      // loop leans against the plane's final shear (`sway`, below), back into
+      // the overscan, so it never uncovers an edge the fall did not.
+      // Shares of the frame, so a wide screen takes less to move as gently.
+      const reach = portrait ? 1 : .65;
+      breeze(current, reach * [2.4, -3, 3.5][depth], reach * [1.6, -2, 2.5][depth], 9500 - 1650 * depth);
       const extent = 120 + rise;
       const plane = layer(current, 'width:114%;height:' + extent + '%;left:-7%;top:-10%',
         width * scale, height * scale * extent / 110);
@@ -176,19 +208,30 @@
           depth === 2 || (depth === 1 && !clustered && i % 3 === 0));
       }
       // On phones the spore starts below the copy, inside the quiet centre
-      // of the field. Let a loose current pass above it from the first frame.
-      // Paint into the moving planes so it shares their drift and pullback.
+      // of the field. Let loose currents pass above it and to its left from
+      // the first frame. Paint into the moving planes so they share their
+      // drift and pullback. The plane ends its climb `rise` viewport-percent
+      // higher. The lifted currents wait that far below and arrive above the
+      // black horizon for however long the scene takes to load.
       if (portrait && depth < 2) {
         const savedSeed = seed;
-        seed = 7243 + depth;
-        const cy = .55 - .06 * smooth((innerHeight / innerWidth - 1.75) / .55);
-        for (let i = 0; i < (depth ? 17 : 46); i++) {
-          const dx = bell() * .134;
-          const x = .45 + dx + depth * .1;
-          const y = cy + dx * .32 + bell() * .037 + depth * .026;
-          const radius = (depth ? 2 : 1.4) + rand() ** 2 * 4.2;
-          const alpha = (.12 + rand() * .5) * smooth((y - cy + .14) / .12);
-          glow(c, (x + .07) * w / 1.14, (y + .1) * h * 100 / extent, radius, alpha);
+        const cy = .55 - .06 * smooth((viewH / viewW - 1.75) / .55);
+        for (const [currentSeed, cx, sx, centre, spread, slope, lift, count] of [
+          [7243, .45 + depth * .1, .134, cy,  .037, .32, 0,          depth ? 17 : 46],
+          [9151, .45 + depth * .1, .17,  .53, .055, .12, rise / 100, depth ? 30 : 80],
+          [5413, .15, .10, .57, .08, -.2, 0,          depth ? 22 : 64],
+          [6121, .16, .10, .42, .09,  .2, rise / 100, depth ? 26 : 70],
+        ]) {
+          seed = currentSeed + depth;
+          for (let i = 0; i < count; i++) {
+            const dx = bell() * sx;
+            const x = cx + dx;
+            const y = centre + dx * slope + bell() * spread + depth * .026;
+            const radius = (depth ? 2 : 1.4) + rand() ** 2 * 4.2;
+            const edge = smooth(Math.min(1.07 - x, x + .07) / .12);
+            const alpha = (.12 + rand() * .5) * smooth((y - centre + .14) / .12) * edge;
+            glow(c, (x + .07) * w / 1.14, (y + lift + .1) * h * 100 / extent, radius, alpha);
+          }
         }
         seed = savedSeed;
       }
@@ -219,7 +262,7 @@
     // Provisional desktop framing before configure() runs: the authored
     // full-weight shift, so the first paint already matches the ESM page's
     // composition and the arrival cannot jump the specimen.
-    const provisional = shiftAt(innerWidth, innerHeight);
+    const provisional = shiftAt(viewW, viewH);
     let landingX = portrait ? .5 : .69 - provisional.x;
     let landingY = portrait ? .69 : .5 - provisional.y;
     let frozenContact = null;
@@ -865,6 +908,15 @@
         if (a.playState === 'running') a.updatePlaybackRate(hidden ? 0 : 1);
       }
     }
+    function launch() {
+      // A scrubbing transport already owns every local time.
+      if (launched || gone || scrubbing) return;
+      launched = true;
+      for (const a of layers) {
+        a.play();
+        a.updatePlaybackRate(hidden ? 0 : 1);
+      }
+    }
     // A shortcut can interrupt any point in the descent. Fade what was
     // actually visible, never an assumed full-strength bed.
     function dismiss() {
@@ -907,7 +959,7 @@
       });
     }
     window.__macroEntry = {
-      layout, startupProgress, configure, setRetainOnExit,
+      layout, launch, startupProgress, configure, setRetainOnExit,
       /* THE ENTRY'S AUTHORED SCHEDULE, IN ONE PLACE (§2 of the elegance
          plan). `fall` is the descent, `gatherMs` the convergence pulse that
          carries the canopy from the impact to the release, and `releaseMs`

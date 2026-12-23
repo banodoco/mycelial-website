@@ -1,5 +1,5 @@
 import { applyCameraRoll } from './camera-roll.js';
-import { arcLerp } from './camera-path.js';
+import { anchorGaze, arcLerp } from './camera-path.js';
 
 /** The route-faithful flight's presented coordinate for eased phase `e`.
  *  With a pace table (journey.js buildRoutePace) the phase advances along the
@@ -117,6 +117,8 @@ export function blendPhaseRate(blend, f) {
 export function createCameraBlendStepper(sceneApi, director, lens, guarded, onEnd) {
   const dstPos = sceneApi.camera.position.clone();
   const dstTgt = sceneApi.controls.target.clone();
+  const from = { pos: null, tgt: null, fov: 0 };
+  const to = { pos: dstPos, tgt: dstTgt, fov: 0 };
 
   return function stepCameraBlend(blend, railMotion, dt) {
     blend.t += dt * blend.play;
@@ -168,7 +170,11 @@ export function createCameraBlendStepper(sceneApi, director, lens, guarded, onEn
        a blend with no slope makes eAz identical to e. */
     const eAz = blend.easeSlope ? blendEase(f, blend.easeSlope, blend.easeK) : e;
     arcLerp(blend.pos0, dstPos, e, cam.position, blend.az1, blend.bow, blend.rise, eAz);
-    ctl.target.lerpVectors(blend.tgt0, dstTgt, e);
+    if (blend.anchor) {
+      from.pos = blend.pos0; from.tgt = blend.tgt0; from.fov = blend.fov0;
+      to.fov = cam.fov;            // still the destination's lens at this point
+      anchorGaze(blend.anchor, from, to, cam.position, fv, e, ctl.target);
+    } else ctl.target.lerpVectors(blend.tgt0, dstTgt, e);
     /* The gaze-height swell on the Equip legs and the ascent from
        Ownership to Mission (priced in directJumpTo). Same sin(pi*e) family as `bow`/`rise` above, driven by the
        SAME ease as the target it perturbs, so its velocity is zero at both

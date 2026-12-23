@@ -264,11 +264,6 @@ export function* createFinalRing(sceneApi, uniforms) {
   // canopy.js's header — a body is a node of the network, not the owner of a
   // root system). Filled by placeMushroom for every rung including the hints.
   const seats = [];
-  // Intentional departure deal (outer perimeter -> hero inward cascade), kept
-  // in a local map so shared MEMBERS objects keep their original `reveal`
-  // untouched for sky.js's baked mobile plume matching.
-  const revealOut = new Map();
-
   // The clone set (literal copies of the hero's own scene graph) and the
   // pointer picker. Both are addressed per BODY, so both are fed from
   // placeMushroom below — the one place that knows where a body stands.
@@ -335,7 +330,7 @@ export function* createFinalRing(sceneApi, uniforms) {
     const bodyId = (!asClone && pickable) ? nextBodyId++ : -1;
     // field members answer the growth-front pulse only faintly (m.boost):
     // the RING is what breathes with the colony; the distance echoes it
-    const revOut = revealOut.get(m) ?? m.reveal;
+    const revOut = m.revealOut ?? m.reveal;
     const revIn = m.revealIn ?? m.reveal;
     const meta = { arc: m.arc, reveal: revOut, revealIn: revIn,
                    boost: m.boost ?? 1, body: bodyId };
@@ -817,7 +812,9 @@ export function* createFinalRing(sceneApi, uniforms) {
         // in index.js. Keep this radial order independent of the destination.
         const departBodies = [...bodies].sort((a, b) =>
           Math.hypot(a.rec.x, a.rec.z) - Math.hypot(b.rec.x, b.rec.z));
-        departBodies.forEach((b, i) => { revealOut.set(b.rec, rungs[i]); });
+        // Written beside `reveal`, never over it: sky.js matches its baked plumes
+        // to their owners by the authored rung, then retracts on this one.
+        departBodies.forEach((b, i) => { b.rec.revealOut = rungs[i]; });
       }
       const t4 = cand.filter(c => c.tier === 4).sort((a, b) => a.dist - b.dist);
       t4.forEach((c, k) => {
@@ -1265,7 +1262,7 @@ export function* createFinalRing(sceneApi, uniforms) {
     uniforms.uPulseP.value.set(1.4 * ref.s, 1.5 / ref.s, 1.2); // the hero's tap, in this body's units
     // 3. SPORES. §10c's own cap test (y > 2.8 in hero units), applied in hero
     //    units on every body whatever its size.
-    if (localY > 2.8) shed.burst(ref.x, ref.gy, ref.z, ref.s);
+    if (localY > 2.8) shed.burst(ref.x, ref.gy, ref.z, ref.s, ref.reveal, ref.drawW ?? REVEAL_W);
     sceneApi.soundscape?.contact(localY > 2.8 ? 'cap' : 'stem', clientX, ref);
     // 4. HAPTIC. One soft tick where the platform offers one.
     if (touch && navigator.vibrate) navigator.vibrate(6);

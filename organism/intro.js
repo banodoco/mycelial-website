@@ -378,9 +378,10 @@ export function* buildIntro(ctx) {
       if (paused || !painted) return;
       painted = false;
     }
-    // Keep the opening ramp for isolated hitches and camera flights. At a
-    // sustained low rate the 32 ms cap would stall the ramp's own clock.
-    const limit = !ctx.macroEntry ? Infinity : step > dt ? .2
+    // Keep the opening ramp for isolated hitches. At a sustained low rate the
+    // 32 ms cap would stall the ramp's own clock, and during a chapter flight
+    // it would leave the growth behind the camera it has to finish ahead of.
+    const limit = !ctx.macroEntry || flying ? Infinity : step > dt ? .2
       : .032 + .168 * THREE.MathUtils.smoothstep(liveSeconds, .45, 1);
     motionMs += Math.min(step, limit) * 1000;
     liveSeconds = Math.min(liveSeconds + limit, introClock.elapsedMs() / 1000);

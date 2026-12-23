@@ -538,6 +538,17 @@ export function attachSoundscape(button, landingStatus) {
     }
     if (chapter !== id) {
       if (chapter === 'mission' && id === 'inspire' && !sky && dt > 0 && audible()) score.grow('depart');
+      // Purpose (the `final` colony) arrives with its fruiting bodies
+      // kindling up the register, but nothing owned the moment they come
+      // AWAY again — a nav click to Inspire/Equip/Connect/Intro, or a scroll
+      // back out of Purpose, left the mushrooms folding away in silence.
+      // The chapter edge is the one place both departures surface: a nav
+      // jump snaps `stateP` to the destination, so `present` sees the new id
+      // on the next frame, and a scrub reports it the frame the chapter
+      // changes. Consume the edge once, on a real frame, only while audible;
+      // the score's own `retract` guard collapses a click-then-scroll pair
+      // (or a scrub that re-crosses the boundary) into a single fold-away.
+      if (chapter === 'final' && !sky && dt > 0 && audible()) score.grow('retract');
       chapter = id;
       lit.clear();
       revealed.clear();

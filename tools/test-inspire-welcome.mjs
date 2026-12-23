@@ -40,9 +40,9 @@ for (const phone of [false, true]) {
   assert.ok(lips.every(l => l.material.opacity === 0));
 
   for (const [beat, slot] of order.entries()) {
-    gate = (INSPIRE_ONSETS_S[beat] + 0.07) / INSPIRE_CASCADE_S;
+    gate = (INSPIRE_ONSETS_S[beat] + 0.17) / INSPIRE_CASCADE_S;
     const frame = tick();
-    near(frame.lit[slot], 0.07 / INSPIRE_IGNITE_S);
+    near(frame.lit[slot], 0.17 / INSPIRE_IGNITE_S);
     assert.ok(lips[slot].material.opacity > halo * T, 'the rim flares above rest on its beat');
     if (!phone) assert.ok(lips[slot + 3].material.opacity > 0.34 * T);
     for (const waiting of order.slice(beat + 1)) {

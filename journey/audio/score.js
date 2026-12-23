@@ -482,10 +482,19 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
   }
 
   let nextGrowth = -1;
+  // The colony's retirement is a one-shot per departure, not a per-frame
+  // cue: a nav click and the scroll that follows it can both raise the edge,
+  // and a scrub across the Purpose boundary can raise it repeatedly. Space
+  // any two retractions by well over the gesture so the visitor hears ONE
+  // fold-away however the edge was reached.
+  let nextRetract = -1;
   function grow(stage, t = ctx.currentTime, duration = 5.775, ramp = 0) {
     if (stage === 'ground' || stage === 'land') falling?.gain.setTargetAtTime(0, t, 0.084);
     if (stage === 'ground') return;
-    if (stage === 'pulse') {
+    if (stage === 'retract') {
+      if (t - nextRetract < 0.35) return;
+      nextRetract = t;
+    } else if (stage === 'pulse') {
       beginSong(t, true);
       bead(room, root / 2, t, 0.113, 2.7, 1.08);
       open(room, 0.5, t, 0.069, 1.35);
@@ -544,6 +553,37 @@ export function createColony(ctx, seed = 8723, variation = Math.random, waitForP
       const breath = gain(filter(room, 'bandpass', 1100, 1.2), 0);
       curve(breath.gain, t, 1.1, x => 0.067 * Math.sin(Math.PI * x) ** 2);
       air(breath, t, 1.1, variation);
+    } else if (stage === 'retract') {
+      // The colony's own departure. Purpose's fruiting bodies arrive as
+      // spores sparking up the register with partials opening outward; their
+      // retirement is that same gesture run backwards, so the two read as
+      // one body folding away rather than a switch thrown. A soft descant
+      // sags below the root while a bandpass on the room's air sweeps DOWN
+      // and folds to the centre, and the spores that flew outward on the way
+      // in drift back in one last quiet pass.
+      const fold = pan(room, 0);
+      // The bed's own warmth carries most of the fold, so it reads at the
+      // level of the arrival steep rather than under the ambient floor.
+      const sigh = gain(filter(fold, 'lowpass', 1700, -3), 0);
+      curve(sigh.gain, t, 1.5, x => 0.13 * Math.sin(Math.PI * x) ** 1.2 * (1 - 0.36 * x));
+      const fallAir = filter(sigh, 'bandpass', 1600, 1.1);
+      curve(fallAir.frequency, t, 1.5, x => 1600 * Math.pow(0.34, x));
+      air(gain(fallAir, 0.9), t, 1.5, variation);
+      // The descant, folding down a fourth under the root, partials closing
+      // as it lands. Voice it on the room shared by the way in.
+      for (const [i, ratio] of [1.5, 1.125, 0.75].entries()) {
+        const voice = osc(gain(sigh, 0), root * ratio * tune(), t + i * 0.19, 1.34 - i * 0.14);
+        voice.setPeriodicWave(soft);
+      }
+      bead(fold, root * 0.75, t + 0.1, 0.12, 1.5, 0.995);
+      bead(fold, root * 1.5, t + 0.26, 0.055, 1.3, 0.994);
+      // The returning spores, mirrored inward from where 'spores' sent them.
+      for (const [i, ratio] of [8, 6, 4.5].entries()) {
+        const out = pan(room, 0.72 - i * 0.5);
+        out.pan.setValueAtTime(0.72 - i * 0.5, t);
+        out.pan.linearRampToValueAtTime(0, t + 1.1);
+        spark(out, root * ratio * tune(), t + i * 0.16, 0.017, 0.5, 0.14);
+      }
     } else if (stage === 'settle') {
       beginSong(t, false);
     }

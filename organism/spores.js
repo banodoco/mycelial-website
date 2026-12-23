@@ -503,9 +503,6 @@ export function* buildSpores(ctx) {
       if (lastDriveFrame >= 0 && lastDriveFrame < frameNo - 1) releaseSeat();
       // sway state for this frame, written by 'breeze' earlier in the frame
       const gust = 0.72 + 0.28 * breeze(t);   // gusts surge the drift as the body leans
-      // A slow ebb between releases at the hero. Leave chapter lighting
-      // to the seat driver when the visitor enters the plume.
-      const breath = lastDriveFrame < 0 ? 0.72 + 0.22 * Math.sin(t * 0.96) : 1;
       const k = Math.min(dt, 0.033) * 60;     // advance per 60fps-equivalent frame
       // cursor wind for this frame (see the mouse-wind comment above)
       let windOn = false, wdx = 0, wdy = 0, wdz = 0,
@@ -647,7 +644,7 @@ export function* buildSpores(ctx) {
         if (remaining < 0) {
           x = gx; y = gy; z = gz; sporeAge[i] = 0;
           sporeFade[i] = 0;
-        } else sporeFade[i] = breath * sporeLifetimeOpacity(remaining, sporeAge[i]);
+        } else sporeFade[i] = sporeLifetimeOpacity(remaining, sporeAge[i]);
         arr[i3] = x; arr[i3 + 1] = y; arr[i3 + 2] = z;
       }
       previousCapInverse.copy(capInverse);
@@ -1104,7 +1101,7 @@ export function* buildSpores(ctx) {
   // and tip fade. Blend distances before sampling so a dot in both
   // fields sees one pulse even where the three rise lengths differ.
   // With territories, only the dot's owner may lift it, by its share.
-  function applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share) {
+  function applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share, skyCrest, laneSwell) {
     let crestPower = 0, crestSize = 0;
     for (let j = 0; j < nIgniting; j++) {
       const e = igniting[j], w = wave[e];
@@ -1119,16 +1116,16 @@ export function* buildSpores(ctx) {
         const perp2 = vx * vx + vy * vy + vz * vz - along * along;
         if (perp2 < radius * radius) {
           const cone = 1 - ss(0.35 * radius, radius, Math.sqrt(Math.max(0, perp2)));
-          sky = cone * ss(-0.15, 0.35, along) * eff[e] * share;
+          sky = cone * ss(-0.15, 0.35, along) * eff[e] * share * (skyCrest?.[e] ?? 1);
         }
       }
       if (sky === 0 && route === 0) continue;
       const oSky = Math.max(0, Math.min(1, along / SKY_REACH));
       const mix = route / (route + sky * (1 - route));
       const offset = oSky + (w.routeOffset - oSky) * mix;
-      const crest = T * ignitionCrest(ignitionAge(lit[e], offset, 0, sw));
-      crestPower = Math.max(crestPower, crest * Math.max(3.5 * route, 3.2 * sky));
-      crestSize = Math.max(crestSize, crest * Math.max(0.45 * route, 0.48 * sky));
+      const crest = T * ignitionCrest(lit[e], offset, sw);
+      crestPower = Math.max(crestPower, crest * Math.max(2.6 * route, 1.6 * sky));
+      crestSize = Math.max(crestSize, crest * Math.max(0.45 * laneSwell * route, 0.28 * sky));
     }
     if (crestPower <= 0) return false;
     // dim() adds pw after ambient dimming and scales the original amber
@@ -1144,7 +1141,7 @@ export function* buildSpores(ctx) {
    *  read-only here, by design and by Hannah's own rule.
    *  eff: per-exit effective reveals; mw: the mushroom's matrixWorld;
    *  T: the TRANSFORM taste value (0..1). */
-  function emphasize(eff, tNow, mw, leanScale, transform, lit, reducedMotion, routeExits, focus, territories) {
+  function emphasize(eff, tNow, mw, leanScale, transform, lit, reducedMotion, routeExits, focus, territories, skyCrest, laneSwell) {
     const drive = eff[0] > 1e-4 || eff[1] > 1e-4 || eff[2] > 1e-4;
     if (!drive && !wasActive) { feed.any = false; return; }
     if (!inited && !initEmphasis()) { feed.any = false; return; }
@@ -1331,7 +1328,7 @@ export function* buildSpores(ctx) {
           + GAIN_KNOT * kn * emKnot * boost * (0.10 + 0.90 * emCore) * pearlScale);
         sz[i] = 1 + GAIN_SIZE * c * (0.20 + 0.80 * emCore) * (0.45 + 0.55 * kn);
       }
-      if (nIgniting && applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share)) anyOn = true;
+      if (nIgniting && applyCrest(i, px, py, pz, sw, nIgniting, eff, lit, T, owner, share, skyCrest, laneSwell)) anyOn = true;
     }
     feed.any = anyOn;
     wasActive = true;
@@ -1469,13 +1466,19 @@ export function* buildSpores(ctx) {
      *  territories — from createTerritories(). While the exits ignite, each
      *  dot answers to at most one of them. The borders dissolve as they settle.
      *  quiet — 0..1, hushes all ambient dust, and any landing wave still
-     *  revealing it, so the next ignition is the first light seen. */
+     *  revealing it, so the next ignition is the first light seen.
+     *  skyCrest — per-exit 0..1 scale on the passing crest's reach into the
+     *  surrounding dust. null (default) means [1, 1, 1]. A 0 keeps the wave
+     *  along the exit's own lane and skips only the off-lane cloud.
+     *  laneSwell — multiplies how much the passing crest enlarges dots on the
+     *  lane itself; settled sizes and off-lane dust are unaffected. */
     drive({ eff, time, matrixWorld, leanScale = 1, transform = 1,
             regions = null, grad = null, lit = null, reducedMotion = false,
-            routeExits = null, focus = null, territories = null, quiet = 0 }) {
+            routeExits = null, focus = null, territories = null, quiet = 0,
+            skyCrest = null, laneSwell = 1 }) {
       if (!system.driver) return;   // released seat: the handle is inert
       lastDriveFrame = frameNo;
-      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, lit, reducedMotion, routeExits, focus, territories);
+      if (eff) emphasize(eff, time, matrixWorld, leanScale, transform, lit, reducedMotion, routeExits, focus, territories, skyCrest, laneSwell);
       sporePts.material.uniforms.uQuiet.value = quiet;
       dim(regions, grad, QUIET_DIM * quiet * transform);
     },

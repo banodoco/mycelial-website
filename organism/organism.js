@@ -920,6 +920,16 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       ${PULSE_GLSL}
       void main() {
         vec3 placed = position + uGroundAdosDelta * aGroundAdosW;
+        #ifdef AIR_DRIFT
+          // The hanging dust is never quite still: each mote rides two slow,
+          // unequal swells, sharing a broad current with its neighbours.
+          float airA = time * 0.71 + position.x * 0.32 + position.z * 0.47;
+          float airB = time * 0.47 + pseed;
+          placed += vec3(
+            0.11 * sin(airA) + 0.06 * sin(airB),
+            0.06 * sin(airA * 0.83 + 1.9) + 0.035 * cos(airB * 1.21),
+            0.05 * cos(airA) );
+        #endif
         vColor = color;
         #ifdef SPORE_PLUME
           vColor *= aSporeFade;
@@ -2966,6 +2976,7 @@ await yieldBuildFrame();
   }
   const motes = makePoints(pp, pc, ps, 0.7);
   motes.material.defines.AIR_MOTES = 1;
+  if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) motes.material.defines.AIR_DRIFT = 1;
   scene.add(motes);
 }
 
@@ -3175,7 +3186,7 @@ function evaluateLanding(seconds, groundSpan) {
       const width = 0.85 + 0.22 * rPulse;
       const decay = 1 - THREE.MathUtils.smoothstep(s, 1.40, 6.20);
       const amp = 0.88 * rise * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(s, 5.50, 6.65));
-      const active = 1 - THREE.MathUtils.smoothstep(s, 6.10, 6.80);
+      const active = 1 - THREE.MathUtils.smoothstep(s, 5.75, 6.45);
       landingPulse.value.set(rPulse, width, amp, active);
     } else if (landingPulse.value.w !== 0) {
       landingPulse.value.set(0, 1, 0, 0);

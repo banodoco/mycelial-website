@@ -9,8 +9,8 @@ import { blendEase } from '../journey/camera-blend.js';
 import { restProgress } from '../journey/route.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
 import {
-  HOTSPOT_ARRIVAL, INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_GAP_S, INSPIRE_IGNITE_S,
-  INSPIRE_ONSETS_S, INSPIRE_THIRD_EXTRA_S,
+  HOTSPOT_ARRIVAL, INSPIRE_BEAT_EXTRA_S, INSPIRE_CASCADE_S, INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_GAP_S,
+  INSPIRE_IGNITE_S, INSPIRE_ONSETS_S,
 } from '../journey/constants/copy.js';
 
 assert.equal(INSPIRE_COPY_VISIBLE, 0.20);
@@ -19,15 +19,17 @@ assert.equal(INSPIRE_GAP_S, 0.54);
 assert.equal(INSPIRE_FORM_S, HOTSPOT_ARRIVAL.formMs / 1000);
 assert.equal(INSPIRE_FORM_S, 0.70);
 assert.equal(INSPIRE_IGNITE_S, 1.55);
-assert.equal(INSPIRE_THIRD_EXTRA_S, 0.22);
-assert.deepEqual([...INSPIRE_ONSETS_S], [0, 0.54, 1.30]);
-// The first two beats are untouched; only the third carries the extra breath.
+assert.equal(INSPIRE_BEAT_EXTRA_S, 0.22);
+assert.deepEqual([...INSPIRE_ONSETS_S], [0, 0.76, 1.52]);
+// Both beats carry the same extra breath, so both gaps are equally paced.
 assert.equal(INSPIRE_ONSETS_S[0], 0);
-assert.equal(INSPIRE_ONSETS_S[1], INSPIRE_GAP_S);
-assert.equal(INSPIRE_ONSETS_S[2], 2 * INSPIRE_GAP_S + INSPIRE_THIRD_EXTRA_S);
-// Beat 3 still gets its whole INSPIRE_IGNITE_S between the last onset and the end.
-assert.equal(INSPIRE_CASCADE_S, 2.85);
-assert.equal(INSPIRE_CASCADE_S - INSPIRE_ONSETS_S[2], INSPIRE_IGNITE_S);
+assert.equal(INSPIRE_ONSETS_S[1], INSPIRE_GAP_S + INSPIRE_BEAT_EXTRA_S);
+assert.equal(INSPIRE_ONSETS_S[2], 2 * (INSPIRE_GAP_S + INSPIRE_BEAT_EXTRA_S));
+assert.equal(INSPIRE_ONSETS_S[1] - INSPIRE_ONSETS_S[0], INSPIRE_ONSETS_S[2] - INSPIRE_ONSETS_S[1]);
+assert.equal(INSPIRE_ONSETS_S[1] - INSPIRE_ONSETS_S[0], 0.76);
+// The last beat still gets its whole INSPIRE_IGNITE_S between onset and the end.
+assert.ok(Math.abs(INSPIRE_CASCADE_S - 3.07) < 1e-12);
+assert.ok(Math.abs((INSPIRE_CASCADE_S - INSPIRE_ONSETS_S[2]) - INSPIRE_IGNITE_S) < 1e-12);
 const targetP = restProgress('inspire');
 // Exercise the real closures with fully visible rims and placeable chips.
 const ui = readFileSync(new URL('../journey/ui/hotspot-frame.js', import.meta.url), 'utf8');

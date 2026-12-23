@@ -367,6 +367,7 @@
       const ready = hero && rail && rail.querySelectorAll('.j-rail-slot').length === 5;
       if (!ready) {
         body.classList.remove('hero-entry-pending');
+        window.__macroEntry?.launch();
         window.__heroEntryRelease = () => {};
         return;
       }
@@ -528,6 +529,7 @@
         body.classList.remove('hero-entry-pending');
         body.classList.add('hero-entry-ready');
         performance.mark('hero-entry-start');
+        window.__macroEntry?.launch();
       };
       // THE COPY ALSO WAITS FOR ITS WEB FONTS (fix/load-polish). The faces
       // are font-display: swap, so a copy revealed while one was still in

@@ -32,6 +32,7 @@ const { createFramePublisher } = await import('../journey/frame/publication.js')
 const { createHotspotFrame } = await import('../journey/ui/hotspot-frame.js');
 const { createConnect } = await import('../journey/chapters/connect/index.js');
 const { connectEntryLeadS } = await import('../journey/chapters/connect/entry-timing.js');
+const { FRONT_SOFT, FRONT_TIP } = await import('../journey/chapters/connect/tendrils.js');
 const { createOwned } = await import('../journey/chapters/owned/index.js');
 const { createFinal } = await import('../journey/chapters/final/index.js');
 
@@ -42,6 +43,7 @@ function build(generator) {
 }
 
 const routes = ['hivemind', 'discord', 'ados'];
+const ORDER_ROUTE = [1, 2, 0]; // the same three as route-uniform indices
 
 // Exercise the real placement and opacity code with unobstructed copy. As in
 // the recorder, the text opacity includes both the button and its label span.
@@ -74,7 +76,7 @@ function makeLabels(connect, camera) {
   };
 }
 
-function checkArrival(leg, samples, { allowPhoneEdgeLag = false } = {}) {
+function checkArrival(leg, samples, { allowPhoneEdgeLag = false, dt = 1 / 120, lateTol = 0.08 } = {}) {
   function crossing(name, read, fraction = 0.1) {
     const settled = read(samples.at(-1));
     assert.ok(settled > 0, leg + ' missing ' + name);
@@ -90,7 +92,24 @@ function checkArrival(leg, samples, { allowPhoneEdgeLag = false } = {}) {
     const label = crossing(id + ' label', s => s.labels[i]);
     const form = crossing(id + ' label', s => s.labels[i], 0.95) - label;
     const message = leg + ' ' + id;
-    const edgeLag = allowPhoneEdgeLag && i === 0;
+    /* ON A NAV ARRIVAL THE NAME IS BEAT-CLOCKED, AND THAT IS AUTHORED
+       (2026-12-23). `driveEntry` writes `hubIgnite` from `connectMarkerGain`
+       on ENTRY_BEAT_S (10 -> 95% over ~0.57 s per hub), so on this leg the
+       name deliberately trails its own line by one beat — the `label - line`
+       bound below is that law, and it is NOT what changed here. What changed
+       is the ground gate, which is the only side that can pop a name in over
+       DARK ground: it is now zero until the tip arrives, and the scroll block
+       below asserts that side on every frame at the real frame rate. Here we
+       pin the one thing nav must still never do — show a name before its light
+       has left the base at all (`head > 0`).
+       [The litMask >= 0.75 assertion that used to live here pinned the LATE
+       side of a gate that no longer exists; it read as "never early" while
+       permitting the 0.5-0.6 s late arrival the owner reported.] */
+    for (const s of samples) {
+      if (s.labels[i] <= 0.015) continue;
+      assert.ok(s.hubLead[i] > -s.hubAlong[i],
+        message + ' label up before its light left the base at ' + s.time);
+    }
     if (i === 0) {
       first = { line, hub, label };
       /* The 10% line crossing rides the pushed front — on a nav arrival the
@@ -101,19 +120,27 @@ function checkArrival(leg, samples, { allowPhoneEdgeLag = false } = {}) {
       assert.ok(samples.every(s => s.time >= line || s.web === 0), message + ' web before first line');
       assert.ok(web >= line, message + ' web brightened early at ' + web);
     } else {
+      /* The name's cadence is the LIGHT's cadence — the entry replay's beat
+         clock (CONNECT_BEAT_S = 0.70 s per hub). The tolerance is wider than
+         a bare 0.05 because the label's 10% no longer waits on litMask: with
+         the gate opening on the tip, ADOS's crossing moves ~80 ms earlier and
+         its gap lands at ~0.65 rather than ~0.73. Both are within one beat of
+         the authored spacing, which is the law; the old figure was the gate's
+         own late-drag showing through, not a sharper beat. */
       const gap = label - previous;
-      assert.ok(Math.abs(gap - 0.70) <= (allowPhoneEdgeLag && i === 1 ? 0.65 : 0.05), message + ' label gap ' + gap);
+      assert.ok(Math.abs(gap - 0.70) <= (allowPhoneEdgeLag && i === 1 ? 0.65 : 0.10), message + ' label gap ' + gap);
     }
     assert.equal(hub, line, message + ' hub and line must cross 10% together');
-    if (edgeLag) {
-      // On narrow 390 px phones during early approach, Hivemind's far-right hub
-      // can enter the frame shortly after the line leaves the mushroom base.
-      assert.ok(label >= line && label - line <= 0.65, message + ' phone edge lag ' + (label - line));
-      assert.ok(form >= 0.10 - 1e-9 && form <= 0.70 + 1e-9, message + ' label formation ' + form);
-    } else {
-      assert.equal(label, line, message + ' label and line must cross 10% together');
-      assert.ok(form >= 0.55 - 1e-9 && form <= 0.70 + 1e-9, message + ' label formation ' + form);
-    }
+    /* The name follows its light to the hub, promptly and never ahead of it.
+       The window is one beat wide: the beat clock holds the label back by most
+       of CONNECT_BEAT_S, and the ground gate now adds only its own short bloom
+       on top — so a lag much under ~0.3 s would mean the name was running
+       ahead of its hub's arrival, and one over ~0.75 s is the litMask delay
+       this change removed. (The old floor was 0.4 s, which the litMask gate
+       satisfied by accident: it was late ENOUGH. With the gate on the tip the
+       lag lands at ~0.36 s on the shortest route.) */
+    assert.ok(label - line >= 0.25 && label - line <= 0.75, message + ' label lag ' + (label - line));
+    assert.ok(form >= 0.3 && form <= 0.70 + 1e-9, message + ' label formation ' + form);
     onsets.push(line, hub, label);
     previous = label;
   }
@@ -248,7 +275,18 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
       ticks['journey-connect'](t, dt);
       const state = connect.transitionTelemetry(entry?.t);
       assert.equal(state.entryReady, connect.entryReady(), leg + ' reported readiness');
-      samples.push({ ...state, y: camera.position.y, time: t - dur,
+      const hubStrand = state.hubAlong.map((along, i) => {
+        const route = ORDER_ROUTE[i];
+        const head = strands.uLit.value.getComponent(route) * strands.uLitMax.value.getComponent(route);
+        return 1 - THREE.MathUtils.smoothstep(along, head - FRONT_SOFT, head + 0.004);
+      });
+      // How far the head still has to run to reach the hub. The label gate
+      // opens at -FRONT_TIP/2 and is closed for everything before it.
+      const hubLead = state.hubAlong.map((along, i) => {
+        const route = ORDER_ROUTE[i];
+        return strands.uLit.value.getComponent(route) * strands.uLitMax.value.getComponent(route) - along;
+      });
+      samples.push({ ...state, hubStrand, hubLead, y: camera.position.y, time: t - dur,
         labels: labels(t, dt, t < dur ? ticket : null, entry?.id) });
     }
     const ready = samples.findIndex(s => s.entryReady);
@@ -259,7 +297,8 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
       const lit = samples.findIndex(s => s.drawn > .05);
       assert.ok(above > 0 && above < ready && ready < lit, leg + ' must surface before readiness and light');
     }
-    const { onsets, first } = checkArrival(leg, samples, { allowPhoneEdgeLag: width <= 620 || from === 'owned' || from === 'final' });
+    const { onsets, first } = checkArrival(leg, samples, { dt,
+      allowPhoneEdgeLag: width <= 620 || from === 'owned' || from === 'final' });
     origins.set(from, first);
     const reference = referenceOnsets.get(from);
     if (reference) {
@@ -351,5 +390,76 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   }
   assert.equal(roots.opacity, 1);
   checkLeads(width, origins, dt);
+
+  /* THE SCROLL PATH, WHERE THE GROUND GATE IS THE WHOLE ANSWER (2026-12-23).
+     On a scroll `hubIgnite` is the SPATIAL ramp (the animator's own
+     `sm(nodeRevealLead(along), along + FRONT_TIP * 2.2, head)`), so the label
+     is a pure function of the head's position, and both sides of the
+     invariant are checkable on every frame at the real frame rate:
+       · NEVER EARLY — no visible ink before the tip has reached the hub. The
+         gate is exactly 0 below `along - FRONT_TIP/2`, so a name standing up
+         earlier would be a pop-in over ground the light has not reached.
+       · NEVER LATE — the name is up (10% of settled) no more than a couple of
+         pace-floor frames after `head` crosses `along`. The old gate waited
+         for `litMask >= 0.75`, which trails the head by FRONT_SOFT and put
+         the label 0.5-0.6 s behind its own line; the new gate opens on the
+         tip, so the delay is the bloom window (~0.04 s), not the trail. */
+  {
+    pose(rest('connect'), rest('connect'), 1);
+    publish({ dt, routeP: restProgress('connect'), transition: {} });
+    connect.drive(restProgress('equip'));
+    connect.setArmed(true);
+    connect.snap();
+    ticks['journey-connect'](0, 0);
+    connect.drive(restProgress('connect'));
+    const labels = makeLabels(connect, camera);
+    /* `hubAlong` is published in the light's own order (hivemind, discord,
+       ados) — the same order `routes` and `shown` are in — while `uLit` is
+       indexed by ROUTE UNIFORM (ados 0, hivemind 1, discord 2). Keep the two
+       apart by carrying each hub's route index alongside its along. */
+    const { hubAlong } = connect.transitionTelemetry(null);
+    const hubRoute = routes.map(id => ORDER_ROUTE[routes.indexOf(id)]);
+    const frames = [];
+    let shown;
+    for (let i = 0; i <= Math.round(12 / dt); i++) {
+      ticks['journey-connect'](i * dt, dt);
+      shown = labels(i * dt, dt);
+      frames.push({ t: i * dt, shown: shown.slice(),
+        head: hubRoute.map(r => strands.uLit.value.getComponent(r) * strands.uLitMax.value.getComponent(r)),
+        gate: routes.map(id => connect.nodeReveal(id)) });
+    }
+    shown.forEach((opacity, n) => {
+      const settled = Math.max(...frames.map(f => f.shown[n]));
+      const head = f => f.head[n];
+      // NEVER EARLY on any frame.
+      for (const f of frames) {
+        if (f.shown[n] > 0.015) {
+          assert.ok(head(f) >= hubAlong[n] - FRONT_TIP * 0.5 - 1e-9,
+            width + ' scroll ' + routes[n] + ' label popped in dark at head '
+            + head(f) + ' vs hub ' + hubAlong[n]);
+        }
+      }
+      /* NEVER LATE: the name reaches 10% opacity within the label layer's OWN
+         rate cap, not a litMask trail. `hotspot-frame.js` walks `h.a` at
+         2.2/s, so 10% opacity (h.a ~0.40) is ~180 ms even on a perfect gate;
+         add a frame of slack. The old gate added a further 0.5-0.6 s of
+         litMask drag on top of this, which is what the 0.35 s bound rules
+         out. */
+      const hit = frames.find(f => head(f) >= hubAlong[n]);
+      const up = frames.find(f => f.shown[n] >= 0.10 * settled);
+      assert.ok(hit && up && up.t - hit.t <= 0.35 + dt,
+        width + ' scroll ' + routes[n] + ' label ' + ((up && hit) ? ((up.t - hit.t) * 1000).toFixed(0) : '--')
+        + 'ms after its line landed (waited for litMask)');
+      // And the gate itself is zero right up to the tip's arrival.
+      for (const f of frames) {
+        if (head(f) < hubAlong[n] - FRONT_TIP * 0.5 - 1e-9) {
+          assert.ok(f.gate[n] <= 1e-9, width + ' scroll ' + routes[n] + ' gate opened before the tip');
+        }
+      }
+    });
+    assert.ok(shown.every(opacity => opacity > 0.9), width + ' scroll labels never arrived ' + shown);
+    connect.setArmed(false);
+    connect.snap();
+  }
   console.log('PASS', width, height, 'Connect arrivals, Manifesto dissolve, Purpose → Inspire ground');
 }
