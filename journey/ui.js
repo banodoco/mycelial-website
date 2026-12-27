@@ -504,6 +504,8 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
       // these three fields to carry an already-visible initiative marker on
       // that exact outgoing copy envelope instead of losing it on the click.
       departureTicket: null, departureA: 0, departureCopy: 0,
+      // Visible opacity at the moment a departure reverses into Equip.
+      returnFrom: 0,
       // ...and the band that close edge is read from, built once — the
       // placement loop runs per frame and COPY_BANDS never moves after load.
       revealBand: COPY_BANDS[chapter]

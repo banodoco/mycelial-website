@@ -302,4 +302,73 @@ assert.equal(paintedMarker.dodgeY, 0, 'desktop collision solving remains unchang
   delete globalThis.getComputedStyle;
 }
 
+// Intro -> Equip on a short desktop. At 1300x700 Otto crosses the right
+// side of the heading box, well clear of both lines of real text.
+{
+  globalThis.window = { innerWidth: 1300, innerHeight: 700 };
+  let measurements = 0;
+  const heading = {
+    ownerDocument: { createRange: () => ({
+      selectNodeContents(el) { this.el = el; },
+      getBoundingClientRect() { measurements++; return { right: this.el.inkRight }; },
+    }) },
+    inkRight: 449, getBoundingClientRect: () => ({ top: 464, bottom: 514 }),
+  };
+  const block = {
+    ...fakeBlock(), style: { visibility: 'visible' },
+    getBoundingClientRect: () => ({ left: 100, right: 676, top: 464, bottom: 575 }),
+    querySelector: name => name === '.j-h' ? heading : { inkRight: 580 },
+  };
+  const btn = { ...paintedButton, style: mkStyle(), classList: mkClasses(), offsetWidth: 72, offsetHeight: 23 };
+  let reveal = 1;
+  const otto = {
+    ...paintedMarker, id: 'agent', chapter: 'equip', btn, reveal: () => reveal,
+    a: 0, lastVis: false, lastOp: null, departureTicket: null, departureLayout: null,
+    revealBand: { lo: -1, hi: 1 }, beatAt: 0, beatA: 1,
+  };
+  const view = createHotspotFrame({ hotspots: [otto], blocks: { equip: block }, sheetQuery: { matches: false } });
+  const paint = (x, y, chapterId, railFlight, copy, dt = 0.016) => {
+    view.measure();
+    view.place({
+      chapterId, railFlight, entryChapterId: railFlight ? chapterId : null,
+      p: restProgress(chapterId), dt, now: 3000, copyEase: () => copy, excluded: new Set(),
+      geom: { ...geom, project: () => ({ x: 2 * x / 1300 - 1, y: 1 - 2 * y / 700, z: 0 }) },
+    });
+  };
+  const arrival = {};
+  for (const [x, y] of [[620, 442], [645, 461], [665, 474], [701, 474], [733, 455]]) {
+    paint(x, y, 'equip', arrival, 0.4);
+    assert.equal(otto.a, 1, `Otto remains visible passing the heading at ${x},${y}`);
+    assert.equal(btn.tabIndex, 0);
+  }
+  assert.equal(measurements, 2, 'the flight reuses both measured text widths');
+  paint(545, 475, 'equip', arrival, 1);
+  assert.equal(otto.sup, false, 'the paragraph starts below this tab');
+  for (const [x, y] of [[545, 535], [450, 480]]) {
+    paint(x, y, 'equip', arrival, 1);
+    assert.equal(otto.sup, true, 'the marker cannot cover the paragraph or heading');
+    assert.equal(btn.tabIndex, -1);
+  }
+
+  // Reverse a half-finished trip to Intro. The replacement ticket resets
+  // the welcome clock immediately, even when both tabs are still visible.
+  paint(735, 455, 'equip', null, 1, 0);
+  const leaving = {}, returning = {};
+  reveal = 0;
+  paint(735, 455, 'mission', leaving, 1);
+  paint(710, 455, 'mission', leaving, 0.42);
+  assert.equal(otto.a, 0.42);
+  for (const fraction of [0, 0, 0.5, 1]) {
+    reveal = fraction;
+    paint(710, 455, 'equip', returning, 0.42);
+    assert.ok(Math.abs(otto.a - (0.42 + 0.58 * fraction)) < 1e-6);
+    assert.equal(Number(btn.style.getPropertyValue('--j-hot-icon-in')), 1);
+    assert.equal(Number(btn.style.getPropertyValue('--j-hot-label-in')), 1);
+  }
+  reveal = 0;
+  paint(710, 455, 'mission', null, 0, 0);
+  paint(710, 455, 'equip', {}, 0, 0);
+  assert.equal(otto.a, 0, 'a fresh Intro visit waits for the authored welcome');
+}
+
 console.log('hotspot direct-departure copy sync and world motion: ok');

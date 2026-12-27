@@ -177,6 +177,7 @@ function setVar(el, name, value) {
 
 export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
   const copyBounds = new Map();
+  let equipInk = null;
   const chipSizes = new WeakMap();
   const observedChips = new WeakSet();
   let fontsDirty = false;
@@ -203,11 +204,31 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     : null;
   globalThis.document?.fonts?.ready?.then(() => { fontsDirty = true; });
 
-  function measureBlock(block) {
+  function measureEquipInk(block, heading) {
+    const range = heading.ownerDocument.createRange();
+    range.selectNodeContents(heading);
+    const headingRight = range.getBoundingClientRect().right;
+    const sub = block.querySelector('.j-sub');
+    if (sub) range.selectNodeContents(sub);
+    return { headingRight, subRight: sub ? range.getBoundingClientRect().right : headingRight };
+  }
+
+  function measureBlock(block, width) {
     const bounds = copyContentBounds(block.getBoundingClientRect(),
       globalThis.getComputedStyle?.(block));
     const heading = block.querySelector('.j-h');
-    if (heading) bounds.top = heading.getBoundingClientRect().top;
+    if (heading) {
+      const title = heading.getBoundingClientRect();
+      bounds.top = title.top;
+      // On short desktops the stalk sweeps through the empty space beside
+      // Equip's heading. The paragraph below is wider. Measure the actual
+      // lines once per layout, then follow the heading's existing rise.
+      if (block === blocks.equip && width > 900) {
+        equipInk ??= measureEquipInk(block, heading);
+        bounds.ink = equipInk;
+        bounds.headingBottom = title.bottom;
+      }
+    }
     bounds.bottomCenter = block.classList.contains('pos-bottom');
     return bounds;
   }
@@ -275,13 +296,14 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     if (fontsDirty || viewKey !== lastViewKey) {
       fontsDirty = false;
       lastViewKey = viewKey;
+      equipInk = null;
       for (const h of hotspots) chipSizes.delete(h.btn);
     }
     // A transform can move the block or its arriving heading without resizing
     // either. Share one live measurement per visible block only within this frame.
     copyBounds.clear();
     for (const block of Object.values(blocks)) {
-      if (block.style.visibility === 'visible') copyBounds.set(block, measureBlock(block));
+      if (block.style.visibility === 'visible') copyBounds.set(block, measureBlock(block, width));
     }
     const tabRadius = 11 * journeyScale(width, height);
     for (const h of hotspots) {
@@ -334,6 +356,14 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     h.sup = false;
     if (excluded.has(h.id)) return false;
     if (!r || sx <= r.left - margin || sx >= r.right + margin || sy >= r.bottom + margin) return true;
+    if (r.ink && h.iconTab) {
+      // The whole tab must clear the words, including its half-width to
+      // the left of the anchor and the label below the pictograph.
+      const left = sx - h.pillW / 2;
+      const bottom = sy - h.pinY + h.pillH;
+      if (left >= r.ink.headingRight + margin
+          && (bottom <= r.headingBottom || left >= r.ink.subRight + margin)) return true;
+    }
 
     // A centered pill in the upper half belongs above the headline. Test
     // clearance independently of the suppression latch so it can recover
@@ -784,7 +814,15 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       // Navigation supplies a complete per-beat fade, even after landing.
       const replaying = h.revealScrub && entryChapterId === h.chapter;
       const arrivingTab = replaying && h.iconTab;
-      const gate = h.revealScrub && !replaying ? smoothA((sceneGate - 0.72) / 0.28) : sceneGate;
+      let gate = h.revealScrub && !replaying ? smoothA((sceneGate - 0.72) / 0.28) : sceneGate;
+      // Reversing a departure replays Equip's two welcomes from zero.
+      // Capture each still-visible tab before hotspotDepartureOpacity
+      // retires the outgoing ticket and spend only its remaining fade.
+      if (h.chapter === 'equip') {
+        if (entryChapterId !== h.chapter) h.returnFrom = 0;
+        else if (h.departureTicket && h.lastVis) h.returnFrom = h.a;
+        if (h.returnFrom) gate = h.returnFrom + (1 - h.returnFrom) * gate;
+      }
       const departureOpacity = hotspotDepartureOpacity(h, {
         currentChapterId: chapterId, railFlight, copyGate,
       });
@@ -851,7 +889,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         h.sx = sx; h.sy = sy;
       }
       const vis = departureOpacity !== null ? h.a > 0 && !!w : h.a > 0.015;
-      if (h.iconTab) paintIconTab(h, replaying || departureOpacity !== null);
+      if (h.iconTab) paintIconTab(h, replaying || departureOpacity !== null || !!h.returnFrom);
       const opStr = String(h.a);
       if (h.lastOp !== opStr) {
         h.lastOp = opStr;
