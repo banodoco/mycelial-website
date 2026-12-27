@@ -49,6 +49,99 @@ test('phone navigation clears browser bars before either module graph loads', as
   }
 });
 
+test('phone entry waits for the copy and a settled rail across the live handoff', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 682 },
+    screen: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.addInitScript(() => {
+    window.visualHeight = 480;
+    Object.defineProperty(VisualViewport.prototype, 'height', { get: () => window.visualHeight });
+  });
+  let releaseFont;
+  const font = new Promise(resolve => { releaseFont = resolve; });
+  await page.route('**/dm-sans-regular.woff2', async route => {
+    await font;
+    await route.continue();
+  });
+  await page.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  const read = () => page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const list = rect('.j-rail-list');
+    const frame = rect('#macro-entry');
+    const cue = rect('.hero-cue-word').bottom;
+    const nav = rect('.j-rail [data-chapter="equip"] .j-sym').top;
+    return {
+      pending: document.body.classList.contains('hero-entry-pending'),
+      start: document.body.dataset.heroEntryStart,
+      ink: +getComputedStyle(document.querySelector('h1 .hl')).opacity,
+      rail: +getComputedStyle(document.querySelector('.j-rail')).opacity,
+      flight: window.__macroEntry.elapsedMs(),
+      centre: list.top + list.height / 2, height: frame.height,
+      gap: nav - cue, contact: frame.top + frame.height * window.__macroEntry.landingY,
+      target: (cue + nav) / 2 + 4,
+    };
+  });
+  // The old 350ms timeout exposed a fallback line break and lifted the
+  // icons 202px. Neither the copy nor the flight may start on that frame.
+  await page.clock.runFor(450);
+  const shell = await read();
+  assert.ok(shell.pending);
+  assert.deepEqual([shell.ink, shell.rail, shell.flight], [0, 0, 0]);
+  assert.equal(shell.centre, 612);
+  assert.equal(shell.height, 682);
+  await page.evaluate(async () => {
+    const { createRail } = await import(window.__runtimeBase + 'journey/rail.js');
+    const { continueRailEntry } = await import(window.__runtimeBase + 'journey/boot/rail-entry.js');
+    const live = createRail();
+    live.reveal({ skipEntrance: true });
+    continueRailEntry(live.root, document.querySelector('.j-rail-preboot'));
+  });
+  await page.clock.runFor(64);
+  const live = await read();
+  assert.equal(live.centre, shell.centre);
+  assert.deepEqual([live.ink, live.rail, live.flight], [0, 0, 0]);
+  releaseFont();
+  await page.evaluate(() => document.fonts.ready);
+  await page.clock.runFor(16);
+  assert.ok((await read()).pending, 'one sample cannot establish stability');
+  // Relayout between frames, without dispatching a resize event.
+  await page.evaluate(() => {
+    window.visualHeight = 682;
+    document.querySelector('.hero-cues').style.marginTop = '32px';
+  });
+  await page.clock.runFor(16);
+  assert.ok((await read()).pending, 'a moving cue resets the sample');
+  await page.clock.runFor(64);
+  const first = await read();
+  assert.ok(!first.pending && first.gap > 200);
+  assert.equal(first.centre, shell.centre);
+  assert.ok(Math.abs(first.contact - first.target) < .5, 'contact uses the final copy and live icon');
+  await page.clock.runFor(1800);
+  const settled = await read();
+  assert.equal(settled.centre, first.centre);
+  assert.ok(first.start && settled.start === first.start, 'the timeout never restarts the fade');
+});
+
+test('a stalled mobile font cannot hide the landing indefinitely', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.route('**/title-regular.woff2', () => {});
+  await page.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.clock.runFor(500);
+  assert.ok(await page.locator('body.hero-entry-pending').count());
+  await page.clock.runFor(1400);
+  assert.ok(await page.locator('body.hero-entry-ready').count());
+  assert.equal(await page.evaluate(() => document.fonts.status), 'loading');
+});
+
 test('desktop sound stays opposite the menu through playback and section changes', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
