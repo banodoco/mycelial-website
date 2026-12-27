@@ -216,23 +216,23 @@
           : deskQuiet(x);
         speck(x, y, depth === 2 || (depth === 1 && !clustered && i % 3 === 0), quiet);
       }
-      // On desktop the lead pockets have left the frame by touchdown, leaving
-      // the sky left of the landed spore bare. Hold two loose currents below
-      // it, `rise` viewport-percent down, so they arrive with the landing.
+      // Extend the current through the upper edge at first paint. The two
+      // lower pockets begin one plane rise down and arrive at touchdown.
       if (!portrait && depth < 2) {
         const savedSeed = seed;
         // Undo the plane's final shear so both depths settle where authored.
         const shear = [-2.4, 3.6][depth] * 1.14 / 100;
-        for (const [currentSeed, cx, cy, sx, sy, slope, count] of [
-          [3301, .53, .31, .095, .065, -.24, depth ? 44 : 120],
-          [4421, .43, .21, .075, .060,  .30, depth ? 24 : 66],
+        for (const [currentSeed, cx, cy, sx, sy, slope, count, lift] of [
+          [1733, .67, .13, .20,  .095, -.18, depth ? 40 : 92, 0],
+          [3301, .53, .31, .095, .065, -.24, depth ? 44 : 120, rise / 100],
+          [4421, .43, .21, .075, .060,  .30, depth ? 24 : 66, rise / 100],
         ]) {
           seed = currentSeed + depth;
           for (let i = 0; i < count; i++) {
             const dx = bell() * sx;
             const x = cx + dx;
             const y = cy + slope * dx + bell() * sy;
-            speck(x - shear, y + rise / 100, depth === 1 && i % 3 === 0, deskQuiet(x));
+            speck(x - shear, y + lift, depth === 1 && i % 3 === 0, deskQuiet(x));
           }
         }
         seed = savedSeed;
@@ -249,8 +249,8 @@
         for (const [currentSeed, cx, sx, centre, spread, slope, lift, count] of [
           // Frame the title at the start of the fall and again as the
           // planes settle. Leave the centre quieter for the lettering.
-          [2671, .19, .14, .16, .085, -.28, 0,          depth ? 28 : 69],
-          [3673, .81, .14, .19, .089,  .28, 0,          depth ? 32 : 78],
+          [2671, .19, .14, .18, .132, -.28, 0,          depth ? 36 : 82],
+          [3673, .81, .14, .21, .140,  .28, 0,          depth ? 40 : 90],
           [8719, .18, .16, .12, .085,  .24, rise / 100, depth ? 24 : 62],
           [9721, .80, .15, .12, .073, -.27, rise / 100, depth ? 28 : 70],
           [7243, .45 + depth * .1, .134, cy,  .037, .32, 0,          depth ? 17 : 46],
@@ -263,9 +263,12 @@
             const dx = bell() * sx;
             const x = cx + dx;
             const y = centre + dx * slope + bell() * spread + depth * .026;
-            const radius = (depth ? 2 : 1.4) + rand() ** 2 * 4.2;
+            // The dark scrim behind the phone title attenuates these
+            // currents the most. Keep a few bright cores at both depths.
+            const high = centre < .3;
+            const radius = (depth ? 2 : 1.4) + rand() ** 2 * (high ? 7.6 : 4.2);
             const edge = smooth(Math.min(1.07 - x, x + .07) / .12);
-            const alpha = (.12 + rand() * .5) * smooth((y - centre + .14) / .12) * edge;
+            const alpha = (high ? .28 + rand() * .6 : (.12 + rand() * .5) * smooth((y - centre + .14) / .12)) * edge;
             glow(c, (x + .07) * w / 1.14, (y + lift + .1) * h * 100 / extent, radius, alpha);
           }
         }
@@ -287,22 +290,28 @@
     dust(1, portrait ? 214 : 450, dustRises[1], .72);
     dust(2, portrait ? 35 : 74, dustRises[2], .45);
 
-    // The phone's tall crop looks above the 3D dust. Keep a distant
-    // scattering in the hero light so it stays as the moving planes
-    // dissolve, and leaves and returns with the Intro copy.
-    const spill = portrait && document.querySelector('.spill');
+    // A distant layer bridges the moving currents and the live 3D spores.
+    // Bake it once into the hero light so even a stalled first frame has
+    // a continuous sky. It leaves and returns with the Intro copy.
+    const spill = document.querySelector('.spill');
     if (spill) {
       const savedSeed = seed;
       seed = 18841;
-      const stars = layer(spill, 'inset:0 auto auto 0;width:100%;height:34%', width, height * .34);
+      const coverage = portrait ? .60 : .35;
+      const stars = layer(spill, 'inset:0 auto auto 0;width:100%;height:' + coverage * 100 + '%', width, height * coverage);
       stars.className = 'hero-dust';
       stars.setAttribute('aria-hidden', 'true');
       const c = stars.getContext('2d');
-      for (let i = 0; i < 180; i++) {
+      const count = portrait ? 328 : 410;
+      for (let i = 0; i < count; i++) {
         const x = rand(), y = rand();
-        const edge = smooth(Math.abs(x - .5) * 3);
-        const alpha = (.21 + rand() * .58) * (.42 + .58 * edge) * smooth((1 - y) * 3);
-        glow(c, x * stars.width, y * stars.height, 2.2 + rand() ** 2 * 5.3, alpha);
+        // Leave the central lettering (left column on wide screens)
+        // quieter. Roll off gradually where the cap's own dust takes over.
+        const clear = portrait ? smooth(Math.abs(x - .5) * 3.2) : smooth((x - .22) * 3.4);
+        const light = portrait ? .42 + .58 * clear : .12 + .55 * clear;
+        const alpha = (.37 + rand() * .62) * light * smooth((1 - y) * 2.7);
+        const radius = (portrait ? 3.6 : 1.8) + rand() ** 2 * (portrait ? 6.8 : 4.8);
+        glow(c, x * stars.width, y * stars.height, radius, alpha);
       }
       seed = savedSeed;
     }

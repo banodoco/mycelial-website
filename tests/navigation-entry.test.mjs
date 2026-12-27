@@ -16,6 +16,54 @@ const mountLiveRail = page => page.evaluate(async () => {
   continueRailEntry(live.root, document.querySelector('.j-rail-preboot'));
 });
 
+test('Intro matches the static Inspire description and sidebar rows fit at normal text size', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ isMobile: true, hasTouch: true });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  const description = async selector => page.locator(selector).evaluate(async el => {
+    await document.fonts.ready;
+    const s = getComputedStyle(el);
+    return [s.fontFamily, s.fontSize, s.fontWeight, s.letterSpacing, s.lineHeight, s.color, s.textTransform];
+  });
+  const checkMenu = async selector => {
+    const rows = await page.locator(selector).evaluateAll(async elements => {
+      await document.fonts.ready;
+      return elements.map(el => {
+        const height = parseFloat(getComputedStyle(el).lineHeight);
+        return el.clientWidth && el.scrollWidth <= el.clientWidth + 1 && el.offsetHeight <= height + 1;
+      });
+    });
+    assert.ok(rows.length && rows.every(Boolean), selector + ' at ' + page.viewportSize().width);
+  };
+  for (const [width, height] of [[320, 568], [393, 852], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(base + '?nointro=1');
+    const intro = await description('.ui .hero .sub');
+    assert.equal(intro.at(-1), 'uppercase');
+    const cueSize = await page.locator('.hero-cue').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    assert.ok(cueSize < parseFloat(intro[1]));
+    await mountLiveRail(page);
+    await page.locator('.j-rail-menu').evaluate(el => el.click());
+    await checkMenu('.j-menu-is');
+    await page.goto(base + 'static/#/inspire');
+    assert.deepEqual(await description('.chapter.is-current .sub'), intro);
+    assert.equal((await description('.manifesto-static .sub')).at(-1), 'none');
+    await page.locator('.rail-menu-wrap').evaluate(el => { el.open = true; });
+    await checkMenu('.menu-is');
+    await page.locator('.menu-row-link[href="#manifesto"]').click();
+    const reading = page.getByRole('region', { name: 'Mycelial Manifesto' });
+    await reading.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.rail-menu-wrap[open]').count(), 0);
+    assert.equal(await reading.locator('#h-manifesto').evaluate(el => el.offsetHeight), 1);
+    assert.equal(await reading.locator('.sub').evaluate(el => getComputedStyle(el).textTransform), 'none');
+    await reading.locator('.go').click();
+    await page.locator('.chapter.is-current[data-chapter="final"]').waitFor({ state: 'visible' });
+  }
+});
+
 test('phone navigation clears browser bars before either module graph loads', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());

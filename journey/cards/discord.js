@@ -443,7 +443,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;
-    door.textContent = 'JOIN THE DISCORD →';
+    door.textContent = 'Join the Discord →';
 
     stage.append(body, dotsEl, door);
   },

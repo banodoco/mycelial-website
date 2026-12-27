@@ -169,7 +169,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;
-    door.textContent = 'SEE THE WINNERS →';
+    door.textContent = 'See the winners →';
     foot.append(band, door);
     stage.append(row, word, foot);
   },

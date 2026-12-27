@@ -126,16 +126,13 @@
 .j-pop-rich .j-pop-t {
   order: 0;
   margin: 0.42rem 0.5rem 0.08rem;
-  font-size: 0.76rem;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
+  font: 400 1.25rem/1.1 var(--mycelial-display);
+  letter-spacing: -.025em;
   color: var(--card-accent, var(--parchment));
 }
 .j-pop-rich .j-pop-s {
   order: 1;
   margin: 0 0.5rem 0.55rem;
-  font-size: 0.73rem;
-  line-height: 1.45;
 }
 .j-pop-rich .j-pop-frame { order: 2; }
 
@@ -1357,6 +1354,7 @@
 
 /* ---- band 3: cycling ledger under its micro-label ---- */
 .ac-ledger-label {
+  text-transform: uppercase;
   display: block;
   padding: 0.55rem 0.85rem 0.2rem;
   font-size: 8px;
@@ -1707,6 +1705,7 @@
   background: rgba(244, 228, 193, 0.28);     /* compositor's rules */
 }
 .rp-soon {
+  text-transform: uppercase;
   color: rgba(244, 228, 193, 0.78);          /* parchment on ink */
 }
 

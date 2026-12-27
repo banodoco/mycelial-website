@@ -198,7 +198,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;
-    door.textContent = 'GITHUB →';
+    door.textContent = 'GitHub →';
 
     stage.append(consoleEl, foot, door);
 

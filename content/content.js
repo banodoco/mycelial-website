@@ -86,11 +86,13 @@ export const CONTENT = {
     holds: [0, 0, 0, 0, 1, 1, 0, 0],
     get body() { return this.lines.join(' ').replace(/\s*\n\s*/g, ' '); },
   },
+  // Headings use sentence case without a closing period. Descriptions keep
+  // their sentence punctuation and casing here. CSS supplies the capitals.
   chapters: {
     mission: {
       nav: 'Intro',
       // Mirrored in the opening copy in index.html and the static journey.
-      heading: 'Helping open-source AI art thrive.',
+      heading: 'Helping open-source AI art thrive',
       sub: 'We build spaces, tools and initiatives for the open-source AI art community.',
     },
     inspire: {
@@ -105,22 +107,7 @@ export const CONTENT = {
       //
       // Hannah owns this copy and overrode that lock knowingly.
       //
-      // THE FULL STOP IS KEPT, on exactly the 2026-08-11 Connect precedent and
-      // not by transcription. The direction arrived as voice, which cannot
-      // carry a trailing period, and she named a TITLE rather than dictating a
-      // string — where the 2026-08-05 Final override did dictate its string and
-      // so got its unhyphenated "open source" and numeral "2nd" respected. The
-      // slot's own retired string closed with a stop, and so do its siblings in
-      // that family (Mission's H1, Connect's "Connect the community."), so
-      // dropping it would be a second, unasked-for change to the one string she
-      // named. Owned's heading below takes the opposite decision for the same
-      // reason: ITS retired string carried no stop, so its replacement carries
-      // none either. The rule is the slot's own precedent, not a house comma.
-      //
-      // Line count is unmoved: 1 / 1 / 2 at 1440x900 / 1280x800 / 375x812,
-      // which is what 'Inspire and empower.' rendered. Natural width 436.9px ->
-      // 455.3px at 1440, inside the measure the block already owned; no CSS.
-      heading: 'Inspire the movement.',
+      heading: 'Inspire the movement',
       // LOCK OVERRIDE — Hannah, 2026-08-14, same direction. This sub was
       // "approved-in-handoff text" per the W1-D brief and locked by
       // 07-chapter-inspire.md's "Copy (locked)" support line. It is not now.
@@ -178,7 +165,7 @@ export const CONTENT = {
       // ships." Both strings below are the donor's, verbatim, and the archive
       // now records that they have moved rather than claiming to still hold
       // them.
-      heading: 'Equip the ecosystem.',
+      heading: 'Equip the ecosystem',
       sub: 'We build extensible tools that help the community collectively push open models further.',
     },
     connect: {
@@ -195,24 +182,12 @@ export const CONTENT = {
       //
       //     'Connect the ecosystem.'
       //
-      // Hannah owns this copy and overrode that lock knowingly. One word moves
-      // — ecosystem -> community — and nothing else about the string does.
-      //
-      // THE FULL STOP IS KEPT, and that is a judgement, not a transcription.
-      // The direction arrived as voice, which cannot carry a trailing period,
-      // and she asked for a title change rather than for an exact string (the
-      // 2026-08-05 Final override, by contrast, dictated its string verbatim
-      // and got its unhyphenated "open source" and numeral "2nd" respected for
-      // exactly that reason). The site's short chapter headings all close with
-      // a stop — "Inspire and empower." and Mission's H1 — so dropping it here
-      // would be a second, unasked-for change to the one string she named.
-      //
       // The word swap costs 18px: at 1440 this heading sets 476px as
       // "ecosystem" and 494px as "community", which overran the measure the
       // block used to have and broke a one-line heading in two. See the
       // CONNECT MEASURE block in journey/site.css — the block widened, the
       // type scale did not move.
-      heading: 'Connect the community.',
+      heading: 'Connect the community',
       // Locked string, unedited — but its LINE COUNT is now a promise: two
       // lines, not three (Hannah, 2026-08-11, same direction: "make the
       // Connect the ecosystem one over two lines as well"). That is a layout
@@ -234,13 +209,6 @@ export const CONTENT = {
       //     'Owned by the ecosystem'
       //
       // Hannah owns this copy and overrode that lock knowingly.
-      //
-      // NO FULL STOP, and that is the same judgement the Inspire heading above
-      // makes in the other direction: the rule is the slot's own precedent, and
-      // this slot's retired string carried none. (Final's carries none either;
-      // Mission, Inspire and Connect all close with a stop. The site is not
-      // uniform on this and never was — the long headings run open, the short
-      // ones close.)
       //
       // It also names the section better than the string it replaces. Every
       // interactive thing in this chapter is a CONTRIBUTOR — sixteen faces,

@@ -1112,7 +1112,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     },
     {
       id: 'final', route: 'final', symbol: 'final',
-      thesis: 'The open source ecosystem can accelerate a second renaissance',
+      thesis: 'The open source ecosystem can accelerate a second Renaissance',
       items: [
         {
           id: 'manifesto', label: 'Manifesto',
@@ -1121,7 +1121,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
         },
         {
           id: 'ownership', label: 'Ownership',
-          short: 'equity rewards collaboration',
+          short: 'Equity rewards collaboration',
           symbol: 'owned', internal: 'owned',
         },
       ],
@@ -1144,9 +1144,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     if (section.heading) txt.appendChild(el('span', 'j-menu-name', section.heading));
     if (section.thesis) {
       const line = el('span', 'j-menu-line j-menu-thesis');
-      // "open-source" is one compound word: desktop CSS keeps a wrap from
-      // splitting it at the hyphen (the text itself is unchanged, so copy and
-      // search are; the phone layout is deliberately left to wrap freely).
+      // Keep the compound together on both layouts without changing the text.
       const parts = section.thesis.split('open-source');
       parts.forEach((part, i) => {
         if (i) {

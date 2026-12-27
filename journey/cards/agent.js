@@ -295,7 +295,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;   // popover-tier.js promotes controls to tabbable on pin
-    door.textContent = `${link.label.toUpperCase()} →`;
+    door.textContent = `${link.label} →`;
 
     stage.append(bar, canvas, door);
   },

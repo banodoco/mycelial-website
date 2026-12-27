@@ -39,16 +39,17 @@ const escapeAttribute = (value) => escapeText(value).replaceAll('"', '&quot;');
 function derive(source) {
   const bindings = [...source.matchAll(/<[a-z][^>]*\bdata-src="([^"]+)"[^>]*>/gi)];
   let textCount = 0;
-  // These three display headings accent their leading action word. Accept
-  // only our fixed emphasis element, then regenerate it from escaped content;
-  // every other binding retains the plain-text-only contract below.
-  let output = source.replace(
-    /(<h2\b[^>]*\bdata-src="chapters\.(inspire|equip|connect)\.heading"[^>]*>)(?:[^<]*|<em class="mycelial-heading-accent">[^<]*<\/em>[^<]*)(<\/h2>)/gi,
+  // Match the live Intro's closing emphasis and the three leading verbs.
+  // Rebuild the fixed markup from escaped copy on each run.
+  const compound = '<span class="mycelial-compound">open-source</span>';
+  // Strip our own wrapping hint before checking the plain text bindings.
+  let output = source.replaceAll(compound, 'open-source').replace(
+    /(<h[12]\b[^>]*\bdata-src="chapters\.(mission|inspire|equip|connect)\.heading"[^>]*>)[^<]*(?:<em class="mycelial-heading-accent">[^<]*<\/em>[^<]*)?(<\/h[12]>)/gi,
     (_match, open, chapter, close) => {
-      const heading = valueAt(`chapters.${chapter}.heading`);
-      const [word, rest] = /^(\S+)([\s\S]*)$/.exec(heading).slice(1);
+      const heading = escapeText(valueAt(`chapters.${chapter}.heading`));
+      const word = chapter === 'mission' ? /\S+$/ : /^\S+/;
       textCount += 1;
-      return `${open}<em class="mycelial-heading-accent">${escapeText(word)}</em>${escapeText(rest)}${close}`;
+      return open + heading.replace(word, '<em class="mycelial-heading-accent">$&</em>') + close;
     },
   );
   output = output.replace(
@@ -115,8 +116,13 @@ function derive(source) {
     },
   );
   if (textCount !== bindings.length) {
-    throw new Error(`updated ${textCount} text bindings but found ${bindings.length}; data-src elements must contain text only, except the three approved accented chapter headings`);
+    throw new Error(`updated ${textCount} text bindings but found ${bindings.length}; check data-src content and approved inline markup`);
   }
+  // Preserve the actual hyphen for search and the content drift check.
+  output = output.replace(
+    /<(?:h1|p)\b[^>]*data-src="chapters\.mission\.(?:heading|sub)"[^>]*>[\s\S]*?<\/(?:h1|p)>/gi,
+    block => block.replaceAll('open-source', compound),
+  );
 
   // A content label inside an anchor owns that anchor's destination. This
   // covers both direct CTA labels and the visually-hidden social labels.

@@ -10,13 +10,13 @@
 // headline and adds the ornaments. Nothing in journey/ or organism/ knows.
 //
 //   filigree  — closest to the reference: gilded drop-cap W in a generated
-//               root filigree, "thrive." on its own line in a large gilded
+//               root filigree, "thrive" on its own line in a large gilded
 //               italic, the generated rail at the left, a pendant at right.
 //   hairline  — the restrained one: no drop cap, four lines as shipped,
-//               "thrive." gilded with a generated swash under it, and a coded
+//               "thrive" gilded with a generated swash under it, and a coded
 //               hairline rail that draws itself in.
 //   mycelium  — all code: the W grows its own roots (seeded, drawn in on
-//               load), "thrive." set in a copperplate script.
+//               load), "thrive" set in a copperplate script.
 (() => {
   const v = document.documentElement.dataset.deco;
   const hero = document.querySelector('.ui .hero');
@@ -28,17 +28,17 @@
 
   function decorate(v) {
 
-  const full = 'We’re working to help the open-source AI art ecosystem thrive.';
+  const full = 'We’re working to help the open-source AI art ecosystem thrive';
   const hl = (html, cls = '') => `<span class="hl${cls ? ' ' + cls : ''}">${html}</span>`;
   const W = '<span class="dc" aria-hidden="true"><span class="dc-ink">W</span></span>';
   const nb = 'open&#8209;source';
 
   if (v === 'hairline') {
     h1.innerHTML = hl('We&rsquo;re working') + hl('to help the') + hl(`${nb} AI art`)
-      + hl('ecosystem <em class="thr">thrive.<span class="swash" aria-hidden="true"></span></em>');
+      + hl('ecosystem <em class="thr">thrive<span class="swash" aria-hidden="true"></span></em>');
   } else {
     h1.innerHTML = hl(`${W}e&rsquo;re working`, 'l1') + hl('to help the', 'l2') + hl(nb, 'l3')
-      + hl('AI art ecosystem', 'l4') + hl('<em class="thr">thrive.</em>', 'l5');
+      + hl('AI art ecosystem', 'l4') + hl('<em class="thr">thrive</em>', 'l5');
   }
   h1.setAttribute('aria-label', full);
 
@@ -125,7 +125,7 @@
   // ---- the chapters: the same vocabulary, one notch quieter -------------
   // journey/ui.js builds the chapter blocks after this script has run, so
   // they are picked up as they arrive. Each heading's MAIN WORD takes the
-  // gilded italic ("thrive." in the hero; Hannah: "highlight the main word,
+  // gilded italic ("thrive" in the hero; Hannah: "highlight the main word,
   // equip, connect etc, similar to thrive"), and each chapter gets its own
   // chapter-head vignette above the heading (Hannah: "different decorations
   // for subsequent sections") — generated, assets/deco/orn-<chapter>.webp.

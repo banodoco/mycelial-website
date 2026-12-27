@@ -18,6 +18,16 @@ assert.equal(check.status, 0, `${check.stdout}${check.stderr}`);
 const html = await readFile(resolve(root, 'static/index.html'), 'utf8');
 const chapterIds = JOURNEY_CHAPTER_IDS;
 assert.deepEqual(Object.keys(CONTENT.chapters), chapterIds);
+for (const { heading, sub } of Object.values(CONTENT.chapters)) {
+  assert.doesNotMatch(heading, /\.\s*$/, heading);
+  assert.match(sub, /^[A-Z].*[a-z].*[.!?]$/, 'Keep sentence punctuation and casing in the description source');
+}
+const landing = await readFile(resolve(root, 'index.html'), 'utf8');
+const intro = landing.match(/<div class="hero">[\s\S]*?<\/p>/)[0];
+const copy = intro.replace(/<[^>]*>/g, '').replaceAll('&#8209;', '-').replace(/\s+/g, ' ').trim();
+assert.equal(copy, CONTENT.chapters.mission.heading + ' ' + CONTENT.chapters.mission.sub);
+assert.match(intro, /<em>thrive<\/em>/);
+assert.match(html, /<em class="mycelial-heading-accent">thrive<\/em><\/h1>/);
 assert.match(html, /^<!DOCTYPE html>\n<html lang="en" class="no-js">/);
 assert.match(html, /html\.no-js \{ scroll-behavior: auto; \}/);
 assert.match(html, /document\.documentElement\.classList\.remove\('no-js'\)/);
@@ -59,8 +69,8 @@ assert.match(html, /data-src="chapters\.final\.nav">Purpose<\/span>/);
 assert.match(html, /class="menu-no">1\.<\/span><span class="menu-name">Inspiring<\/span>/);
 assert.match(html, /class="menu-no">2\.<\/span><span class="menu-name">Equipping<\/span>/);
 assert.match(html, /class="menu-no">3\.<\/span><span class="menu-name">Connecting<\/span>/);
-assert.match(html, /We’re working to help the open-source AI art ecosystem thrive<\/span>/);
-assert.match(html, /The open source ecosystem can accelerate a second renaissance<\/span>/);
+assert.match(html, /We’re working to help the <span class="j-menu-nobreak">open-source<\/span> AI art ecosystem thrive<\/span>/);
+assert.match(html, /The open source ecosystem can accelerate a second Renaissance<\/span>/);
 assert.doesNotMatch(html, /We’re creating a platform that help the community and agents accomplish together/);
 /* 2026-10-26: Equipping's two rows stopped being concealed teasers when the
    initiatives became the Astrid agent and Astrid app. They are ordinary links
@@ -87,7 +97,7 @@ assert.equal((html.match(/<span class="menu-badge"[^>]*>Soon<\/span>/g) ?? []).l
   '2RP alone keeps its Soon badge after Manifesto ships');
 assert.match(html, /href="#manifesto"[\s\S]*>Manifesto<\/span><span class="menu-is">Action at a pivotal moment<\/span>/);
 assert.match(html, /id="manifesto"[\s\S]*data-src="manifesto\.title">Mycelial Manifesto<\/h2>[\s\S]*data-src="manifesto\.body"/);
-assert.match(html, />Ownership<\/span><span class="menu-is">equity rewards collaboration<\/span>/);
+assert.match(html, />Ownership<\/span><span class="menu-is">Equity rewards collaboration<\/span>/);
 assert.match(html, /href="https:\/\/arcagidan\.com\/"[\s\S]*?<span class="menu-ia" aria-hidden="true">↗<\/span>/);
 assert.match(html, /href="#\/owned"[\s\S]*?<span class="menu-ia" aria-hidden="true">→<\/span>/);
 const inspireMenu = html.match(/data-menu-section="inspire"[\s\S]*?<ul class="menu-sub">([\s\S]*?)<\/ul>/)?.[1];
