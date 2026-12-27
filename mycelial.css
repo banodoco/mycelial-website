@@ -1364,6 +1364,43 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   background: radial-gradient(ellipse closest-side, #090501c9 20%, transparent);
 }
 .j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
+/* Blurring all five SVGs again on every frame is costly on mobile WebKit.
+   Reuse just the two blurred silhouettes from tools/build-rail-shadows.mjs.
+   Keep the vector strokes and the camera-driven colour, opacity and scale.
+   The press flash and keyboard focus still own their original filters. */
+@media (pointer: coarse) {
+  @supports (mask-image: url("")) {
+    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-sym {
+      filter: none;
+    }
+    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::before,
+    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      top: 50%;
+      left: 50%;
+      width: 56px;
+      height: 56px;
+      margin: 0;
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      transition: none;
+      transform: translate(-50%, -50%) scale(var(--glyph-fit, 1));
+      mask: url("./assets/brand/rail-shadows.png") calc(var(--i) * 25%) 0 / 500% 200% no-repeat;
+      z-index: -1;
+      background: #090602;
+      opacity: var(--glyph-alpha, 1);
+    }
+    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
+      mask-position: calc(var(--i) * 25%) 100%;
+      z-index: -2;
+      background: rgb(var(--glyph-r), var(--glyph-g), var(--glyph-b));
+      opacity: calc(var(--glyph-alpha, 1) * var(--glyph-glow, .02));
+    }
+  }
+}
 .j-rail .j-rail-menu.j-rail-menu {
   border-color: transparent;
   background: transparent;

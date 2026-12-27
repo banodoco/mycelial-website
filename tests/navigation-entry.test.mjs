@@ -8,6 +8,14 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   ['/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 const base = process.env.TEST_URL || 'http://localhost:8137/';
 
+const mountLiveRail = page => page.evaluate(async () => {
+  const { createRail } = await import(window.__runtimeBase + 'journey/rail.js');
+  const { continueRailEntry } = await import(window.__runtimeBase + 'journey/boot/rail-entry.js');
+  const live = createRail();
+  live.reveal({ skipEntrance: true });
+  continueRailEntry(live.root, document.querySelector('.j-rail-preboot'));
+});
+
 test('phone navigation clears browser bars before either module graph loads', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
@@ -47,6 +55,51 @@ test('phone navigation clears browser bars before either module graph loads', as
     assert.equal((await measure()).centre, first.centre, 'no jump when viewport tracking takes over');
     await page.close();
   }
+});
+
+test('phone rail reuses the shadows while moving and preserves tap and focus feedback', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 682 },
+    isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  await page.route('**/main.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.goto(base);
+  const readRow = () => page.evaluate(() => {
+    const marks = document.querySelectorAll('.j-rail-list > .j-rail-slot .j-rail-mark');
+    return [...marks].map(mark => {
+      const shade = getComputedStyle(mark, '::before');
+      const glow = getComputedStyle(mark, '::after');
+      return [getComputedStyle(mark.querySelector('.j-sym')).filter, shade.maskPosition, glow.maskPosition];
+    });
+  });
+  const shell = await readRow();
+  assert.deepEqual(shell, [0, 25, 50, 75, 100].map(x => ['none', x + '% 0px', x + '% 100%']));
+  const size = await page.evaluate(async () => {
+    const mask = getComputedStyle(document.querySelector('.j-rail-mark'), '::before').maskImage;
+    const image = new Image();
+    image.src = mask.match(/^url\("(.+)"\)$/)[1];
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  });
+  assert.deepEqual(size, [280, 112]);
+  await mountLiveRail(page);
+  assert.deepEqual(await readRow(), shell);
+  const item = page.locator('.j-rail-item[data-chapter="equip"]');
+  const filter = () => item.locator('.j-sym').evaluate(el => getComputedStyle(el).filter);
+  const glow = await item.evaluate(el => {
+    const mark = el.querySelector('.j-rail-mark');
+    const opacity = () => Number(getComputedStyle(mark, '::after').opacity);
+    const before = opacity();
+    el.parentElement.style.setProperty('--glyph-glow', '.25');
+    return [before, opacity()];
+  });
+  assert.ok(glow[1] > glow[0], 'the glow follows the camera');
+  await item.evaluate(el => el.classList.add('j-rail-engaged'));
+  assert.match(await filter(), /drop-shadow/);
+  await item.evaluate(el => el.classList.remove('j-rail-engaged'));
+  assert.equal(await filter(), 'none');
+  await item.focus();
+  assert.match(await filter(), /drop-shadow/);
 });
 
 test('phone entry waits for the copy and a settled rail across the live handoff', async t => {
@@ -93,13 +146,7 @@ test('phone entry waits for the copy and a settled rail across the live handoff'
   assert.deepEqual([shell.ink, shell.rail, shell.flight], [0, 0, 0]);
   assert.equal(shell.centre, 612);
   assert.equal(shell.height, 682);
-  await page.evaluate(async () => {
-    const { createRail } = await import(window.__runtimeBase + 'journey/rail.js');
-    const { continueRailEntry } = await import(window.__runtimeBase + 'journey/boot/rail-entry.js');
-    const live = createRail();
-    live.reveal({ skipEntrance: true });
-    continueRailEntry(live.root, document.querySelector('.j-rail-preboot'));
-  });
+  await mountLiveRail(page);
   await page.clock.runFor(64);
   const live = await read();
   assert.equal(live.centre, shell.centre);
