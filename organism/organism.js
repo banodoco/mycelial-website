@@ -236,10 +236,38 @@ const _dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
 const sceneTarget = new THREE.WebGLRenderTarget(_dbSize.width, _dbSize.height,
   { type: THREE.HalfFloatType, depthBuffer: true, resolveDepthBuffer: false, samples: 4 });
 class SceneComposer extends EffectComposer {
+  // The held frame skips accumulation (the camera has just moved) and
+  // precedes the async lens. Prime both on their real half-float targets
+  // behind the falling spore, without another scene draw or buffer swap.
+  warmQuad(target, draw) {
+    const previous = renderer.getRenderTarget();
+    const scissor = target.scissor.clone();
+    const test = target.scissorTest;
+    try {
+      target.scissor.set(0, 0, 1, 1);
+      target.scissorTest = true;
+      draw();
+    } finally {
+      target.scissor.copy(scissor);
+      target.scissorTest = test;
+      renderer.setRenderTarget(previous);
+    }
+  }
+  warmPost() {
+    // OutputPass swapped the buffers after the held frame. Next frame's
+    // bloom input may never have been bound, even with TAA disabled.
+    renderer.initRenderTarget(this.readBuffer);
+    if (NOTAA) return;
+    renderer.initRenderTarget(taaPass.prev);
+    this.warmQuad(taaPass.next, () => taaPass.blend(renderer, this.readBuffer, taaPass.next));
+  }
   // Only the first enabled finishing pass consumes TAA's private result.
   // Subsequent passes read the composer's normal swap (the graded image).
   insertFinishingPass(pass) {
     const render = pass.render;
+    if (this.warming) {
+      this.warmQuad(this.writeBuffer, () => render.call(pass, renderer, this.writeBuffer, this.readBuffer));
+    }
     pass.render = function (renderer, write, read, dt, mask) {
       render.call(this, renderer, write, taaPass.outputSurface(read), dt, mask);
     };
@@ -402,16 +430,18 @@ class TemporalAccumulatePass extends Pass {
   onComposerSurfaceSwap() {
     for (const t of [this.histA, this.histB]) t.viewport.set(0, 0, t.width, t.height);
   }
-  render(renderer, writeBuffer, readBuffer) {
-    // Bloom blended in place into readBuffer. Leave writeBuffer free for
-    // the lens: neither composer target is a history surface.
-    const out = this.renderToScreen ? null : this.next;
+  blend(renderer, readBuffer, out) {
     this.blendMat.uniforms.tDiffuse.value = readBuffer.texture;
     this.blendMat.uniforms.tHistory.value = this.prev.texture;
     this.blendMat.uniforms.uW.value = this.validHistory ? this.weight : 0;
     this.quad.material = this.blendMat;
     renderer.setRenderTarget(out);
     this.quad.render(renderer);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    // Only a presented blend rotates the history. The warm pixel must
+    // never become an input to the live average.
+    this.blend(renderer, readBuffer, this.renderToScreen ? null : this.next);
     const justDrawn = this.next;
     this.validHistory = true;
     // The frame just accumulated is now next frame's history; the surface it
@@ -3087,6 +3117,7 @@ const highlights = createHighlights(ctx);
 // removed from outside without touching this loop. Execution order is the
 // Map's insertion order — behaviors that were in the original monolithic
 // animate() keep the same relative order they always ran in.
+let plumeParked = false;
 const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
@@ -3119,6 +3150,18 @@ const animationLifecycle = createAnimationLifecycle({
     heroSpores.syncCamera(camera, _steadyProj, landingSeconds, groundSpan);
     evaluateLanding(landingSeconds, groundSpan);
     writeSporeDrawAt(introApi.growthSeconds);
+    // Let the hidden frame warm the real plume. Keep its physics live
+    // but skip the draw and both dynamic uploads while drawAt is zero.
+    // Restore only a cloud we parked, including on an early chapter jump.
+    if (shoot && introApi.started && sporeDrawU.value <= GROWTH.spores[0]) {
+      if (sporePts.visible) {
+        sporePts.visible = false;
+        plumeParked = true;
+      }
+    } else if (plumeParked) {
+      sporePts.visible = true;
+      plumeParked = false;
+    }
     if (ctx.capInterior && !ctx.capInterior.userData.__zeroHidden) {
       ctx.capInterior['visible'] = !introApi.complete
         && drawU.value < GROWTH.dome[1] + 0.02
@@ -3536,9 +3579,11 @@ if (deferIntro && heroSpores.mode === 'worker') {
 }
 
 if (macroEntry && deferIntro) {
+  composer.warming = true;
   animationLifecycle.holdRender(true, 1);
   const release = addAnimator('macro-warm', () => {
     if (!introApi.started && !introApi.complete) return;
+    composer.warming = false;
     animationLifecycle.holdRender(false);
     release();
   });
@@ -3555,6 +3600,7 @@ if (macroEntry && deferIntro) {
 // the temporal accumulation converges to a single exact image instead of
 // cycling through the 8-sample orbit.
 animationLifecycle.start();
+if (composer.warming) composer.warmPost();
 
 // Sizing is owned by ./renderer.js; this file supplies only the list of things
 // that must agree, because it is the only place that knows what they are. The

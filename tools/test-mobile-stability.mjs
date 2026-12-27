@@ -153,6 +153,38 @@ row('M3b', 'scene rendering needs no buffer pin or manual swap', () => {
   assert.equal(classic.taaPass.enabled, false);
   classic.composer.dispose();
 });
+row('M3warm', 'the held frame primes both post effects without presenting or seeding history', () => {
+  const initialized = [], warm = [];
+  const r = {
+    ...renderer,
+    initRenderTarget(t) { initialized.push(t); },
+    render() {
+      warm.push(active);
+      assert.equal(active.scissorTest, true);
+      assert.deepEqual(active.scissor.toArray(), [0, 0, 1, 1]);
+    },
+  };
+  const { composer: c, taaPass: taa } = build(r, scene, new THREE.Camera(), false, false);
+  const { readBuffer, writeBuffer } = c;
+  const before = r.getRenderTarget();
+  const grade = new c.copyPass.constructor(c.copyPass.material.clone());
+  c.warming = true;
+  c.warmPost();
+  c.insertFinishingPass(grade);
+  assert.deepEqual(initialized, [readBuffer, taa.histB]);
+  assert.deepEqual(warm, [taa.histA, writeBuffer]);
+  assert.equal(taa.next, taa.histA);
+  assert.equal(taa.validHistory, false);
+  assert.equal(taa.pending, false);
+  assert.equal(c.readBuffer, readBuffer);
+  assert.equal(c.writeBuffer, writeBuffer);
+  assert.equal(r.getRenderTarget(), before);
+  for (const t of warm) {
+    assert.equal(t.scissorTest, false);
+    assert.deepEqual(t.scissor.toArray(), [0, 0, t.width, t.height]);
+  }
+  c.dispose();
+});
 row('M3c', 'at either parity the scene resolves into the current read buffer before additive bloom', () => {
   const buffers = new Set();
   const output = composer.passes.at(-1);

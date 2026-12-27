@@ -75,6 +75,7 @@ import {
   makeGlowTexture, makeStreakTexture,
 } from '../../anatomy.js';
 import { EXITS, EXIT_SLOT, exitIndexOf } from '../../../inspire-exits.js';
+import { isPortraitWindow } from '../../../visible-viewport.js';
 import { chapterAt, endOf, restProgress } from '../../route.js';
 import { poseAt } from '../../director.js';
 import {
@@ -766,12 +767,6 @@ export function createInspire(sceneApi) {
   const uLean = { value: 1.0 };
   const uCoh = { value: new THREE.Vector3(0, 0, 0) };
 
-  function isPhonePortrait() {
-    return typeof window !== 'undefined'
-      && window.innerWidth <= 620
-      && window.innerHeight > window.innerWidth;
-  }
-
   // The aerial view narrows the rim spacing. Keep the same slot identities
   // as the original phone-portrait geometry in EXITS.
   const DESKTOP_EXITS = Object.freeze([
@@ -1407,7 +1402,7 @@ export function createInspire(sceneApi) {
   function nodeWorld(id) {
     const i = exitIndexOf(id);
     if (i < 0) return null;
-    if (!isPhonePortrait()) return desktopLips[i].chipWorld.clone();
+    if (!isPortraitWindow()) return desktopLips[i].chipWorld.clone();
     const p = streaks[i].localPos.clone();
     // Pull only the outer phone labels inward, leaving their embers at the lip.
     if (i === EXIT_SLOT.RIGHT) { p.x *= 0.90; p.z *= 0.90; p.y += 0.10; }
@@ -1454,7 +1449,7 @@ export function createInspire(sceneApi) {
   function activeWorld() {
     const i = active >= 0 ? active : effActive;
     if (i < 0) return null;
-    const local = isPhonePortrait() ? streaks[i].localPos : desktopLips[i].localPos;
+    const local = isPortraitWindow() ? streaks[i].localPos : desktopLips[i].localPos;
     return _wv.copy(local)
       .applyMatrix4(sceneApi.groups.mushroom.matrixWorld).clone();
   }
@@ -1519,7 +1514,7 @@ export function createInspire(sceneApi) {
     updateIgnition();
     let anyVisible = updateLinkFades();
     effActive = resolveActive();
-    const desktopMode = !isPhonePortrait();
+    const desktopMode = !isPortraitWindow();
     // On desktop overhead view, retire legacy under-cap gill-filament bundles
     // (authored at old low-angle EXITS) so no tangential lower-left hotspot or
     // off-rim glow competes with the 3 balanced near-rim embers and real spores.
@@ -1600,10 +1595,7 @@ export function createInspire(sceneApi) {
     // of scroll position — reverse scrubs restore it on the same schedule,
     // and dt = 0 landings settle it in one frame like everything else.
     // set(0) releases the claim entirely off-portrait and off-chapter.
-    portraitRibbonDim.set(
-      (typeof window !== 'undefined'
-        && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
-        ? late : 0);
+    portraitRibbonDim.set(isPortraitWindow(900) ? late : 0);
     // The seat, driven (runs OUTSIDE the anyVisible gate so the release path
     // always executes): one call carries the whole frame's intent — the
     // system steers its own dots first, then its color pass reads the
@@ -1725,7 +1717,7 @@ export function createInspire(sceneApi) {
       const stkScale = STREAK_FLOOR + (1 - STREAK_FLOOR) * T;
       updateIgnition(true);
       arriving = false; quiet = 0;
-      const desktopMode = !isPhonePortrait();
+      const desktopMode = !isPortraitWindow();
       const furnGain = desktopMode ? 0 : 1;
       const anyFocus = active >= 0 || selected >= 0;
       const c = uCoh.value;
