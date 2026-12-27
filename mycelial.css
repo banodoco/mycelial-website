@@ -220,20 +220,12 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   text-shadow: none;
   margin-bottom: 0;
 }
-.j-h, .j-menu-h, .j-manifesto-panel h1 {
+.j-h, .j-manifesto-panel h1 {
   font-family: var(--mycelial-display);
   font-weight: 400;
   letter-spacing: -.03em;
 }
 .j-h { font-size: var(--chapter-heading-size); line-height: 1.04; }
-.j-menu-h, .menu-h {
-  font-family: var(--mycelial-display);
-  font-size: clamp(1rem, calc(20vw - 3rem), 1.5rem);
-  font-weight: 400;
-  letter-spacing: -.03em;
-  line-height: 1.1;
-  text-transform: none;
-}
 /* Purpose's longer headline needs a wider measure at this display scale.
    Keep its anchor and phone layout; let desktop copy form a balanced pair. */
 .j-block[data-chapter="final"] .j-h { text-wrap: balance; }
@@ -261,7 +253,6 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 .j-pop .j-pop-s {
   font-size: min(var(--description-size), .6875rem);
 }
-.j-menu-thesis, .menu-thesis { font-family: var(--mycelial-display); text-wrap: balance; }
 .j-menu-nobreak, .mycelial-compound { white-space: nowrap; }
 .j-manifesto-panel h1 { color: var(--parchment); font-size: clamp(3rem, 5vw, 5rem); }
 .j-manifesto .j-manifesto-line {
@@ -455,8 +446,8 @@ body:has(.mycelial-secondary-name) h2 { font-family: var(--mycelial-display); }
 /* Short controls and wayfinding. Keep the nav's own scaling and active
    colours, and the chapter names and project artwork in their own roles. */
 .j-rail .j-rail-slot .j-rail-name,
-.rail-name, .nav-cta, .j-menu-kicker, .j-menu-name, .menu-name,
-.j-menu-il, .menu-il, .j-act, .j-pop-link, .j-card-link, .j-ownership-back,
+.rail-name, .nav-cta, .j-menu-kicker,
+.j-act, .j-pop-link, .j-card-link, .j-ownership-back,
 p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   font-family: var(--mycelial-body);
   font-size: var(--label-size);
@@ -465,30 +456,78 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   letter-spacing: var(--label-tracking);
 }
 .manifesto-static .go, .error-return { color: var(--label-color); }
+
+/* The five links read as one passage in both versions of the menu.
+   Reserve the first grid column even with the dialog title clipped. */
+.j-menu-links, .menu-links { grid-column: 2; }
+:is(.j-menu-list, .menu-list) > li + li { border-top: 0; }
+:is(.j-menu-list, .menu-list) > li:first-child,
+:is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) { padding-bottom: 0; }
+:is(.j-menu-list, .menu-list) > li:last-child { padding-bottom: 1.05rem; }
+:is(.j-menu-item, .menu-item) :is(.j-menu-mark, .menu-mark) {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  transform: none;
+}
+:is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-mark, .menu-mark) { height: 24px; }
+.j-menu-txt, .menu-txt { min-width: 0; }
+:is(.j-menu-txt, .menu-txt) > span {
+  display: block;
+  margin: 0;
+  font: 400 1.375rem/1.17 var(--mycelial-display);
+  letter-spacing: -.012em;
+  text-transform: none;
+  text-wrap: balance;
+  color: var(--ink);
+}
+:is(.j-menu-txt, .menu-txt) em { color: inherit; font-weight: inherit; }
+:is(.j-menu-item, .menu-item):is(:hover, :focus-visible) :is(.j-menu-txt, .menu-txt) > span {
+  color: var(--gold-bright);
+}
 .j-menu-il, .menu-il {
   flex-shrink: 0;
-  font-size: .625rem;
-  letter-spacing: .14em;
+  font: 400 .875rem/1.25 var(--mycelial-body);
+  letter-spacing: normal;
+  text-transform: none;
 }
-/* The sidebar is a compact index. Allow the muted line to use the whole
-   row below the project name, including the area below the arrow or badge.
-   At larger user font sizes the text remains free to wrap. */
-.j-menu-il, .menu-il, .j-menu-name, .menu-name,
 .j-menu-badge, .menu-badge { font-weight: 400; }
 .j-menu-is, .menu-is {
   font: 400 .625rem/1.65 var(--mycelial-body);
   text-transform: uppercase;
-  letter-spacing: .12em;
+  letter-spacing: .108em;
   color: var(--description-color);
   text-wrap: balance;
 }
 .j-menu-row-link:is(:hover, :focus-visible) .j-menu-is,
 .menu-row-link:is(:hover, :focus-visible) .menu-is { color: inherit; }
 @media (min-width: 621px) {
-  .j-menu-sub, .menu-sub { padding-right: 0; }
-  .j-menu-il::after, .menu-il::after { margin-inline: -.4rem .3rem; }
+  .j-menu-item, .menu-item {
+    padding: .85rem var(--menu-inline-padding, 0px) .52rem;
+    gap: .9rem;
+  }
+  :is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) { padding-top: 1.18rem; }
+  :is(.j-menu-list, .menu-list) > li:nth-child(2) :is(.j-menu-item, .menu-item) { padding-top: 1.1rem; }
+  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: 1rem .85rem; }
+  .j-menu-sub, .menu-sub { padding-inline: 1.15rem 0; }
+  .j-menu-row, .menu-row { margin-bottom: .28rem; }
+  .j-menu-row-link, .menu-row-link { min-height: 21px; }
+  .j-menu-il, .menu-il { gap: .52rem; }
+  :is(.j-menu-sub, .menu-sub) :is(.j-menu-pict, .menu-pict) { width: 16px; flex-basis: 16px; }
+  .j-menu-il::after, .menu-il::after { font: 400 .625rem var(--mycelial-body); margin-right: 6px; }
+  .j-menu-legal, .menu-legal { margin-top: 1.35rem; }
 }
 @media (max-width: 620px) and (orientation: portrait) {
+  :is(.j-menu-txt, .menu-txt) > span { font-size: clamp(1.25rem, 5.75vw, 1.5rem); line-height: 1.18; }
+  :is(.j-menu-list, .menu-list) > li + li { padding-bottom: .55rem; }
+  :is(.j-menu-list, .menu-list) > li:nth-child(2) :is(.j-menu-item, .menu-item) { padding-top: .68rem; }
+  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .8rem 1rem; }
+  .j-menu-row, .menu-row { margin-bottom: .25rem; }
+  .j-menu-row-link, .menu-row-link {
+    border-color: rgba(217, 164, 65, .105);
+    background: rgba(217, 164, 65, .017);
+  }
+  /* The description gets the full width under the arrow or badge. */
   .j-menu-is, .menu-is {
     grid-column: 1 / -1;
     letter-spacing: clamp(.09em, 1vw - 2.3px, .16em);
@@ -512,8 +551,9 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   font-size: calc(9 * var(--ui-unit, 1px));
 }
 
-/* Keep the existing heading as the manifesto region's accessible name;
-   the fixed home signature supplies its one visible Mycelial title. */
+/* Keep the accessible names and focus targets without repeating the
+   page's wordmark in the menu or the manifesto. */
+.j-menu-h, .menu-h,
 .j-manifesto-panel #j-manifesto-title,
 .manifesto-static #h-manifesto {
   position: absolute;
