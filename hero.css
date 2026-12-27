@@ -1267,6 +1267,3 @@ body.intro-fast #co-connect { --d: 0.58s; }
     animation-delay: 0s;
   }
 }
-@media (orientation: landscape), (min-width: 901px) {
-  .hero-dust { display: none; }
-}

@@ -47,7 +47,7 @@ let posterEl, previewEl, lineEl, tagEl;
 function caption(i, animate = false) {
   const ev = EVENTS[i];
   lineEl.textContent = `${ev.name} — ${ev.date}`;
-  tagEl.textContent = ev.tag ? ev.tag.toUpperCase() : '';
+  tagEl.textContent = ev.tag || '';
   tagEl.hidden = !ev.tag;
   if (animate && !REDUCE.matches) {
     // re-arm the caption's rise so it lands with the media crossfade
@@ -263,7 +263,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;
-    door.textContent = 'SEE EVENTS →';
+    door.textContent = 'See events →';
 
     stage.append(frame, door);
 

@@ -12,7 +12,7 @@ html, body { margin: 0; }
 body {
   background: var(--bg);
   color: rgba(242, 235, 221, 0.86);
-  font-family: "EB Garamond", Garamond, "Iowan Old Style", Georgia, serif;
+  font-family: var(--mycelial-body);
   font-size: 1.08rem;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
@@ -21,7 +21,7 @@ body {
 
 /* --- display type --- */
 h1, h2 {
-  font-family: "Didot", "Playfair Display", Georgia, "Times New Roman", serif;
+  font-family: var(--mycelial-display);
   font-weight: normal;
   line-height: 1.1;
 }
@@ -29,7 +29,7 @@ h1 { font-size: clamp(2.6rem, 6vw, 4.4rem); margin: 0 0 1.6rem; text-wrap: balan
 h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); margin: 0 0 2.2rem; text-wrap: balance; }
 h1 em, h2 em { font-style: italic; color: var(--gold-bright); }
 h3 {
-  font-family: "Didot", "Playfair Display", Georgia, "Times New Roman", serif;
+  font-family: var(--mycelial-display);
   font-weight: normal;
   font-size: 1.35rem;
   color: var(--parchment);
@@ -81,7 +81,7 @@ h3 {
   color: var(--gold-bright);
   border: 1px solid var(--gold);
   border-radius: 4px;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -257,17 +257,25 @@ main > section:last-of-type { padding-bottom: 7rem; }
 }
 .prose a:hover { color: #f7d68f; }
 
-.kicker {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+/* Shared by the standalone page and the journey's shadow-root reader. */
+.kicker, .plate-frame figcaption, .tab-btn, .btn, .row-count,
+thead th, .grant-group, .return-link, .sort-btn {
+  font-family: var(--mycelial-body);
+  font-weight: var(--label-weight);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
   text-transform: uppercase;
-  letter-spacing: 0.3em;
-  font-size: 0.7rem;
+}
+.kicker {
   color: var(--gold);
   margin: 0 0 1.5rem;
 }
 .standfirst {
-  font-size: 1.22rem;
-  color: rgba(242, 235, 221, 0.9);
+  font: var(--description-font);
+  color: var(--description-color);
+  letter-spacing: var(--description-tracking);
+  text-transform: uppercase;
+  text-wrap: balance;
   margin: 0;
 }
 .clearfix { clear: both; }
@@ -304,10 +312,6 @@ main > section:last-of-type { padding-bottom: 7rem; }
 .plate-frame figcaption {
   margin-top: 0.7rem;
   text-align: center;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.22em;
-  font-size: 0.62rem;
   color: var(--muted);
 }
 
@@ -335,7 +339,7 @@ main > section:last-of-type { padding-bottom: 7rem; }
 .acc-list summary::after {
   content: "+";
   flex: none;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 1.15rem;
   line-height: 1;
   color: var(--gold);
@@ -368,10 +372,6 @@ main > section:last-of-type { padding-bottom: 7rem; }
   background: none;
   border: 0;
   cursor: pointer;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-variant: small-caps;
-  font-size: 0.72rem;
-  letter-spacing: 0.18em;
   padding: 0.9rem 1.4rem 0.8rem;
   color: var(--muted);
   transition: color 0.2s;
@@ -410,7 +410,7 @@ main > section:last-of-type { padding-bottom: 7rem; }
   border: 1px solid var(--hairline);
   background: rgba(217, 164, 65, 0.05);
   padding: 1rem 1.25rem;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 0.85rem;
   color: rgba(242, 235, 221, 0.78);
 }
@@ -425,10 +425,6 @@ main > section:last-of-type { padding-bottom: 7rem; }
   background: transparent;
   border: 0;
   cursor: pointer;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-variant: small-caps;
-  font-size: 0.72rem;
-  letter-spacing: 0.2em;
   color: var(--gold);
   padding: 0.7rem 1.6rem;
   transition: color 0.2s;
@@ -448,7 +444,7 @@ main > section:last-of-type { padding-bottom: 7rem; }
   padding: 0.7rem 1.3rem;
   width: 18rem;
   max-width: 100%;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 0.85rem;
   color: var(--parchment);
 }
@@ -460,29 +456,21 @@ main > section:last-of-type { padding-bottom: 7rem; }
 }
 .row-count {
   margin: 0.6rem 0 1.6rem;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-variant: small-caps;
-  letter-spacing: 0.16em;
-  font-size: 0.68rem;
   color: var(--muted);
 }
 
 /* ============================================================
    TABLES — no cell borders; a gold hairline under the header,
    faint hairlines between rows, hover wash. Numerals tabular. ============================================================ */
-.table-frame { margin-top: 1.8rem; }
+.table-frame { margin-top: 1.8rem; overflow-x: auto; }
 table {
   width: 100%;
   border-collapse: collapse;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 0.85rem;
 }
 thead th {
   text-align: left;
-  font-variant: small-caps;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  font-size: 0.68rem;
   color: var(--gold);
   padding: 0 1rem 0.75rem;
   border-bottom: 1px solid var(--hairline);
@@ -501,7 +489,7 @@ tbody tr:hover { background: rgba(240, 200, 119, 0.045); }
 .grants-table th:first-child { width: 22%; }
 .grants-table td.grants { overflow-wrap: anywhere; }
 .grants-table td.month {
-  font-family: "Didot", "Playfair Display", Georgia, "Times New Roman", serif;
+  font-family: var(--mycelial-display);
   font-size: 1.05rem;
   color: var(--parchment);
   white-space: nowrap;
@@ -510,9 +498,6 @@ tbody tr:hover { background: rgba(240, 200, 119, 0.045); }
 .grant-seg:last-child { margin-bottom: 0; }
 .grant-group {
   display: block;
-  font-variant: small-caps;
-  letter-spacing: 0.14em;
-  font-size: 0.62rem;
   color: var(--gold);
   margin-bottom: 0.15rem;
 }
@@ -546,7 +531,7 @@ tbody tr:hover { background: rgba(240, 200, 119, 0.045); }
   align-items: baseline;
 }
 .contributor-name {
-  font-family: "Didot", "Playfair Display", Georgia, "Times New Roman", serif;
+  font-family: var(--mycelial-display);
   font-size: 0.98rem;
   color: var(--parchment);
   overflow-wrap: anywhere;
@@ -588,7 +573,7 @@ tbody tr:hover { background: rgba(240, 200, 119, 0.045); }
   border: 1px solid var(--hairline);
   box-shadow: 0 0.8rem 2.2rem rgba(6, 4, 1, 0.55);
   color: var(--parchment);
-  font-family: "EB Garamond", Garamond, Georgia, serif;
+  font-family: var(--mycelial-body);
   font-size: 0.92rem;
   font-weight: normal;
   letter-spacing: normal;
@@ -665,10 +650,6 @@ footer {
   text-align: center;
 }
 .return-link {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-variant: small-caps;
-  letter-spacing: 0.24em;
-  font-size: 0.75rem;
   color: var(--gold);
   text-decoration: none;
   transition: color 0.2s;
@@ -676,7 +657,7 @@ footer {
 .return-link:hover { color: var(--gold-bright); }
 .footer-line {
   margin: 1.1rem 0 0;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--mycelial-body);
   font-size: 0.72rem;
   color: var(--muted);
 }
@@ -741,12 +722,10 @@ footer {
 
 /* Only the inline reader has a shadow host. Frame the article with the
    journey's own typography and leave the live portrait field in the margins. */
-:host :is(h1, h2) { font-family: var(--mycelial-display); }
 :host .hero-sec { padding: clamp(2rem, 7vh, 5rem) 0 3.25rem; }
 :host section { padding-top: 3.25rem; }
 :host .prose { padding-bottom: 2rem; }
 :host main > section:last-of-type { padding-bottom: 0; }
 :host footer { padding-top: 3rem; }
-:host .table-frame { overflow-x: auto; }
 :host :is(.table-frame, .contributors-list) { background: #110a05af; }
 :host .filter-frame input { font-size: 1rem; }

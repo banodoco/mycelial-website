@@ -158,9 +158,14 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   /* The headline's size and leading and the gap under it, named on the block
      so the cue row can be spaced from the same numbers (.hero-cues below).
      The breakpoints set these, never the h1's own properties. */
-  --hero-h1-size: min(6.6vw, 11vh, 7rem);
+  /* At the default scale, the opening title is about 1.67 times a
+     chapter heading. Keep the two longest lines close to the measure
+     of the uppercase description and allow for short windows. */
+  --hero-h1-size: min(max(3.9rem, var(--chapter-heading-size) * 1.45), 9.5vh);
   --hero-h1-leading: .96;
-  --hero-copy-gap: 1.7rem;
+  --hero-copy-gap: 1.55rem;
+  --hero-title-size: calc(var(--hero-h1-size) * var(--hero-text-scale, 1.15));
+  --hero-title-gap: calc(var(--hero-copy-gap) * var(--hero-text-scale, 1.15));
 }
 /* THE HERO COPY SCALE (Astra R2, ?tune=1 — heroTextScale). THIS is the home
    of the hero's type: these `.ui .hero` rules override every fallback in
@@ -176,10 +181,10 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 .ui .hero h1 {
   font-family: 'Mycelial Title', var(--mycelial-display);
   font-weight: 400;
-  font-size: calc(var(--hero-h1-size) * var(--hero-text-scale, 1.15));
+  font-size: var(--hero-title-size);
   line-height: var(--hero-h1-leading);
   letter-spacing: -.035em;
-  margin-bottom: calc(var(--hero-copy-gap) * var(--hero-text-scale, 1.15));
+  margin-bottom: var(--hero-title-gap);
   text-shadow: none;
 }
 .ui .hero h1 em {
@@ -188,15 +193,30 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   text-shadow: none;
   font-weight: 400;
 }
-.ui .hero .sub {
-  font-family: var(--mycelial-body);
-  max-width: calc(35ch * var(--hero-text-scale, 1.15));
+/* The chapter description and its shorter counterparts share Inspire's
+   rhythm. Scope .sub to the chapter so the manifesto remains prose. */
+.ui .hero .sub,
+.j-sub,
+.chapter .sub,
+.chapter .node-short,
+.j-pop .j-pop-s,
+.error-description {
+  font: var(--description-font);
+  letter-spacing: var(--description-tracking);
+  color: var(--description-color);
+  text-transform: uppercase;
+}
+.ui .hero .sub,
+.chapter .sub,
+.chapter .node-short,
+.j-pop .j-pop-s,
+.error-description {
   text-wrap: balance;
-  color: #cdc2b4;
-  font-size: calc(clamp(1rem, 1.4vw, 1.4rem) * var(--hero-text-scale, 1.15));
-  line-height: 1.48;
-  letter-spacing: .035em;
-  text-transform: none;
+}
+.ui .hero .sub {
+  /* At the default hero scale, match the other descriptions exactly. */
+  font-size: calc(var(--description-size) * var(--hero-text-scale, 1.15) / 1.15);
+  max-width: 34em;
   text-shadow: none;
   margin-bottom: 0;
 }
@@ -205,13 +225,14 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   font-weight: 400;
   letter-spacing: -.03em;
 }
-.j-h { font-size: clamp(2.35rem, 3.7vw, 3.75rem); line-height: 1.04; }
+.j-h { font-size: var(--chapter-heading-size); line-height: 1.04; }
 .j-menu-h, .menu-h {
   font-family: var(--mycelial-display);
   font-size: clamp(1rem, calc(20vw - 3rem), 1.5rem);
   font-weight: 400;
   letter-spacing: -.03em;
   line-height: 1.1;
+  text-transform: none;
 }
 /* Purpose's longer headline needs a wider measure at this display scale.
    Keep its anchor and phone layout; let desktop copy form a balanced pair. */
@@ -236,8 +257,12 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   font-weight: 400;
   text-shadow: none;
 }
-.j-sub { font-family: var(--mycelial-body); font-size: .8125rem; line-height: 2; letter-spacing: .2em; text-transform: uppercase; }
-.j-menu-kicker { font-family: var(--mycelial-body); letter-spacing: .16em; }
+/* Allow for the narrow project preview. */
+.j-pop .j-pop-s {
+  font-size: min(var(--description-size), .6875rem);
+}
+.j-menu-thesis, .menu-thesis { font-family: var(--mycelial-display); text-wrap: balance; }
+.j-menu-nobreak, .mycelial-compound { white-space: nowrap; }
 .j-manifesto-panel h1 { color: var(--parchment); font-size: clamp(3rem, 5vw, 5rem); }
 .j-manifesto .j-manifesto-line {
   font-family: var(--mycelial-body);
@@ -264,8 +289,20 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 .j-menu-panel { background-color: #100b06; }
 /* The crawler/reduced-motion page shares the identity without inheriting
    the live scene's fixed composition. */
-body:has(.manifesto-static) h1,
-body:has(.manifesto-static) h2 { font-family: var(--mycelial-display); font-weight: 400; letter-spacing: -.025em; }
+.chapter :is(h1, h2) {
+  font-family: var(--mycelial-display);
+  font-weight: 400;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.chapter[data-chapter="mission"] h1 { max-width: 8.25em; }
+.chapter .node-t,
+.chapter h3.eyebrow {
+  font: 400 1.35rem/1.25 var(--mycelial-display);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.chapter h3.eyebrow { color: var(--parchment); }
 body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-height: 1.9; text-transform: none; letter-spacing: .015em; }
 @media (min-width: 1800px) {
   .ui .hero { max-width: 60rem; }
@@ -276,28 +313,22 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .logo .wordmark { font-size: 18px; }
   .ui .hero { max-width: 100%; padding: 4.5vh 6vw 0; justify-content: flex-start;
     --hero-h1-size: clamp(2.9rem, 6.4vw, 4.5rem); --hero-h1-leading: 1; }
-  .ui .hero .sub { max-width: calc(35ch * var(--hero-text-scale, 1.15)); font-size: calc(1rem * var(--hero-text-scale, 1.15)); }
-  .j-h { font-size: clamp(2rem, 5vw, 3rem); }
 }
 @media (max-width: 600px) {
   .ui #site-nav { --header-left: 6vw; padding: 2.1rem var(--header-left); }
   .ui .logo { --brand-width: 180px; }
   .ui .logo .wordmark { font-size: 16px; }
   .ui .hero { padding: calc(var(--visible-h, 100vh) * 0.035) 6vw 0; text-align: center;
-    --hero-h1-size: min(11.25vw, 4rem); --hero-h1-leading: .97; --hero-copy-gap: 1.3rem; }
-  .ui .hero h1 { width: calc(100% + 6vw); margin: 0 -3vw var(--hero-copy-gap); text-wrap: balance; }
+    --hero-h1-size: min(10.65vw, 3.8rem); --hero-h1-leading: .97;
+    --hero-copy-gap: 1.3rem; --hero-title-gap: var(--hero-copy-gap); }
+  .ui .hero h1 { width: calc(100% + 6vw); margin: 0 -3vw var(--hero-title-gap); text-wrap: balance; }
   .ui .hero h1 .hl { display: inline; white-space: normal; }
-  .ui .hero .sub { max-width: calc(26ch * var(--hero-text-scale, 1.15)); font-size: calc(clamp(13px, 3.9vw, 17px) * var(--hero-text-scale, 1.15)); margin: 0 auto; }
-  .j-h { font-size: clamp(2rem, 8vw, 2.8rem); }
-  .j-sub { font-size: 11px; line-height: 1.9; letter-spacing: .16em; }
+  .ui .hero .sub { margin: 0 auto; }
   .j-manifesto-panel h1 { font-size: 2.8rem; }
   .j-manifesto .j-manifesto-line { font-size: 16px; line-height: 1.9; letter-spacing: .015em; }
 }
-@media (max-height: 700px) and (min-width: 1025px) {
-  .ui .hero { --hero-h1-size: clamp(3rem, 5vw, 4.5rem); }
-}
 @media (max-height: 740px) and (max-width: 600px) {
-  .ui .hero { padding-top: 0; --hero-h1-size: 11vw; }
+  .ui .hero { padding-top: 0; }
 }
 
 /* Explore leads the eye to the navigator and fades in with the copy.
@@ -317,20 +348,16 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
                             .5 + (.992 - .31) / 2 - cap .7
 
    The sub's own leading is in both gaps and cancels to within .02em. */
-/* THE CUE ROW SCALES WITH THE COPY (Astra R2, ?tune=1 — heroTextScale). The
-   row's type size, gaps, padding and arrow all carry the same multiplier as
-   `.hero h1`/`.sub`, so the spacing identity the block comment above works
-   out (equal gaps above and below) holds at every scale. At
-   the tuned 1.15 default each value is unchanged. */
+/* Use the smaller label for Explore, preserving the arrow and hit area. */
 .ui .hero .hero-cues {
   --hero-cue-pad: calc(.55rem * var(--hero-text-scale, 1.15));
   --hero-cue-arrow: calc(.75rem * var(--hero-text-scale, 1.15));
   display: flex;
   flex-wrap: wrap;
   gap: 0 calc(2.5rem * var(--hero-text-scale, 1.15));
-  font: 500 calc(.875rem * var(--hero-text-scale, 1.15))/1 var(--mycelial-body);
-  margin-top: calc(var(--hero-copy-gap)
-    + var(--hero-h1-size) * (var(--hero-h1-leading) / 2 - .3185)
+  font: var(--label-weight) calc(var(--label-size) * var(--hero-text-scale, 1.15) / 1.15)/1 var(--mycelial-body);
+  margin-top: calc(var(--hero-title-gap)
+    + var(--hero-title-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
   animation: fade-on var(--hero-entry-duration) ease calc(.15s + .12s) both;
 }
@@ -344,15 +371,15 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   padding: var(--hero-cue-pad) 0;
   border: 0;
   background: none;
-  color: #f4c888;
+  color: var(--label-color);
   font: inherit;
-  letter-spacing: .24em;
+  letter-spacing: var(--label-tracking);
   text-transform: uppercase;
   cursor: pointer;
   transition: color .2s;
 }
 /* Tracking trails the last letter; pull it back so the arrow keeps the gap. */
-.ui .hero .hero-cue-word { margin-right: -.24em; }
+.ui .hero .hero-cue-word { margin-right: calc(-1 * var(--label-tracking)); }
 .ui .hero .hero-cue-arrow {
   width: var(--hero-cue-arrow);
   height: var(--hero-cue-arrow);
@@ -406,9 +433,7 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
    higher instead (the header keeps its own padding). */
 @media (max-width: 600px) {
   .ui .hero { padding-top: 0; }
-  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; font-size: 12px; }
-  .ui .hero .hero-cue { letter-spacing: .22em; }
-  .ui .hero .hero-cue-word { margin-right: -.22em; }
+  .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .ui .hero .hero-cues {
@@ -427,16 +452,56 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
 body:has(.mycelial-secondary-name) h1,
 body:has(.mycelial-secondary-name) h2 { font-family: var(--mycelial-display); }
 
-/* Supporting copy and wayfinding echo the reference's spaced small capitals. */
+/* Short controls and wayfinding. Keep the nav's own scaling and active
+   colours, and the chapter names and project artwork in their own roles. */
 .j-rail .j-rail-slot .j-rail-name,
-.j-menu-kicker,
-.rail-label,
-.nav-cta,
-.kicker {
+.rail-name, .nav-cta, .j-menu-kicker, .j-menu-name, .menu-name,
+.j-menu-il, .menu-il, .j-act, .j-pop-link, .j-card-link, .j-ownership-back,
+p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   font-family: var(--mycelial-body);
-  font-weight: 400;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
   text-transform: uppercase;
-  letter-spacing: .2em;
+  letter-spacing: var(--label-tracking);
+}
+.manifesto-static .go, .error-return { color: var(--label-color); }
+.j-menu-il, .menu-il {
+  flex-shrink: 0;
+  font-size: .625rem;
+  letter-spacing: .14em;
+}
+/* The sidebar is a compact index. Allow the muted line to use the whole
+   row below the project name, including the area below the arrow or badge.
+   At larger user font sizes the text remains free to wrap. */
+.j-menu-il, .menu-il, .j-menu-name, .menu-name,
+.j-menu-badge, .menu-badge { font-weight: 400; }
+.j-menu-is, .menu-is {
+  font: 400 .625rem/1.65 var(--mycelial-body);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--description-color);
+  text-wrap: balance;
+}
+.j-menu-row-link:is(:hover, :focus-visible) .j-menu-is,
+.menu-row-link:is(:hover, :focus-visible) .menu-is { color: inherit; }
+@media (min-width: 621px) {
+  .j-menu-sub, .menu-sub { padding-right: 0; }
+  .j-menu-il::after, .menu-il::after { margin-inline: -.4rem .3rem; }
+}
+@media (max-width: 620px) and (orientation: portrait) {
+  .j-menu-is, .menu-is {
+    grid-column: 1 / -1;
+    letter-spacing: clamp(.09em, 1vw - 2.3px, .16em);
+  }
+  .j-menu-ia, .menu-ia,
+  .j-menu-row-link > .j-menu-badge, .menu-row-link > .menu-badge {
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .j-menu-sub, .menu-sub { margin-inline: -.5rem; }
+  .j-menu-row-link, .menu-row-link { padding-inline: .6rem; }
 }
 .j-rail .j-rail-slot .j-rail-name {
   font-size: calc(10 * var(--ui-unit, 1px));
@@ -446,17 +511,11 @@ body:has(.mycelial-secondary-name) h2 { font-family: var(--mycelial-display); }
 .j-rail .j-rail-slot:is([data-chapter="inspire"], [data-chapter="equip"], [data-chapter="connect"]) .j-rail-name {
   font-size: calc(9 * var(--ui-unit, 1px));
 }
-body:has(.mycelial-secondary-name) .sub:not([data-src="manifesto.body"]) {
-  font-family: var(--mycelial-body);
-  text-transform: uppercase;
-  font-size: 13px;
-  letter-spacing: .2em;
-  line-height: 2;
-}
 
 /* Keep the existing heading as the manifesto region's accessible name;
    the fixed home signature supplies its one visible Mycelial title. */
-.j-manifesto-panel #j-manifesto-title {
+.j-manifesto-panel #j-manifesto-title,
+.manifesto-static #h-manifesto {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1295,6 +1354,25 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
 }
+/* Still captures of the distant .hero-dust canvas at 1440 × 900 and
+   393 × 852. Only create the image on pages without the animated entry. */
+.still[data-chapter="mission"]::before { content: ""; }
+@media (prefers-reduced-motion: reduce) {
+  #stage + .spill:empty::before { content: ""; }
+}
+.still[data-chapter="mission"]::before, #stage + .spill::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 35%;
+  background: url(./assets/deco/intro-dust-landscape.webp) center / 100% 100% no-repeat;
+}
+@media (orientation: portrait) and (max-width: 900px) {
+  .still[data-chapter="mission"]::before, #stage + .spill::before {
+    height: 60%;
+    background-image: url(./assets/deco/intro-dust-portrait.webp);
+  }
+}
+
 /* The ground shadow shares the hero light's continuous arrival and
    departure, including a reversed flight between Purpose and Intro. */
 .spill::after {
@@ -1414,15 +1492,19 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   .ui .hero h1 .hl:last-child { display: block; }
   .ui .hero .sub { margin-inline: auto; }
 }
+@media (orientation: portrait) and (max-width: 600px) and (min-height: 621px) {
+  /* Keep the same three lines when the smaller opening title would
+     otherwise just fit two words across and jump a line on font load. */
+  .ui .hero h1 .hl { display: block; }
+}
 @media (max-height: 620px) {
   .ui .hero { --hero-copy-gap: .85rem; --hero-h1-size: min(8.7vw, 9.3vh); }
-  .ui .hero .sub { font-size: calc(13px * var(--hero-text-scale, 1.15)); line-height: 1.35; }
 }
 @media (orientation: landscape) and (max-width: 1024px) {
   .ui .hero { max-width: 51vw; padding: 0 0 10vh 5vw; justify-content: center; text-align: left; }
   .ui .hero h1 .hl { display: block; white-space: nowrap; }
   .ui .hero .hero-cues { justify-content: flex-start; }
-  .ui .hero .sub { max-width: calc(35ch * var(--hero-text-scale, 1.15)); font-size: calc(clamp(12px, 1.65vw, 16px) * var(--hero-text-scale, 1.15)); margin: 0; }
+  .ui .hero .sub { margin: 0; }
 }
 @media (max-width: 360px) {
   .ui .logo .wordmark { font-size: 13px; }
@@ -1431,7 +1513,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (orientation: landscape) and (max-height: 480px) {
   .ui #site-nav { padding-block: 1.05rem; }
   .ui .hero { padding-bottom: 14vh; --hero-h1-size: min(6vw, 8.6vh); }
-  .ui .hero .hero-cues { --hero-cue-pad: .25rem; font-size: 11px; }
+  .ui .hero .hero-cues { --hero-cue-pad: .25rem; }
   :root { --menu-ring-top: 1.05rem; }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -1560,7 +1642,6 @@ body:is(.j-manifesto-open, .j-manifesto-closing) .sound-toggle { z-index: 112; }
   cursor: pointer;
   border: none;
   background: transparent;
-  font: 400 .86rem var(--mycelial-body);
   color: var(--parchment);
 }
 .j-ownership-back::before { content: '←'; color: var(--gold); margin-right: .7em; }

@@ -70,7 +70,7 @@ export default {
     // under one micro-label so the row reads at a glance
     const ledgerLabel = document.createElement('span');
     ledgerLabel.className = 'ac-ledger-label';
-    ledgerLabel.textContent = 'LATEST GRANTS';
+    ledgerLabel.textContent = 'Latest grants';
     const ledger = document.createElement('div');
     ledger.className = 'ac-ledger';
     rows = LEDGER.map((g) => {
@@ -87,7 +87,7 @@ export default {
       text.textContent = g.text;
       const chip = document.createElement('span');
       chip.className = 'ac-chip';
-      chip.textContent = 'PAID';
+      chip.textContent = 'Paid';
       row.append(avatar, text, chip);
       ledger.appendChild(row);
       return row;
@@ -100,7 +100,7 @@ export default {
     door.target = '_blank';
     door.rel = 'noopener noreferrer';
     door.tabIndex = -1;
-    door.textContent = 'REQUEST COMPUTE →';
+    door.textContent = 'Request compute →';
 
     stage.append(grid, ledgerLabel, ledger, door);
     show(0);   // parked still: the newest grant, shown whether or not motion

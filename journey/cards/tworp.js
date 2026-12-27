@@ -84,7 +84,7 @@ export default {
     foot.setAttribute('aria-hidden', 'true');
     const soon = document.createElement('span');
     soon.className = 'rp-soon';
-    soon.textContent = 'COMING SOON';
+    soon.textContent = 'Coming soon';
     foot.appendChild(soon);
 
     stage.append(media, foot);

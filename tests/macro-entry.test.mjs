@@ -498,12 +498,22 @@ test('the stalled phone sky is as alive on the left as on the right', async t =>
   const settled = await page.evaluate(() => {
     window.__macroEntry.dispose();
     const dust = document.querySelector('.spill .hero-dust');
-    const pixels = dust.getContext('2d').getImageData(0, 0, dust.width, dust.height / 2).data;
-    let lit = 0;
-    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] >= 45) lit++;
-    return dust.getBoundingClientRect().top === 0 && dust.offsetHeight > 0 && lit > 50;
+    // Sample at displayed size. Counting raw texture pixels misses a blank
+    // strip between the top scatter and the mushroom on high-DPI phones.
+    const canvas = document.createElement('canvas');
+    canvas.width = innerWidth;
+    canvas.height = Math.floor(innerHeight / 2);
+    const ctx = canvas.getContext('2d');
+    const box = dust.getBoundingClientRect();
+    ctx.drawImage(dust, box.left, box.top, box.width, box.height);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const bands = [0, 0, 0, 0];
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] >= 45) bands[Math.floor(i * bands.length / pixels.length)]++;
+    }
+    return bands;
   });
-  assert.ok(settled, 'the top of the phone sky still has dust after the entry retires');
+  assert.ok(settled.every(n => n >= 12), 'lit dust pixels in each band after the entry retires: ' + settled);
 });
 
 test('the landed desktop sky keeps golden dust left of the spore, not over the headline', async t => {

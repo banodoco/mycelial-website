@@ -11,10 +11,37 @@
   --scene-bg: #110a03;
   --mycelial-display: 'Cormorant Garamond', Georgia, serif;
   --mycelial-body: 'DM Sans', Arial, sans-serif;
+  --chapter-heading-size: clamp(2.35rem, 3.7vw, 3.75rem);
+  /* Inspire sets the reading rhythm for short descriptions. Keep the
+     values on the root so the inline ownership reader inherits them too. */
+  --description-size: .8125rem;
+  --description-leading: 2;
+  --description-tracking: .2em;
+  --description-color: var(--muted);
+  --description-font: 400 var(--description-size)/var(--description-leading) var(--mycelial-body);
+  --label-size: .6875rem;
+  --label-weight: 500;
+  --label-tracking: .22em;
+  --label-color: #f4c888;
   --ui-unit: calc(1px * var(--journey-scale, 1));
   /* Rail label fades. `in` covers labels answering an active seat or hover;
      `out` covers child labels gathered away as Purpose turns toward
      Manifesto, Ownership or any other chapter. */
   --rail-label-in: .45s;
   --rail-label-out: .95s;
+}
+@media (max-width: 1024px) {
+  :root { --chapter-heading-size: clamp(2rem, 5vw, 3rem); }
+}
+@media (max-width: 600px) {
+  :root { --chapter-heading-size: clamp(2rem, 8vw, 2.8rem); }
+}
+@media (max-width: 600px), (orientation: landscape) and (max-height: 480px) {
+  :root {
+    --description-size: .6875rem;
+    --description-leading: 1.9;
+    --description-tracking: .16em;
+    --label-size: .625rem;
+    --label-tracking: .2em;
+  }
 }
