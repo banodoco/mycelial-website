@@ -24,6 +24,18 @@
 - **Lifecycle and checks:** See [LIFECYCLE.md](LIFECYCLE.md) for scene ownership, restoration, focused commands and their environment limitations.
 - **Publish:** Follow [PUBLISH.md](../tools/deck/PUBLISH.md) to build a site copy, stamp its asset versions and set the absolute preview image URL for the deployment base.
 
+## Slide 1 poster colours
+
+After changing a carousel poster or its `data-square` crop, run
+`node tools/deck/build-film-samples.mjs` with Chromium installed. The deck
+tests check that `film-samples.js` still matches its inputs.
+
+The dissolve normally samples posters in idle time after the ring lands.
+If a square AVIF takes over 8 ms to read, the deck can fetch prepared 64 × 64
+samples. It checks the first poster against the browser pixel by pixel before
+reusing any of them. A mismatch, a failed request, Save Data or a 2G connection
+keeps native canvas sampling. Playing previews always use the live frame.
+
 ## Slide 9 — five semantic community role-orbs
 
 The inner ring deliberately contains only five named actors: Artists, Model trainers, Workflow builders, Toolmakers and Knowledge sharers. Each receives one large, readable orb, with Astrid in the central lens. The former seven artist glyphs, three clustered builder clouds, and repeated Inspire/Equip words are no longer painted. Faint ring pulses preserve the living exchange. The retained Flowers handoff maps its moving people to these five destinations, while the scene's existing 9→10→11 state machine and reverse return continue to own the animation. Mobile portrait renders the same semantic actors with smaller orbs and labels; short landscape suppresses secondary ecosystem labels. The outer open-source AI ring is slightly more visible but stays secondary.

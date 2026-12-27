@@ -40,9 +40,39 @@ import { createPortraitTextureOwner } from './portrait-textures.js';
 import { PHOTO_GRADE, drawBust, drawAnonGlyph } from './portrait-paint.js';
 import { rowLayout } from '../../layout/rail-geometry.js';
 import { createPortraitRemix, bustSeedsFor } from './portrait-remix.js';
+import { canWarmOffThread, warmOffThread } from './portrait-warm.js';
 
 const TAU = Math.PI * 2;
 const clamp = THREE.MathUtils.clamp;
+const CELL = 256;
+const COLS = 8;
+
+// The initial silhouettes need only the contributors, not the geometry.
+// Paint them during boot without making chapter construction wait. A baked
+// layout may name the contributors in a different order, so check the
+// actual seeds before handing ownership of the one-shot sheet to the field.
+export function prepareBusts(contributors) {
+  if (!contributors.length || !canWarmOffThread()) return null;
+  const busts = bustSeedsFor(contributors.map(content => ({ content })), 0);
+  let ready = null;
+  let stop;
+  try {
+    stop = warmOffThread({ columns: COLS, cell: CELL, busts },
+      (_, texture) => { ready = texture; }, () => {});
+  } catch {
+    return null; // Worker blocked by browser policy
+  }
+  return seeds => {
+    stop();
+    const texture = ready;
+    ready = null;
+    if (!texture) return null;
+    if (seeds?.length === busts.length && seeds.every((seed, i) => seed === busts[i])) return texture;
+    texture.dispose();
+    texture.image.data = null;
+    return null;
+  };
+}
 
 /* ================================================================== */
 /* node-strand material: one draw call for every node's LOCAL strands  */
@@ -110,7 +140,7 @@ function makeNodeStrandMat(baseColor, pulseColor, opts = {}) {
 /* ================================================================== */
 export function buildPortraitField({
   leg, contributors, substrate, palette: P, nodeCount = 48, exposure = 1,
-  photosEnabled = true,
+  photosEnabled = true, takeBusts = null,
 }) {
   const V3 = THREE.Vector3;
   const V = (x, y, z) => new V3(x, y, z);
@@ -452,6 +482,12 @@ export function buildPortraitField({
     nodes = placeNodes();
   }
 
+  // The mask and hit targets query every face each frame. Placements and
+  // deals update the objects in place. Preserve the first match for null
+  // (non-routable) ids, just as the original linear searches did.
+  const byId = new Map();
+  for (const node of nodes) if (!byId.has(node.id)) byId.set(node.id, node);
+
   /* THE PLACEMENT LAW, AS A FUNCTION OF THE BAND — moved here whole on
      2026-08-25 and otherwise unchanged, so a first call reproduces the
      `nodes = Array.from(...)` block, the three separation passes, the
@@ -780,8 +816,6 @@ export function buildPortraitField({
   }
 
   /* ---------------- atlases (8 columns; flipY-correct cell coords) ------ */
-  const CELL = 256;
-  const COLS = 8;
   const ROWS = Math.ceil(NODE_COUNT / COLS);
   const cellUV = (i) => [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / ROWS];
 
@@ -789,7 +823,8 @@ export function buildPortraitField({
   // portrait-remix.js, so the seed rule has one home and the build-time atlas
   // is simply its first call — an import edge now, where before A01a-2 it was
   // a hoisted forward call to a function declared 800 lines further down)
-  const atlasA = makePortraitAtlas(NODE_COUNT, COLS, CELL, drawBust, bustSeedsFor(nodes, 0));
+  const seeds = bustSeedsFor(nodes, 0);
+  const atlasA = takeBusts?.(seeds) ?? makePortraitAtlas(NODE_COUNT, COLS, CELL, drawBust, seeds);
   const anonSeeds = [11, 23, 37, 53];
   const atlasB = makePortraitAtlas(4, 2, CELL, drawAnonGlyph, anonSeeds);
 
@@ -970,8 +1005,8 @@ export function buildPortraitField({
       uSelIdx: { value: -999 }, uSelAmt: { value: 0 },
       // THE HOVER GRADE (2026-08-18) — see PHOTO_GRADE.hoverDeSepia. uMapH /
       // uMapH2 are the HOVER_GRADE bakes of the same photo arrangements uMapP /
-      // uMapP2 hold; the shader crossfades to them by vH. atlasA stands in
-      // exactly as it does for uMapP until the photos land.
+      // uMapP2 hold; the shader crossfades to them by vH. The current bust
+      // sheet stands in until a hover or selection actually needs a row.
       uDeSepia: { value: PHOTO_GRADE.hoverDeSepia },
       uMapH: { value: atlasA },
       uMapH2: { value: atlasA },
@@ -1277,7 +1312,7 @@ export function buildPortraitField({
   });
   const textureOwner = createPortraitTextureOwner({
     uniforms: portraitMat.uniforms,
-    permanent: [atlasA, atlasB],
+    permanent: [atlasB],
   });
 
   /* ---------------- SWAP ORDER: the wave the remix travels on -------------
@@ -1662,7 +1697,6 @@ export function buildPortraitField({
   const remixer = createPortraitRemix({
     uniforms: portraitMat.uniforms,
     nodes,
-    atlasA,
     atlasB,
     textureOwner,
     dealer,
@@ -1741,7 +1775,8 @@ export function buildPortraitField({
       geo.setAttribute('aRailVis', vis);
       return { node, vis };
     });
-  let railMaskKey = '';
+  const railHidden = new Uint8Array(NODE_COUNT);
+  let railMaskValid = false;
 
   /* ==================================================================
      RECOMPOSE — the authored composition, RE-ASKED (2026-08-25)
@@ -1903,10 +1938,9 @@ export function buildPortraitField({
        removal deliberately kept. */
     outgoing.dispose();
 
-    /* 4. The rail mask is keyed off its CONTENT, and the strand layer's
-       aNode has just changed under it — so drop the key and let the next
-       frame's unconditional setExcludedNodes re-derive all five layers. */
-    railMaskKey = '';
+    // The strand layer has a new aNode. Refresh even if the same ids
+    // are still hidden on the first frame after recomposition.
+    railMaskValid = false;
     return true;
   }
 
@@ -1919,6 +1953,15 @@ export function buildPortraitField({
       const u = portraitMat.uniforms;
       return [...new Set([u.uMapA.value, u.uMapB.value, u.uMapP.value])];
     },
+    // Both photo readiness and a finishing remix can change these slots
+    // while the camera is approaching. Never queue a retired canvas.
+    nextApproachTexture(seen) {
+      const u = portraitMat.uniforms;
+      if (!seen.has(u.uMapA.value)) return u.uMapA.value;
+      if (!seen.has(u.uMapB.value)) return u.uMapB.value;
+      if (!seen.has(u.uMapP.value)) return u.uMapP.value;
+      return null;
+    },
     /** Re-place the sixteen for a viewport aspect. See recompose() above. */
     recompose,
     /** Which band the field is currently COMPOSED for — not which band the
@@ -1926,24 +1969,31 @@ export function buildPortraitField({
     get portraitField() { return portraitField; },
     photosReady: remixer.photosReady,
     prepareRemix: remixer.prepareRemix,
+    setRemixWarming: remixer.setWarming,
     get photosAvailable() { return remixer.photosAvailable; },
     setRailExcluded(ids) {
       const excluded = ids instanceof Set ? ids : new Set(ids || []);
-      const hidden = new Uint8Array(NODE_COUNT);
-      for (const nd of nodes) if (nd.routable && excluded.has(nd.id)) hidden[nd.i] = 1;
-      const key = Array.from(hidden).join('');
-      if (key === railMaskKey) return;
-      railMaskKey = key;
+      // The classifier runs on every frame. Compare in place instead of
+      // building a fresh array, copy and string even for an empty mask.
+      let changed = !railMaskValid;
+      for (const nd of nodes) {
+        const hidden = nd.routable && excluded.has(nd.id) ? 1 : 0;
+        if (railHidden[nd.i] === hidden) continue;
+        railHidden[nd.i] = hidden;
+        changed = true;
+      }
+      if (!changed) return;
+      railMaskValid = true;
       for (const { node, vis } of railBindings) {
         const dst = vis.array;
-        for (let i = 0; i < dst.length; i++) dst[i] = hidden[Math.round(node.array[i])] ? 0 : 1;
+        for (let i = 0; i < dst.length; i++) dst[i] = railHidden[Math.round(node.array[i])] ? 0 : 1;
         vis.needsUpdate = true;
       }
     },
     /** QA: contributor node indices currently withheld from the rail lane. */
     get railExcludedIndices() {
-      if (!railMaskKey) return [];
-      return Array.from(railMaskKey, (v, i) => v === '0' ? -1 : i).filter(i => i >= 0);
+      if (!railMaskValid) return [];
+      return Array.from(railHidden, (v, i) => v ? i : -1).filter(i => i >= 0);
     },
     /** Idempotent texture/async teardown for a chapter owner that retires.
      *  Lives in portrait-remix.js, which owns every texture this frees.
@@ -1992,12 +2042,13 @@ export function buildPortraitField({
     },
 
     indexOf(id) {
-      const nd = nodes.find(n => n.id === id);
+      const nd = byId.get(id);
       return nd ? nd.i : -1;
     },
-    worldOf(id) {
-      const nd = nodes.find(n => n.id === id);
-      return nd ? nd.pos.clone() : null;
+    worldOf(id, out) {
+      const nd = byId.get(id);
+      if (!nd) return null;
+      return out ? out.copy(nd.pos) : nd.pos.clone();
     },
     /** World-space radius of the DRAWN face — the ember ring, not the quad.
      *  The quad's half-extent is `size`; the atlas draws its disc at 0.36 of
@@ -2006,7 +2057,7 @@ export function buildPortraitField({
      *  outside it. ui.js turns this into the chip's hit radius, which is the
      *  whole point: the thing you can hover is the thing you can see. */
     radiusOf(id) {
-      const nd = nodes.find(n => n.id === id);
+      const nd = byId.get(id);
       return nd ? nd.size * 0.80 : 0;
     },
     /** QA: routable nodes that frame at the rest pose (the reachability audit). */
@@ -2157,7 +2208,10 @@ export function buildPortraitField({
       u.uHoverIdx.value = hoverIdx; u.uHoverAmt.value = hoverAmt;
       u.uSelIdx.value = selIdx; u.uSelAmt.value = selAmt;
       u.uAnon.value += (anonTarget - u.uAnon.value) * Math.min(dt * 2.6, 1);
-      u.uPhoto.value += (photoTarget - u.uPhoto.value) * Math.min(dt * 2.6, 1);
+      // If the first photos arrived during a procedural wave, the outgoing
+      // names still belong to the placeholder busts until promotion.
+      const photosWaiting = remixer.swapping && u.uMapP.value === u.uMapA.value;
+      u.uPhoto.value += ((photosWaiting ? 0 : photoTarget) - u.uPhoto.value) * Math.min(dt * 2.6, 1);
       rimMat.uniforms.uHoverIdx.value = hoverIdx;
       rimMat.uniforms.uHoverAmt.value = hoverAmt;
       rimMat.uniforms.uSelIdx.value = selIdx;

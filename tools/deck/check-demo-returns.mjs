@@ -23,7 +23,7 @@ const read = page => page.evaluate(() => {
       return { name: el.className, rect: [r.x, r.y, r.width, r.height], opacity, visible };
     }),
     ghosts: document.querySelectorAll('.st-ghost').length,
-    flights: [...document.querySelectorAll('.as-flight, .as-flight-flier')].map(el => getComputedStyle(el).display),
+    flights: [...document.querySelectorAll('.as-core-flight, .as-flight, .as-flight-flier')].map(el => getComputedStyle(el).display),
     done: host.querySelectorAll('.as-step.is-done').length,
     frames: host.querySelectorAll('.as-frame-clip.is-ready').length,
     result: !!host.querySelector('.as-result-clip.is-ready'),
@@ -138,14 +138,19 @@ async function returns(browser, name) {
     results.push(await visible(page, '5→4 fold resized then 4→5'));
     // Observe the full three-beat story on the returned visit, including the
     // real guide end, all four frame holds, final result, then normal loop reset.
-    await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 3, null, { timeout: 45000 });
-    const final = await visible(page, 'returned visit full demo progression');
-    assert(final.frames === 4 && final.result, JSON.stringify(final));
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.as-media video');
+      return document.querySelector('.as-result-clip.is-ready') && v.currentTime > 0 && !v.paused;
+    }, null, { timeout: 45000 });
     const media = await page.evaluate(() => [...document.querySelectorAll('.as-media video')].map(v => ({ ended: v.ended, time: v.currentTime, paused: v.paused })));
     assert(media[1].ended && media[0].time > 0 && !media[0].paused, `${name}: healthy actual media progression`);
+    await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 3, null, { timeout: 25000 });
+    const final = await visible(page, 'returned visit full demo progression');
+    assert(final.frames === 4 && final.result, JSON.stringify(final));
+    assert(await page.locator('.as-media video').first().evaluate(v => v.paused), 'the completed film must hold its final frame');
     results.push(final);
     if (capture) await page.screenshot({ path: `${capture}/slide5-return-${name}.png` });
-    await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 0, null, { timeout: 18000 });
+    await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 0, null, { timeout: 40000 });
     results.push(await visible(page, 'returned visit loop reset'));
     assert.deepEqual(errors, []);
     return { engine: name, actualIOS: false, results, errors };

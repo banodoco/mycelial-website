@@ -26,12 +26,13 @@ deploys `preview/true-union` directly. Before publishing changes to the runtime,
 homepage stylesheets, run `npm ci` if dependencies changed, then
 `npm run runtime:build`, `npm run runtime:check` and
 `node tools/test-runtime-release.mjs --browser`. Stage the changed source,
-`assets/contributor-portraits/pool.js`, `deploy/compact/`, `runtime-release.js`,
+`assets/contributor-portraits/pool.js`, `ownership/blurbs.js`, `deploy/compact/`, `runtime-release.js`,
 `runtime-history.json` and any new `runtime/<sha256>/` directory. Keep every
 older release directory so cached entry maps and open tabs can load their
 original dependencies.
 
-The builder extracts only the four portrait fields used on the homepage.
+The builder extracts the four portrait fields used on the homepage and
+writes the Ownership reader's contributor blurbs to a separate module.
 It compacts application JavaScript with esbuild before hashing the native
 module tree. Vendored code, baked geometry and the portrait sprite retain
 their original bytes. The Python packager serves the compact CSS at its

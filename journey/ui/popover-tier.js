@@ -114,7 +114,9 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
     const next = stageFor(nodeId);
     if (activeStage === next) return;
     if (activeStage) {
-      activeStage.builder.deactivate();
+      // The stage stays mounted after a full exit so it can be reused. It
+      // only needs stopping here when switching an open popover in place.
+      if (popNode) activeStage.builder.deactivate();
       activeStage.el.remove();
     }
     activeStage = next;
@@ -200,7 +202,7 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
       y = clamp(y, POP_MARGIN, Math.max(POP_MARGIN, vh - POP_MARGIN - p.height));
     }
 
-    pop.dataset.side = side;
+    if (pop.dataset.side !== side) pop.dataset.side = side;
     pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
@@ -210,13 +212,6 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
    *  — a pointer that leaves a chip and comes back inside POP_HIDE_MS, or a
    *  syncPop that re-asserts an already-open popover, must not re-play it. */
   function runPopEntry() {
-    if (popEnterTimer) clearTimeout(popEnterTimer);
-    if (pop.classList.contains('j-pop-enter') || pop.classList.contains('j-detail-enter')) {
-      // chip-to-chip hop inside the entry window: the keyframes only restart
-      // if the class is genuinely absent for a style resolution, so force one
-      pop.classList.remove('j-pop-enter', 'j-detail-enter');
-      void pop.offsetWidth;
-    }
     pop.classList.add('j-pop-enter');
     // The shell owns its own completion signal. Keeping this separate from
     // j-pop-enter means a cold WebGL frame cannot let the 700ms interior timer
@@ -289,6 +284,9 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
     }
     // Place before arming the entry so the contact filament's side is correct
     // on its first painted frame.
+    // On a retarget the placement read also commits removal of the previous
+    // entry classes. Pinning the current subject keeps its animation.
+    if (fresh) stopPopEntry();
     placePop();
     if (fresh) runPopEntry();
     // fresh reveal -> let the stage run its motion (no-op when reduced)
@@ -316,6 +314,9 @@ export function createPopoverTier({ shell, owner, hotState, reduceMotion,
 
   function hidePop() {
     cancelPopHide();
+    // Unrelated hover changes can ask for a hide long after the panel has
+    // closed. Avoid reloading an empty video or resetting an idle console.
+    if (!popNode) { popHover = false; return; }
     stopPopEntry();
     if (popExitTimer) return;   // exit already playing; teardown will land
     if (!pop.classList.contains('open') || reduceMotion.matches) {

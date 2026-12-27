@@ -11,9 +11,12 @@ export function createLogoMorph(element) {
   let readingFrom = 0;
   let readingTo = 0;
   let passagePhase = 0;
+  let paintedValue, paintedReading;
   const paint = () => {
-    element?.style.setProperty('--logo-away-u', String(value));
-    element?.style.setProperty('--logo-reading-u', String(reading));
+    if (value !== paintedValue) element?.style.setProperty('--logo-away-u', String(value));
+    if (reading !== paintedReading) element?.style.setProperty('--logo-reading-u', String(reading));
+    paintedValue = value;
+    paintedReading = reading;
   };
   paint();
   return {

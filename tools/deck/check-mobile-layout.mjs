@@ -150,12 +150,45 @@ for (const engine of [chromium, webkit]) {
           el.scrollHeight <= el.clientHeight + 1 && parseFloat(getComputedStyle(el).fontSize) >= 13);
       });
     }
+    // At landscape heights the photo supplies the first grid track's
+    // intrinsic size. A later decode must not change the stored card height.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await visit(10);
+    const photos = await page.evaluate(async () => {
+      const results = [];
+      for (const img of document.querySelectorAll('.fw-full.is-wide :is(.fw-ad, .fw-rp) img')) {
+        await img.decode();
+        const card = img.closest('.fw-full');
+        const pending = card.cloneNode(true);
+        pending.querySelector('img').removeAttribute('src');
+        card.parentNode.appendChild(pending);
+        results.push([pending.offsetHeight, card.offsetHeight]);
+        pending.remove();
+      }
+      return results;
+    });
+    assert.equal(photos.length, 2);
+    for (const [pending, decoded] of photos) {
+      assert.ok(decoded > 0);
+      assert.equal(pending, decoded, 'a late photo changed the expanded card height');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await visit(11);
+    // The dot lives outside the slide tree and has its own 250 ms fade.
+    const waitForDot = opacity => page.waitForFunction(expected =>
+      getComputedStyle(document.querySelector('.dt-dot i')).opacity === expected, opacity);
+    await waitForDot('0');
     for (const question of await page.locator('.fw-ask-q').all()) {
       await question.tap();
       const bounds = await page.locator('.fw-ask.is-open .fw-ask-card').boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0);
+      assert.equal(await page.locator('.fw-cards').evaluate(el => getComputedStyle(el).zIndex), '-1',
+        'the halo stays behind an open question');
     }
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => window.deckNav?.to === 9 && window.deckNav.terminal);
+    assert.equal(await page.locator('.fw-cards.behind-ask, .fw-ask.is-open').count(), 0);
+    await waitForDot('1');
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'mobile layout checks passed');
   } finally {

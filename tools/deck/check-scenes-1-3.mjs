@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const base = process.argv[2] || 'http://127.0.0.1:8240/mycelial/index.html';
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = []; page.on('pageerror', e => errors.push(e.message));
 const wait = ms => page.waitForTimeout(ms);
@@ -37,10 +37,20 @@ try {
   await page.setViewportSize({width:980,height:660}); await wait(500); assert.equal(await page.locator('.gp-dot.is-open').count(),wasOpen);
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-gap.png'});
   await go(2); await settled(2); await wait(350);
-  const pixels1 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
-  await wait(500);
-  const pixels2 = await page.locator('.slide.on .ff-canvas').evaluate(c => c.toDataURL());
-  assert.notEqual(pixels1, pixels2, 'field ambient animation must continue');
+  // The field's entry canvas is parked once the live workflow SVG takes
+  // over. Compare the moving diagram, including its actual rendered pixels.
+  const workflow = page.locator('.slide.on .workflow-box.wf-ready .workflow > svg');
+  await workflow.waitFor({ state: 'visible' });
+  await page.mouse.move(1, 1);
+  const pixels1 = await workflow.screenshot();
+  const first = await page.evaluate(() => window.FilamentField.state());
+  await page.waitForFunction(before => {
+    const state = window.FilamentField.state();
+    return state.example !== before.example || state.stageIndex !== before.stageIndex;
+  }, first, { timeout: 10000 });
+  const pixels2 = await workflow.screenshot();
+  assert.ok(!pixels1.equals(pixels2), 'workflow must visibly advance after the flight');
+  assert.equal(await page.locator('.slide.on .ff-canvas').evaluate(c => c.width * c.height), 1);
   await page.screenshot({path:'/Users/peteromalley/Documents/Codex/2026-11-03/new-chat/outputs/mycelial-p2-scatter.png'});
   await go(1); await settled(1);
   assert.equal(await page.locator('.gp-dot.is-open').count(), 0, 'departed chart must retire its open detail after the existing exit tail');

@@ -704,6 +704,9 @@ export function createFinalCanopy(uniforms, seats) {
    *  see this value. At v = 1 both materials hold the authored constants
    *  above, so the resting composition is the shipped one exactly. */
   function setPresence(v) {
+    // Both unculled batches are additive with no depth writes. Keep the
+    // shared uniforms current underground without submitting dark strokes.
+    group.visible = v > 0;
     const dpr = window.devicePixelRatio || 1;
     const { width, height } = visibleSize();
     const pocket = purposeNavPocket({ width, height });

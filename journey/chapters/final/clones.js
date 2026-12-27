@@ -74,6 +74,7 @@
 // back into the hero's graph.
 
 import * as THREE from 'three';
+import { isPortraitWindow } from '../../../visible-viewport.js';
 import { GROWTH } from '../../../organism/intro.js';
 import { heroPulse, PULL_MAX } from './world.js';
 import { varyUniforms, IDENTITY } from './variation.js';
@@ -600,6 +601,21 @@ export function createClones(sceneApi) {
     c.position.copy(o.position);
     c.quaternion.copy(o.quaternion);
     c.scale.copy(o.scale);
+    // The sway and bend groups carry all motion, including taps. Leaves
+    // keep their local pose while inheriting a new world matrix each frame.
+    if (c.geometry) {
+      c.updateMatrix();
+      c.matrixAutoUpdate = false;
+    }
+    // These are the hero's additive point and dense-line shaders. Before
+    // their individual windows open, drawAt() is zero at every vertex
+    // (aDraw >= 0), so they contribute no RGB or depth. The stock overlay
+    // lines still receive scene fog, and the shells have independent gates.
+    const material = c.material, win = material?.uniforms?.uWin?.value;
+    if (material?.isShaderMaterial && win && win.y > win.x && c.geometry.attributes.aDraw
+      && material.transparent && material.blending === THREE.AdditiveBlending && !material.depthWrite) {
+      own.strokes.push(c);
+    }
     // the spine is one group deep on the stem side and two on the cap side
     // (capBend -> mushroom), so a root's group children are still spine
     for (const ch of o.children) {
@@ -640,7 +656,7 @@ export function createClones(sceneApi) {
     // section header: the sharing IS the consistency guarantee.
     const own = {
       uProg: { value: 2 }, uClampY: clampU,
-      shellMats: new Map(),
+      shellMats: new Map(), strokes: [],
       ...varyUniforms(varyOk ? (vary || IDENTITY) : IDENTITY),
     };
     // THIS BODY'S CAP FIGURE (capfigure.js). The one thing a clone owns
@@ -664,7 +680,7 @@ export function createClones(sceneApi) {
     const ownShells = stemShellMats.length > 0 && capShellMats.length > 0
       && !stemShellMats.some(m => capShellMats.includes(m));
     const c = {
-      root, sway, capBend: capBendC, mats, omitOnPhone,
+      root, sway, capBend: capBendC, mats, strokes: own.strokes, omitOnPhone,
       stemShells, capShells, stemShellMats, capShellMats, ownShells,
       shells: stemShells.concat(capShells),           // interact.js's narrow phase
       x, z, gy, s,
@@ -730,9 +746,9 @@ export function createClones(sceneApi) {
     // Which deal is live (world.js uRevIn): the depth-dealt arrival rungs
     // while kindling out of the dark, the authored rungs on every departure.
     const revIn = uniforms.uRevIn.value > 0.5;
+    const phone = isPortraitWindow();
     for (const c of list) {
-      c.root.visible = !(c.omitOnPhone && typeof window !== 'undefined'
-        && window.innerWidth <= 620 && window.innerHeight > window.innerWidth);
+      c.root.visible = !(c.omitOnPhone && phone);
       // ---- this body's own arrival clock (§14: charge, take, settle) ----
       // s is pure in the pose: the camera-pure front, on this body's own
       // window. Everything below is a function of s (plus the shared
@@ -752,6 +768,9 @@ export function createClones(sceneApi) {
       if (d !== c.prog) {
         c.prog = d;
         c.uProg.value = d >= 1 ? 2 : DRAW_LO + d * (DRAW_HI - DRAW_LO);
+        for (const stroke of c.strokes) {
+          stroke.visible = c.uProg.value > stroke.material.uniforms.uWin.value.x;
+        }
       }
       // ---- the light: charge -> take -> settle (see the §14 block) ----
       // g² is the charge: slow first, leaning forward — gathering. The

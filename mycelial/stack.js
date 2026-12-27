@@ -18,6 +18,9 @@
   const slide = root.closest('.slide');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
+  // An open copy of the previous controller uses the browser clock.
+  const scheduleFrame = window.deckFrame || requestAnimationFrame;
+  const cancelFrame = window.deckCancelFrame || cancelAnimationFrame;
   const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
   const lerp = (a, b, q) => a + (b - a) * q;
   const ease = (k) => 1 - Math.pow(1 - k, 3);
@@ -268,7 +271,13 @@
     return { x: PO.x + (X - PO.x) * f, y: PO.y + (Y - PO.y) * f };
   };
   const toS = (p) => ({ x: view.ox + view.k * p.x, y: view.oy + view.k * p.y });
-  const toWorld = (r) => ({ x: (r.left + r.width / 2 - view.ox) / view.k, y: (r.top + r.height / 2 - view.oy) / view.k, w: r.width / view.k, h: r.height / view.k });
+  // The compact slide can still be scrolled while the stack folds back.
+  // Its planes are local to the root, while editor panels are in viewport pixels.
+  const toWorld = (r, origin) => ({
+    x: (r.left + r.width / 2 - (origin?.left || 0) - view.ox) / view.k,
+    y: (r.top + r.height / 2 - (origin?.top || 0) - view.oy) / view.k,
+    w: r.width / view.k, h: r.height / view.k,
+  });
   // Each plane's far edge sits GAP below the near edge of the one above it.
   const stackUp = () => {
     let near = 0;
@@ -306,7 +315,7 @@
   });
   const onScreen = (c) => Object.fromEntries(Object.entries(c).map(([key, p]) => [key, toS(p)]));
   const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const layout = () => {
+  const layout = (capture = null, entering = false) => {
     const W = innerWidth, H = innerHeight;
     view.mobile = STACKED.matches;
     // Which side the flags hang on: the right of the stack beside the text, or its left under the text on a phone.
@@ -325,6 +334,7 @@
     const slotL = (W - cw0) / 2; // under the stack, the card's slot is centred
     cards.forEach((c) => { c.style.width = `${cw0}px`; });
     // Measure together, before resizing the world and positioning its controls.
+    if (entering && slide.scrollTop) slide.scrollTop = 0;
     const h1 = slide.querySelector('h1').getBoundingClientRect();
     const ch = cards.map((c) => c.offsetHeight);
     const flagW = Math.max(...flags.map((f) => f.offsetWidth));
@@ -333,14 +343,10 @@
     const naturalSlotT = view.mobile ? H - 70 - slotH : h1.bottom + 12;
     const slotT = view.mobile ? Math.max(naturalSlotT, h1.bottom + Math.max(144, flags.length * flagPitch + 8)) : naturalSlotT;
     const compact = view.mobile && slotT > naturalSlotT;
-    // Short browser viewports scroll the existing composition rather than
-    // producing a negative scale. Normal phone/desktop geometry is unchanged.
-    slide.style.overflowY = compact ? 'auto' : '';
-    root.style.height = compact ? `${Math.ceil(slotT + slotH + 80)}px` : '';
-    root.style.setProperty('--st-card-top', `${slotT.toFixed(1)}px`);
-    root.style.setProperty('--st-card-height', `${slotH.toFixed(1)}px`);
-    root.style.setProperty('--st-card-left', `${slotL.toFixed(1)}px`);
-    root.style.setProperty('--st-card-width', `${cw0}px`);
+    // The absolute artwork does not change the heading column. If a
+    // scrollbar can appear or disappear, measure the mask after layout.
+    const copy = entering && !compact && !slide.style.overflowY
+      ? slide.querySelector('.split > :first-child').getBoundingClientRect() : null;
     const Rg = view.mobile ? { l: 16, r: W - 16, t: h1.bottom + 12, b: slotT - 12 }
       : low ? { l: h1.right + 20, r: W - 12 - Math.min(CARDW_L - 6, Math.max(flagW, W * .28)), t: 14, b: H - 76 }
       : snug ? { l: h1.right + 24, r: W - 24 - CARDW_S + 6, t: 22, b: H - 66 } : { l: h1.right + 28, r: W - 48 - CARDW + 6, t: 22, b: H - 66 };
@@ -354,12 +360,30 @@
     view.ox = (Rg.l + Rg.r + mobileFlagW) / 2 - ((box.l + box.r) / 2) * k;
     view.oy = (Rg.t + Rg.b) / 2 - ((box.t + box.b) / 2) * k;
     wk = scaledWorld ? 1 : +k.toFixed(4);
+    const zoom = !scaledWorld && ZOOM ? String(wk) : '';
+    if (capture) {
+      // The editor is still laid out. Only the preview's fixed-size inner
+      // box needs its new zoom for takePicture's rounded offset measurements.
+      // Capture before the other planes and their descendants need layout.
+      planes[0].style.zoom = zoom;
+      capture();
+    }
+    // Short browser viewports scroll the existing composition rather than
+    // producing a negative scale. Normal phone/desktop geometry is unchanged.
+    slide.style.overflowY = compact ? 'auto' : '';
+    root.style.height = compact ? `${Math.ceil(slotT + slotH + 80)}px` : '';
+    if (view.mobile) {
+      root.style.setProperty('--st-card-top', `${slotT.toFixed(1)}px`);
+      root.style.setProperty('--st-card-height', `${slotH.toFixed(1)}px`);
+      root.style.setProperty('--st-card-left', `${slotL.toFixed(1)}px`);
+      root.style.setProperty('--st-card-width', `${cw0}px`);
+    }
     world.style.transform = `translate(${view.ox.toFixed(1)}px, ${view.oy.toFixed(1)}px)${scaledWorld ? ` scale(${k.toFixed(4)})` : ''}`;
     world.style.perspective = `${(PERSP * wk).toFixed(3)}px`;
     world.style.perspectiveOrigin = `${(PO.x * wk).toFixed(3)}px ${(PO.y * wk).toFixed(3)}px`;
     world.style.width = `${(1672 * wk).toFixed(1)}px`; world.style.height = `${(941 * wk).toFixed(1)}px`;
-    planes.forEach((el) => {
-      el.style.zoom = !scaledWorld && ZOOM ? String(wk) : '';
+    planes.forEach((el, i) => {
+      if (i || !capture) el.style.zoom = zoom;
       el.style.transform = scaledWorld || ZOOM ? '' : `scale(${wk})`;
     });
     carry.style.borderRadius = `${(16 * wk).toFixed(2)}px`;
@@ -414,7 +438,7 @@
       const q = (j + 0.5) / 15, x = lerp(base.nl.x, base.nr.x, q) + (R() - 0.5) * 20 * k, y = lerp(base.nl.y, base.nr.y, q) - 4 * k;
       grow(x, y, Math.PI / 2 + (q - 0.5) * 1.5 + (R() - 0.5) * 0.5, (40 + R() * 62) * k, 0, R() * 0.35);
     }
-    geo = { corners, rest: corners, rootDy: 0, callX, roots, ways, anchors: A, base: baseY, ch, H, E, out };
+    geo = { corners, rest: corners, rootDy: 0, callX, roots, ways, anchors: A, base: baseY, ch, W, H, E, out };
     const pts = corners.flatMap((c) => [c.nl, c.nr, c.fl, c.fr]);
     const hx0 = right ? Math.min(...pts.map((p) => p.x)) - 12 : callX - flagW - 10, hx1 = right ? callX + flagW + 10 : Math.max(...pts.map((p) => p.x)) + 12;
     const hy0 = Math.min(...pts.map((p) => p.y)) - 12, hy1 = Math.max(...pts.map((p) => p.y)) + ROOTS * k;
@@ -451,6 +475,7 @@
     if (guideCv.width !== GUIDE * dpr) guideCv.width = guideCv.height = GUIDE * dpr;
     baseReady = false; baseFailed = false; drawFaults = 0; threadsDirty = true;
     metrics.layouts = (metrics.layouts || 0) + 1;
+    return copy;
   };
 
   // ---- Drawing the threads -----------------------------------------------------------------------
@@ -610,11 +635,17 @@
 
   // ---- States ------------------------------------------------------------------------------------
   let snapshotRelease = null;
+  // The visit and the transition can both release the same capture.
+  // Assigning even an unchanged canvas size resets its drawing context.
+  const releasePixels = (c) => {
+    if (c.width !== 1) c.width = 1;
+    if (c.height !== 1) c.height = 1;
+  };
   const endCarry = () => {
     Object.assign(cy, { on: false, A: null, P: null, nw: 0, nh: 0, a: 1, back: false });
     carry.remove(); carry.style.display = 'none'; carry.classList.remove('is-back');
     carryPic.style.removeProperty('width'); carryPic.style.removeProperty('height');
-    carryCv.width = carryCv.height = 1; // detached snapshot no longer needs its backing pixels
+    releasePixels(carryCv);
     planes[0].classList.remove('is-carrying');
   };
   const ghostCanvases = PL.map(() => []);
@@ -623,7 +654,7 @@
     if (!gh) return;
     ghostScrolls[i]?.disconnect(); ghostScrolls[i] = null;
     gh.remove(); gh.replaceChildren(); gh.removeAttribute('style');
-    ghostCanvases[i].forEach(c => { c.width = c.height = 1; });
+    ghostCanvases[i].forEach(releasePixels);
     delete gh.dataset.w; delete gh.dataset.h; delete shown[i].g;
   });
   const clearGhosts = () => {
@@ -632,10 +663,7 @@
     if (release) release();
     else { retireGhosts(); endCarry(); }
   };
-  const hideAll = () => {
-    clearGhosts();
-    st.forEach((s, i) => Object.assign(s, settledOf(PL[i]), { o: 0 }));
-    apply();
+  const resetFlags = () => {
     // A previous visit can leave the controls visible. Reset synchronously:
     // their normal opacity transition would otherwise show stale flags while
     // the new arrival is trying to hide them.
@@ -643,12 +671,12 @@
     vis.sh = 0; vis.lb = PL.map(() => 0); vis.rt = 0;
     syncFlagVisibility();
     show(-1);
-    // Only an arriving stack needs to commit this state before the next
-    // reveal. On departure clearResidue will reset transitions on re-entry.
-    if (slide.classList.contains('on')) {
-      void root.offsetWidth;
-      flags.forEach((flag) => { flag.style.transition = ''; });
-    }
+  };
+  const hideAll = () => {
+    clearGhosts();
+    st.forEach((s, i) => Object.assign(s, settledOf(PL[i]), { o: 0 }));
+    apply();
+    resetFlags();
     draw();
   };
   const settleAll = () => {
@@ -681,7 +709,9 @@
     const q = (sel) => { const el = demo.querySelector(sel); const r = el && el.getBoundingClientRect(); return r && r.width > 4 && r.height > 4 ? r : null; };
     const at = Object.keys(SRC).map(Number), rects = at.map((i) => q(SRC[i]));
     if (rects.some((r) => !r)) return null;
-    const crossesCopy = ctx.back ? foldClearance(ctx, at, rects) : null;
+    const origin = ctx.back ? root.getBoundingClientRect() : null;
+    const crossesCopy = ctx.back ? foldClearance(ctx, at, rects, origin) : null;
+    let paintPreview;
     // Each panel exactly as it stands: a deep copy styled by slide 5's own rules (its root's classes and
     // custom properties), its canvas pixels copied, its entry animations not replayed.
     at.forEach((i, j) => {
@@ -698,15 +728,30 @@
           for (const attr of [...canvas.attributes]) if (attr.name !== 'width' && attr.name !== 'height') canvas.removeAttribute(attr.name);
           for (const attr of node.attributes) if (attr.name !== 'width' && attr.name !== 'height') canvas.setAttribute(attr.name, attr.value);
           const width = isImage ? node.naturalWidth : node.width, height = isImage ? node.naturalHeight : node.height;
-          if (canvas.width !== width) canvas.width = width;
-          if (canvas.height !== height) canvas.height = height;
+          const preview = i === 0 && node.classList.contains('as-pic');
+          const size = (w, h) => {
+            if (canvas.width !== w) canvas.width = w;
+            if (canvas.height !== h) canvas.height = h;
+          };
+          // The preview has fixed CSS dimensions. If the moving picture
+          // owns it, its transparent placeholder needs only one pixel.
+          if (preview) size(1, 1);
+          else size(width, height);
           if (isImage) {
             const style = getComputedStyle(node);
             canvas.style.width = style.width; canvas.style.height = style.height;
             canvas.style.imageRendering = style.imageRendering;
           } else canvas.dataset.ghostCanvas = '';
           const context = context2D(canvas);
-          if (context) { context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(node, 0, 0); }
+          const paint = () => {
+            if (!context) return;
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(node, 0, 0);
+          };
+          // On a missing or failed capture, restore the full panel before
+          // insertion, so the first frame and later repaints still fit.
+          if (preview) paintPreview = () => { size(width, height); paint(); };
+          else paint();
           return canvas;
         }
         const clone = node.cloneNode(false);
@@ -741,14 +786,18 @@
       }
     });
     snapshotRelease = ctx.transitionDefer(() => { retireGhosts(); endCarry(); });
-    takePicture(demo.querySelector(SRC[0]), rects[0]);
+    // On the return it is the stack's frozen film that folds into the
+    // editor. With a poster or an unready film, keep the editor picture.
+    const film = ctx.back && !window.deckStackPosterOnly?.() && video.readyState >= 2 ? video : null;
+    if (!ctx.back || film) takePicture(demo.querySelector(SRC[0]), rects[0], film);
+    if (!cy.on) paintPreview?.();
     // Keep clones detached until all editor, image and scroll reads are done.
     at.forEach((i) => world.insertBefore(ghosts[i], slabs[i].nextSibling));
-    return { planes: Object.fromEntries(at.map((i, j) => [i, toWorld(rects[j])])), crossesCopy };
+    return { planes: Object.fromEntries(at.map((i, j) => [i, toWorld(rects[j], origin)])), crossesCopy };
   };
   // The player's picture leaves its copy for the carry layer: its rect in the player, placed as slide 5 draws it
   // (demo.js: 16:9, 0.86 of the screen's fit, centred), and its pixels; and the plane's own picture box to land in.
-  const takePicture = (src, r) => {
+  const takePicture = (src, r, film) => {
     // An empty editor has no picture to carry. Its cloned panel keeps the empty
     // state until it fades into the stack's completed preview.
     if (!demo.classList.contains('has-frame')) { endCarry(); return; }
@@ -760,35 +809,34 @@
     if (carryCv.width !== Math.round(dw)) carryCv.width = Math.round(dw);
     if (carryCv.height !== Math.round(dh)) carryCv.height = Math.round(dh);
     carryG.clearRect(0, 0, carryCv.width, carryCv.height);
-    try { carryG.drawImage(pic, dx, dy, dw, dh, 0, 0, carryCv.width, carryCv.height); }
+    try {
+      if (film) carryG.drawImage(film, 0, 0, carryCv.width, carryCv.height);
+      else carryG.drawImage(pic, dx, dy, dw, dh, 0, 0, carryCv.width, carryCv.height);
+    }
     catch (error) { reportFault('preview-capture', error); endCarry(); return; }
     copy.getContext('2d').clearRect(0, 0, copy.width, copy.height); copy.dataset.carried = '1';
     const pe = planes[0].querySelector('.st-pic'), scr = pe.parentElement, n = (PL[0].w - 2) / (inners[0].offsetWidth || 1); // laid out unscaled
     cy.P = { x: (scr.offsetLeft + pe.offsetLeft - pe.offsetWidth / 2) * n, y: (scr.offsetTop + pe.offsetTop - pe.offsetHeight / 2) * n, w: pe.offsetWidth * n, h: pe.offsetHeight * n };
     carryPic.style.width = `${cy.P.w.toFixed(2)}px`; carryPic.style.height = `${cy.P.h.toFixed(2)}px`;
-    Object.assign(cy, { on: true, back: false, a: 1 }); carry.classList.remove('is-back'); carry.style.display = 'block';
+    Object.assign(cy, { on: true, back: !!film, a: 1 });
+    if (film) carry.classList.add('is-back'); else carry.classList.remove('is-back');
+    carry.style.display = 'block';
     world.appendChild(carry);
   };
-  const begin = (from5, layoutReady = false) => {
-    if (!layoutReady) layout();
+  const begin = () => {
     // A new build owns the planes until its handoff, even if an outgoing
     // visit kept its ambient scene available for a borrowed picture.
     amb = null;
+    // The product moves at once; the slide must not fade in under it.
+    const ctx = activeCtx;
+    slide.classList.add('st-arrive');
+    window.deckLater(() => { if (current(ctx)) slide.classList.remove('st-arrive'); }, 900, ctx);
+    if (!window.deckStackPosterOnly?.()) try { video.currentTime = 2; } catch { /* not loaded */ }
     const t0 = now();
-    if (from5) {
-      hideAll();
-      let src = null;
-      try { src = snapFrom5(activeCtx); }
-      catch (error) { reportFault('panel-capture', error); clearGhosts(); }
-      if (src) {
-        build = { t0, from5: true, src, ctx: activeCtx };
-        step(t0);
-        return;
-      }
-    }
-    build = { t0, from5: false, ctx: activeCtx };
-    hideAll();
-    step(t0);
+    let src = null;
+    try { src = snapFrom5(ctx); }
+    catch (error) { reportFault('panel-capture', error); clearGhosts(); }
+    build = { t0, from5: !!src, src, ctx };
   };
   const k01 = (e, [a, b]) => clamp((e - a) / (b - a));
   const stepBuild = (t) => {
@@ -931,13 +979,18 @@
       if (Math.abs(y - flagY[i]) > 0.01) { flagY[i] = y; el.style.top = `${y.toFixed(1)}px`; }
     });
   };
-  // With reduced motion there is no clock: hover and taps open the cards directly.
+  // A pin or focus change should reach the card and its ARIA state in the
+  // input task, even when the next animation frame is late. The tour still
+  // owns the guide, plane motion and the release of a card.
   const react = () => {
+    const h = held();
     if (motionOff() || loopRetired) {
-      const h = held();
       show(h >= 0 ? h : view.mobile ? Math.max(0, openI) : -1);
       arrangeFlags(0); draw();
-    } else wake();
+    } else {
+      if (amb && h >= 0) show(h);
+      wake();
+    }
   };
   let leaving = 0;
   const enter = (i) => { clearTimeout(leaving); hold.hover = i; react(); };
@@ -949,7 +1002,7 @@
   // same place as left: f%, from its lane's width as last laid out (kept by a ResizeObserver). Until its first step it
   // stands where the stylesheet puts it, as before.
   const lane = head.parentElement;
-  let laneW = parseFloat(getComputedStyle(lane).width) || 0, headF = null, headX = '';
+  let laneW = 0, headF = null, headX = '';
   const placeHead = () => {
     if (headF === null) return;
     const x = `translateX(${(laneW * headF / 100).toFixed(3)}px)`;
@@ -1075,10 +1128,12 @@
 
   // As on slide 5, the network stays visible behind; only where its threads pass behind the text are they softened.
   // Only ever clear a mask this slide set, so a neighbour that set its own (slide 5) keeps it.
-  const softenNet = (ctx, on) => {
+  const softenNet = (ctx, on, measured = null, copy = null) => {
     if (!on) { window.deckClearNetMask?.(ctx, 'stack'); return; }
     if (!current(ctx)) return;
-    const b = slide.querySelector('.split > :first-child').getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 14;
+    const column = slide.querySelector('.split > :first-child');
+    const b = copy || measured?.box(column) || column.getBoundingClientRect();
+    const W = measured || copy ? geo.W : innerWidth, H = measured || copy ? geo.H : innerHeight, pad = 14;
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><filter id='f'><feGaussianBlur stdDeviation='12'/></filter><rect width='${W}' height='${H}' fill='white'/><rect x='${Math.round(b.left - pad)}' y='${Math.round(b.top - pad)}' width='${Math.round(b.width + 2 * pad)}' height='${Math.round(b.height + 2 * pad)}' rx='18' fill='black' fill-opacity='.75' filter='url(%23f)'/></svg>`;
     const mask = `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
     window.deckSetNetMask?.(ctx, 'stack', { image: mask, mode: 'luminance', size: '100% 100%' });
@@ -1105,24 +1160,29 @@
     // put anything back.
     build = null; loopRetired = false; frameFaults = 0; frameRecoveredFor = null;
     try { clearGhosts(); clearResidue(ctx); } catch (error) { reportFault('enter', error, ctx); }
-    if (slide.scrollTop) slide.scrollTop = 0; // a short screen scrolls this slide; it is entered from its top
+    // The controller only captures geometry when this slide is at the top.
     entryFinished = false;
     syncPreviewPolicy();
     if (document.getElementById('overview')?.classList.contains('on') || (window.deckStill?.() && !motionOff())) { pendingCtx = ctx; return promise; }
-    launch(ctx);
+    launch(ctx, ctx.geometry);
     return promise;
   };
-  const launch = (ctx) => {
+  const launch = (ctx, measured = null) => {
     if (!current(ctx) || activeCtx !== ctx) return;
     pendingCtx = null;
     running = true; paused = false; playRequest = null;
     try {
       window.warmDeckMedia?.(slide);
-      layout();
+      // Commit the starting opacity with layout's normal heading/flag
+      // measurements instead of forcing a second full layout in hideAll.
+      const animate = !motionOff() && !ctx.rest && !ctx.direct;
+      if (animate) resetFlags();
       slide.classList.remove('st-arrive');
-      softenNet(ctx, true);
+      const copy = layout(animate && measured ? begin : null, !measured);
+      if (animate) flags.forEach((flag) => { flag.style.transition = ''; });
+      softenNet(ctx, true, measured, copy);
       flags.forEach((f) => { f.tabIndex = 0; });
-      if (motionOff() || ctx.rest || ctx.direct) {
+      if (!animate) {
         landAtRest(ctx);
         if (view.mobile) show(0);
         entryFinished = true; entryCompletion?.(ctx, 'completed');
@@ -1130,11 +1190,12 @@
         if (!motionOff()) { amb = { t: now() }; tourFrom(0, now() + (wide() ? REST_WIDE * 1000 : 0)); play(); wake(); }
         return;
       }
-      // The product moves at once; the slide must not fade in under it.
-      slide.classList.add('st-arrive');
-      window.deckLater(() => { if (current(ctx)) slide.classList.remove('st-arrive'); }, 900, ctx);
-      if (!window.deckStackPosterOnly?.()) try { video.currentTime = 2; } catch { /* not loaded */ }
-      begin(true, true); play(); wake();
+      // Scrolled or deferred visits need the live copy measurement above
+      // before attaching the editor snapshots.
+      if (!measured) begin();
+      // Both build paths write all five planes on their first step. There is
+      // no intervening paint that needs a hidden copy of the settled stack.
+      step(build.t0); play(); wake();
     } catch (error) { recoverFrame(ctx, error); } // an entry that cannot start lands at rest like a frame that throws
   };
   const stop = (ctx = activeCtx, preserveScene = false) => {
@@ -1152,7 +1213,7 @@
     slide.classList.remove('st-arrive');
     softenNet(ctx, false);
     video.pause(); playRequest = null;
-    baseReady = false; baseCv.width = baseCv.height = 1; threadsDirty = true;
+    baseReady = false; releasePixels(baseCv); threadsDirty = true;
     if (activeCtx === ctx) activeCtx = null;
   };
 
@@ -1183,15 +1244,10 @@
     if (!b.src) { // slide 5 has drawn its settled editor by now: copy its panels as they stand
       b.src = snapFrom5(b.ctx);
       if (!b.src) { endFold(); return false; }
-      if (cy.on && !window.deckStackPosterOnly?.() && video.readyState >= 2) { // folding back, the plane's own frame rides back (its film holds as it folds)
-        carryG?.clearRect(0, 0, carryCv.width, carryCv.height);
-        carryG?.drawImage(video, 0, 0, carryCv.width, carryCv.height);
-        cy.back = true; carry.classList.add('is-back');
-      } else if (cy.on) { endCarry(); delete ghosts[0].querySelector('.as-pic')?.dataset.carried; } // slide 5's picture stays on its copy
     }
     // Just before the copies show, their pictures are taken again: slide 5's preview may only now have caught up.
-    if (!b.fresh && b.e <= 1.1) { b.fresh = true; repaintGhosts(); }
     b.e = Math.max(0, FROM5.end - 1e-3 - (t - b.startAt) / 1000);
+    if (!b.fresh && b.e <= 1.1) { b.fresh = true; repaintGhosts(); }
     // Slide 5 fades in under the copies as they settle onto its panels; once it is whole, the copies go.
     if (!b.shown && b.e <= FOLD_SHOW) { b.shown = true; b.shownAt = t; b.ctx.present(slide5, '', 'dt-await'); }
     if (b.e <= 0 && t - (b.shownAt ?? Infinity) >= FOLD_FADE * 1000) { endFold(); return false; }
@@ -1201,9 +1257,30 @@
     if (foldTextRelease && !b.src.crossesCopy()) releaseFoldText();
     return true;
   };
-  const repaintGhosts = () => Object.keys(SRC).forEach((i) => {
+  const repaintPanel = (i) => {
     const from = demo.querySelector(SRC[i])?.querySelectorAll('canvas') || [], to = ghosts[i].querySelectorAll('canvas[data-ghost-canvas]');
-    from.forEach((cs, j) => { const c = to[j]; if (!c || c.dataset.carried || c.width !== cs.width || c.height !== cs.height) return; try { const x = c.getContext('2d'); if (!x) return; x.clearRect(0, 0, c.width, c.height); x.drawImage(cs, 0, 0); } catch { /* empty */ } });
+    from.forEach((cs, j) => {
+      const c = to[j];
+      if (!c || c.dataset.carried || c.width !== cs.width || c.height !== cs.height) return;
+      try {
+        const x = c.getContext('2d');
+        if (!x) return;
+        x.clearRect(0, 0, c.width, c.height);
+        x.drawImage(cs, 0, 0);
+        // The live editor can get its first frame after the panels were
+        // cloned. Its empty state must leave with the matching pixels.
+        if (cs.classList.contains('as-pic')) {
+          ghosts[i].firstElementChild.classList.toggle('has-frame', demo.classList.contains('has-frame'));
+        }
+      } catch { /* empty */ }
+    });
+  };
+  const repaintGhosts = () => Object.keys(SRC).forEach(repaintPanel);
+  // A slow seek can finish after the last scheduled repaint. Keep the
+  // copied panel in sync through the crossfade, unless the stack's own
+  // film owns the picture on its separate carry layer.
+  demo?.addEventListener('astrid-preview-ready', () => {
+    if (build?.back && build.fresh && !cy.on && current(build.ctx)) repaintPanel(0);
   });
   const abortFold = () => {
     if (!build?.back) { releaseFoldText(); return; }
@@ -1227,7 +1304,9 @@
     if (current(ctx)) reverseCompletion?.(ctx, 'completed');
   };
 
-  const syncMotion = () => {
+  const syncMotion = (event) => {
+    // A settled still should also keep the reader's selected card.
+    if (event && event.type !== 'deck-motion' && motionOff() && window.deckNav?.terminal && !pendingCtx && !build) return;
     if (motionBlocked() && build?.back) endFold(); // a reverse never waits behind the overview
     if (motionOff() && slide.classList.contains('on') && activeCtx) {
       const ctx = activeCtx;
@@ -1307,7 +1386,8 @@
       card.style.transition = i === openI ? 'none' : '';
       card.style.opacity = i === openI ? a.toFixed(3) : '';
     });
-    root.classList.add('is-gathering'); root.style.setProperty('--st-gather', a.toFixed(3));
+    root.classList.toggle('is-gathering', true);
+    if (view.mobile) root.style.setProperty('--st-gather', a.toFixed(3));
     draw();
   };
   const unpile = () => {
@@ -1401,6 +1481,7 @@
     resetStackFlight();
     const box = root.getBoundingClientRect();
     if (!box.width || !box.height || !rect?.width) return null;
+    const sx = root.offsetWidth / box.width, sy = root.offsetHeight / box.height;
     const copy = avatar.cloneNode();
     copy.dataset.stFlight = ''; // so an entry can clear one that was never released
     Object.assign(copy.style, { position: 'fixed', left: '0', top: '0', width: '23px', height: '20px', transformOrigin: '0 0', imageRendering: 'pixelated', pointerEvents: 'none', zIndex: '3' });
@@ -1415,7 +1496,7 @@
       copy.style.clipPath = u >= 1 ? '' : `ellipse(${lerp(23 * 14 / 30, 30, u)}px ${lerp(20 * 14 / 26, 30, u)}px at ${23 * 14 / 30}px ${20 * 10 / 26}px)`;
     };
     // The pile gathers about her: it shrinks toward her middle (O) and its own middle (C) slides under it.
-    const sx = root.offsetWidth / box.width, sy = root.offsetHeight / box.height, P = pileBox();
+    const P = pileBox();
     const O = { x: (rect.left + rect.width / 2 - box.left) * sx, y: (rect.top + rect.height / 2 - box.top) * sy };
     const C = { x: (P.x - box.left) * sx, y: (P.y - box.top) * sy };
     const tuck = clamp(Math.min(GATHER.tuck * rect.width / (P.w || 1), rect.height / (P.h || 1)), 0.002, 1);
@@ -1423,12 +1504,12 @@
     const paint = (q) => {
       copy.style.visibility = q < 1 ? 'visible' : 'hidden';
       q = clamp(q);
-      const { k, w, a } = gatherAt(q, tuck), m = k * w;
-      pose(seep(clamp(q / GATHER.stand)), w);
       // While she holds the stack the tour waits at its first flag, so it begins with the stack at rest.
       if (guide.on && guide.mode === 'dwell') guide.t0 = Math.max(guide.t0, now());
       if (q === shownQ) return;
       shownQ = q;
+      const { k, w, a } = gatherAt(q, tuck), m = k * w;
+      pose(seep(clamp(q / GATHER.stand)), w);
       pileAt(q);
       root.style.transform = `translate(${((O.x - C.x) * m).toFixed(2)}px, ${((O.y - C.y) * m).toFixed(2)}px) scale(${Math.max(0.001, k).toFixed(5)})`;
       root.style.opacity = a.toFixed(3);
@@ -1463,8 +1544,8 @@
   // it). Capture them together after the editor has landed. Project each
   // moving corner with the thread renderer's geometry instead of forcing
   // the browser to lay out the newly written panels on every frame.
-  const foldClearance = (ctx, indices, rects) => {
-    const copy = ctx.copyRects(), origin = root.getBoundingClientRect();
+  const foldClearance = (ctx, indices, rects, origin) => {
+    const copy = ctx.copyRects();
     return () => indices.some((i, j) => {
       const { left, right, top, bottom } = rects[j], s = st[i];
       let l = left, r = right, t = top, b = bottom;
@@ -1490,7 +1571,7 @@
       let finish, notifyCollapse, frame = 0, started = null, smallFrame = false;
       const completed = new Promise((resolve) => { finish = resolve; });
       const collapsed = new Promise((resolve) => { notifyCollapse = resolve; });
-      const settle = (result, arrival = result) => { cancelAnimationFrame(frame); notifyCollapse(arrival); finish(result); };
+      const settle = (result, arrival = result) => { cancelFrame(frame); notifyCollapse(arrival); finish(result); };
       collapseSource = { ctx, rect, copy, flight, completed: collapsed, settle };
       const stepCollapse = () => {
         if (!current(ctx)) return;
@@ -1506,10 +1587,10 @@
         if (clearHeading && q >= GATHER.close) { clearHeading(); clearHeading = null; }
         if (q < 1) {
           if (q >= GATHER.shrink[1] - 1e-9) smallFrame = true;
-          frame = requestAnimationFrame(stepCollapse);
+          frame = scheduleFrame(stepCollapse);
         } else settle('completed');
       };
-      frame = requestAnimationFrame(stepCollapse);
+      frame = scheduleFrame(stepCollapse);
       ctx.transitionDefer(() => {
         copy.remove(); settle('cancelled');
         flight.release();
@@ -1667,6 +1748,8 @@
   };
 
   syncPreviewPolicy();
-  layout();
+  // launch() measures the stack on every arrival, including direct links.
+  // Until then it is hidden. Let the lane observer size the playhead before
+  // paint and avoid a forced layout and full-size canvases on the opening.
   hideAll();
 })();

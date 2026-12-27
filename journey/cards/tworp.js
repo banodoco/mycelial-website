@@ -15,13 +15,14 @@
 // identity into a hover you can feel. (Its "104 WEEKS…" hero stat line was
 // tried here and cut the same day, also Hannah.)
 
-import { CARD_ASSETS, REDUCE } from './runtime.js';
+import { CARD_ASSETS, REDUCE, cardTimer } from './runtime.js';
 
 // the site's own wordmark rotation; subsets cover "2RP" etc.
 const FACES = ['Monoton', 'Sixtyfour', 'Rubik Glitch'];
 const FLICKER_MS = 340;   // one face per beat while hovered
 
-let stageEl = null, mastEl = null, face = 0, flicker = null;
+let stageEl = null, mastEl = null, face = 0;
+const flicker = cardTimer(true);
 
 function setFace(i) {
   face = ((i % FACES.length) + FACES.length) % FACES.length;
@@ -64,11 +65,11 @@ export default {
 
     // hover = the identity itself: the mark cycles faces while pointed at
     stage.addEventListener('pointerenter', () => {
-      if (REDUCE.matches || flicker) return;
-      flicker = setInterval(() => setFace(face + 1), FLICKER_MS);
+      if (REDUCE.matches || flicker.active) return;
+      flicker.start(() => setFace(face + 1), FLICKER_MS);
     });
     stage.addEventListener('pointerleave', () => {
-      if (flicker) { clearInterval(flicker); flicker = null; }
+      flicker.cancel();
     });
 
     head.append(mast);
@@ -96,6 +97,6 @@ export default {
 
   deactivate() {
     stageEl.classList.remove('rp-live');
-    if (flicker) { clearInterval(flicker); flicker = null; }
+    flicker.cancel();
   },
 };

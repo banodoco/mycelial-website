@@ -161,5 +161,24 @@ window.AstridMink = (() => {
   // dark outline vanishes against the ground, and what reads is her fur, which fills the frame across but sits a
   // pixel low in it (its mass lower still, under the tall head); so she is raised to bring that to the lens's middle.
   const LENS = { x: 0, y: -1.3 };
-  return { GRID, COLORS, POSES, OUTLINE, THROAT, EYE, NOSE, EAR, EARMARK, BOX, LENS, smooth };
+  // Shared scene transforms scale by dpr. Join pixels only when every
+  // edge lands on the device grid. Keep fractional pixels independent so
+  // antialiasing and the order of the translucent edges stay unchanged.
+  const paintCells = (g, pose, x, y, u, dpr) => {
+    const aligned = Number.isInteger(dpr) && Number.isInteger(u) && Number.isInteger(x) && Number.isInteger(y);
+    let last = null;
+    for (let j = 0; j < pose.length; j++) {
+      const row = pose[j];
+      for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (ch === '.') continue;
+        if (ch !== last) { g.fillStyle = COLORS[ch]; last = ch; }
+        let count = 1;
+        if (aligned) while (row[i + count] === ch) count++;
+        g.fillRect(x + i * u, y + j * u, count * u, u);
+        i += count - 1;
+      }
+    }
+  };
+  return { GRID, COLORS, POSES, OUTLINE, THROAT, EYE, NOSE, EAR, EARMARK, BOX, LENS, smooth, paintCells };
 })();

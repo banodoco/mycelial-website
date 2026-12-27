@@ -13,7 +13,7 @@
 // Lines that exceed the window scroll up smoothly. Reduced motion parks on
 // the finished transcript with a still cursor; no timers run.
 
-import { REDUCE } from './runtime.js';
+import { REDUCE, cardTimer } from './runtime.js';
 
 // The script. `glyph` is the settled mark; `tool` is the muted right-hand
 // column (dropped by CSS only on the narrowest phones); `spin` is how long
@@ -40,7 +40,8 @@ let curTxt = null;        // the user line being typed
 let curCursor = null;     // its block cursor
 let running = false;      // activate/deactivate re-entrancy guard
 let token = 0;            // bumped on (de)activate to void a pending chain
-let timer = null;
+const timer = cardTimer();
+let typingObserver = null;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -81,7 +82,9 @@ function startUser(item) {
 
 function typeChar(ch) {
   curTxt.textContent += ch;
-  follow();
+  // Only a wrap can move the prompt vertically while it's being typed.
+  // Without an observer retain the original per-character scroll.
+  if (!typingObserver) follow();
 }
 
 function endUser() {
@@ -164,7 +167,7 @@ function play(steps, i = 0) {
   if (i >= steps.length) { play(buildScript(), 0); return; }
   const t = token;
   const [ms, fn] = steps[i];
-  timer = setTimeout(() => {
+  timer.start(() => {
     if (t !== token) return;
     fn();
     play(steps, i + 1);
@@ -207,13 +210,21 @@ export default {
     running = true;
     token++;
     clearAll();
+    if (typeof ResizeObserver === 'function') {
+      typingObserver = new ResizeObserver(() => {
+        if (running && curTxt) follow();
+      });
+      typingObserver.observe(feedEl);
+    }
     play(buildScript(), 0);
   },
 
   deactivate() {
     running = false;
+    typingObserver?.disconnect();
+    typingObserver = null;
     token++;
-    if (timer) { clearTimeout(timer); timer = null; }
+    timer.cancel();
     if (!REDUCE.matches) clearAll();            // reset for the next reveal
   },
 };

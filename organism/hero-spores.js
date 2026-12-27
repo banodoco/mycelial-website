@@ -1008,8 +1008,9 @@ function advance(F, dt, gust) {
         // for whom losing lift RIGHT NOW would deliver it here. A fixed
         // cast member could be anywhere, and a spore hauled in from the
         // far corner is a meteor, exactly the grammar the spec rules out.
+        if (F.released) continue;
         const peeler = pickPeeler(F, L.site);
-        if (peeler < 0 || F.released) continue;
+        if (peeler < 0) continue;
         L.hi = peeler;
         L.state = 1;
         // Recruitment is only a light envelope. Start travelling now and
@@ -1434,18 +1435,26 @@ function compile(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    throw new Error('hero-spores shader: ' + gl.getShaderInfoLog(s));
-  }
   return s;
 }
 
 function linkProgram(gl, vertSrc, fragSrc) {
   const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, vertSrc));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fragSrc));
+  const vert = compile(gl, gl.VERTEX_SHADER, vertSrc);
+  const frag = compile(gl, gl.FRAGMENT_SHADER, fragSrc);
+  gl.attachShader(prog, vert);
+  gl.attachShader(prog, frag);
   gl.linkProgram(prog);
+  return { prog, vert, frag };
+}
+
+function linkedProgram(gl, { prog, vert, frag }) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    for (const shader of [vert, frag]) {
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        throw new Error('hero-spores shader: ' + gl.getShaderInfoLog(shader));
+      }
+    }
     throw new Error('hero-spores link: ' + gl.getProgramInfoLog(prog));
   }
   return prog;
@@ -1857,9 +1866,13 @@ void main() {
  *  handed. It touches no DOM, so the same code draws on the page's main
  *  thread (the fallback) and inside preludeWorker (the normal path). */
 function createPreludeCore(gl, F) {
-  const progPoints = linkProgram(gl, VERT, FRAG);
-  const progLines = linkProgram(gl, LINE_VERT, LINE_FRAG);
-  const progGlow = linkProgram(gl, GLOW_VERT, GLOW_FRAG);
+  // Status queries can wait on the driver. Submit all three programs
+  // first and inspect individual shaders only if a link failed.
+  const [progPoints, progLines, progGlow] = [
+    linkProgram(gl, VERT, FRAG),
+    linkProgram(gl, LINE_VERT, LINE_FRAG),
+    linkProgram(gl, GLOW_VERT, GLOW_FRAG),
+  ].map(result => linkedProgram(gl, result));
   const attribs = {
     frame: gl.getAttribLocation(progPoints, 'aFrame'),
     color: gl.getAttribLocation(progPoints, 'aColor'),
@@ -2166,8 +2179,8 @@ export function preludeWorker(scope) {
     if (!driven) timer = raf(frame);
   }
   function size(m) {
-    canvas.width = m.width;
-    canvas.height = m.height;
+    if (canvas.width !== m.width) canvas.width = m.width;
+    if (canvas.height !== m.height) canvas.height = m.height;
     core.setPxScale(m.pxScale);
     core.setQuiet(m.quiet);
   }
@@ -2417,8 +2430,8 @@ function createPreload() {
   }
   function sizeCanvas() {
     const m = measureCanvas();
-    state.el.width = m.width;
-    state.el.height = m.height;
+    if (state.el.width !== m.width) state.el.width = m.width;
+    if (state.el.height !== m.height) state.el.height = m.height;
     if (core) core.setPxScale(m.pxScale);
   }
 
@@ -2799,6 +2812,9 @@ function createPreload() {
       onVisibility = null;
     }
     if (state.wrap && state.wrap.parentNode) state.wrap.parentNode.removeChild(state.wrap);
+    // The module singleton outlives the prelude. Release its detached
+    // canvas and wrapper so the fallback context can be collected.
+    state.el = state.wrap = null;
     if (worker) {
       // NOT terminate(): the page's thread pays for tearing a worker down
       // (DidTerminateWorkerThread — 53 ms measured, three seconds into the
@@ -3257,6 +3273,7 @@ export function createHeroSporeField(ctx, carried, fadeSeconds = 0) {
   // pass, before any journey-layer animator reads positions. The gust is
   // the organism's own breeze() — from here on there is one wind and one
   // copy of it, and the transitional stand-in above is out of the picture.
+  let spent = false;
   addAnimator('hero-spore-drift', (t, dt) => {
     if (!adopted) {
       // THE LAST RESORT (HOLD_CEILING_MS): the growth was released long ago
@@ -3283,12 +3300,26 @@ export function createHeroSporeField(ctx, carried, fadeSeconds = 0) {
       gain.value = OPACITY * p;
       if (p >= 1) fading = false;
     }
+    // The opening field's gate can only decrease. Once it reaches zero
+    // there is no later frame to project or upload. Adoption and the
+    // render hold above must still complete, including on deep links.
+    if (spent || pts.userData?.fieldGate === 0) return;
     if (!F.preloadDriven) {
       const nowMs = performance.now();
       const gust = nowMs < gustUntil
         ? preloadGust((performance.timeOrigin + nowMs - gustEpoch0) / 1000)
         : 0.72 + 0.28 * breeze(t);
       advance(F, dt, gust);
+      // On a long first visit the one-shot field can drain in place.
+      // After release there are no new recruits. Only the stream slots
+      // can retire. The remaining slots hold rings and parked trails.
+      if (F.released && !F.rings.length) {
+        const firstLive = F.retired.indexOf(0);
+        if (firstLive === -1 || firstLive >= F.nA + F.nH) {
+          spent = true;
+          pts.layers?.disable(0);
+        }
+      }
     }
     project();
     inkFades();

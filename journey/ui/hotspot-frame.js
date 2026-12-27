@@ -18,16 +18,10 @@
  *
  * ---- THE FRAME IS TWO PHASES, AND THE SPLIT IS LOAD-BEARING ---------
  *
- * `measure()` reads the DOM. `place()` writes it. Nothing in between, and
- * never the other way round.
- *
- * Interleaving a read with the writes would force a reflow PER CHIP. That
- * was already true when both phases sat inside one function, but it was
- * true by the discipline of whoever edited next; here it is true because
- * `update()` calls two things in an order it can see. The rail's own
- * measurement (`rail-mask.js`) lands between them, deliberately: it is a
- * read, so it belongs on the read side of the barrier, and it must happen
- * after `rail.update()` has painted.
+ * The rail mask is read first. `measure()` then resolves the candidates
+ * against that snapshot and reads only the text and controls they use.
+ * `place()` applies the whole batch. No interleaved DOM writes or stale
+ * measurements across a webfont load, resize or a change of heading.
  *
  * ---- G3: NAME THE MACHINE -------------------------------------------
  *
@@ -175,6 +169,8 @@ function setVar(el, name, value) {
 
 export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
   const copyBounds = new Map();
+  const reservedLabelChapters = new Set();
+  const padded = [];
   /** Hold a hovered chip's anchor still, and glide it home on release.
    *
    *  IT CANNOT DRIFT OUT OF ALIGNMENT WITH A LONG HOVER. The anchor's motion
@@ -222,31 +218,6 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     return h.holdOff.clone().add(live);
   }
 
-  /** PHASE ONE — every DOM read this module makes, in one pass, before any
-   *  transform is written this frame.
-   *
-   *  A chip is only measured while it is NOT flipped (the flip is a mirror,
-   *  not a resize — row-reverse plus swapped padding is the same width — so
-   *  the measurement is valid in either state). It is re-measured every frame
-   *  rather than cached because a width taken on the first frame, before the
-   *  stylesheet and the webfont have settled, reads short, and a flip computed
-   *  from a short width puts the DOT off the frame instead of the label. */
-  function measure() {
-    copyBounds.clear();
-    for (const block of Object.values(blocks)) {
-      if (block.style.visibility !== 'visible') continue;
-      copyBounds.set(block, copyContentBounds(block.getBoundingClientRect(),
-        globalThis.getComputedStyle?.(block)));
-    }
-    const { width, height } = visibleSize();
-    const tabRadius = 11 * journeyScale(width, height);
-    for (const h of hotspots) {
-      h.pillW = h.btn.offsetWidth;
-      h.pillH = h.btn.offsetHeight;
-      h.pinY = h.iconTab ? tabRadius : 11;
-    }
-  }
-
   /** May this chip be drawn at the point it projects to? Three refusals, in
    *  the order they have always been tested.
    *
@@ -280,8 +251,11 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     // tab order, so keyboard and pointer agree.
     const cb = blocks[h.chapter];
     if (!masked && cb && cb.style.visibility === 'visible') {
-      const r = copyBounds.get(cb) || copyContentBounds(cb.getBoundingClientRect(),
-        globalThis.getComputedStyle?.(cb));
+      let r = copyBounds.get(cb);
+      if (!r) {
+        r = copyContentBounds(cb.getBoundingClientRect(), globalThis.getComputedStyle?.(cb));
+        copyBounds.set(cb, r);
+      }
       const m = h.sup ? 26 : 8;
       h.sup = sx > r.left - m && sx < r.right + m && sy > r.top - m && sy < r.bottom + m;
       if (h.sup) return false;
@@ -573,6 +547,11 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
    *  a lead that leaves a ramp unfinished there, moves every capture. */
   function paintIconTab(h, departing = false) {
     const u = h.a;
+    // All nine properties depend only on this envelope and direction.
+    // Avoid formatting them for inactive chapters and settled icons.
+    if (h.iconProgress === u && h.iconDeparting === departing) return;
+    h.iconProgress = u;
+    h.iconDeparting = departing;
     // 1. the mark: opacity and rise finish at u = 0.62 …
     const iconIn = smoothA(clamp01(u / 0.62));
     // … while its size takes the whole gesture: condense from 0.55, one
@@ -648,7 +627,12 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     }
     for (const h of hotspots) {
       if (!h.placeable) continue;
-      h.btn.style.transform = `translate(${h.pendX}px, ${(h.sy - h.dodgeY).toFixed(1)}px)`;
+      const y = h.sy - h.dodgeY;
+      if (h.paintedX !== h.pendX || h.paintedY !== y) {
+        h.paintedX = h.pendX;
+        h.paintedY = y;
+        h.btn.style.transform = `translate(${h.pendX}px, ${y.toFixed(1)}px)`;
+      }
       if (h.dodgeY !== h.dodgePrev) {
         h.dodgePrev = h.dodgeY;
         if (h.dodgeY) h.btn.style.setProperty('--j-dot-dy', `${h.dodgeY.toFixed(1)}px`);
@@ -669,36 +653,39 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
          sixth of the frame does not get to own a sixth of the pointer. */
   function resizePads() {
     const padFloor = sheetQuery.matches ? 22 : 15;
-    const padded = hotspots.filter(h => h.hitRaw > 0 && h.a > 0.015);
-    for (const h of padded) {
-      let cap = 56;
-      for (const o of padded) {
-        if (o === h) continue;
-        cap = Math.min(cap, Math.hypot(o.sx - h.sx, o.sy - h.sy) * 0.48);
+    padded.length = 0;
+    for (const h of hotspots) {
+      if (!(h.hitRaw > 0 && h.a > 0.015)) {
+        if (h.hitR !== 0) { h.hitR = 0; setVar(h.hitEl, '--j-hit', '0px'); }
+        continue;
       }
-      h.hitR = Math.max(padFloor, Math.min(h.hitRaw, cap));
+      // Separation is symmetric. Apply the limit to both neighbours once.
+      h.hitCap = 56;
+      for (const o of padded) {
+        const cap = Math.hypot(o.sx - h.sx, o.sy - h.sy) * 0.48;
+        h.hitCap = Math.min(h.hitCap, cap);
+        o.hitCap = Math.min(o.hitCap, cap);
+      }
+      padded.push(h);
+    }
+    for (const h of padded) {
+      h.hitR = Math.max(padFloor, Math.min(h.hitRaw, h.hitCap));
       // The last LIVE pad radius, kept after the pad is torn down. dismissCard()
       // needs to ask "is the pointer on that face?" while the chip is hidden
       // under a pinned card, which is exactly when `hitR` has been zeroed.
       h.padLast = h.hitR;
-      h.hitEl.style.setProperty('--j-hit', `${(h.hitR * 2).toFixed(1)}px`);
-    }
-    for (const h of hotspots) {
-      if (h.hitRaw > 0 && h.a > 0.015) continue;
-      if (h.hitR !== 0) { h.hitR = 0; h.hitEl.style.setProperty('--j-hit', '0px'); }
+      setVar(h.hitEl, '--j-hit', `${(h.hitR * 2).toFixed(1)}px`);
     }
   }
 
-  /** PHASE TWO — every DOM write this module makes, in the order it made
-   *  them before: the per-chip pass, then the collision dodge over the whole
-   *  frame, then the pad resize over the whole frame. The last two are
-   *  whole-frame passes by necessity — a dodge needs every pill's rect and a
-   *  pad cap needs every other pad's centre — which is exactly why they are
-   *  named functions here rather than trailing blocks of a long body. */
-  function place({
-    p, dt, detail, chapterId, railFlight, copyEase, excluded, geom, now,
-  }) {
+  /** PHASE ONE — project before measuring. Most controls have no readable
+   *  surface on a given frame. A reserved sibling still needs its full pill,
+   *  even at zero opacity, so it participates in the collision pass. */
+  function measure({ p, dt, detail, chapterId, railFlight, copyEase, excluded, geom }, view) {
     const { viewDepth, tanHalf } = geom;
+    const tabRadius = 11 * journeyScale(view.width, view.height);
+    const sheet = sheetQuery.matches;
+    copyBounds.clear();
 
     /* Reserve collision space for a chapter's full scene-timed label set
        before its first label becomes visible. Without this, each later
@@ -708,7 +695,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
        is allowed to appear, giving the pass a quiet frame in which to settle
        the complete layout. Keep the reservation until every sibling has
        faded out so departure cannot reflow either. */
-    const reservedLabelChapters = new Set();
+    reservedLabelChapters.clear();
     for (const h of hotspots) {
       if (h.reveal && !detail && (copyEase(h.chapter) > 0.015 || h.a > 0.015)) {
         reservedLabelChapters.add(h.chapter);
@@ -735,7 +722,7 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       const departureOpacity = hotspotDepartureOpacity(h, {
         currentChapterId: chapterId, railFlight, copyGate,
       });
-      if (sheetQuery.matches && departureOpacity !== null) {
+      if (sheet && departureOpacity !== null) {
         if (h.departureLayout?.ticket !== railFlight) {
           const xOffset = h.pendX - h.sx;
           h.departureLayout = {
@@ -765,6 +752,34 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
       h.placeable = want;
       h.layoutPlaceable = (want || reserveLayout) && !!w;
 
+      h.frameGate = gate;
+      h.frameDeparture = departureOpacity;
+      if (!h.layoutPlaceable) continue;
+      h.frameX = sx; h.frameY = sy;
+      if (!h.departureLayout) {
+        h.pillW = h.btn.offsetWidth;
+        h.pillH = h.btn.offsetHeight;
+        h.pinY = h.iconTab ? tabRadius : 11;
+      }
+      if (h.radius) {
+        const worldR = h.radius() || 0;
+        if (worldR > 0) {
+          const d = Math.max(0.05, viewDepth(w));
+          h.hitRaw = worldR * (view.height * 0.5) / (d * tanHalf);
+        }
+      }
+    }
+  }
+
+  /** PHASE TWO — finish the per-chip pass, then resolve the full set of
+   *  collisions and hit pads. No geometry reads after the first write. */
+  function place(frame) {
+    const view = visibleSize();
+    measure(frame, view);
+    const { dt, now = performance.now() } = frame;
+    const viewKey = view.width * 100000 + view.height;
+    for (const h of hotspots) {
+      const { placeable: want, frameGate: gate, frameDeparture: departureOpacity } = h;
       advanceReveal(h, { want, gate, departureOpacity, dt, now });
       /* A REFUSED CHIP WITH STALE COORDINATES DOES NOT LINGER (2026-11). The
          release above fades a refused chip where it was last placed. After a
@@ -773,12 +788,12 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
          faded at y 356 while the heading it sat above had moved up to 296, so
          for the fade it read as sitting BELOW the heading. Its old position
          is not a truthful place for it any more, so it leaves at once. */
-      const viewKey = visibleSize().width * 100000 + visibleSize().height;
       if (h.layoutPlaceable) h.placedView = viewKey;
       else if (departureOpacity === null && h.a > 0 && h.placedView !== undefined
         && h.placedView !== viewKey) h.a = 0;
 
       if (h.layoutPlaceable) {
+        const { frameX: sx, frameY: sy } = h;
         const tx = h.departureLayout ? sx + h.departureLayout.xOffset : resolveX(h, sx);
         // The transform itself is written AFTER the loop, once every placed
         // pill's rect is known — see resolveDodge().
@@ -788,20 +803,25 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
         // the target where the thing is drawn. (The fixed -11px left margin
         // places the node at local x = sx - tx + 11.)
         if (h.radius) {
-          const worldR = h.radius() || 0;
-          if (worldR > 0) {
-            const d = Math.max(0.05, viewDepth(w));
-            h.hitRaw = worldR * (visibleSize().height * 0.5) / (d * tanHalf);
-          }
           setVar(h.hitEl, '--j-hit-x', `${(sx - tx + 11).toFixed(1)}px`);
         }
         h.sx = sx; h.sy = sy;
       }
-      const vis = departureOpacity !== null ? h.a > 0 && !!w : h.a > 0.015;
+      const vis = departureOpacity !== null ? h.a > 0 && h.layoutPlaceable : h.a > 0.015;
       if (h.iconTab) paintIconTab(h, departureOpacity !== null);
-      h.btn.style.opacity = h.a;
-      h.btn.style.pointerEvents = departureOpacity !== null ? 'none' : '';
-      h.btn.classList.toggle('vis', vis);
+      if (h.paintedOpacity !== h.a) {
+        h.paintedOpacity = h.a;
+        h.btn.style.opacity = h.a;
+      }
+      const departing = departureOpacity !== null;
+      if (h.paintedDeparture !== departing) {
+        h.paintedDeparture = departing;
+        h.btn.style.pointerEvents = departing ? 'none' : '';
+      }
+      if (h.paintedVisible !== vis) {
+        h.paintedVisible = vis;
+        h.btn.classList.toggle('vis', vis);
+      }
       // Roving tab order: exactly the hotspots of the chapter at rest, in
       // narrative registration order, are tabbable. Off-chapter, suppressed
       // (behind copy), off-frame, mid-fade or detail-open hotspots all leave.
@@ -823,5 +843,5 @@ export function createHotspotFrame({ hotspots, blocks, sheetQuery }) {
     resizePads();
   }
 
-  return { measure, place };
+  return { place };
 }

@@ -149,6 +149,7 @@ globalThis.window = {
 installVendorResolver();
 const THREE = await import('../vendor/three/three.module.js');
 const PUB = await import(join(REPO, PUBLICATION));
+const { innerSize } = await import('../visible-viewport.js');
 
 /* ------------------------------------------------------------------ *
  * Slicing — text-anchored, refusing on a miss (D93).                  *
@@ -193,7 +194,7 @@ function compilePublisher(src) {
   if (!src.includes(marker)) fault('compile: ANCHOR MISS on the factory export');
   const body = noImports.replace(marker, 'return function createFramePublisher');
   try {
-    return new Function('THREE', 'window', 'performance', body)(THREE, globalThis.window, globalThis.performance);
+    return new Function('THREE', 'window', 'performance', 'innerSize', body)(THREE, globalThis.window, globalThis.performance, innerSize);
   } catch (e) { fault(`the publisher did not compile out of its own text — ${e.message}`); }
   return null;
 }
@@ -1136,7 +1137,7 @@ if (PROVE) {
        value. A frozen pair cannot do that, which is the point. */
     M('B5', 'the viewport is a LIVE view of the window rather than a frozen pair read at publication', [1, 2],
       (i) => ({ ...i, make: compilePublisher(mutateText(SRC.publication, 'B5',
-        '      viewport: Object.freeze({ w: window.innerWidth, h: window.innerHeight }),',
+        '      viewport: Object.freeze({ w: width, h: height }),',
         '      viewport: Object.freeze({ get w() { return window.innerWidth; }, get h() { return window.innerHeight; } }),')) })),
     M('B6', 'J-H15 — the fog is read from the blend\'s recorded start instead of the live post-blend value', [1],
       (i) => ({ ...i, make: compilePublisher(mutateText(SRC.publication, 'B6',

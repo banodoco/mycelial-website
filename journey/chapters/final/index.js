@@ -1,5 +1,5 @@
-import { visibleSize } from '../../../visible-viewport.js';
 import { createHeroBodyFogClaim } from '../hero-body-fog.js';
+import { isPortraitWindow } from '../../../visible-viewport.js';
 // journey-v6 — FINAL epilogue, PRODUCTION STAGE (W4-D).
 //
 // The grey-box proxy is replaced by the composed cutaway the re-keyed
@@ -47,10 +47,7 @@ import { createFinalCanopy } from './canopy.js';
 import { CAMERA } from './camera.js';
 import { registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
 import { createHeroGroundDimClaim, createHeroGroundDepartureHold } from '../hero-ground-dim.js';
-import {
-  PURPOSE_NAV_POCKET_STRENGTH,
-  purposeNavPocket,
-} from '../../layout/final-composition.js';
+import { PURPOSE_NAV_POCKET_STRENGTH } from '../../layout/final-composition.js';
 
 export function createFinal(sceneApi) {
   const group = new THREE.Group();
@@ -1063,16 +1060,14 @@ export function createFinal(sceneApi) {
     heroGroundDim.setPointThreshold(popAt);
     heroGroundDim.set(reach);
     if (sceneApi.setGroundNavPocket) {
-      const dpr = window.devicePixelRatio || 1;
-      const pocket = purposeNavPocket({
-        width: visibleSize().width,
-        height: visibleSize().height,
-      });
+      // canopy.setPresence updates this shared device-pixel box before
+      // either path here, including a wrap's lingering ground light.
+      const pocket = uniforms.uNavPocketPx.value;
       sceneApi.setGroundNavPocket({
-        x: pocket.x * dpr,
-        y: pocket.y * dpr,
-        halfWidth: pocket.halfWidth * dpr,
-        halfHeight: pocket.halfHeight * dpr,
+        x: pocket.x,
+        y: pocket.y,
+        halfWidth: pocket.z,
+        halfHeight: pocket.w,
         amount: reach * PURPOSE_NAV_POCKET_STRENGTH,
       });
     }
@@ -1230,7 +1225,7 @@ export function createFinal(sceneApi) {
     if (!sceneApi.scene.fog) return;
     // The aerial phone camera exposes the hero's fine tissue at distances
     // beyond its intro fog. Give it the same atmosphere as its literal clones.
-    const mobileReach = window.innerWidth <= 620 && window.innerHeight > window.innerWidth ? reach : 0;
+    const mobileReach = isPortraitWindow() ? reach : 0;
     bodyFog.set(mobileReach, sceneApi.scene.fog.near, sceneApi.scene.fog.far);
     if (!shedFog || !sceneApi.scene.fog) return;
     shedFog.near.value = shedFog.n0 + (sceneApi.scene.fog.near - shedFog.n0) * reach;
@@ -1626,7 +1621,7 @@ export function createFinal(sceneApi) {
     // and batched members alike. Last, so it reads this frame's uniforms.
     ring.update(t, dt, true);
     if (!manifesto) {
-      const mobile = window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
+      const mobile = isPortraitWindow();
       // Mobile's elevated view needs real tissue even in the background.
       // Reuse the already-built, frustum-culled Manifesto instance layers;
       // hide the old rim-only batch so no mushroom is drawn twice.
@@ -1729,8 +1724,8 @@ export function createFinal(sceneApi) {
        fairy ring that then vanished on touchdown. The baseline now fades with
        the descent instead; a Return to Purpose keeps it at 1. */
     setManifesto(progress, seconds = 0, from = null, aspect = 1.6, seats = 1, stay = 1, retreat = false, seatRetreat = 0) {
-      if (from) aerial.prepare(from, aspect);
-      const mobile = window.innerWidth <= 620 && window.innerHeight > window.innerWidth;
+      if (from) aerial.prepare(from, aspect, { openingOnly: progress === 0 });
+      const mobile = isPortraitWindow();
       const base = manifesto ? manifesto.amount : (group.visible ? uniforms.uAmount.value : 0);
       const held = base * stay;
       // Mobile already presents these same detailed background instances.

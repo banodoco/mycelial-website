@@ -362,14 +362,17 @@
         // change the visible height) glides instead of hopping.
         const vv = window.visualViewport;
         const probe = document.createElement('span');
-        let lastLift = null;
+        const box = document.createElement('span');
+        box.style.cssText = 'position:fixed;visibility:hidden;top:0;bottom:0;';
+        box.append(probe);
+        let lastLift = null, lastNormal = null;
         const measureLift = () => {
+          // After the one-shot rise the displacement is multiplied by zero.
+          if (hero.style.getPropertyValue('--hero-growth-progress') === '1') return false;
           const heading = hero.querySelector('h1');
           const sub = hero.querySelector('.sub');
           const header = document.querySelector('#site-nav');
           if (!heading || !sub || !header) return;
-          const heroStyle = getComputedStyle(hero);
-          const headingStyle = getComputedStyle(heading);
           // A probe resolves the same responsive rail position without reading
           // its entrance animation or its moving chapter layout; stretched
           // top to bottom, the same probe reads the fixed box's height.
@@ -379,11 +382,12 @@
             ? 'var(--nav-ring-d) * var(--nav-content-max) / 2'
             : 'var(--nav-major) / 2';
           probe.style.cssText = 'position:fixed;visibility:hidden;bottom:calc(var(--nav-centre-bottom) + var(--nav-hero-lift) + ' + railRadius + ');height:0;';
-          body.append(probe);
+          // Read the fixed viewport and the rail offset in one layout.
+          body.append(box);
           const probeTop = probe.getBoundingClientRect().top;
-          probe.style.cssText = 'position:fixed;visibility:hidden;top:0;bottom:0;';
-          const boxHeight = probe.getBoundingClientRect().height;
-          probe.remove();
+          const boxHeight = box.getBoundingClientRect().height;
+          const heroStyle = getComputedStyle(hero);
+          const headingStyle = getComputedStyle(heading);
           // Pinch zoom also shrinks the visual viewport; it is not a toolbar.
           const visibleBottom = vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0
             ? Math.min(boxHeight, vv.offsetTop + vv.height) : boxHeight;
@@ -401,8 +405,11 @@
           const headerEdge = portraitPhone ? (header.querySelector('.logo') || header) : header;
           const centeredTop = (headerEdge.getBoundingClientRect().bottom + railTop - contentHeight) / 2;
           const target = `${Math.max(normalTop, centeredTop).toFixed(2)}px`;
-          hero.style.setProperty('--hero-lift-normal', `${normalTop.toFixed(2)}px`);
-          hero.style.setProperty('--hero-lift-target', target);
+          box.remove();
+          const normal = `${normalTop.toFixed(2)}px`;
+          if (normal !== lastNormal) hero.style.setProperty('--hero-lift-normal', normal);
+          if (target !== lastLift) hero.style.setProperty('--hero-lift-target', target);
+          lastNormal = normal;
           if (lastLift !== null && target !== lastLift) liftMovedAt = performance.now();
           lastLift = target;
         };
@@ -433,7 +440,7 @@
         let unchanged = 0;
         const settle = now => {
           const before = lastLift;
-          measureLift();
+          if (measureLift() === false) return;
           unchanged = lastLift === before ? unchanged + 1 : 0;
           if (finePointer && unchanged >= 3) return;
           if (now < settleUntil) requestAnimationFrame(settle);

@@ -45,28 +45,54 @@ export function attachOwnership({ host, link, owner, rail, onReaderDepth }) {
     if (focus) link.focus({ preventScroll: true });
   }
 
-  let loading = false;
-  async function load() {
-    if (loading || !article.hidden) return;
-    loading = true;
-    status.textContent = 'Loading ownership…';
+  async function fetchArticle() {
+    const controller = new AbortController();
+    const css = el('link');
+    css.rel = 'stylesheet';
+    css.href = new URL('ownership.css', link.href).href;
+    const styled = new Promise((resolve, reject) => {
+      css.onload = resolve;
+      css.onerror = reject;
+    });
+    root.replaceChildren(css);
+    // One deadline for the stylesheet, ledger and complete response body.
+    // A close and quick reopen share this attempt, including its deadline.
+    let timer;
     try {
-      const css = el('link');
-      css.rel = 'stylesheet';
-      css.href = new URL('ownership.css', link.href).href;
-      const styled = new Promise((resolve, reject) => {
-        css.onload = resolve;
-        css.onerror = reject;
-      });
-      root.replaceChildren(css);
-      const [html, { initLedger }] = await Promise.all([
-        fetch(link.href, { mode: 'same-origin' }).then(response => {
+      const request = Promise.all([
+        fetch(link.href, { mode: 'same-origin', signal: controller.signal }).then(response => {
           if (!response.ok) throw new Error('Ownership unavailable');
           return response.text();
         }),
         import('../../ownership/ledger.js'),
         styled,
       ]);
+      return await Promise.race([request, new Promise((_, reject) => {
+        timer = owner.timer(() => reject(new Error('Ownership request timed out')), 15000);
+      })]);
+    } catch (error) {
+      controller.abort();
+      css.remove();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      css.onload = css.onerror = null;
+    }
+  }
+
+  let loading = false, request = null;
+  async function load() {
+    if (loading || !article.hidden) return;
+    loading = true;
+    status.textContent = 'Loading ownership…';
+    try {
+      request ??= fetchArticle();
+      const [html, { initLedger }] = await request;
+      // A turn away can finish before the download. Save the response for
+      // the next opening without building a hidden ledger during the turn.
+      if (panel.hidden && panel.isConnected) return;
+      request = null;
+      if (!panel.isConnected) return;
       const page = new DOMParser().parseFromString(html, 'text/html');
       const main = page.querySelector('main');
       const footer = page.querySelector('footer');
@@ -80,6 +106,8 @@ export function attachOwnership({ host, link, owner, rail, onReaderDepth }) {
       status.hidden = true;
       article.hidden = false;
     } catch {
+      request = null;
+      if (panel.hidden || !panel.isConnected) return;
       const fallback = el('a', '', 'Open the Ownership page');
       fallback.href = link.href;
       status.replaceChildren('The article couldn’t load. ', fallback);

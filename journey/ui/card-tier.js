@@ -221,11 +221,6 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
    *  a retarget from one contributor straight to the next re-arms it,
    *  because that IS a fresh subject. */
   function runCardEntry() {
-    if (cardEnterTimer) clearTimeout(cardEnterTimer);
-    if (card.classList.contains('j-card-enter') || card.classList.contains('j-detail-enter')) {
-      card.classList.remove('j-card-enter', 'j-detail-enter');
-      void card.offsetWidth;
-    }
     card.classList.add('j-card-enter');
     if (!reduceMotion.matches) card.classList.add('j-detail-enter');
     cardEnterTimer = owner.timer(() => {
@@ -280,20 +275,7 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
     }
   }
 
-  /** Show the card for `nodeId` in the given tier. `openCard` (pinned) and
-   *  `revealCard` (transient) are the two doors; everything they share is
-   *  here, so a hover reveal and a click open are the same box, the same
-   *  placement, the same entry and the same content by construction. */
-  function mountCard(nodeId, { pinned, trigger }) {
-    const node = CONTENT.nodes[nodeId]
-      || CONTENT.contributors.find(c => c.id === nodeId);
-    if (!node) return false;
-    const retarget = cardIsOpen && cardNodeId !== nodeId;
-    // A reveal is FRESH when the box is landing on a node it was not already
-    // showing, or when it was shut — showPop()'s own test, so a tier change on
-    // the same subject (hover, then click to pin) re-uses the panel in place
-    // instead of replaying the shell entry at rest.
-    const fresh = !cardIsOpen || cardNodeId !== nodeId;
+  function cardContent(nodeId, node, fresh) {
     const d = node.spotlight || node.card
       // Contributor rows have no card block; they are label material, not
       // prose. The role rides as `tag` (2026-08-18, Hannah: "the artist/core
@@ -350,6 +332,27 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
       }
       cardNodeId = nodeId;
     }
+    return d;
+  }
+
+  /** Show the card for `nodeId` in the given tier. `openCard` (pinned) and
+   *  `revealCard` (transient) are the two doors; everything they share is
+   *  here, so a hover reveal and a click open are the same box, the same
+   *  placement, the same entry and the same content by construction. */
+  function mountCard(nodeId, { pinned, trigger }) {
+    const node = CONTENT.nodes[nodeId]
+      || CONTENT.contributors.find(c => c.id === nodeId);
+    if (!node) return false;
+    const retarget = cardIsOpen && cardNodeId !== nodeId;
+    // The shell survives a change of subject. Its old drag or delayed
+    // dismissal must not move or close the replacement.
+    if (retarget) sheetGesture.reset();
+    // A reveal is FRESH when the box is landing on a node it was not already
+    // showing, or when it was shut — showPop()'s own test, so a tier change on
+    // the same subject (hover, then click to pin) re-uses the panel in place
+    // instead of replaying the shell entry at rest.
+    const fresh = !cardIsOpen || cardNodeId !== nodeId;
+    const d = cardContent(nodeId, node, fresh);
     // A close that is still fading owns neither the DOM nor the input.
     if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
     card.classList.remove('j-card-exit');
@@ -358,10 +361,11 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
     // Only a PINNED card can be a sheet: the transient tier is hover-and-focus
     // only and never reached on a coarse pointer (see cardTarget), so a sheet
     // form for it would be an unreachable state.
-    card.classList.toggle('sheet', pinned && sheetQuery.matches);
+    const sheet = pinned && sheetQuery.matches;
+    card.classList.toggle('sheet', sheet);
     card.classList.remove('dragging');
     if (fresh) card.style.transform = '';
-    if (fresh && cardBody.scrollTop) cardBody.scrollTop = 0;
+    if (fresh && sheet && cardBody.scrollTop) cardBody.scrollTop = 0;
     card.hidden = false;
     card.inert = false;
     cardIsOpen = true;
@@ -374,13 +378,12 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
     applyCardTier();
     // Place before arming the entry so the contact filament's data-side and
     // coordinates are correct on its first painted frame.
+    // A fresh subject needs a resolved start style, including on a rapid
+    // retarget. Placement reads the card bounds for both anchored and flank
+    // cards. Only the bottom sheet skips that measurement.
+    if (fresh) stopCardEntry();
     place();
-    // A card arriving from `hidden` (display:none) has no rendered start state
-    // for the opacity transition to run FROM. Force ONE synchronous style
-    // flush, then add `.open` in the same tick — deferring to rAF instead
-    // would make the card's visibility depend on the frame loop, and a
-    // throttled or background tab would open a dialog that never paints.
-    void card.offsetHeight;
+    if (fresh && sheet) void card.offsetHeight;
     card.classList.add('open');
     // A retarget is a fresh SUBJECT, so it gets a fresh entry: the card has
     // just travelled across the frame to a different person, and arriving
@@ -608,6 +611,16 @@ export function createCardTier({ shell, owner, hotspots, hotState, reduceMotion,
     isSheet: () => card.classList.contains('sheet'),
     nodeId: () => cardNodeId,
     mount: mountCard,
+    // A delayed first sheet or a remix may land while this card is open.
+    // Preserve the shell, focus, selection, drag and entry animation clock.
+    // Its ordinary frame pass will place the refreshed body.
+    refreshContributor() {
+      if (!cardIsOpen) return;
+      const node = CONTENT.contributors.find(c => c.id === cardNodeId);
+      if (!node) return;
+      cardContent(cardNodeId, node, true);
+      applyCardTier();
+    },
     sync: syncCard,
     hide: hideCard,
     close,

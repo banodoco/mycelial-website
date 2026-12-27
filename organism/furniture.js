@@ -56,9 +56,7 @@ export function createHighlights(ctx) {
 }
 
 // ---- trackers: HUD annotations projected to screen space every frame ----
-// Called at the 'trackers' animator's original registration position — the
-// order matters: 'breeze' calls swayGroup.updateMatrixWorld(true) earlier in
-// the same frame specifically so this projection reads a current matrix.
+// The anchors are authored in world space, independent of the tree's sway.
 //
 // =====================================================================
 // STABLE CALLOUTS (Hannah, 2026-08-05): "in the hero section, make it so
@@ -133,6 +131,12 @@ export function registerTrackers(ctx) {
       // and had NOT had it undone — that is what promoted the undo to scene
       // API. See organism.js's STEADY PROJECTION note.
       steadyProject(_trackV);
+      const style = tr.el.style;
+      // Continue clipping during fades. Only the visible Mission
+      // furniture needs to follow the projected X and Y coordinates.
+      const visibility = _trackV.z < 1 ? 'visible' : 'hidden';
+      if (style.visibility !== visibility) style.visibility = visibility;
+      if (tr.holdPosition?.()) continue;
       // NDC -> client px through the canvas's own box (the visible viewport)
       const vp = visibleSize();
       let sx = vp.left + (_trackV.x * 0.5 + 0.5) * vp.width;
@@ -151,8 +155,8 @@ export function registerTrackers(ctx) {
       const x1 = vp.left + vp.width - m, y1 = vp.top + vp.height - m;
       if (sx > x1) sx = x1; else if (sx < vp.left + m) sx = vp.left + m;
       if (sy > y1) sy = y1; else if (sy < vp.top + m) sy = vp.top + m;
-      tr.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-      tr.el.style.visibility = _trackV.z < 1 ? 'visible' : 'hidden';
+      const transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      if (style.transform !== transform) style.transform = transform;
     }
   });
 }

@@ -452,6 +452,9 @@ body:has(.mycelial-secondary-name) .sub:not([data-src="manifesto.body"]) {
   padding-top: var(--mycelial-reading-top);
 }
 .j-manifesto .j-manifesto-panel {
+  /* Only the page shade and the tail outside this panel use the return
+     duration. Changing it mustn't restyle the whole manuscript. */
+  --manifesto-return-s: initial;
   min-height: 0;
   max-height: min(52rem, calc(100dvh - var(--mycelial-reading-top) - var(--manifesto-reserve, 8.5rem)));
 }
@@ -588,9 +591,11 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 }
 
 /* The desktop verse normally lets the pointer pass through it. Only the
-   revealed accents should catch a touch, and links own their own readiness. */
+   revealed accents should catch a touch, and links own their own readiness.
+   Keep data-strand as the candidate for return-state matching. The common
+   is-arriving class also marks every unaccented word. */
 .j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown.is-settled [data-strand]:not(a *),
-.j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown [data-strand].is-arriving:not(a *) {
+.j-manifesto.is-open:not(.is-returning) .j-manifesto-line.shown [data-strand]:where(.is-arriving):not(a *) {
   pointer-events: auto;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -735,6 +740,7 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   animation-delay: calc(var(--w) * var(--stagger) + var(--jitter-phase)),
     calc(var(--w) * var(--stagger) + var(--jitter-phase) + 5190ms);
 }
+.j-manifesto-panel.ink-retired .manifesto-vitality-glyph { animation: none; }
 /* A very fine letter quiver settles into a barely perceptible tremble.
    Even the reveal peak stays below the former resting motion. Glyph transforms never alter line boxes or surrounding copy. */
 @keyframes manifesto-vitality-burst {
@@ -899,7 +905,12 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 }
 
 /* Mobile keeps the desktop reveal rhythm in one continuous native scroll
-   surface. Reveal-driven following yields immediately to manual reading. */
+   surface. Reveal-driven following yields immediately to manual reading.
+   The scroller alone consumes these values. Retiring the opening inset
+   each frame must not restyle every word and glyph below it. */
+@property --reading-pad-top { syntax: "*"; inherits: false; }
+@property --reading-pad-bottom { syntax: "*"; inherits: false; }
+@property --reading-mask-top { syntax: "*"; inherits: false; }
 .j-manifesto.is-scroll-reading .j-manifesto-lines {
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -63,7 +63,7 @@ assert.match(organismSource,
 assert.match(rendererSource,
   // fix/visible-canvas: the CSS size is the visible viewport's (one read,
   // ../visible-viewport.js), no longer innerWidth/innerHeight directly.
-  /function sync\(\) \{\s*const \{ width, height \} = visibleSize\(\);\s*renderer\.setSize\(width, height\);\s*onSize\(renderer\.getDrawingBufferSize\(new THREE\.Vector2\(\)\), width, height\);\s*\}/,
+  /function sync\(\) \{\s*const \{ width, height \} = visibleSize\(\);[\s\S]*?renderer\.getSize\(logical\);[\s\S]*?renderer\.setSize\(width, height\);\s*onSize\(renderer\.getDrawingBufferSize\(new THREE\.Vector2\(\)\), width, height\);\s*\}/,
   'viewport sync must read authoritative drawing-buffer dimensions after renderer.setSize');
 assert.match(rendererSource,
   /function resize\(\) \{[\s\S]*?camera\.updateProjectionMatrix\(\);\s*sync\(\);\s*\}/,
@@ -122,7 +122,12 @@ try {
       dpr: initialDpr,
       cssWidth: 0,
       cssHeight: 0,
+      sizeWrites: 0,
+      getSize(out) {
+        return out.set(this.cssWidth, this.cssHeight);
+      },
       setSize(width, height) {
+        this.sizeWrites++;
         this.cssWidth = width;
         this.cssHeight = height;
       },
@@ -186,6 +191,7 @@ try {
     // Adaptive DPR changes call viewport.sync without changing camera aspect.
     renderer.dpr = initialDpr === 1 ? 2 : 1.5;
     viewport.sync();
+    assert.equal(renderer.sizeWrites, 1, 'a pixel-ratio change has already resized the canvas');
     assert.deepEqual([taa.width, taa.height],
       [1440 * renderer.dpr, 900 * renderer.dpr],
       'adaptive sync must re-read the new renderer drawing buffer');
@@ -198,6 +204,7 @@ try {
     globalThis.innerWidth = 1200;
     globalThis.innerHeight = 800;
     viewport.resize();
+    assert.equal(renderer.sizeWrites, 2, 'a new logical size still resizes the canvas');
     assert.equal(camera.aspect, 1.5);
     assert.equal(camera.projectionUpdates, 1);
     assert.deepEqual([composer.renderTarget1.width, composer.renderTarget1.height],

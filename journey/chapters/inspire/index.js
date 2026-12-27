@@ -71,6 +71,7 @@
 // The braided rise itself (the approved rest look) is untouched: same rim
 // entry points, same braid math, same knots, ribbons and streak.
 import * as THREE from 'three';
+import { isPortraitWindow } from '../../../visible-viewport.js';
 import {
   makeRng, gaussOf, heat, capUnderPt, rimRad,
   makeGlowTexture, makeStreakTexture,
@@ -740,8 +741,11 @@ export function createInspire(sceneApi) {
     let x = e / 0.55; x = x < 0 ? 0 : x > 1 ? 1 : x;
     return x * x * (3 - 2 * x);
   }
-  function linkFades() {
-    return [migOf(eff[1]), migOf(eff[2])];
+  function updateLinkFades() {
+    const fA = migOf(eff[1]), fB = migOf(eff[2]);
+    rimLinks[0].mat.uniforms.uFade.value = fA;
+    rimLinks[1].mat.uniforms.uFade.value = fB;
+    return fA > 0 || fB > 0;
   }
 
   /* ================================================================
@@ -1084,18 +1088,11 @@ export function createInspire(sceneApi) {
   }
 
   // ONE-POPULATION HANDOFF, the shed's half (Hannah 2026-08-02; extends W4-A
-  // gap b). For each exit the hero's ambient shed hands its apparent density
-  // to the plume system over three capsule regions — the under-cap origin
-  // wedge (where the plume population is born), the rise corridor (lip ->
-  // plume top, W4-A's original ArtCompute corridor generalized to all three
-  // exits), and the downwind drift envelope (where the plume's drift-state
-  // particles co-locate with the hero curtain during arrival; longest for
-  // ArtCompute, whose sector carries the hero's visible right-drift). Local
-  // endpoints are authored once in cap space and pushed through the live
-  // mushroom matrix each frame so they ride cap bend + sway; per-region
-  // strength k = gain * that exit's EFFECTIVE reveal, so the dim grows
-  // exactly as, and exactly where, the structured plume brightens — and
-  // unwinds the same way in reverse.
+  // gap b). The ambient shed gives way to the plume along a shared origin
+  // wedge, each exit's rise and drift, and the two migrants' rim walks.
+  // The capsule endpoints are fixed in cap space. Transform active pairs
+  // each frame to follow bend and sway. Each strength follows the exit's
+  // effective reveal on the way in and in reverse.
   // The same-particle takeover and the shed dimmer are MODES OF THE SPORE
   // SYSTEM (merge doc §3), living in organism/spores.js behind the driver
   // seat. The chapter claims the seat once with its exit anatomy
@@ -1133,6 +1130,12 @@ export function createInspire(sceneApi) {
       capUnderPt(1.0, az).y - 0.15,
       Math.sin(az) * (rimRad(az) + 0.08));
     const srcAz = EXITS[EXIT_SLOT.CENTER].az;
+    // All three wedges have exactly the same endpoints and radii. The
+    // dimmer takes a maximum, so feed it their strongest weight once.
+    const srcLip = lipAt(srcAz);
+    const inner = capUnderPt(0.52, srcAz);
+    inner.y -= 0.12;
+    list.push({ exit: null, role: 1, la: inner, lb: srcLip, r0: 0.50, r1: 1.45 });
     for (let i = 0; i < 3; i++) {
       const spec = EXITS[i];
       const rise = (spec.riseMin + spec.riseMax) / 2;
@@ -1146,24 +1149,18 @@ export function createInspire(sceneApi) {
         rim.y + 0.10 + rise,
         Math.sin(spec.az) * (rimR + 0.19) + rise * DRIFT_RZ,
       );
-      const isSource = i === EXIT_SLOT.CENTER;
-      const homeAz = isSource ? spec.az : srcAz;   // where this plume is BORN
-      const srcLip = isSource ? lip.clone() : lipAt(srcAz);
-      const inner = capUnderPt(0.52, homeAz);
-      inner.y -= 0.12;
       const tail = srcLip.clone().addScaledVector(BREEZE, driftLen[i]);
-      // rise corridor; role indexes the D26 contrast weights (see DIM_ROLE
-      // in the animator). D27: the full-strength core (r0) is widened to
+      // Rise corridor. Role indexes the D26 contrast weights (DIM_ROLE).
+      // D27: the full-strength core (r0) is widened to
       // reach the inter-lane gap (~1.4 u at the rim) — with the release arc
       // feeding every sector, the valleys between the lit lanes are ambient
       // dust at its own brightness, and only a recede that actually covers
       // the gap can carve the three-stream read out of one continuous field.
-      list.push({ exit: i, role: 0, la: lip,             lb: top,  r0: 0.72, r1: 2.05, gain: 0.78 });
-      list.push({ exit: i, role: 1, la: inner,           lb: srcLip.clone(), r0: 0.50, r1: 1.45, gain: 0.55 });
-      list.push({ exit: i, role: 2, la: srcLip.clone(),  lb: tail, r0: 1.00, r1: 2.60, gain: isSource ? 0.52 : 0.40 });
+      list.push({ exit: i, role: 0, la: lip,    lb: top,  r0: 0.72, r1: 2.05 });
+      list.push({ exit: i, role: 2, la: srcLip, lb: tail, r0: 1.00, r1: 2.60 });
       // migration corridor: source lip -> release lip (rim arc sagitta stays
       // inside r1 for both spans)
-      if (i !== EXIT_SLOT.CENTER) list.push({ exit: i, role: 3, la: srcLip.clone(), lb: lip.clone(), r0: 0.50, r1: 1.35, gain: 0.35 });
+      if (i !== EXIT_SLOT.CENTER) list.push({ exit: i, role: 3, la: srcLip, lb: lip, r0: 0.50, r1: 1.35 });
     }
     for (const rg of list) { rg.a = new THREE.Vector3(); rg.b = new THREE.Vector3(); rg.k = 0; }
     return list;
@@ -1377,8 +1374,7 @@ export function createInspire(sceneApi) {
     // The wider phone view needs only a small inward label correction for
     // pill width. Keep markers beside the real release lips instead of
     // lifting them away from the spore region they introduce.
-    if (typeof window !== 'undefined'
-        && window.innerWidth <= 620 && window.innerHeight > window.innerWidth) {
+    if (isPortraitWindow()) {
       if (EXITS[i].id === 'arca') { p.x *= 0.88; p.z *= 0.88; p.y += 0.06; }
       if (i === EXIT_SLOT.RIGHT) { p.x *= 0.90; p.z *= 0.90; p.y += 0.10; }
     }
@@ -1434,6 +1430,12 @@ export function createInspire(sceneApi) {
 
 
   const cohTarget = [0, 0, 0];
+  const DIM_ROLE = [0.54, 0.25, 0.24, 0.22]; // rise/wedge/downwind/walk
+  function dimStrength(i, role, T) {
+    const ee = eff[i];
+    const smzl = ee < 0.55 ? 0 : (ee - 0.55) / 0.45;
+    return DIM_ROLE[role] * (smzl * smzl * (3 - 2 * smzl)) * ee * T;
+  }
   let effActive = -1;        // hover if any, else the derived auto exit
   let lastHover = -1;        // trace-back trigger edge
   let traceStart = -1e9;
@@ -1491,20 +1493,14 @@ export function createInspire(sceneApi) {
     computeEff();
     driveLand();                   // landing cascade from the shared copy gate (5c)
     const surgeOn = driveSurge(dt); // arrival shimmer riding the cascade (5d)
-    let anyVisible = false;
     effActive = resolveActive();
     // rim delta currents: guide strands extend with the walking spore front
     // and persist (fade 1) at rest
-    {
-      const [fA, fB] = linkFades();
-      if (fA > 0 || fB > 0) anyVisible = true;
-      rimLinks[0].mat.uniforms.uFade.value = fA;
-      rimLinks[1].mat.uniforms.uFade.value = fB;
-      for (const l of rimLinks) {
-        l.mat.uniforms.uTime.value = t;
-        // taste dial: brightness x T; uFade keeps the walking-front draw-on
-        l.mat.uniforms.uOpacity.value = l.mat.userData.baseOpacity * T;
-      }
+    let anyVisible = updateLinkFades();
+    for (const l of rimLinks) {
+      l.mat.uniforms.uTime.value = t;
+      // taste dial: brightness x T; uFade keeps the walking-front draw-on
+      l.mat.uniforms.uOpacity.value = l.mat.userData.baseOpacity * T;
     }
     for (let i = 0; i < 3; i++) {
       const ex = exits[i];
@@ -1577,13 +1573,13 @@ export function createInspire(sceneApi) {
     // 2026-08-09: rise 0.46 → 0.50 — with FIL_LAM softened the valleys
     // need one more step of figure/ground from the recede (still late-
     // gated, still capped; the shed recedes, it never reads as deleted).
-    const DIM_ROLE = { 0: 0.54, 1: 0.25, 2: 0.24, 3: 0.22 }; // rise/wedge/downwind/walk
     for (const rg of shedRegions) {
+      rg.k = rg.exit === null
+        ? Math.max(dimStrength(0, rg.role, T), dimStrength(1, rg.role, T), dimStrength(2, rg.role, T))
+        : dimStrength(rg.exit, rg.role, T);
+      if (rg.k === 0) continue;
       rg.a.copy(rg.la).applyMatrix4(mw);
       rg.b.copy(rg.lb).applyMatrix4(mw);
-      const ee = eff[rg.exit];
-      const smzl = ee < 0.55 ? 0 : ((ee - 0.55) / 0.45);
-      rg.k = DIM_ROLE[rg.role] * (smzl * smzl * (3 - 2 * smzl)) * ee * T;
     }
     _capC.set(0, sceneApi.consts.CAP_Y, 0).applyMatrix4(mw);
     _grad.sx = _capC.x; _grad.sy = _capC.y; _grad.sz = _capC.z;
@@ -1602,8 +1598,7 @@ export function createInspire(sceneApi) {
     // and dt = 0 landings settle it in one frame like everything else.
     // set(0) releases the claim entirely off-portrait and off-chapter.
     portraitRibbonDim.set(
-      (typeof window !== 'undefined'
-        && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+      isPortraitWindow(900)
         ? gz * gz * (3 - 2 * gz) : 0);
     // The seat, driven (runs OUTSIDE the anyVisible gate so the release path
     // always executes): one call carries the whole frame's intent — the
@@ -1631,10 +1626,9 @@ export function createInspire(sceneApi) {
     // while the hover holds; parked off otherwise.
     if (active !== lastHover) { lastHover = active; traceStart = t; }
     const traceP = active >= 0 ? ((t - traceStart) % 2.6) / 1.7 : 9.0;
-    const cohArr = [c.x, c.y, c.z];
     for (let i = 0; i < 3; i++) {
       const on = i === active && traceP <= 1.0 + 0.35;
-      const amp = on ? 2.2 * cohArr[i] : 0;
+      const amp = on ? 2.2 * c.getComponent(i) : 0;
       if (exits[i].wispMat) {
         exits[i].wispMat.uniforms.uTrace.value = traceP;
         exits[i].wispMat.uniforms.uTraceAmp.value = amp;
@@ -1755,9 +1749,7 @@ export function createInspire(sceneApi) {
           }
         }
       }
-      const [fA, fB] = linkFades();
-      rimLinks[0].mat.uniforms.uFade.value = fA;
-      rimLinks[1].mat.uniforms.uFade.value = fB;
+      updateLinkFades();
       for (const l of rimLinks) l.mat.uniforms.uOpacity.value = l.mat.userData.baseOpacity * T;
       // takeover positions are pure in (eff, time): the next pumped frame's
       // animator applies them with no temporal easing, so a ?p= capture sees

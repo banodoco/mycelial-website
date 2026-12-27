@@ -191,6 +191,9 @@ html[data-ver='f'] .sf-host.ff-layout h1 {
   max-width: 42ch;
   line-height: 1.45;
 }
+/* Only the box fades. Its diagrams and full story text do not use this
+   progress value and should not have their styles recomputed every frame. */
+@property --wf-ink { syntax: "<number>"; inherits: false; initial-value: 0; }
 .workflow-box {
   position: absolute;
   z-index: 2;

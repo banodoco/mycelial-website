@@ -7,6 +7,8 @@ import {
   hotspotIconTabOpacity,
 } from '../journey/ui/hotspot-frame.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
+import { createRailMask } from '../journey/ui/rail-mask.js';
+import { createRailExclusion } from '../journey/layout/rail-geometry.js';
 import { restProgress } from '../journey/route.js';
 
 const ticket = {};
@@ -240,5 +242,91 @@ frame.place({ p: restProgress('connect'), dt: 0.016, detail: false,
   excluded: new Set(), geom, now: 2200 });
 assert.equal(paintedMarker.departureLayout, null, 'desktop does not inherit the mobile departure rule');
 assert.equal(paintedMarker.dodgeY, 0, 'desktop collision solving remains unchanged');
+
+// Hidden controls used to force layout even with no visible copy or nodes.
+// Check the intermediate state too. Siblings still reserve space before
+// their scene reveal, including a font resize during that reservation.
+{
+  const reads = [];
+  let width = 90;
+  const block = fakeBlock();
+  block.style.visibility = 'visible';
+  block.getBoundingClientRect = () => {
+    reads.push('bounds');
+    return { top: 0, left: 0, right: 10, bottom: 10 };
+  };
+  const pair = ['a', 'b'].map(id => ({
+    ...paintedMarker, id, a: 0, departureTicket: null, departureLayout: null,
+    btn: { ...paintedButton, style: mkStyle(), classList: mkClasses(),
+      get offsetWidth() { reads.push(id); return width; } },
+  }));
+  const chips = createHotspotFrame({ hotspots: pair, blocks: { inspire: block }, sheetQuery: { matches: false } });
+  const place = (ease, excluded = new Set()) => chips.place({
+    p: restProgress('inspire'), dt: 0, detail: false, chapterId: 'inspire',
+    copyEase: () => ease, excluded, geom, now: 3000,
+  });
+  place(0);
+  assert.deepEqual(reads, []);
+  place(0.5);
+  assert.deepEqual(reads.splice(0), ['bounds', 'a', 'b'], 'one copy read, both reservations');
+  assert.equal(pair[1].pillW, 90);
+  width = 107;
+  place(1, new Set(['a']));
+  assert.deepEqual(reads.splice(0), ['bounds', 'b']);
+  assert.equal(pair[1].pillW, 107, 'new font metrics are used on this frame');
+}
+
+{
+  const list = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 1000, width: 1000, height: 1000 }),
+    querySelectorAll: () => [],
+  };
+  const root = { dataset: { layout: 'chapter' }, querySelector: name => name === '.j-rail-list' ? list : null };
+  const railGeom = createRailExclusion({ root });
+  let reads = 0, live = false;
+  const delivered = [];
+  globalThis.getComputedStyle = () => { reads++; return {}; };
+  const node = {
+    id: 'one', chapter: 'example', a: 0,
+    radius: forMask => forMask && !live ? 0 : .1,
+    world: () => ({ clone: () => ({}) }),
+  };
+  const mask = createRailMask({ railGeom, hotspots: [node], chapterIds: ['example'],
+    chapters: { example: { visibility: { setExcludedNodes: ids => delivered.push([...ids]) } } },
+  });
+  mask.refresh({ geom });
+  assert.equal(reads, 0);
+  live = true;
+  assert.ok(mask.refresh({ geom }).has('one'));
+  assert.ok(railGeom.snapshot());
+  live = false;
+  assert.ok(mask.refresh({ geom, copyEase: () => .5 }).has('one'));
+  node.a = .5;
+  assert.ok(mask.refresh({ geom }).has('one'));
+  node.a = 0;
+  mask.refresh({ geom });
+  assert.equal(railGeom.snapshot(), null, 'never hand an opening card a stale snapshot');
+  mask.refresh({ geom, cardOpen: true });
+  assert.ok(railGeom.snapshot());
+  assert.deepEqual(delivered, [[], ['one'], ['one'], ['one'], [], ['one']]);
+  const behind = { ...geom, project: () => ({ x: 0, y: 0, z: 2 }) };
+  reads = 0;
+  node.a = .5;
+  assert.equal(mask.refresh({ geom: behind, copyEase: () => 1 }).size, 0);
+  assert.equal(reads, 0, 'no forced layout while all fading discs project behind the camera');
+  assert.equal(railGeom.snapshot(), null);
+  assert.deepEqual(delivered.at(-1), [], 'release the previous exclusion even if no measurement ran');
+  mask.refresh({ geom: behind, cardOpen: true });
+  assert.ok(railGeom.snapshot(), 'an open card still needs the rail with no visible discs');
+  assert.equal(reads, 2);
+  let point = 0;
+  const mixed = createRailMask({
+    railGeom, hotspots: [node, { ...node, id: 'two' }, { ...node, id: 'three' }], chapterIds: [], chapters: {},
+  });
+  const hits = mixed.refresh({ geom: { ...geom, project: () => ({ x: 0, y: 0, z: point++ ? 1 : 2 }) } });
+  assert.deepEqual([...hits], ['two', 'three']);
+  assert.equal(reads, 4, 'one shared measurement for all eligible discs');
+  delete globalThis.getComputedStyle;
+}
 
 console.log('hotspot direct-departure copy sync and world motion: ok');

@@ -39,7 +39,8 @@ async function run(browser, name) {
         const root = slide.querySelector('.gap-copy-content'), nodes = [root.parentElement, root, root.querySelector('h1')];
         if (!seen.has(root)) seen.set(root, ++id);
         samples.push({ kind: 'gap', id: seen.get(root), opacity: +getComputedStyle(root).opacity,
-          alpha: +getComputedStyle(root).getPropertyValue('--gap-copy-alpha'),
+          radius: parseFloat(root.style.getPropertyValue('--gap-outer')) || 0,
+          radial: getComputedStyle(root.querySelector('h1 em')).backgroundImage.includes('radial-gradient'),
           transforms: [root.parentElement, root].map(el => getComputedStyle(el).transform),
           clones: slide.querySelectorAll('.dt-copy-overlay').length,
           hidden: root.classList.contains('dt-copy-hidden'),
@@ -48,13 +49,21 @@ async function run(browser, name) {
       if (slide?.matches('.as-host') && !slide.classList.contains('dt-await') && !window.__pixelControl) {
         const copy = slide.querySelector('.as-copy'), heading = copy.querySelector('h1');
         if (!seen.has(copy)) seen.set(copy, ++id);
-        samples.push({ kind: 'demo-heading', id: seen.get(copy), alpha: +getComputedStyle(copy).getPropertyValue('--as-copy-alpha'),
+        samples.push({ kind: 'demo-heading', id: seen.get(copy), alpha: +slide.style.getPropertyValue('--as-reveal-alpha'),
+          radial: getComputedStyle(heading.querySelector('.story-astrid')).backgroundImage.includes('radial-gradient'),
+          radius: parseFloat(copy.style.getPropertyValue('--as-outer')) || 0,
           opacity: +getComputedStyle(copy).opacity, transform: getComputedStyle(copy).transform,
           hidden: copy.classList.contains('dt-copy-hidden'), clones: slide.querySelectorAll('.dt-copy-overlay').length,
           masks: [copy, heading].flatMap(el => [getComputedStyle(el).maskImage, getComputedStyle(el).webkitMaskImage]) });
         const root = slide.querySelector('[data-astrid-demo]');
         samples.push({ kind: 'demo', classes: root.className, flights: document.querySelectorAll('.as-flight, .as-flight-flier').length,
-          nodes: [root, ...root.querySelectorAll('.as-panel, .as-avatar')].map(el => { const s = getComputedStyle(el); return { visibility: s.visibility, opacity: +s.opacity, mask: s.maskImage }; }) });
+          nodes: [root, ...root.querySelectorAll('.as-panel, .as-avatar')].map(el => {
+            const s = getComputedStyle(el);
+            // The editor deliberately fades in after the incoming chat.
+            const arriving = el.matches('.as-edit') && el.getAnimations().some(a =>
+              a.playState === 'running' && a.effect.getKeyframes().at(-1)?.opacity === '1');
+            return { visibility: s.visibility, opacity: +s.opacity, mask: s.maskImage, arriving };
+          }) });
       }
       requestAnimationFrame(frame);
     }; requestAnimationFrame(frame);
@@ -80,7 +89,10 @@ async function run(browser, name) {
       if (i < 2) { await page.keyboard.press('ArrowLeft'); await settled(page, 2); }
     }
     const gapSamples = await page.evaluate(() => window.__canonicalSamples.filter(s => s.kind === 'gap'));
-    assert(gapSamples.some(s => s.alpha > 0 && s.alpha < 1), 'canonical text has intermediate ink alpha');
+    // Both reveals now spread ink with a radial gradient. The underlying
+    // text stays fully opaque while the visible radius changes.
+    assert(new Set(gapSamples.filter(s => s.radial && s.radius > 1).map(s => s.radius)).size >= 3,
+      'canonical gap text has intermediate ink radii');
     assert(gapSamples.every(s => s.opacity === 1 && s.transforms.every(t => t === 'none') && !s.hidden && s.clones === 0 && s.masks.every(m => m === 'none')),
       'canonical surface stays opaque, stationary and unmasked while ink fades');
     assert.equal(new Set(gapSamples.map(s => s.id)).size, 1, 'same semantic tree survives repeated navigation');
@@ -93,12 +105,16 @@ async function run(browser, name) {
       if (i < 2) { await page.keyboard.press('ArrowLeft'); await settled(page, 4); }
     }
     const headingSamples = await page.evaluate(() => window.__canonicalSamples.filter(s => s.kind === 'demo-heading'));
-    assert(headingSamples.some(s => s.alpha > 0 && s.alpha < 1), 'heading ink reveals progressively');
+    assert(new Set(headingSamples.filter(s => s.radial && s.alpha > 0 && s.alpha < 1 && s.radius > 1).map(s => s.radius)).size >= 3,
+      'heading ink reveals progressively');
     assert(headingSamples.every(s => s.opacity === 1 && s.transform === 'none' && !s.hidden && !s.clones && s.masks.every(m => m === 'none')), 'heading stays canonical, unmasked and stationary');
     assert.equal(new Set(headingSamples.map(s => s.id)).size, 1);
     results.headingFrames = headingSamples.length;
     const demoSamples = await page.evaluate(() => window.__canonicalSamples.filter(s => s.kind === 'demo'));
-    assert(demoSamples.every(s => !/morph|minkless/.test(s.classes) && s.flights === 0 && s.nodes.every((n, i) => (i === 0 ? n.opacity >= 0.22 : n.opacity === 1) && n.visibility === 'visible' && n.mask === 'none')), 'live editor remains visible and panels/avatar never enter a hidden morph state');
+    assert(demoSamples.every(s => !/morph|minkless/.test(s.classes) && s.flights === 0 &&
+      s.nodes.every((n, i) => (i === 0 ? n.opacity >= 0.22 : n.opacity === 1 || n.arriving) &&
+        n.visibility === 'visible' && n.mask === 'none')), 'live editor remains visible throughout its arrival');
+    assert(demoSamples.at(-1).nodes.every(n => n.opacity === 1), 'all panels finish the fade');
     results.demoFrames = demoSamples.length;
     // The normal scripted tour must still produce its first guide picture.
     await page.waitForFunction(() => document.querySelector('.as-scene-clip.is-ready') && document.querySelector('.as.has-frame'), null, { timeout: 22000 });

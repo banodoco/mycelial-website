@@ -20,6 +20,9 @@
   const html = document.documentElement;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
+  // An open copy of the previous controller uses the browser clock.
+  const scheduleFrame = window.deckFrame || requestAnimationFrame;
+  const cancelFrame = window.deckCancelFrame || cancelAnimationFrame;
   const gapRoot = document.querySelector('[data-gap]');
   const gapSlide = gapRoot && gapRoot.closest('.slide');
   const ring = gapRoot && gapRoot.querySelector('.gp-empty i');
@@ -144,12 +147,6 @@
   let seed = 1;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
-  const put = (el, x, y, size) => {
-    el.style.fontSize = `${size.toFixed(1)}px`;
-    const w = el.offsetWidth, h = el.offsetHeight;
-    el.style.transform = `translate(${(x - w / 2).toFixed(1)}px, ${(y - h / 2).toFixed(1)}px)`;
-  };
-
   // A point on a ring strand at angle th (left-ring angles; mirrored for the right).
   const ringPt = (side, st, th) => {
     const r = rings[side], a = side ? Math.PI - th : th;
@@ -173,17 +170,14 @@
     }
   };
 
-  const layout = () => {
-    const b = root.getBoundingClientRect();
+  const layout = (b = root.getBoundingClientRect()) => {
     if (!b.width || !b.height) return false;
     W = b.width; H = b.height;
     dpr = Math.min(2, devicePixelRatio || 1);
-    if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-    if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
     small = W <= 760 && (H >= W || H > 500); // a phone held upright (one on its side takes the wide layout)
     const num = slide.querySelector('.num');
     const nb = num.getBoundingClientRect();
-        const top = nb.top - b.top; // the label's top: the picture sits above it
+    const top = nb.top - b.top; // the label's top: the picture sits above it
     if (small) {
       // Upright, the picture and the words are one group (the phone CSS centres the words under the picture's room):
       // the picture hangs 34 px above the label, never higher than 40 px from the top.
@@ -299,9 +293,8 @@
     }
 
     // Slide 4's own node feeds the core: one fine thread from above the label up into the lens's bottom point.
-    const tr = num.querySelector('.act') ? num : num;
     const range = document.createRange();
-    range.selectNodeContents(tr);
+    range.selectNodeContents(num);
     const rects = [...range.getClientRects()].filter((r) => r.width > 0);
     const lineR = rects.filter((r) => Math.abs(r.top - rects[0].top) < 6);
     const nx = lineR.length ? (Math.min(...lineR.map((r) => r.left)) + Math.max(...lineR.map((r) => r.right))) / 2 - b.left : W / 2;
@@ -309,12 +302,16 @@
     const up = bot0.y - ny;
     feed = line(bez({ x: nx, y: ny - 3 }, { x: nx + 9 * k, y: ny + up * 0.35 }, { x: bot0.x - 8 * k, y: bot0.y - up * 0.6 }, { x: bot0.x, y: bot0.y }, 32));
 
-    // Labels.
+    // Measure the labels together after setting all three font sizes.
     const ls = small ? Math.max(11, 21 * k) : clamp(W * 0.014, 13, 26);
-    put(labels.agent, X(692), Y(143), ls);
-    put(labels.face, X(980), Y(143), ls);
-    put(labels.com, X(836), orbAt(270 * DEG).y, ls);
-    root.style.setProperty('--ac-lw', lw);
+    const targets = [[labels.agent, X(692), Y(143)], [labels.face, X(980), Y(143)], [labels.com, X(836), orbAt(270 * DEG).y]];
+    for (const [el] of targets) el.style.fontSize = `${ls.toFixed(1)}px`;
+    const positions = targets.map(([el, x, y]) => [el, x - el.offsetWidth / 2, y - el.offsetHeight / 2]);
+    for (const [el, x, y] of positions) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    // The absolute canvas has fixed CSS dimensions. Restore its buffer
+    // after reading the text so it can't force another layout mid-turn.
+    if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
+    if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
     LW = lw;
     return true;
   };
@@ -388,7 +385,7 @@
     flare *= Math.exp(-dt / 0.9);
     if (labelled < 1 && ta >= 0.8) { labelled = 1; root.classList.add('is-labelled'); }
     if (labelled < 2 && ta >= T.orbit + 0.3) { labelled = 2; root.classList.add('is-community'); }
-    if (seedEl && ta >= 0) { seedEl.remove(); seedEl = null; if (ring) ring.style.visibility = ''; }
+    if (seedEl && ta >= 0) dropSeed();
     sides.forEach((sd) => sd.slots.forEach((x) => { if (x.flash) x.flash = Math.max(0, x.flash - dt / 1.2); }));
     if (ta < AMBIENT) return;
     if (plan < PLAN.length && ta >= nextGift) { give(); nextGift = ta + GAP; }
@@ -410,7 +407,7 @@
   const stroke = (h, d0, d1, width, color, a) => {
     if (a <= 0.003 || d1 <= d0) return;
     g.lineWidth = width;
-    g.strokeStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`;
+    g.strokeStyle = window.deckCanvasInk(color, Math.min(1, a));
     g.beginPath(); trace(h, d0, d1); g.stroke();
   };
   // A stroke between d0 and d1 whose alpha ramps up over the line's first f0 and down over its last f1.
@@ -424,17 +421,20 @@
       if (f1 > 0) { const s1 = h.total - (f1 * j) / n, s0 = h.total - (f1 * (j + 1)) / n; stroke(h, Math.max(d0, s0), Math.min(d1, s1), width, color, a * f); }
     }
   };
-  const poly = (pts, width, color, a) => {
-    if (a <= 0.003 || pts.length < 2) return;
+  const strokeStrand = (arcs, width, a) => {
+    if (a <= 0.003) return;
     g.lineWidth = width;
-    g.strokeStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`;
-    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-    g.stroke();
+    g.strokeStyle = window.deckCanvasInk(THREAD, Math.min(1, a));
+    // Keep the four independent strokes and rounded caps where they meet.
+    for (const pts of arcs) {
+      g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+      g.stroke();
+    }
   };
   const dot = (x, y, r, color, a) => {
     if (a <= 0.003 || r <= 0) return;
-    g.fillStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`;
+    g.fillStyle = window.deckCanvasInk(color, Math.min(1, a));
     g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
   };
   // A node: a warm-white bead with a soft gold glow; `pop` swells it in.
@@ -461,14 +461,23 @@
     if (q <= 0) return;
     const span = (Math.PI - TM) * q, inner = TM * q;
     for (const side of [0, 1]) {
-      // A faint wide glow under the main strand.
-      const st0 = STRANDS[side][0];
-      const arcs = (st) => [ringArc(side, st, TM, TM + span), ringArc(side, st, TAU - TM, TAU - TM - span), ringArc(side, st, -TM, -TM + inner), ringArc(side, st, TM, TM - inner)];
+      const ring = rings[side], strands = STRANDS[side];
+      // Only a completed trace has fixed vertices. Layout replaces the rings
+      // on resize. The moving tips keep their exact, time-dependent spacing.
+      let paths = q === 1 && ring.paths;
+      if (!paths) {
+        paths = strands.map(st => [ringArc(side, st, TM, TM + span), ringArc(side, st, TAU - TM, TAU - TM - span),
+          ringArc(side, st, -TM, -TM + inner), ringArc(side, st, TM, TM - inner)]);
+        if (q === 1) ring.paths = paths;
+      }
       g.lineCap = 'round';
-      for (const pts of arcs(st0)) poly(pts, 6 * LW, THREAD, 0.06);
-      for (const st of STRANDS[side]) for (const pts of arcs(st)) poly(pts, st.w * LW, THREAD, st.a * (1 + 0.25 * flare));
+      strokeStrand(paths[0], 6 * LW, 0.06);
+      for (let i = 0; i < strands.length; i++) {
+        const st = strands[i];
+        strokeStrand(paths[i], st.w * LW, st.a * (1 + 0.25 * flare));
+      }
       if (q < 1) {
-        for (const th of [TM + span, TAU - TM - span, -TM + inner, TM - inner]) { const [x, y] = ringPt(side, st0, th); halo(x, y, 9 * k, 0.6); }
+        for (const th of [TM + span, TAU - TM - span, -TM + inner, TM - inner]) { const [x, y] = ringPt(side, strands[0], th); halo(x, y, 9 * k, 0.6); }
       }
       // The rim nodes light as the tracing passes them.
       for (const [key, r] of Object.entries(rings[side].rim)) {
@@ -638,7 +647,7 @@
             if (Math.abs(mid - 90 * DEG) > (180 * DEG - 32 * DEG) * qc) continue;
             const a = (0.36 + 0.5 * Math.max(0, Math.sin(mid))) * lit;
             g.lineWidth = 1.05 * LW;
-            g.strokeStyle = `rgba(${THREAD},${Math.min(1, a).toFixed(3)})`;
+            g.strokeStyle = window.deckCanvasInk(THREAD, Math.min(1, a));
             g.beginPath(); g.arc(x.x, x.y, r, a0, a1 + 0.004); g.stroke();
           }
           g.lineWidth = 0.7 * LW; g.strokeStyle = `rgba(${THREAD},${(0.08 * qc).toFixed(3)})`;
@@ -731,7 +740,9 @@
       const dt = Math.max(0, (now - (last || now)) / 1000);
       last = now;
       advance(dt, ctx);
-      draw();
+      // Entry has already cleared the canvas. Advance the clock behind
+      // the returning editor and paint on the first frame it uncovers.
+      if (ta > -0.4 && !slide.classList.contains('dt-await')) draw();
     };
     frameRaf = requestAnimationFrame(tick);
   };
@@ -743,15 +754,18 @@
   };
   const stop = () => { running = false; loop++; if (frameRaf) cancelAnimationFrame(frameRaf); frameRaf = 0; };
 
+  let seedEffects = [];
   const dropSeed = () => {
+    for (const effect of seedEffects) effect.cancel();
+    seedEffects = [];
     if (seedEl) { seedEl.remove(); seedEl = null; }
     if (ring) ring.style.visibility = '';
   };
   // From slide 3: the empty ring lifts off the chart and flies up to become the core's bright node.
   const FLIGHT = 1.1;
-  const launch = (back = false) => {
+  const launch = (back = false, origin = null) => {
     if (!ring) return false;
-    const r = ring.getBoundingClientRect(), b = root.getBoundingClientRect();
+    const r = origin?.ring || ring.getBoundingClientRect(), b = origin?.root || root.getBoundingClientRect();
     if (!r.width) return false;
     const from = { x: r.left + r.width / 2, y: r.top + r.height / 2 }, to = { x: b.left + lens.eye.x, y: b.top + lens.eye.y };
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -766,20 +780,22 @@
     // Keep a positive playback rate so the deck's pace controller cannot
     // overwrite a pending reverse() rate before the first animation frame.
     const flight = { duration: FLIGHT * 1000, fill: 'forwards', direction: back ? 'reverse' : 'normal' };
-    seedEl.animate(Array.from({ length: steps + 1 }, (_, i) => {
+    const move = seedEl.animate(Array.from({ length: steps + 1 }, (_, i) => {
       const t = smooth(i / steps), u = 1 - t;
       const x = u * u * from.x + 2 * u * t * c.x + t * t * to.x, y = u * u * from.y + 2 * u * t * c.y + t * t * to.y;
       return { transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` };
     }), flight);
-    seedEl.querySelector('i').animate([
+    const shrink = seedEl.querySelector('i').animate([
       { transform: 'scale(1) rotate(0deg)', opacity: 1 },
       { transform: 'scale(.5) rotate(50deg)', opacity: 0.9, offset: 0.6 },
       { transform: 'scale(.1) rotate(90deg)', opacity: 0 },
     ], { ...flight, easing: 'ease-in' });
-    seedEl.querySelector('em').animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.6)', offset: 0.4 }, { opacity: 0, transform: 'scale(.6)' }],
+    const fade = seedEl.querySelector('em').animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.6)', offset: 0.4 }, { opacity: 0, transform: 'scale(.6)' }],
       { ...flight, easing: 'ease-in' });
-    seedEl.querySelector('b').animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(.6)', offset: 0.45 }, { opacity: 1, transform: 'scale(1.3)' }],
+    const bloom = seedEl.querySelector('b').animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(.6)', offset: 0.45 }, { opacity: 1, transform: 'scale(1.3)' }],
       flight);
+    seedEffects = [move, shrink, fade, bloom];
+    window.deckTrackAnimations?.(seedEffects);
     return true;
   };
 
@@ -832,7 +848,10 @@
   const prepare = (fromGap, ctx) => {
     entryCtx = ctx;
     reset();
-    if (!layout()) { entryFinish?.(ctx, 'completed'); return; }
+    // Capture both ends together, before resizing the canvas or positioning
+    // labels. The reverse route samples the live ring at launch as usual.
+    const origin = fromGap && ring ? { ring: ring.getBoundingClientRect(), root: root.getBoundingClientRect() } : null;
+    if (!layout(origin?.root)) { entryFinish?.(ctx, 'completed'); return; }
     visits++;
     if (motionOff() || ctx.rest || ctx.direct) {
       ta = 0; settle(); draw(); entryFinish?.(ctx, 'completed');
@@ -840,7 +859,7 @@
       return;
     }
     pace = visits > 1 ? 0.7 : 1;
-    const flying = fromGap && launch();
+    const flying = fromGap && launch(false, origin);
     if (flying) pace = 1;
     ta = flying ? -FLIGHT : -0.3;
     nextGift = AMBIENT + 0.2; nextUse = AMBIENT + PLAN.length * GAP + 4; plan = 0;
@@ -879,7 +898,7 @@
     ctx.present(slide, 'dt-rewind');
     ctx.present(gapSlide, 'dt-return dt-await');
     unbuilding = { last: window.deckNow?.() ?? performance.now(), raf: 0, seeded: false, shown: false, at: 0 };
-    unbuilding.raf = requestAnimationFrame(unstep);
+    unbuilding.raf = scheduleFrame(unstep);
   };
   const unstep = (now) => {
     const u = unbuilding;
@@ -901,17 +920,19 @@
     if (u.seeded) {
       u.at += dt;
       if (!u.shown && u.at >= FLIGHT - 0.6) { u.shown = true; reverseCtx.present(gapSlide, '', 'dt-await'); } // the chart fades in as it arrives
-      const flying = seedEl ? seedEl.getAnimations({ subtree: true }) : []; // the engine hurries the seed with the turn
-      if (u.at >= FLIGHT + 0.05 && flying.every((a) => a.playState === 'finished')) { endUnbuild(); return; }
+      // The four flight effects can finish a frame apart after resuming.
+      if (u.at >= FLIGHT + 0.05 && seedEffects.every(a => a.playState === 'finished' || a.playState === 'idle')) {
+        endUnbuild(); return;
+      }
     }
     if (ta > -0.4) draw();
-    u.raf = requestAnimationFrame(unstep);
+    u.raf = scheduleFrame(unstep);
   };
   const endUnbuild = () => {
     const u = unbuilding;
     if (!u) return;
     unbuilding = null;
-    if (u.raf) cancelAnimationFrame(u.raf);
+    if (u.raf) cancelFrame(u.raf);
     reverseCtx.present(slide, 'dt-rewound', 'dt-rewind');
     reverseCtx.present(gapSlide, '', 'dt-return dt-await');
     html.classList.remove('ac-quiet');
@@ -926,6 +947,11 @@
     return promise;
   };
   const sceneExit = (ctx) => {
+    // A second turn can cancel the outgoing fade timer. Its visit disposer
+    // runs before another scene can claim the canvas.
+    ctx.defer(() => {
+      if (!slide.classList.contains('on') && canvas.width > 1) canvas.width = canvas.height = 1;
+    });
     if (ctx.to === 2 && ctx.back && ring && !motionOff() && rings.length && ta >= T.end) {
       const promise = completion(ctx, (fn) => { reverseFinish = fn; }, () => endUnbuild());
       unbuild(ctx);
@@ -934,8 +960,12 @@
     leave();
     return undefined;
   };
-  const syncMotion = () => {
-    if (motionOff() && slide.classList.contains('on')) { stop(); settle(); draw(); entryFinish?.(entryCtx, 'completed'); }
+  const syncMotion = (event) => {
+    if (event?.type === 'deck-overview' && motionOff() && window.deckNav?.terminal) return;
+    // The flight and the hidden chart ring live outside this canvas.
+    // Stopping the loop alone would strand them on a still slide.
+    if (motionOff() && unbuilding) endUnbuild();
+    if (motionOff() && slide.classList.contains('on')) { stop(); dropSeed(); settle(); draw(); entryFinish?.(entryCtx, 'completed'); }
     else if (document.getElementById('overview')?.classList.contains('on')) stop();
     else if (slide.classList.contains('on')) start();
   };
@@ -976,11 +1006,11 @@
     start(ctx);
     return true;
   };
-  const sceneRestore = (ctx) => {
+  const sceneRestore = (ctx, claim) => {
     if (unbuilding) endUnbuild();
     if (ctx.to !== 3) return true;
     canvas.style.opacity = '';
-    if (ta < T.end || seedEl) return sceneResize(ctx);
+    if (!claim?.pairedLayout && (ta < T.end || seedEl)) return sceneResize(ctx);
     return true;
   };
   window.deckRegisterScene?.([3], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });

@@ -239,16 +239,30 @@ export function createBrowserViewport(win) {
   let probe = null;
   const coarseQuery = typeof win.matchMedia === 'function' ? win.matchMedia('(pointer: coarse)') : null;
   const fine = () => !(coarseQuery && coarseQuery.matches);
-  // The cheap sources, as one string: no layout read (see the watch below).
+  // Keep the *raw* CSS window size alongside the visible rectangle. On
+  // mobile, even innerWidth can force style and layout after a DOM write.
+  // Breakpoints and frame snapshots need these raw dimensions, never the
+  // toolbar-clipped or zoomed dimensions of the scene.
+  let inner = null;
+  const sampleInner = () => {
+    const width = win.innerWidth, height = win.innerHeight;
+    if (!inner || inner.width !== width || inner.height !== height) {
+      inner = Object.freeze({ width, height });
+    }
+    return inner;
+  };
+  // The watch uses these sources even after the settle poll has stopped.
   const sign = () => {
     const v = win.visualViewport;
-    return `${win.innerWidth},${win.innerHeight},${win.devicePixelRatio},`
+    const { width, height } = sampleInner();
+    return `${width},${height},${win.devicePixelRatio},`
       + (v ? `${v.width},${v.height},${v.offsetTop},${v.offsetLeft},${v.scale}` : '');
   };
   // the probe's last measured box and the cheap sources it was measured under
   let probeBox = null, probeSig = null;
   const read = () => {
-    let layoutWidth = win.innerWidth, layoutHeight = win.innerHeight;
+    const sig = sign();
+    let { width: layoutWidth, height: layoutHeight } = inner;
     // What fixed-position CSS actually lays out in. innerHeight can report
     // the large viewport while this box (and the visual viewport) do not.
     const host = doc && (doc.body || doc.documentElement);
@@ -263,7 +277,6 @@ export function createBrowserViewport(win) {
       // has moved: its box cannot change otherwise there, and the measure is
       // a forced layout in the busiest frames of the boot. A coarse pointer
       // measures every read, as it always has.
-      const sig = sign();
       let r;
       if (fine() && probeBox && probeSig === sig && probe.parentNode === host) r = probeBox;
       else {
@@ -303,18 +316,22 @@ export function createBrowserViewport(win) {
     setTimer: (fn, ms) => win.setTimeout(fn, ms),
     clearTimer: (id) => win.clearTimeout(id),
   });
+  api.innerSize = () => inner || sampleInner();
+  // Invalidate without measuring inside an event. A frame that runs before
+  // the scheduled viewport read will sample the new size just once.
+  const resize = () => { inner = null; api.poke(); };
   for (const type of ['resize', 'orientationchange', 'pageshow', 'load']) {
-    win.addEventListener(type, api.poke);
+    win.addEventListener(type, resize);
   }
   const vv = win.visualViewport;
   if (vv && vv.addEventListener) {
-    vv.addEventListener('resize', api.poke);
+    vv.addEventListener('resize', resize);
     vv.addEventListener('scroll', api.poke);
   }
   // Rotation is a first-class change, and iOS reports stale sizes for a few
   // frames after it: poke() re-arms the settle poll as well as reading.
   const orientation = win.screen && win.screen.orientation;
-  if (orientation && orientation.addEventListener) orientation.addEventListener('change', api.poke);
+  if (orientation && orientation.addEventListener) orientation.addEventListener('change', resize);
   // The pixel ratio moves with no resize (another display, browser zoom): a
   // resolution query for the current ratio fires once when it stops matching,
   // and is re-armed at the new ratio. The renderer's ratio stays the
@@ -329,7 +346,7 @@ export function createBrowserViewport(win) {
   }
   if (coarseQuery && coarseQuery.addEventListener) coarseQuery.addEventListener('change', api.poke);
   // AND A WATCH THAT NEVER STOPS, BECAUSE iOS DOES NOT PROMISE AN EVENT. Four
-  // times a second it compares the cheap sources (no layout read); any
+  // times a second it compares the sources without measuring the probe. Any
   // difference is treated exactly like an event. This is what keeps the box
   // right after the settle poll has ended — bars that collapse or return
   // late, with nothing fired.
@@ -372,6 +389,17 @@ export const visibleViewport = (typeof window !== 'undefined' && window.document
 
 /** Shorthand for visibleViewport.get(). */
 export const visibleSize = () => visibleViewport.get();
+
+/** Unclipped window size for CSS breakpoints. Also works with an older
+ * shared viewport instance or a test that replaces the window. */
+export const innerSize = () => visibleViewport.innerSize?.() ??
+  { width: globalThis.window?.innerWidth ?? globalThis.innerWidth,
+    height: globalThis.window?.innerHeight ?? globalThis.innerHeight };
+
+export function isPortraitWindow(maxWidth = 620) {
+  const { width, height } = innerSize();
+  return width <= maxWidth && height > width;
+}
 
 /** NDC -> client CSS px through the visible box, which is where the canvas
  *  sits. Same arithmetic as `(x * 0.5 + 0.5) * innerWidth` (left and top are

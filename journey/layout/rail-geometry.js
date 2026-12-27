@@ -300,16 +300,20 @@ export function createRailExclusion({ root }) {
    *  Every consumer downstream reads the frozen answer, so no two of them can
    *  disagree about where the navigator was on the same frame, and none of
    *  them touches rail DOM during frame drive. */
-  function refresh() {
+  function refresh(needed = true) {
+    // Invalidate instead of retaining a previous frame's geometry. A card
+    // opening between frames can then request the current silhouette.
+    if (!needed) return latest = null;
     revision += 1;
     /* The halo is measured only when there is a silhouette for it to grow,
      * which is also the only case any caller can use it in. Measuring it
      * unconditionally would put a layout read on the frame where the
      * navigator is not reserving space at all. */
     const rect = measure();
+    const { width, height, top } = visibleSize();
     latest = Object.freeze({
       revision,
-      viewport: Object.freeze({ w: visibleSize().width, h: visibleSize().top + visibleSize().height }),
+      viewport: Object.freeze({ w: width, h: top + height }),
       rect,
       halo: rect ? measureHalo() : null,
     });
@@ -353,18 +357,20 @@ export function createRailExclusion({ root }) {
     /* The responsive column/fan uses transformed, out-of-flow slots, so the
        list itself legitimately has a 0x0 box. Union the painted slots instead
        of treating that box as proof that the navigator is absent. */
-    const painted = [...list.querySelectorAll('.j-rail-slot')].flatMap((el) => {
+    // Reduce directly into the union. Retain the live reads for transformed
+    // and hidden slots, without creating arrays for each edge every frame.
+    const hasList = r.width && r.height;
+    let left = hasList ? r.left : Infinity, right = hasList ? r.right : -Infinity;
+    let top = hasList ? r.top : Infinity, bottom = hasList ? r.bottom : -Infinity;
+    for (const el of list.querySelectorAll('.j-rail-slot')) {
       const b = el.getBoundingClientRect();
-      return b.width && b.height && paints(el) ? [b] : [];
-    });
-    if (r.width && r.height) painted.push(r);
-    if (!painted.length) return null;
-    return Object.freeze({
-      left: Math.min(...painted.map(b => b.left)),
-      right: Math.max(...painted.map(b => b.right)),
-      top: Math.min(...painted.map(b => b.top)),
-      bottom: Math.max(...painted.map(b => b.bottom)),
-    });
+      if (!b.width || !b.height || !paints(el)) continue;
+      left = Math.min(left, b.left);
+      right = Math.max(right, b.right);
+      top = Math.min(top, b.top);
+      bottom = Math.max(bottom, b.bottom);
+    }
+    return left === Infinity ? null : Object.freeze({ left, right, top, bottom });
   }
 
   /** The active marker's box, already grown by the shadow it paints outside

@@ -21,6 +21,16 @@ import { CONNECT_VIEW } from '../../../flags.js';
 
 const V3 = THREE.Vector3;
 
+// The responsive offset is live, but its attachment weights are static
+// geometry. Require one baked weight per vertex or use the live builder.
+function meshGeometry(key, layout) {
+  const g = geometry(key, [...layout, ['aAdosShiftW', 1]]);
+  if (g.attributes.aAdosShiftW.count !== g.attributes.position.count) {
+    throw new Error(`connect weight count mismatch: ${key}`);
+  }
+  return g;
+}
+
 /* ---- baked read path (2026-08-17) -----------------------------------
    ("below" in the sentence that follows meant the emission block that
    still sits in tendrils.js, under `if (baked) { … } else { … }`. That
@@ -64,8 +74,8 @@ export function readBakedTendrils() {
         route: p.route, phase: p.phase, speed: p.speed, seed: p.seed,
       })),
       uLitMax: P.uLitMax.slice(),
-      strands: geometry('connect/strands', [['position', 3], ['aA', 4], ['aB', 4]]),
-      points: geometry('connect/points', [['position', 3], ['aP', 4], ['aR', 1], ['aLife', 1]]),
+      strands: meshGeometry('connect/strands', [['position', 3], ['aA', 4], ['aB', 4]]),
+      points: meshGeometry('connect/points', [['position', 3], ['aP', 4], ['aR', 1], ['aLife', 1]]),
     };
   } catch {
     return null;

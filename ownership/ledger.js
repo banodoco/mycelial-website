@@ -1,6 +1,43 @@
 // Both the standalone page and the journey use the same markup and data.
 import { GRANTS, TRANSFERS, OWNERSHIP } from './data.js';
-import { PERSON } from '../content/contributors.js';
+import { BLURBS } from './blurbs.js';
+
+// Build detached rows only when the reader approaches an expansion button.
+// The click handler uses the very same cache and can finish immediately if
+// the browser never grants idle time. Never schedule work for a closed tab.
+export function prepareNearby(button, count, makeRow) {
+  if (!globalThis.IntersectionObserver || !globalThis.requestIdleCallback) return;
+  let next = 0, pending = null, near = false, missed = false;
+  const observer = new IntersectionObserver(entries => {
+    // Both crossings can arrive together on a busy frame.
+    near = entries[entries.length - 1].isIntersecting;
+    if (near) {
+      missed = false;
+      pending ??= requestIdleCallback(step);
+    } else if (pending !== null && globalThis.cancelIdleCallback) {
+      cancelIdleCallback(pending);
+      pending = null;
+    }
+  }, { rootMargin: '400px 0px' });
+  function step(deadline) {
+    pending = null;
+    // A tab or the whole shadow reader can close before the exit record.
+    if (!near || !button.isConnected || button.ownerDocument?.hidden || button.closest('[hidden]')
+        || button.getRootNode().host?.closest('[hidden]')) return;
+    const start = next;
+    const until = performance.now() + 2;
+    while (next < count && deadline.timeRemaining() > 2 && performance.now() < until) {
+      makeRow(next++);
+    }
+    if (next === count) return observer.disconnect();
+    // Allow one short idle period. After two empty slices, wait for
+    // re-entry or let the click build any missing rows directly.
+    if (next === start && missed) return;
+    missed = next === start;
+    pending = requestIdleCallback(step);
+  }
+  observer.observe(button);
+}
 
 export function initLedger(root) {
   // Retain the comparison if a remotely hosted illustration is unavailable.
@@ -17,6 +54,11 @@ export function initLedger(root) {
   const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
 
   function selectTab(tab) {
+    // Populate inactive panels only when first requested, while still
+    // hidden. A keyboard turn and a click must expose the same complete list.
+    const panel = tab.getAttribute('aria-controls');
+    if (panel === 'panel-ownership' && !ordered) renderOwnership();
+    if (panel === 'panel-contributors' && !entries) renderContributors();
     tabs.forEach((t) => {
       const active = t === tab;
       t.setAttribute('aria-selected', String(active));
@@ -68,45 +110,52 @@ export function initLedger(root) {
     return s;
   }
 
-  function renderGrants() {
-    const frag = document.createDocumentFragment();
-    for (const row of GRANTS) {
-      const tr = document.createElement('tr');
+  const grantRows = [];
+  function grantFor(i) {
+    if (grantRows[i]) return grantRows[i];
+    const row = GRANTS[i];
+    const tr = document.createElement('tr');
 
-      const month = document.createElement('td');
-      month.className = 'month';
-      month.textContent = row.month;
+    const month = document.createElement('td');
+    month.className = 'month';
+    month.textContent = row.month;
 
-      const cell = document.createElement('td');
-      cell.className = 'grants';
-      /* each group segment is its own line — run inline, the last name of one
-         group collides with the next group's chip */
-      for (const seg of row.grants.split('|').map(parseGrantSegment)) {
-        const line = document.createElement('div');
-        line.className = 'grant-seg';
-        if (seg.group) {
-          const chip = document.createElement('span');
-          chip.className = 'grant-group';
-          chip.textContent = seg.group;
-          line.appendChild(chip);
-        }
-        seg.names.forEach((name, i) => {
-          if (i > 0) line.appendChild(middot());
-          const n = document.createElement('span');
-          n.className = 'grant-name';
-          n.textContent = name;
-          line.appendChild(n);
-        });
-        cell.appendChild(line);
+    const cell = document.createElement('td');
+    cell.className = 'grants';
+    /* each group segment is its own line — run inline, the last name of one
+       group collides with the next group's chip */
+    for (const seg of row.grants.split('|').map(parseGrantSegment)) {
+      const line = document.createElement('div');
+      line.className = 'grant-seg';
+      if (seg.group) {
+        const chip = document.createElement('span');
+        chip.className = 'grant-group';
+        chip.textContent = seg.group;
+        line.appendChild(chip);
       }
-      tr.append(month, cell);
-      frag.appendChild(tr);
+      seg.names.forEach((name, i) => {
+        if (i > 0) line.appendChild(middot());
+        const n = document.createElement('span');
+        n.className = 'grant-name';
+        n.textContent = name;
+        line.appendChild(n);
+      });
+      cell.appendChild(line);
     }
+    tr.append(month, cell);
+    grantRows[i] = tr;
+    return tr;
+  }
+
+  function renderGrants(end) {
+    const frag = document.createDocumentFragment();
+    for (let i = grantsBody.rows.length; i < end; i++) frag.appendChild(grantFor(i));
     grantsBody.appendChild(frag);
   }
 
   let grantsExpanded = false;
   function applyGrantsVisibility() {
+    if (grantsExpanded && grantsBody.rows.length < GRANTS.length) renderGrants(GRANTS.length);
     const rows = Array.from(grantsBody.rows);
     rows.forEach((r, i) => { r.hidden = !grantsExpanded && i >= GRANT_ROWS_VISIBLE; });
     grantsMoreLabel.textContent = grantsExpanded ? 'Show less' : `Show all ${GRANTS.length} months`;
@@ -155,16 +204,36 @@ export function initLedger(root) {
   let sortDir = 'desc';
   let ownershipExpanded = false;
   let filterText = '';
+  let ordered = null;
+  const tableRows = new Map();
+
+  // Searches preserve sort order. Keep the matching nodes in place when
+  // narrowing a result, and reuse detached nodes as the query is erased.
+  function reconcile(parent, next) {
+    const keep = new Set(next);
+    for (let node = parent.firstChild; node;) {
+      const after = node.nextSibling;
+      if (!keep.has(node)) node.remove();
+      node = after;
+    }
+    let before = parent.firstChild;
+    for (const node of next) {
+      if (before === node) before = node.nextSibling;
+      else if (node.parentNode === parent && parent.moveBefore) parent.moveBefore(node, before);
+      else parent.insertBefore(node, before);
+    }
+  }
 
   function visibleRows() {
     const q = filterText.toLowerCase();
-    const rows = OWNERSHIP.filter((o) => !q || o.username.toLowerCase().includes(q));
-    const dir = sortDir === 'asc' ? 1 : -1;
-    rows.sort((a, b) => {
-      if (sortKey === 'username') return a.username.localeCompare(b.username) * dir;
-      return (a[sortKey] - b[sortKey]) * dir;
-    });
-    return rows;
+    if (!ordered) {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      ordered = [...OWNERSHIP].sort((a, b) => {
+        if (sortKey === 'username') return a.username.localeCompare(b.username) * dir;
+        return (a[sortKey] - b[sortKey]) * dir;
+      });
+    }
+    return q ? ordered.filter(o => o.username.toLowerCase().includes(q)) : ordered;
   }
 
   function syncSortIndicators() {
@@ -176,46 +245,45 @@ export function initLedger(root) {
     });
   }
 
+  function rowFor(o) {
+    if (tableRows.has(o)) return tableRows.get(o);
+    const tr = document.createElement('tr');
+
+    const user = document.createElement('td');
+    user.className = 'contributor';
+    user.textContent = o.username;
+    const blurb = BLURBS[o.username.toLowerCase()];
+    if (blurb) {
+      user.classList.add('has-reason');
+      user.dataset.reason = blurb;
+      user.tabIndex = 0;
+      user.setAttribute('aria-label', `${o.username}: ${blurb}`);
+    }
+
+    const granted = document.createElement('td');
+    granted.className = 'num';
+    const gNum = document.createElement('span');
+    gNum.textContent = pct(o.granted);
+    const bar = document.createElement('span');
+    bar.className = 'microbar';
+    const fill = document.createElement('i');
+    fill.style.width = `${maxGranted > 0 ? (o.granted / maxGranted) * 100 : 0}%`;
+    bar.appendChild(fill);
+    granted.append(gNum, bar);
+
+    const total = document.createElement('td');
+    total.className = 'num';
+    total.textContent = pct(o.total);
+
+    tr.append(user, granted, total);
+    tableRows.set(o, tr);
+    return tr;
+  }
+
   function renderOwnership() {
     const rows = visibleRows();
-    ownershipBody.textContent = '';
-
-    const shown = ownershipExpanded ? rows.length : Math.min(rows.length, OWNERSHIP_PAGE);
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < shown; i++) {
-      const o = rows[i];
-      const tr = document.createElement('tr');
-
-      const user = document.createElement('td');
-      user.className = 'contributor';
-      user.textContent = o.username;
-      const person = PERSON[o.username.toLowerCase()];
-      if (person && person.blurb) {
-        user.classList.add('has-reason');
-        user.dataset.reason = person.blurb;
-        user.tabIndex = 0;
-        user.setAttribute('aria-label', `${o.username}: ${person.blurb}`);
-      }
-
-      const granted = document.createElement('td');
-      granted.className = 'num';
-      const gNum = document.createElement('span');
-      gNum.textContent = pct(o.granted);
-      const bar = document.createElement('span');
-      bar.className = 'microbar';
-      const fill = document.createElement('i');
-      fill.style.width = `${maxGranted > 0 ? (o.granted / maxGranted) * 100 : 0}%`;
-      bar.appendChild(fill);
-      granted.append(gNum, bar);
-
-      const total = document.createElement('td');
-      total.className = 'num';
-      total.textContent = pct(o.total);
-
-      tr.append(user, granted, total);
-      frag.appendChild(tr);
-    }
-    ownershipBody.appendChild(frag);
+    const shown = ownershipExpanded ? rows : rows.slice(0, OWNERSHIP_PAGE);
+    reconcile(ownershipBody, shown.map(rowFor));
 
     countLine.textContent = filterText.trim()
       ? `${rows.length} of ${OWNERSHIP.length} contributors`
@@ -236,6 +304,7 @@ export function initLedger(root) {
         sortKey = key;
         sortDir = key === 'username' ? 'asc' : 'desc';
       }
+      ordered = null;
       renderOwnership();
     });
   });
@@ -259,40 +328,43 @@ export function initLedger(root) {
   const contributorsFilter = root.getElementById('contributors-filter');
   const contributorsCount = root.getElementById('contributors-count');
 
-  function renderContributors() {
-    const q = contributorsFilter.value.toLowerCase();
-    const entries = OWNERSHIP.map((o) => {
-      const person = PERSON[o.username.toLowerCase()];
-      return { name: o.username, reason: person ? person.blurb : null };
-    }).filter((e) => !q || e.name.toLowerCase().includes(q) || (e.reason && e.reason.toLowerCase().includes(q)));
-
-    contributorsList.textContent = '';
-    const frag = document.createDocumentFragment();
-    for (const e of entries) {
-      const li = document.createElement('li');
-      li.className = 'contributor-item';
-      const name = document.createElement('span');
-      name.className = 'contributor-name';
-      name.textContent = e.name;
-      li.appendChild(name);
-      if (e.reason) {
-        const why = document.createElement('span');
-        why.className = 'contributor-why';
-        why.textContent = e.reason;
-        li.appendChild(why);
-      }
-      frag.appendChild(li);
+  let entries = null;
+  function itemFor(e) {
+    if (e.item) return e.item;
+    const li = document.createElement('li');
+    li.className = 'contributor-item';
+    const name = document.createElement('span');
+    name.className = 'contributor-name';
+    name.textContent = e.name;
+    li.appendChild(name);
+    if (e.reason) {
+      const why = document.createElement('span');
+      why.className = 'contributor-why';
+      why.textContent = e.reason;
+      li.appendChild(why);
     }
-    contributorsList.appendChild(frag);
+    e.item = li;
+    return li;
+  }
 
-    contributorsCount.textContent = `${entries.length} of ${OWNERSHIP.length} contributors`;
+  function renderContributors() {
+    if (!entries) entries = OWNERSHIP.map(o => {
+      const key = o.username.toLowerCase();
+      const reason = BLURBS[key];
+      return { name: o.username, key, reason, reasonKey: reason?.toLowerCase() };
+    });
+    const q = contributorsFilter.value.toLowerCase();
+    const matches = q ? entries.filter(e => e.key.includes(q) || e.reasonKey?.includes(q)) : entries;
+    reconcile(contributorsList, matches.map(itemFor));
+    contributorsCount.textContent = `${matches.length} of ${OWNERSHIP.length} contributors`;
   }
 
   contributorsFilter.addEventListener('input', renderContributors);
 
   /* --- boot --- */
-  renderGrants();
+  renderGrants(Math.min(GRANT_ROWS_VISIBLE, GRANTS.length));
   applyGrantsVisibility();
-  renderOwnership();
-  renderContributors();
+  selectTab(tabs.find(tab => tab.getAttribute('aria-selected') === 'true'));
+  prepareNearby(grantsMore, GRANTS.length, grantFor);
+  prepareNearby(ownershipMore, OWNERSHIP.length, i => rowFor(OWNERSHIP[i]));
 }

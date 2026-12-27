@@ -51,6 +51,7 @@ export default [
       '*.js',
       'content/**/*.js',
       'journey/**/*.js',
+      'mycelial/film-samples.js',
       'organism/**/*.js',
       'ownership/**/*.js',
       'tools/**/*.js',

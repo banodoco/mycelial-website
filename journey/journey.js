@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { createJourneyState } from './state.js';
 import { createScrollModel } from './scroll.js';
 import { createDirector, poseAt } from './director.js';
+import { createRoutePace, ROUTE_PACE_N } from './route-pace.js';
 import { createSeams } from './seams.js';
 import { createLens } from './lens.js';
 import { createUI } from './ui.js';
@@ -33,7 +34,7 @@ import {
 import { HERO_INTRO_MS, DEEP_LINK_DETAIL_DELAY_MS } from './constants.js';
 import { STEADY, P as P_FLAG, POSE as POSE_FLAG, CAPTURE, ASPECT, NOWARM, WARM_PROFILE } from '../flags.js';
 import { reportPageError } from '../page-error.js';
-import { visibleSize } from '../visible-viewport.js';
+import { innerSize, visibleSize } from '../visible-viewport.js';
 import { startChapterEntry, snapChapterPlacements } from './chapter-entry.js';
 import { registerChapterInteractions } from './chapter-interactions.js';
 import { RUNTIME_CHAPTER_IDS } from './structure.js';
@@ -52,7 +53,7 @@ import { compileForFrame, prepareGpuWarmup } from './boot/hero-gpu.js';
 import { navCopyDeparture, ticketClock } from './ui/bands.js';
 
 const journeyRegistry = createChapterRegistry();
-export function prepareChapter(sceneApi) { return journeyRegistry.prepare(sceneApi); }
+export function prepareChapter(sceneApi, takeBusts) { return journeyRegistry.prepare(sceneApi, takeBusts); }
 /* J04e / A02's D-A02-4. The page builds the rail with its OWN intro-handoff
    callback and hands it to boot(); `journey/ui.js` then re-points the rail's
    `navigate` at the journey and nothing ever puts it back, so after a journey
@@ -389,6 +390,11 @@ export function boot(opts = {}) {
   });
 
   let detailNode = null;      // currently open node id, or null
+  let detailTimer = null;
+  function cancelPendingDetail() {
+    if (detailTimer !== null) clearTimeout(detailTimer);
+    detailTimer = null;
+  }
   let ui = null;
   let manifestoBranch = null;
 
@@ -410,6 +416,9 @@ export function boot(opts = {}) {
   // which only worked because state.js smoothed it afterwards; now that the
   // controller owns the displayed position, the per-frame read below is the
   // one and only path from scroll to state.
+  // The governor runs before the scroll animator. A delivered manual
+  // delta can be waiting even when the previous frame had zero velocity.
+  let scrollInputPending = false;
   const scroll = createScrollModel({
     // Production is click-only. The scroll model remains the deterministic
     // progress/placement engine used by direct chapter flights and QA, but
@@ -428,7 +437,10 @@ export function boot(opts = {}) {
     // GB-3.6: an open detail consumes the first scroll intent; travel resumes
     // once the frame is clear.
     onIntent: () => {
-      if (!detailNode) return true;
+      if (!detailNode) {
+        scrollInputPending = true;
+        return true;
+      }
       closeDetail();
       return false;
     },
@@ -479,6 +491,7 @@ export function boot(opts = {}) {
   function handleNavIntent(id) {
     if (startupFailed) return;
     if (!activated && typeof opts.onEntry === 'function') {
+      cancelPendingDetail();
       opts.onEntry(id);
       return;
     }
@@ -490,7 +503,7 @@ export function boot(opts = {}) {
     onNav: handleNavIntent,
     onReaderDepth: (id, distance, departing) => chapters[id]?.setReaderDepth?.(distance, departing),
     onOpen: (nodeId, trigger) => openDetail(nodeId, trigger),
-    onClose: () => closeDetail(),
+    onClose: () => { cancelPendingDetail(); closeDetail(); },
     isDetailOpen: () => !!detailNode,
     // The chips pin DOM to world points, so they measure through the scene's
     // jitter-free lens rather than the raw one the renderer is mid-way through
@@ -599,6 +612,7 @@ export function boot(opts = {}) {
      memo of what it last put up. */
   const logoMorph = createLogoMorph(document.querySelector('.logo'));
   let heroShown = 1;      // last painted value — the exit fades from what is actually up
+  let heroInert = null;
 
   const heroPresence = (p) => 1 - smooth01((p - HERO_PRESENCE_START) / HERO_PRESENCE_FADE);
 
@@ -620,21 +634,23 @@ export function boot(opts = {}) {
 
   /** The ONE place the hero furniture's visibility reaches the DOM. */
   function paintHeroFurniture(a) {
+    const fadeChanged = heroInert === null || a !== heroShown;
     heroShown = a;
     // A departing set leaves the hit tree on the CLICK frame, not at the 0.05
     // threshold — the fade is for the eye; a callout must not keep arming
     // region highlights while the lap lifts off through it.
     const inert = a < 0.05 || transition.heroExiting;
     for (const f of heroFurniture) {
-      f.style.opacity = a;
+      if (fadeChanged) f.style.opacity = a;
       // Swarm census finding (2026-08-03): opacity-0 elements are still
       // hit-testable — a cursor parked over the faded 01-INSPIRE callout kept
       // driving sceneApi.setHighlight('spores') via the hero page's own hover
       // bindings, flaring the old curtain up to ~2x with a breathing pulse at
       // exactly the moment it should cede. Faded furniture must leave the hit
       // tree, not just the eye.
-      f.style.pointerEvents = inert ? 'none' : '';
+      if (inert !== heroInert) f.style.pointerEvents = inert ? 'none' : '';
     }
+    heroInert = inert;
     // ...and the tab order says the same thing, from the same number. It used
     // to be a second threshold on raw `p` over in ui.js, which is how three
     // invisible links stayed tabbable through a whole jump.
@@ -901,6 +917,7 @@ export function boot(opts = {}) {
 
   function navigateFromControl(chapterId) {
     if (startupFailed) return;
+    cancelPendingDetail();
     if (chapterId === 'manifesto') {
       if (manifestoBranch) enterManifesto();
       return;
@@ -1004,38 +1021,17 @@ export function boot(opts = {}) {
      that floor: ordinaryDepartureOpacity already fades the furniture on the
      flight's clock. Charging time for a stationary stretch here made Inspire
      wait before moving even though the flight had started immediately. */
-  const ROUTE_PACE_FLOOR = 0.15;
-  const ROUTE_PACE_N = 256;
-  const _pacePose = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 38 };
-  const _pacePrev = new THREE.Vector3();
-  function buildRoutePace(fromP, toP) {
-    const cam = sceneApi.camera;
-    const aspect = ASPECT ?? cam.aspect;   // mirror director.apply's composition
-    const cum = new Float64Array(ROUTE_PACE_N + 1);
-    let pathLen = 0;
-    for (let i = 0; i <= ROUTE_PACE_N; i++) {
-      poseAt(fromP + (toP - fromP) * (i / ROUTE_PACE_N), _pacePose,
-        director.heroPose, aspect, visibleSize().width);
-      if (i) { cum[i] = pathLen += _pacePose.pos.distanceTo(_pacePrev); }
-      _pacePrev.copy(_pacePose.pos);
-    }
-    if (!(pathLen > 1e-6)) return null;    // degenerate leg: linear fallback
-    const departure = toP > fromP;
-    const floor = departure ? 0 : (ROUTE_PACE_FLOOR * pathLen) / ROUTE_PACE_N;
-    /* The camera rides the RAW path metric; only the published coordinate
-       (presentedP) spends the floor. The floored table appends ~0.5 s of
-       fake length at the stationary end, so the camera's pose path ran out
-       while the ease was still at ~14% of peak and the Inspire -> Intro
-       return hard-stopped 0.5 s early (3.9 -> 0.03 u/s in 3 frames). A
-       departure has no floor, so both tables are then the same one. */
-    const camCum = floor ? Float64Array.from(cum) : cum;
-    let total = 0, prevRaw = 0;
-    for (let i = 1; i <= ROUTE_PACE_N; i++) {
-      total += Math.max(cum[i] - prevRaw, floor);
-      prevRaw = cum[i];
-      cum[i] = total;
-    }
-    return { cum, total, pathLen, camCum, camTotal: pathLen };
+  const samplePace = createRoutePace(poseAt);
+  function buildRoutePace(fromP, toP, deadline = null) {
+    const hero = deadline && fromP < toP ? director.departureHeroPose : director.heroPose;
+    return samplePace(fromP, toP, hero,
+      ASPECT ?? sceneApi.camera.aspect, visibleSize().width, deadline);
+  }
+  function warmFirstLeg(from, to, deadline) {
+    // Sampling is resumable. Even on a browser without requestIdleCallback
+    // it can use a small part of an already granted starvation budget.
+    if (deadline.timeRemaining() < 2) return true;
+    return buildRoutePace(restProgress(from), restProgress(to), deadline) === undefined;
   }
   /* Length of a skim-shaped flyby path — the same "priced by the path
      actually travelled" rule as buildRoutePace, sampled the same way,
@@ -1545,6 +1541,7 @@ export function boot(opts = {}) {
      jump), closes the card DIRECTLY. history.back() is not called anywhere in
      this build. */
   function openDetail(nodeId, trigger) {
+    cancelPendingDetail();
     nodeId = normaliseNode(NODE_CHAPTER[nodeId] || chapterAt(journey.progress).id, nodeId);
     if (!nodeId) return;
     if (!ui.openCard(nodeId, trigger)) return;
@@ -1562,6 +1559,7 @@ export function boot(opts = {}) {
    *  all that is left is to honour it. (The boot chain below handles the
    *  arrival case, which is the common one.) */
   function handleRoute(r) {
+    cancelPendingDetail();
     const node = normaliseNode(r.chapter, r.node);
     if (node) {
       if (node !== detailNode) { detailNode = node; ui.openCard(node, null); }
@@ -1914,6 +1912,7 @@ export function boot(opts = {}) {
     // landWrapHome for why it must not happen mid-applyFrame).
     if (transition.rewoundHome) transition.landWrapHome();
     scroll.update(dt);
+    if (scrollInputPending && dt > 0) scrollInputPending = false;
     journey.setProgress(scroll.progress);
     const p = journey.update(dt);
     applyFrame(p, dt);
@@ -1943,12 +1942,14 @@ export function boot(opts = {}) {
    *  Mission camera. endCamBlend performs only the narrower nav-landing
    *  reconciliation; the full placement snap remains exclusive to this path. */
   function placeAt(p, { detail = null, snap = true } = {}) {
+    cancelPendingDetail();
     // A placement is already-arrived by definition. This also keeps a QA
     // placement issued during a flight deterministic rather than inheriting
     // that flight's synthetic chapter-entry position.
     if (snap) transition.chapterEntry = null;
     journey.snapTo(p);
     scroll.setProgress(p);
+    scrollInputPending = false;
     // force every seam up to and including the target to arm before anything
     // opens, then place the camera in the same tick so a hidden-tab capture
     // (which only runs frames in bursts) sees the finished frame
@@ -1956,7 +1957,15 @@ export function boot(opts = {}) {
     guarded('seams', () => seams.update(p));
     if (snap) snapChapters();
     applyFrame(p, 0);
-    if (detail) setTimeout(() => openDetail(detail, null), DEEP_LINK_DETAIL_DELAY_MS);
+    if (detail) {
+      // The arriving card belongs to this placement only. Its delayed DOM
+      // work must never interrupt a newer flight or replace another card.
+      const chapter = chapterAt(p).id;
+      detailTimer = setTimeout(() => {
+        detailTimer = null;
+        if (!startupFailed && chapterAt(journey.progress).id === chapter) openDetail(detail, null);
+      }, DEEP_LINK_DETAIL_DELAY_MS);
+    }
   }
 
   const qp = P_FLAG;
@@ -2015,6 +2024,9 @@ export function boot(opts = {}) {
     heroIntroMs: HERO_INTRO_MS,
     /** The shared at-rest predicate (see isAtRest). */
     get atRest() { return isAtRest(); },
+    /** QA: match the original flight endpoint for like-for-like profiles.
+     *  Residual scrolling and chapter reveals are measured during the dwell. */
+    get cameraAtRest() { return restBlocker(true) === null; },
     /** Queue rest-time preparation (see warmHiddenChapters). */
     registerRestWarmTask: (fn, options) => registerRestWarmTask(fn, options),
     /** QA: what the rest-time warm queue has done and what the GPU still
@@ -2055,6 +2067,7 @@ export function boot(opts = {}) {
     },
     /** Startup failure is terminal for this page, including partial activation. */
     failStartup() {
+      cancelPendingDetail();
       startupFailed = true;
       activated = false;
       scroll.enabled = false;
@@ -2136,11 +2149,14 @@ export function boot(opts = {}) {
   async function prepareGpu() {
     // The hero has already linked its growth variants. This optional pass
     // covers the built journey, including its hidden chapter materials.
-    const ready = await prepareGpuWarmup(sceneApi, { label: 'journey-v6' });
+    const ready = await prepareGpuWarmup(sceneApi, {
+      label: 'journey-v6',
+      onCompiled: properties => { preparedProperties = properties; },
+    });
     if (ready) performance.mark('journey-gpu-ready');
     return ready;
   }
-
+  let preparedProperties = null;
 
   /* REST-TIME GPU WARMING (2026-11, hitch pass; ledger P1/P2/P5). Three
      creates a chapter's GPU resources inside the frame that first draws it:
@@ -2195,7 +2211,7 @@ export function boot(opts = {}) {
        · NEED: only the chapters next to the visitor on the rail (and the
          one they are at). Far chapters wait until the visitor has moved,
          or WARM_FAR_IDLE_MS of rest — and never on the conservative
-         profile. A texture over WARM_LARGE_BYTES is never warmed at the
+         profile. A texture of WARM_LARGE_BYTES or more is never warmed at the
          Intro, only at its own chapter or a neighbour, one per slice, and
          never within WARM_LARGE_GAP_MS of another (and not at all on a
          software rasteriser, where it can block indefinitely).
@@ -2212,6 +2228,7 @@ export function boot(opts = {}) {
   const WARM_START_MS = 4000;
   const WARM_INPUT_QUIET_MS = 500;
   const WARM_POLL_MS = 150;
+  const WARM_COMPILE_MS = 8000;
   const WARM_STARVE_MS = 500;
   const WARM_STARVE_BUDGET_MS = 6;
   const WARM_SLICE_MIN_MS = 6;
@@ -2230,6 +2247,21 @@ export function boot(opts = {}) {
   const WARM_NORMAL = { drawBytes: WARM_DRAW_BYTES, starveMs: WARM_STARVE_MS, starveBudgetMs: WARM_STARVE_BUDGET_MS, far: true };
   // A layer no chapter uses (the colony keeps 31 for its own warm draw).
   const WARM_LAYER = 30;
+  // All offscreen warm draws, including the Manifesto colony, use a
+  // single pixel of the real composer's format. A scissor alone still
+  // allows a full-sized multisample resolve after a draw.
+  const softwareGl = /swiftshader|llvmpipe|softpipe|software/i.test(sceneApi.rendererName || '')
+    && !/[?&]warmdraw=1(?:&|$)/.test(location.search);
+  let warmTarget = null;
+  function getWarmTarget() {
+    if (softwareGl) return null;
+    if (!warmTarget && sceneApi.composer?.readBuffer) {
+      warmTarget = sceneApi.composer.readBuffer.clone();
+      warmTarget.setSize(1, 1);
+    }
+    return warmTarget;
+  }
+  const work = new Map(); // chapter id -> its warm state
   /* REST WARM TASKS. Extra rest-time preparation registers here and runs in
      the same slices, under the same rules (never mid-flight, one call per
      unit). `chapter` given: runs only while the journey rests AT that
@@ -2238,29 +2270,44 @@ export function boot(opts = {}) {
      else is done. `repeat`: run again at every later rest there (a task
      keyed on the pose, which a resize or a new rest can change). */
   const restWarmTasks = [];
-  function registerRestWarmTask(fn, { chapter = null, repeat = false } = {}) {
-    if (typeof fn === 'function') restWarmTasks.push({ fn, chapter, repeat, done: false });
+  function registerRestWarmTask(fn, { chapter = null, repeat = false, yieldAfter = false } = {}) {
+    if (typeof fn === 'function') restWarmTasks.push({ fn, chapter, repeat, yieldAfter, done: false });
     return state;
   }
   /* The Manifesto press, prepared while Purpose rests: flight plan, colony
      GPU buffers, desktop text fit. branch.prewarm answers true when DONE;
      the queue reads true as "call me again" — hence the negation. */
   registerRestWarmTask(
-    () => !!manifestoBranch && !manifestoBranch.prewarm({ budgetMs: 8 }),
+    deadline => !!manifestoBranch && !manifestoBranch.prewarm({
+      budgetMs: Math.max(1, Math.min(8, deadline.timeRemaining() - 1)),
+      // The colony shares Purpose's programs. Keep fitting the text and
+      // planning the flight even when this context cannot warm the GPU.
+      getWarmTarget: () => work.get('final')?.compileFailure ? null : getWarmTarget(),
+    }),
     { chapter: 'final', repeat: true },
   );
+  // Prepare the likely next direction only, in spare time at its origin.
+  for (const [chapter, to] of [['mission', 'inspire'], ['inspire', 'mission']]) {
+    registerRestWarmTask(deadline => warmFirstLeg(chapter, to, deadline), { chapter, repeat: true });
+  }
   /** THE ONE "AT REST" PREDICATE: no camera blend or rail/camera
-   *  disagreement, the hero growth finished, no Manifesto ascent or descent
+   *  disagreement, hero and chapter arrivals complete, no Manifesto ascent or descent
    *  under way. The warm queue below and the resolution governor
    *  (organism/performance.js canStep, through `state.atRest`) both ask it. */
   function isAtRest() { return restBlocker() === null; }
   /** What keeps the journey from resting, named for the warm report. */
-  function restBlocker() {
+  function restBlocker(cameraOnly = false) {
     if (transition.blend) return 'flight';
     if (transition.cameraStateDisagree) return 'rail/camera disagree';
+    // A wheel or touch glide can continue after input stops, without a
+    // jump blend. Never resize targets or upload a batch in its tail.
+    if (!cameraOnly && scroll.enabled && (scrollInputPending || scroll.resolving || Math.abs(scroll.rate) > 1e-5)) return 'scroll';
     if (sceneApi.intro && sceneApi.intro.complete === false) return 'intro';
     if (manifestoBranch && manifestoBranch.active
       && (manifestoBranch.returning || manifestoBranch.progress < 1)) return 'manifesto flight';
+    // A long reveal (notably Connect) can still be playing after the
+    // camera stops. Keep uploads and target resizes out of those frames.
+    if (!cameraOnly && transition.chapterEntry) return 'chapter arrival';
     return null;
   }
   let warmStarted = false;
@@ -2273,9 +2320,10 @@ export function boot(opts = {}) {
       warmProbe = () => ({ disabled: '?nowarm', profile: { name: 'off', why: '?nowarm' } });
       return;
     }
-    const props = r.properties && typeof r.properties.get === 'function' ? r.properties : null;
-    const tried = new WeakMap();      // texture -> the version last handed to initTexture
-    const drawn = new WeakSet();      // geometry this queue has warm-drawn
+    let props = r.properties;
+    let tried = new WeakMap();        // texture -> the version last handed to initTexture
+    let drawn = new WeakSet();        // geometry this queue has warm-drawn
+    let restored = false;
     /* Rail position. Owned shares Purpose's: Owned is a branch under
        Purpose and its root world and portraits are drawn on the way IN to
        Purpose (measured: 7 textures, 26 MB with mipmaps, and 1.6 MB of
@@ -2290,19 +2338,19 @@ export function boot(opts = {}) {
     // a task for this chapter after the next stop's units; a general one
     // (card media) after both neighbours'
     const TASK_HERE_RANK = 2.5, TASK_ANY_RANK = 4.5;
-    const work = new Map();           // chapter id -> its warm state
     for (const id of Object.keys(chapters)) {
       const group = chapters[id] && chapters[id].group;
       if (group) work.set(id, { group, compiled: false, dirty: true, units: 0, draws: 0, drawBytes: 0, textures: 0, textureBytes: 0 });
     }
     let restSince = null;
+    // The route table and flight plan also depend on viewport geometry.
+    // A rotation (or an instant placement) can happen between two polls
+    // without the camera ever reporting a flight to this queue.
+    let restChapter, restWidth, restHeight, restAspect;
+    const changedRest = () => restChapter !== chapterAt(journey.progress).id
+      || restWidth !== visibleSize().width || restHeight !== innerSize().height
+      || restAspect !== sceneApi.camera?.aspect;
     let lastSliceAt = performance.now();
-    /* A software rasteriser draws a hidden 4 MB chapter in seconds, not
-       milliseconds, so the warm DRAWS are skipped there (compile and texture
-       units still run) — the same carve-out boot's warm-up always made.
-       `?warmdraw=1` keeps them, so the GL harness can measure them. */
-    const softwareGl = /swiftshader|llvmpipe|softpipe|software/i.test(sceneApi.rendererName || '')
-      && !/[?&]warmdraw=1(?:&|$)/.test(location.search);
     /* THE DEVICE GATE. deviceMemory is Chrome's (rounded, capped at 8) and
        undefined in Safari and Firefox; a forced ?warmprofile= wins. */
     const nav = typeof navigator !== 'undefined' ? navigator : {};
@@ -2336,7 +2384,8 @@ export function boot(opts = {}) {
     let inputAt = -Infinity;
     if (typeof window.addEventListener === 'function') {
       const onInput = () => { inputAt = performance.now(); };
-      for (const type of ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown']) {
+      // The reader can keep scrolling long after the last touch event.
+      for (const type of ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown', 'scroll']) {
         window.addEventListener(type, onInput, { capture: true, passive: true });
       }
     }
@@ -2350,7 +2399,17 @@ export function boot(opts = {}) {
     /* CARD MEDIA warming (fonts, posters, preview clips: ~6 MB) rides this
        queue: one job per rest slice, fetched at priority 'low'. Cards fetch
        their own media on demand when built, so never resting costs nothing. */
-    startCardWarming({ enqueue: (job) => registerRestWarmTask(() => { job(); return false; }) });
+    startCardWarming({ enqueue: job => registerRestWarmTask(job, { yieldAfter: true }) });
+
+    // A direct jump to Manifesto from another chapter uses the same Purpose
+    // anchor as enterManifesto(). Prepare only its CPU flight plan, after
+    // nearer work and only in spare time. Never force a slice on a timeout.
+    // The full warm draw and text fit stay local to Purpose.
+    registerRestWarmTask(deadline => {
+      if (!manifestoBranch || chapterAt(journey.progress).id === 'final'
+        || deadline.didTimeout || deadline.timeRemaining() < 4) return false;
+      return !manifestoBranch.prewarm({ anchor: restPoseOf('final'), budgetMs: 3, planOnly: true });
+    }, { repeat: true });
 
     const busy = () => !isAtRest();
     const lost = () => {
@@ -2378,7 +2437,21 @@ export function boot(opts = {}) {
        uploads its attributes) the first time any draw projects it, and
        registers its own dispose listener then; nothing else here listens
        for 'dispose' on geometry. */
-    const onGpu = (g) => drawn.has(g) || !!(g._listeners && g._listeners.dispose && g._listeners.dispose.length);
+    // Three replaces its property map on context restoration, but old
+    // geometry listeners survive. After a restore only trust draws observed
+    // in the new context. At worst we warm a now-visible object once at rest.
+    const onGpu = (g) => props === r.properties && (drawn.has(g) ||
+      (!restored && !!g._listeners?.dispose?.length));
+    function syncContext() {
+      if (props === r.properties) return;
+      props = r.properties;
+      preparedProperties = null;
+      restored = true;
+      tried = new WeakMap();
+      drawn = new WeakSet();
+      for (const ch of work.values()) { ch.compiled = false; ch.compileFailure = null; ch.dirty = true; }
+      restSince = null;
+    }
     /** Every texture a material samples: its own slots and its uniforms,
      *  uniform arrays included (Owned's portrait atlases are uniforms). */
     function texturesOf(m, out) {
@@ -2394,36 +2467,47 @@ export function boot(opts = {}) {
     function stale(t) {
       if (t.isRenderTargetTexture || t.isVideoTexture || !(t.version > 0)) return false;
       if (!t.image || t.image.complete === false) return false;   // asked again at a later scan
-      if (tried.get(t) === t.version) return false;               // tried once per version
-      return !props || !(props.has ? props.has(t) : true) || props.get(t).__version !== t.version;
+      if (props === r.properties && tried.get(t) === t.version) return false;
+      const current = r.properties;
+      return !current?.get || (current.has && !current.has(t)) || current.get(t).__version !== t.version;
     }
-    const large = (t) => textureBytes(t) > WARM_LARGE_BYTES;
-    function staleTexture(group, largeOk = true) {
+    // A 16-face, 256 px sheet is exactly 4 MiB before its mipmaps.
+    const large = (t) => textureBytes(t) >= WARM_LARGE_BYTES;
+    function staleTexture(group, largeOk, blocked) {
       let found = null;
-      walk(group, (o) => {
-        for (const m of [].concat(o.material || [])) {
-          if (!m) continue;
-          for (const t of texturesOf(m, [])) {
-            if (!stale(t)) continue;
-            // a software rasteriser can block indefinitely inside one large
-            // upload (portrait-remix.js): such a texture waits for first sight
-            if (softwareGl && large(t)) { tried.set(t, t.version); continue; }
-            if (!largeOk && large(t)) continue;
-            found = t; return true;
-          }
+      const checked = new Set();
+      const textures = [];
+      function scan(m) {
+        if (!m || checked.has(m)) return false;
+        checked.add(m);
+        textures.length = 0;
+        for (const t of texturesOf(m, textures)) {
+          if (!stale(t)) continue;
+          // A software rasteriser can block indefinitely inside one large
+          // upload. Leave such textures for first sight.
+          if (softwareGl && large(t)) { tried.set(t, t.version); continue; }
+          if (!largeOk && large(t)) { blocked.add(m); continue; }
+          found = t;
+          return true;
         }
         return false;
-      });
+      }
+      walk(group, o => Array.isArray(o.material) ? o.material.some(scan) : scan(o.material));
       return found;
     }
     /** The next ~WARM_DRAW_BYTES of geometry under `group` the GPU lacks. */
-    function drawBatch(group, cap = WARM_DRAW_BYTES) {
+    function drawBatch(group, cap, blocked) {
       const batch = [];
       let bytes = 0;
       const seen = new Set();
       walk(group, (o) => {
         const g = o.geometry;
         if (!g || seen.has(g) || onGpu(g)) return false;
+        // Even a 1px draw binds all the material's samplers. A texture
+        // deferred by staleTexture must not sneak into this geometry batch
+        // (including a smaller batch re-cut for the remaining idle time).
+        if (blocked.size && (Array.isArray(o.material)
+          ? o.material.some(m => blocked.has(m)) : blocked.has(o.material))) return false;
         seen.add(g);
         const b = bytesOf(g);
         // an object over budget on its own is a unit of its own
@@ -2432,7 +2516,7 @@ export function boot(opts = {}) {
         bytes += b;
         return bytes >= cap || batch.length >= WARM_DRAW_OBJECTS;
       });
-      return batch.length ? { batch, bytes } : null;
+      return batch.length ? { batch, bytes, blocked } : null;
     }
     const textureBytes = (t) => ((t.image && t.image.width * t.image.height) || 0) * 4;
 
@@ -2444,33 +2528,48 @@ export function boot(opts = {}) {
      *  joins for this draw; hidden ancestors and materials are shown and
      *  culling is off, so a buffer is uploaded whether or not this view, or
      *  this moment, would draw it. Everything is restored in `finally`. */
-    let warmTarget = null, warmCamera = null;
+    let warmCamera = null;
     function warmDraw(batch) {
       const scene = sceneApi.scene;
       const camera = sceneApi.camera;
-      const source = sceneApi.composer && sceneApi.composer.readBuffer;
-      if (!scene || !camera || !source || typeof r.render !== 'function' || typeof r.setRenderTarget !== 'function') return;
-      if (!warmTarget) { warmTarget = source.clone(); warmTarget.setSize(1, 1); }
+      if (!scene || !camera || typeof r.render !== 'function' || typeof r.setRenderTarget !== 'function') return;
+      const target = getWarmTarget();
+      if (!target) return;
       if (!warmCamera) warmCamera = camera.clone(false);
       warmCamera.copy(camera, false);
       warmCamera.layers.set(WARM_LAYER);
       // the batch's own state first: one of them may be another's ancestor
-      const objects = batch.map((o) => [o, o.layers.mask, o.visible, o.frustumCulled]);
-      const shown = [], materials = [];
-      for (const o of batch) {
-        o.layers.enable(WARM_LAYER); o.visible = true; o.frustumCulled = false;
-        for (let a = o.parent; a && a !== scene; a = a.parent) if (!a.visible) { shown.push(a); a.visible = true; }
-        for (const m of [].concat(o.material || [])) if (m && m.visible === false) { materials.push(m); m.visible = true; }
-      }
       const previous = r.getRenderTarget();
+      const objects = batch.map(o => [o, o.layers.mask, o.visible, o.frustumCulled,
+        o.geometry.drawRange?.count, o.geometry.instanceCount, o.count]);
+      const shown = [], materials = [];
       try {
-        r.setRenderTarget(warmTarget);
+        for (const o of batch) {
+          o.layers.enable(WARM_LAYER); o.visible = true; o.frustumCulled = false;
+          for (let a = o.parent; a && a !== scene; a = a.parent) if (!a.visible) { shown.push(a); a.visible = true; }
+          for (const m of [].concat(o.material || [])) if (m && m.visible === false) { materials.push(m); m.visible = true; }
+          // A 1px target still runs every vertex. Three uploads the complete
+          // buffers before applying drawRange. Submit just one primitive,
+          // leaving grouped materials and empty draw ranges intact.
+          const g = o.geometry;
+          if (g.drawRange && !Array.isArray(o.material)) {
+            g.drawRange.count = Math.min(g.drawRange.count, o.isPoints ? 1 : o.isLine ? 2 : 3);
+            if (g.isInstancedBufferGeometry) g.instanceCount = Math.min(g.instanceCount, 1);
+            if (o.isInstancedMesh) o.count = Math.min(o.count, 1);
+          }
+        }
+        r.setRenderTarget(target);
         r.render(scene, warmCamera);
       } finally {
-        r.setRenderTarget(previous);
         for (const m of materials) m.visible = false;
         for (const a of shown) a.visible = false;
-        for (const [o, mask, visible, culled] of objects) { o.layers.mask = mask; o.visible = visible; o.frustumCulled = culled; }
+        for (const [o, mask, visible, culled, count, instances, meshCount] of objects) {
+          o.layers.mask = mask; o.visible = visible; o.frustumCulled = culled;
+          if (o.geometry.drawRange) o.geometry.drawRange.count = count;
+          if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = instances;
+          if (o.isInstancedMesh) o.count = meshCount;
+        }
+        r.setRenderTarget(previous);
       }
     }
 
@@ -2478,25 +2577,65 @@ export function boot(opts = {}) {
     function nextUnit(ch, { drawCap = P.drawBytes, largeOk = true } = {}) {
       if (!ch.compiled) return { kind: 'compile' };
       if (!ch.dirty) return null;
-      const t = staleTexture(ch.group, largeOk);
+      // The texture scan, draw selection and possible budget re-cut all
+      // happen synchronously. A later unit must check fresh versions again.
+      const blocked = new Set();
+      const t = staleTexture(ch.group, largeOk, blocked);
       if (t) return { kind: 'texture', t, bytes: textureBytes(t) };
-      const b = drawBatch(ch.group, drawCap);
+      // On software renderers only textures can run here. Building a
+      // throwaway batch for every MiB also repeats the material scan.
+      // Leave untouched geometry visible in warmReport().missing.
+      const b = !softwareGl && drawBatch(ch.group, drawCap, blocked);
       if (b) return { kind: 'draw', ...b };
       // a large texture held back for later is still missing: stay dirty
-      if (!largeOk && staleTexture(ch.group, true)) return null;
+      if (blocked.size) { ch.waitingLarge = true; return null; }
       ch.dirty = false;
       return null;
     }
+    // Three r169's full-scene compile visits hidden groups too. Check the
+    // live cache inside this chapter's own idle slice. A late material,
+    // disposal or context change sends the group through compile as usual.
+    function preparedAtStartup(group) {
+      if (!props || props !== preparedProperties || props !== r.properties) return false;
+      const missing = m => m && (!props.has(m) || !props.get(m).currentProgram);
+      let found = false;
+      walk(group, ({ material }) => {
+        found = Array.isArray(material) ? material.some(missing) : !!missing(material);
+        return found;
+      });
+      return !found;
+    }
+
+    // The renderer polls shader readiness until every program is linked.
+    // A stalled driver must not hold up the other chapters indefinitely.
+    // Keep that chapter out of speculative draws until a fresh context.
+    async function compileAtRest(ch) {
+      const controller = new AbortController();
+      let timer;
+      try {
+        const pending = compileForFrame(sceneApi, ch.group, { signal: controller.signal });
+        await Promise.race([pending, new Promise(resolve => {
+          timer = setTimeout(() => {
+            ch.compileFailure = 'timeout';
+            resolve();
+            controller.abort();
+          }, WARM_COMPILE_MS);
+        })]);
+        ch.compiled = !ch.compileFailure;
+      } catch (error) {
+        ch.compileFailure = 'rejected';
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     /** Run it. Returns a promise to wait on, or null. */
     function runUnit(ch, unit) {
       ch.units++;
       if (unit.kind === 'compile') {
-        ch.compiled = true;
-        // Every hidden material variant, as at boot: reveal, compile, restore.
-        const hidden = [];
-        ch.group.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-        try { return compileForFrame(sceneApi, ch.group); }
-        finally { for (const o of hidden) o.visible = false; }
+        if (preparedAtStartup(ch.group)) { ch.compiled = true; return null; }
+        return compileAtRest(ch);
       }
       if (unit.kind === 'texture') {
         tried.set(unit.t, unit.t.version);
@@ -2505,9 +2644,8 @@ export function boot(opts = {}) {
         report.textures++; report.textureBytes += textureBytes(unit.t);
         return null;
       }
-      // marked first: a draw that throws, or is skipped, is not retried
+      // Mark first so a draw that throws is not retried.
       for (const o of unit.batch) drawn.add(o.geometry);
-      if (softwareGl) return null;
       warmDraw(unit.batch);
       ch.draws++; ch.drawBytes += unit.bytes;
       report.draws++; report.drawBytes += unit.bytes;
@@ -2533,7 +2671,10 @@ export function boot(opts = {}) {
             if (m) for (const t of texturesOf(m, [])) if (!seen.has(t)) { seen.add(t); if (stale(t)) { textures++; texBytes += textureBytes(t); } }
           }
         });
-        chaptersOut[id] = { compiled: ch.compiled, scanned: !ch.dirty, unitsRun: ch.units,
+        const valid = props === r.properties;
+        chaptersOut[id] = { compiled: valid && ch.compiled, compileTimedOut: valid && ch.compileFailure === 'timeout',
+          compileFailed: valid && ch.compileFailure === 'rejected',
+          scanned: valid && !ch.dirty, unitsRun: ch.units,
           warmed: { draws: ch.draws, bytes: ch.drawBytes, textures: ch.textures, textureBytes: ch.textureBytes },
           missing: { geometries, bytes: geometryBytes, textures, textureBytes: texBytes } };
       }
@@ -2569,12 +2710,16 @@ export function boot(opts = {}) {
       // never within WARM_LARGE_GAP_MS of the last one
       const largeGapOk = nowMs - lastLargeAt >= WARM_LARGE_GAP_MS;
       for (const [id, ch] of work) {
-        if (ch.compiled && !ch.dirty) continue;
+        if (ch.compileFailure || (ch.compiled && !ch.dirty)) continue;
         if (!eligible(id, hereId, restMs)) continue;
         const rank = rankOf(id, here);
         if (best && best.rank <= rank) continue;
-        if (walked > 0 && ch.compiled && !room()) return best || { defer: true };
         const largeOk = largeGapOk && hereId !== 'mission' && Math.abs(pos(id) - here) <= 1;
+        // A blocked atlas can consume the whole idle budget on every
+        // retry. Let later chapters make progress until it can upload.
+        if (ch.waitingLarge && !largeOk) continue;
+        if (walked > 0 && ch.compiled && !room()) return best || { defer: true };
+        ch.waitingLarge = false;
         const unit = nextUnit(ch, { largeOk });       // a clean scan drops out here
         if (ch.compiled || unit) walked++;
         if (unit) best = { rank, id, ch, unit };
@@ -2591,7 +2736,21 @@ export function boot(opts = {}) {
       ? (fn) => window.requestIdleCallback(fn, { timeout: WARM_STARVE_MS })
       : (fn) => requestAnimationFrame(() => setTimeout(() => fn({ didTimeout: true, timeRemaining: () => 0 }), 0));
     const later = (ms) => setTimeout(() => idle(slice), ms);
-    const markAllDirty = () => { for (const ch of work.values()) ch.dirty = true; };
+    const markAllDirty = () => {
+      for (const ch of work.values()) {
+        ch.dirty = true;
+        ch.waitingLarge = false;
+      }
+    };
+    // A timeout can deliver an idle callback even to a background tab.
+    // Park the one outstanding wake until the page can use its results.
+    const parkIfHidden = () => {
+      if (!window.document?.hidden) return false;
+      restSince = null;
+      skip('hidden');
+      window.document.addEventListener('visibilitychange', () => idle(slice), { once: true });
+      return true;
+    };
 
     /** Estimated ms for a unit on this machine (Infinity: unknown, unsplittable). */
     const estimate = (unit) => (unit.kind === 'compile' ? Infinity
@@ -2599,12 +2758,17 @@ export function boot(opts = {}) {
     const report1 = (what, error) => reportPageError(`[journey-v6] rest-time GPU warming: ${what}`, error);
 
     function slice(deadline) {
-      if (startupFailed) return;
+      if (startupFailed || parkIfHidden()) return;
       const now = performance.now();
       if (busy() || lost()) { skip(lost() ? 'context lost' : restBlocker()); restSince = null; later(WARM_POLL_MS); return; }
+      syncContext();
       // the visitor is doing something: wait (the rest itself goes on)
       if (inputAgo() < WARM_INPUT_QUIET_MS) { skip('input'); later(WARM_INPUT_QUIET_MS - inputAgo()); return; }
-      if (restSince === null) {
+      if (restSince === null || changedRest()) {
+        restChapter = chapterAt(journey.progress).id;
+        restWidth = visibleSize().width;
+        restHeight = innerSize().height;
+        restAspect = sceneApi.camera?.aspect;
         restSince = now;
         rescanMs = WARM_RESCAN_MS;
         // A new rest: anything created or swapped in since is looked for again.
@@ -2614,7 +2778,7 @@ export function boot(opts = {}) {
       const settleMs = firstRest ? WARM_START_MS : WARM_REST_MS;
       if (now - restSince < settleMs) { skip(firstRest ? 'starting' : 'settling'); later(settleMs - (now - restSince)); return; }
       if (profile.backoffMs > 0 && now - backoffFrom < profile.backoffMs) { skip('backing off'); later(profile.backoffMs - (now - backoffFrom)); return; }
-      const hereId = chapterAt(journey.progress).id;
+      const hereId = restChapter;
       if (firstRest) { firstRest = false; homeId = hereId; }
       if (hereId !== homeId) moved = true;
       const starved = deadline.didTimeout || now - lastSliceAt >= P.starveMs;
@@ -2637,10 +2801,10 @@ export function boot(opts = {}) {
           let est = estimate(next.unit);
           if (ran === 0 && next.unit.kind === 'draw' && est > left() && msPerByte.draw > 0) {
             const cap = Math.max(WARM_LEARN_BYTES / 2, Math.floor(Math.max(0, left()) / msPerByte.draw));
-            const b = drawBatch(next.ch.group, Math.min(P.drawBytes, cap));
+            const b = drawBatch(next.ch.group, Math.min(P.drawBytes, cap), next.unit.blocked);
             if (b) { next.unit = { kind: 'draw', ...b }; est = estimate(next.unit); }
           }
-          const isLarge = next.unit.kind === 'texture' && next.unit.bytes > WARM_LARGE_BYTES;
+          const isLarge = next.unit.kind === 'texture' && large(next.unit.t);
           if (est > left() || isLarge) {
             if (ran > 0) break;     // its own slice, next time
             solo = true;
@@ -2651,9 +2815,12 @@ export function boot(opts = {}) {
         let what;
         if (next.task) {
           const task = next.task;
+          if (task.yieldAfter) solo = true;
           what = `task:${task.chapter || 'any'}`;
           try {
-            const result = task.fn(deadline);
+            // Elapsed starvation can also grant a slice in an ordinary
+            // idle callback. Keep every task on that same bounded clock.
+            const result = task.fn(starved ? { didTimeout: deadline.didTimeout, timeRemaining: left } : deadline);
             // "again": keep it and give the slice a breath, not a spin
             if (result === true) pending = new Promise((res) => setTimeout(res, WARM_POLL_MS));
             else if (result && typeof result.then === 'function') { task.done = true; pending = result; }
@@ -2661,8 +2828,12 @@ export function boot(opts = {}) {
           } catch (error) { task.done = true; console.warn('[journey-v6] rest warm task failed', error); report1('a rest task failed', error); }
         } else {
           what = `${next.unit.kind}:${next.id}`;
-          try { pending = runUnit(next.ch, next.unit); } catch (error) {
-            next.ch.compiled = true; next.ch.dirty = false;
+          try {
+            pending = runUnit(next.ch, next.unit);
+            if (next.unit.kind === 'compile' && !pending) what = `reuse:${next.id}`;
+          } catch (error) {
+            if (next.unit.kind === 'compile') next.ch.compileFailure = 'rejected';
+            next.ch.dirty = false;
             console.warn('[journey-v6] rest-time GPU warming skipped a chapter', error);
             report1(`skipped ${next.id}`, error);
           }
@@ -2687,6 +2858,17 @@ export function boot(opts = {}) {
       }
       if (next && next.defer) { idle(slice); return; }
       if (!next && !pending && !solo) {
+        // A second large atlas may be waiting only for its upload interval.
+        // Wake at the end of that interval, keeping the regular input,
+        // motion and slow-device gates, before declaring the rest drained.
+        const nowMs = performance.now();
+        const cooldown = lastLargeAt + WARM_LARGE_GAP_MS - nowMs;
+        if (cooldown > 0) {
+          skip('large texture interval');
+          markAllDirty(); // a photo sheet can arrive during this wait
+          waitAtRest(nowMs, cooldown);
+          return;
+        }
         // Nothing missing from here. Look again at the next rest after a
         // flight, or after rescanMs of this one — doubling while nothing
         // turns up (a photo atlas lands, a remix bakes: found at the next).
@@ -2710,9 +2892,9 @@ export function boot(opts = {}) {
     // and, failing one, rescans after `wait`.
     function waitAtRest(since, wait = WARM_RESCAN_MS) {
       setTimeout(() => {
-        if (startupFailed) return;
+        if (startupFailed || parkIfHidden()) return;
         if (busy()) { restSince = null; skip(restBlocker()); later(WARM_POLL_MS); }
-        else if (performance.now() - since >= wait) idle(slice);
+        else if (r.properties !== props || changedRest() || performance.now() - since >= wait) idle(slice);
         else waitAtRest(since, wait);
       }, 250);
     }

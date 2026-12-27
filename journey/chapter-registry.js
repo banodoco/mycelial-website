@@ -12,7 +12,7 @@ const CHAPTER_FACTORIES = {
   inspire: (sceneApi) => createInspire(sceneApi),
   equip: (sceneApi) => createEquip(sceneApi),
   connect: (sceneApi) => createConnect(sceneApi),
-  owned: (sceneApi) => createOwned(sceneApi, CONTENT),
+  owned: (sceneApi, takeBusts) => createOwned(sceneApi, CONTENT, takeBusts),
   final: (sceneApi) => createFinal(sceneApi),
 };
 
@@ -62,10 +62,10 @@ export function createChapterRegistry() {
 
   return {
     /** Build the next not-yet-built chapter; returns how many remain. */
-    prepare(sceneApi) {
+    prepare(sceneApi, takeBusts = null) {
       for (const id of Object.keys(CHAPTER_BUILDERS)) {
         if (!prepared[id]) {
-          prepared[id] = CHAPTER_BUILDERS[id](sceneApi);
+          prepared[id] = CHAPTER_BUILDERS[id](sceneApi, takeBusts);
           break;
         }
       }

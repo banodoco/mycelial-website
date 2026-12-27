@@ -37,21 +37,12 @@
 // at all — portraits.js says so itself — so tools/test-portrait-paint.mjs pins
 // all three painters against digests captured BEFORE this move, out of commit
 // 6967a36ab309af7057336be64d6f0f9dd3c41b21, and written there as literals.
-import * as THREE from 'three';
-import * as H from '../../lib/helpers.js';
+// Workers cannot resolve the page's bare Three import map. These painters
+// need only the seeded generator and the scalar MathUtils.clamp operation.
+import * as H from '../../lib/rng.js';
 
-// DELIBERATE TWO-LINE DUPLICATION — a decision, not a defect. TAU and clamp
-// are declared at portraits.js:42-43, OUTSIDE the :45-632 range this file was
-// lifted from, and both are used on BOTH sides of the seam: TAU at 28 sites in
-// the painting code against 2 in the factory (portraits.js:1064, :1615), clamp
-// at 1 against 4 (:926, :927, :1472, :2252). Minting a third shared-leaf
-// module for two one-line aliases would cost more than it saves, and importing
-// them from portraits.js would recreate the very cycle this file exists to
-// prevent. Recorded in A01's decision.md §3 and in the elegance ledger's A01
-// acceptance entry; tools/test-portrait-paint.mjs pins both declarations on
-// both sides so a later reader who "dedups" one gets a red check pointing here.
 const TAU = Math.PI * 2;
-const clamp = THREE.MathUtils.clamp;
+const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 
 /* ================================================================== */
 /* atlas painting (spike verbatim)                                     */

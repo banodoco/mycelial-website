@@ -17,6 +17,9 @@
   const empty = root.querySelector('.gp-empty');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
+  // An open copy of the previous controller uses the browser clock.
+  const scheduleFrame = window.deckFrame || requestAnimationFrame;
+  const cancelFrame = window.deckCancelFrame || cancelAnimationFrame;
   const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
   const rnd = Math.random;
   const rgb = (hex) => { const n = parseInt(hex.replace('#', '').slice(0, 6), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -38,11 +41,11 @@
   const focus = (el) => {
     if (el === focused) return;
     focused = el;
-    const w = root.clientWidth, h = root.clientHeight;
     if (!el) {
       tools.forEach((t) => { t.style.removeProperty('--nx'); t.style.removeProperty('--ny'); });
       return;
     }
+    const w = root.clientWidth, h = root.clientHeight;
     const d = el.querySelector('i').offsetWidth;
     const x0 = pct(el, 'left') * w, y0 = pct(el, 'top') * h;
     // Neighbours within a third of the chart drift away from it, the nearest most (a few px).
@@ -79,8 +82,8 @@
       let nearest = null, nearestDistance = Infinity;
       for (const dot of tools) {
         const box = dot.getBoundingClientRect();
-        const icon = dot.querySelector('i').getBoundingClientRect();
         if (e.clientX < box.left - 12 || e.clientX > box.right + 12 || e.clientY < box.top - 12 || e.clientY > box.bottom + 12) continue;
+        const icon = dot.querySelector('i').getBoundingClientRect();
         const distance = Math.hypot(e.clientX - (icon.left + icon.width / 2), e.clientY - (icon.top + icon.height / 2));
         if (distance < nearestDistance) { nearest = dot; nearestDistance = distance; }
       }
@@ -102,8 +105,11 @@
     },
   });
   // The empty corner: question marks drift up while you look at it.
-  let asking = 0;
+  let asking = 0, watching = false;
+  const canAsk = () => !motionOff() && !document.hidden && slide.classList.contains('on')
+    && !document.documentElement.classList.contains('deck-overview-open');
   const ask = () => {
+    if (!canAsk()) return;
     const q = document.createElement('b');
     q.className = 'gp-q';
     q.textContent = '?';
@@ -111,8 +117,17 @@
     q.addEventListener('animationend', () => q.remove());
     empty.appendChild(q);
   };
-  empty.addEventListener('pointerenter', () => { if (still) return; ask(); clearInterval(asking); asking = setInterval(ask, 420); });
-  empty.addEventListener('pointerleave', () => clearInterval(asking));
+  const syncQuestions = () => {
+    clearInterval(asking);
+    asking = 0;
+    if (watching && canAsk()) asking = setInterval(ask, 420);
+    if (motionOff() || !slide.classList.contains('on')) empty.querySelectorAll('.gp-q').forEach(q => q.remove());
+  };
+  empty.addEventListener('pointerenter', () => { watching = true; ask(); syncQuestions(); });
+  empty.addEventListener('pointerleave', () => { watching = false; syncQuestions(); });
+  document.addEventListener('visibilitychange', syncQuestions);
+  window.addEventListener('deck-overview', syncQuestions);
+  window.addEventListener('deck-motion', syncQuestions);
 
   // ---- Arriving -----------------------------------------------------------
   // Every tool arrives as an orb that eases up to the disc's size in its
@@ -124,6 +139,10 @@
   sky.setAttribute('aria-hidden', 'true');
   document.body.appendChild(sky);
   const g = sky.getContext('2d');
+  // The bitmap and its CSS-space extent change together in size(). Using
+  // innerWidth here forces a layout after other animation callbacks write.
+  let skyW = 1, skyH = 1;
+  const clearFlight = () => g?.clearRect(0, 0, skyW, skyH);
   let flights = [], flying = false, timers = [], forwardRaf = 0, visitCtx = null, forwardGeneration = 0;
   // The settled chart is DOM. Allocate its full-screen flight surface only
   // while either direction is actually drawing, keeping the node for reuse.
@@ -134,12 +153,12 @@
   };
   const retireForward = (keepCanvas = false) => {
     forwardGeneration++;
-    if (forwardRaf) cancelAnimationFrame(forwardRaf);
+    if (forwardRaf) cancelFrame(forwardRaf);
     forwardRaf = 0; flying = false; flights = [];
-    if (keepCanvas) g?.clearRect(0, 0, innerWidth, innerHeight);
+    if (keepCanvas) clearFlight();
     else show(false);
   };
-  const idleSoon = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 100));
+  const idleSoon = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 120 }) : setTimeout(fn, 60));
   const MORPH = 0.5; // seconds from landing to the settled logo
 
   // keepRuns: tools running off to slide 4 finish their runs.
@@ -157,7 +176,8 @@
   const later = (ms, f) => timers.push(window.deckLater(f, ms));
   const size = () => {
     const dpr = Math.min(2, devicePixelRatio || 1);
-    const width = Math.round(innerWidth * dpr), height = Math.round(innerHeight * dpr);
+    skyW = innerWidth; skyH = innerHeight;
+    const width = Math.round(skyW * dpr), height = Math.round(skyH * dpr);
     if (sky.width !== width) sky.width = width;
     if (sky.height !== height) sky.height = height;
     g?.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -169,7 +189,14 @@
     const r = el.querySelector('i').getBoundingClientRect();
     return { x1: r.left + r.width / 2, y1: r.top + r.height / 2 - dy, r1: r.width / 2 + 1.5 }; // the orb covers the ring too
   };
-  const tint = (el) => rgb(getComputedStyle(el).getPropertyValue('--c').trim() || '#e0ab5e');
+  const tint = (el) => {
+    const inline = el.style.getPropertyValue('--c').trim();
+    return rgb(/^#[\da-f]{6}$/i.test(inline) ? inline : getComputedStyle(el).getPropertyValue('--c').trim() || '#e0ab5e');
+  };
+  // The workflow's dust starts and ends in this same gold. Older field
+  // snapshots can have several hues, and still interpolate individually.
+  const gold = [224, 171, 94];
+  const dustTint = (color) => color === '#e0ab5e' ? gold : rgb(color);
   let flightTime = 0, flightLast = 0, flightStretch = 1;
   // Stretch the generated flight itself: its randomized endpoint still gains exactly half a second.
   const stretchFlight = (ctx) => {
@@ -181,7 +208,7 @@
     if (!flying) {
       flying = true; show(true);
       const generation = ++forwardGeneration;
-      forwardRaf = requestAnimationFrame((t) => fly(t, ctx, generation));
+      forwardRaf = scheduleFrame((t) => fly(t, ctx, generation));
     }
   };
 
@@ -192,8 +219,8 @@
     if (motionOff() || ctx?.rest || ctx?.direct) { root.classList.add('is-drawn', 'is-labelled'); tools.forEach((el) => el.classList.add('is-in')); entryFinish?.(ctx, 'completed'); return; }
     const dy = lift();
     tools.forEach((el, i) => {
-      const p = disc(el, dy);
-      flights.push({ el, ...p, x0: p.x1, y0: p.y1, cx: p.x1, cy: p.y1, r0: 1, c0: tint(el), c1: tint(el),
+      const p = disc(el, dy), color = tint(el);
+      flights.push({ el, ...p, x0: p.x1, y0: p.y1, cx: p.x1, cy: p.y1, r0: 1, c0: color, c1: color,
         delay: lead + 0.45 + i * 0.03, dur: 0.42, dot: true });
     });
     stretchFlight(ctx);
@@ -234,7 +261,7 @@
       const p = along((i + rnd() * 0.6) / all.length);
       flights.push({
         x0: d.x, y0: d.y, x1: p.x, y1: p.y, ...curve(d.x, d.y, p.x, p.y),
-        r0: 1.1, r1: 1.1, c0: rgb(d.color), c1: [224, 171, 94], delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false,
+        r0: 1.1, r1: 1.1, c0: dustTint(d.color), c1: gold, delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false,
       });
     });
     stretchFlight(ctx);
@@ -244,16 +271,26 @@
   };
 
   const smooth = (k) => k * k * (3 - 2 * k);
+  let goldAlpha = -1;
   const orb = (x, y, r, c, a, glow) => {
     if (!g) return;
     if (glow > 0.004) {
+      goldAlpha = -1;
       const halo = g.createRadialGradient(x, y, 0, x, y, r * 2.4);
       halo.addColorStop(0, `rgba(${c},${glow.toFixed(3)})`);
       halo.addColorStop(1, `rgba(${c},0)`);
       g.fillStyle = halo;
       g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
     }
-    if (a > 0.004) { g.fillStyle = `rgba(${c},${a.toFixed(3)})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    if (a > 0.004) {
+      // Reuse the paint for consecutive gold specks. Give each its own
+      // fill so overlapping translucent circles still composite in order.
+      if (c !== gold || a !== goldAlpha) {
+        g.fillStyle = `rgba(${c},${a.toFixed(3)})`;
+        goldAlpha = c === gold ? a : -1;
+      }
+      g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
   };
   // Where a flight is a fraction k of the way: its curve, eased in and out; a tool's orb takes its size and colour as it lands.
   const along = (f, k) => {
@@ -263,7 +300,7 @@
     const y = u * u * f.y0 + 2 * u * e * f.cy + e * e * f.y1;
     const w = smooth(clamp((k - 0.35) / 0.65)); // size and colour come in as it lands
     const r = f.r0 + (f.r1 - f.r0) * (f.dot ? w : e);
-    const c = f.c0.map((v, j) => Math.round(v + (f.c1[j] - v) * (f.dot ? w : e)));
+    const c = f.c0 === f.c1 ? f.c0 : f.c0.map((v, j) => Math.round(v + (f.c1[j] - v) * (f.dot ? w : e)));
     return { x, y, r, c };
   };
   const fly = (now, ctx = visitCtx, generation = forwardGeneration) => {
@@ -273,7 +310,8 @@
     flightTime += Math.max(0, (clock - (flightLast || clock)) / 1000) / flightStretch;
     flightLast = clock;
     const t = flightTime;
-    g?.clearRect(0, 0, innerWidth, innerHeight);
+    goldAlpha = -1;
+    clearFlight();
     const drawn = t > 0.95; // once the axes start drawing, the settled dust fades into them
     flights = flights.filter((f) => {
       const k = clamp((t - f.delay) / f.dur);
@@ -295,8 +333,8 @@
       orb(x, y, r, c, a, f.dot ? a * 0.35 : 0);
       return true;
     });
-    if (flights.length) forwardRaf = requestAnimationFrame((t) => fly(t, ctx, generation));
-    else { g?.clearRect(0, 0, innerWidth, innerHeight); flying = false; if (!backs.length) show(false); entryFinish?.(ctx, 'completed'); }
+    if (flights.length) forwardRaf = scheduleFrame((t) => fly(t, ctx, generation));
+    else { clearFlight(); flying = false; if (!backs.length) show(false); entryFinish?.(ctx, 'completed'); }
   };
 
   // ---- Leaving for slide 4, and coming back ---------------------------------
@@ -317,6 +355,17 @@
   const HOME_LEAD = 0.15; // deck seconds into a step back before the first tool sets off home
   const FREEZE = 0.08, RAMP = 0.4; // of each run: the stillness, then the speeding up to a steady dash
   let runs = [], pack = null, packBack = false, awaiting = null, expected = null;
+  const mountPack = (layer) => {
+    // Both directions measure the neighbouring slide in this same task.
+    // Keep the twenty animated copies out of those layout passes. Their
+    // effects already have the original start times, and the layer mounts
+    // before paint unless a second navigation has retired it.
+    queueMicrotask(() => {
+      if (pack !== layer) return;
+      root.classList.add('is-away');
+      document.body.appendChild(layer);
+    });
+  };
   const settle = () => {
     runs.forEach((a) => a.cancel());
     runs = [];
@@ -329,12 +378,23 @@
   const scatter = () => {
     if (!pack) return;
     const gone = pack;
+    if (!gone.isConnected) root.classList.add('is-away');
     runs = [];
     pack = null;
     awaiting = null;
-    gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished.then(() => gone.remove(), () => gone.remove());
+    const fade = gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
+    window.deckTrackAnimations?.([fade]);
+    fade.finished.then(() => gone.remove(), () => gone.remove());
   };
   const dash = (q) => (q < RAMP ? (q * q) / (2 * RAMP) : RAMP / 2 + (q - RAMP)) / (1 - RAMP / 2); // how far out
+  // All runs share the same 41 samples. Only distance, heading, bend
+  // and a possible early fade vary between tools.
+  const steps = Array.from({ length: 41 }, (_, i) => {
+    const t = i / 40, q = clamp((t - FREEZE) / (1 - FREEZE));
+    const o = 1 - smooth(clamp((t - 0.62) / 0.38));
+    return { t, q, a: dash(q), sway: smooth(clamp(q * 2.5)), o, opacity: o.toFixed(3),
+      scale: (1 - 0.5 * smooth(clamp((t - 0.58) / 0.42))).toFixed(3) };
+  });
   // Where slide 4's words sit, line by line, with room for a disc.
   const wordBoxes = (pad) => {
     const s4 = document.querySelector('[data-astrid-core]')?.closest('.slide');
@@ -382,34 +442,51 @@
       const t0 = m.delay * slow, t1 = m.dur * slow; // seconds, in the leaving's time
       // A weave of one bend or a gentle S (1 to 1.6 half-waves), to one side or the other.
       const dist0 = reach * (0.88 + 0.24 * rnd()), sway = 0.08 + 0.03 * rnd(), side = rnd() < 0.5 ? -1 : 1, bends = 1 + 0.6 * rnd();
-      const path = (hx_, hy_, dist) => Array.from({ length: 41 }, (_, i) => {
-        const t = i / 40, q = clamp((t - FREEZE) / (1 - FREEZE)), a = dash(q);
-        const w = side * sway * dist * Math.sin(Math.PI * bends * q) * smooth(clamp(q * 2.5));
-        return { t, x: hx_ * dist * a - hy_ * w, y: hy_ * dist * a + hx_ * w, o: 1 - smooth(clamp((t - 0.62) / 0.38)) };
-      });
+      // Only test samples that can still clash with the words. Compute
+      // the bend once per sample and keep just the winning heading.
+      const wave = steps.map(s => Math.sin(Math.PI * bends * s.q));
+      const firstClash = (ux, uy, dist) => {
+        for (let i = 0; i < steps.length; i++) {
+          const s = steps[i];
+          if (t0 + s.t * t1 <= WORDS || s.o <= .05) continue;
+          const w = side * sway * dist * wave[i] * s.sway;
+          const x = ux * dist * s.a - uy * w, y = uy * dist * s.a + ux * w;
+          if (hits(m.x + x, m.y + y)) return i;
+        }
+        return -1;
+      };
       // The first heading that keeps clear of the words, turning from bottom left towards plain left.
-      let bx = -0.55 + 0.45 * m.ax, by = 0.55 + 0.45 * m.ay, best = null;
+      const bx = -0.55 + 0.45 * m.ax, by = 0.55 + 0.45 * m.ay;
+      let best = null;
       for (const k of [0, 0.25, 0.5, 0.75, 1]) {
         let ux = bx * (1 - k) - k, uy = by * (1 - k) - 0.1 * k;
         const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
         for (const dist of [dist0, dist0 * 0.75]) {
-          const pts = path(ux, uy, dist);
-          const clash = pts.findIndex((p) => t0 + p.t * t1 > WORDS && p.o > 0.05 && hits(m.x + p.x, m.y + p.y));
-          if (clash < 0) { best = { pts }; break; }
-          if (!best || clash > best.clash) best = { pts, clash };
+          const clash = firstClash(ux, uy, dist);
+          if (!best || clash < 0 || clash > best.clash) best = { ux, uy, dist, clash };
+          if (clash < 0) break;
         }
-        if (best && best.clash === undefined) break;
+        if (best.clash < 0) break;
       }
       // Still in their way: gone before it reaches them.
-      if (best.clash !== undefined) {
-        const tc = Math.max(0.12, best.pts[best.clash].t), fade = Math.min(0.25, tc);
-        best.pts.forEach((p) => { p.o = Math.min(p.o, 1 - smooth(clamp((p.t - (tc - fade)) / fade))); });
-      }
-      return { m, t0, t1, pts: best.pts };
+      const { ux, uy, dist, clash } = best;
+      const tc = clash < 0 ? 0 : Math.max(0.12, steps[clash].t), fade = Math.min(0.25, tc);
+      const frames = steps.map((s, i) => {
+        const w = side * sway * dist * wave[i] * s.sway;
+        const x = ux * dist * s.a - uy * w, y = uy * dist * s.a + ux * w;
+        return {
+          transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) ${m.base} scale(${s.scale})`,
+          opacity: clash < 0 ? s.opacity : Math.min(s.o, 1 - smooth(clamp((s.t - (tc - fade)) / fade))).toFixed(3),
+        };
+      });
+      return { m, t0, t1, frames };
     });
     const scale = span / RUN;
-    plans.forEach(({ m, t0, t1, pts }) => {
-      const c = m.el.cloneNode(true);
+    plans.forEach(({ m, t0, t1, frames }) => {
+      // These short-lived, aria-hidden copies only carry the icon.
+      // Names and popovers remain on the interactive chart underneath.
+      const c = m.el.cloneNode(false);
+      c.appendChild(m.el.querySelector('i').cloneNode(true));
       c.removeAttribute('type');
       c.setAttribute('tabindex', '-1');
       c.classList.add('is-in');
@@ -418,17 +495,14 @@
       c.style.top = `${m.y.toFixed(1)}px`;
       ['--nx', '--ny', '--m'].forEach((v) => c.style.removeProperty(v));
       pack.appendChild(c);
-      const frames = pts.map((p) => ({
-        transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) ${m.base} scale(${(1 - 0.5 * smooth(clamp((p.t - 0.58) / 0.42))).toFixed(3)})`,
-        opacity: p.o.toFixed(3),
-      }));
       if (back) frames.reverse();
       // Coming home the ripple is half as wide and each tool takes the rest of the time, walking rather than dashing.
       const delay = back ? (RUN - t0 - t1) * scale * 0.5 : t0, dur = back ? span - (RUN - t1) * scale * 0.5 : t1;
-      runs.push(c.animate(frames, { duration: dur * 1000, delay: delay * 1000, fill: 'both' }));
+      const delayMs = delay * 1000 + (back ? HOME_LEAD * 1000 : 0);
+      runs.push(c.animate(frames, { duration: dur * 1000, delay: delayMs, fill: 'both' }));
     });
-    document.body.appendChild(pack);
-    root.classList.add('is-away');
+    window.deckTrackAnimations?.(runs);
+    mountPack(pack);
   };
   // On to slide 4: the run belongs to slide 4's visit, and its layer goes when the last tool has gone.
   const run = (ctx) => {
@@ -448,7 +522,6 @@
     root.classList.add('is-drawn', 'is-labelled');
     tools.forEach((el) => el.classList.add('is-in'));
     scurry(true, Math.max(0.5, land - HOME_LEAD));
-    runs.forEach((a) => a.effect.updateTiming({ delay: a.effect.getTiming().delay + HOME_LEAD * 1000 }));
     awaiting = ctx;
     const mine = pack;
     if (!mine) { entryFinish?.(ctx, 'completed'); return; }
@@ -467,6 +540,8 @@
       const last = Math.max(...runs.map((a) => { const t = a.effect.getTiming(); return t.delay + t.duration; }));
       const now = Math.max(0, last - flight * 1000);
       runs.forEach((a) => { a.currentTime = now; });
+      // Seeking can restart icons that already reached the end of their run.
+      window.deckTrackAnimations?.(runs);
     },
   };
 
@@ -481,7 +556,8 @@
     const dt = Math.max(0, (clock - (backLast || clock)) / 1000);
     backLast = clock;
     backT += dt;
-    g?.clearRect(0, 0, innerWidth, innerHeight);
+    goldAlpha = -1;
+    clearFlight();
     backs = backs.filter((f) => {
       const t = f.end - backT; // the arrival's own clock, running backwards
       if (f.dot) {
@@ -499,15 +575,15 @@
       orb(x, y, r, c, a, f.dot ? a * 0.35 : 0);
       return true;
     });
-    if (backs.length) backRaf = requestAnimationFrame(unfly);
+    if (backs.length) backRaf = scheduleFrame(unfly);
     else endDepart();
   };
   const endDepart = () => {
     if (departRaf) cancelAnimationFrame(departRaf);
     departRaf = 0;
-    if (backRaf) cancelAnimationFrame(backRaf);
+    if (backRaf) cancelFrame(backRaf);
     backRaf = 0; backs = [];
-    g?.clearRect(0, 0, innerWidth, innerHeight);
+    clearFlight();
     if (!flying) show(false);
     if (!slide.classList.contains('on')) reset();
     reverseFinish?.(visitCtx, 'completed');
@@ -541,12 +617,12 @@
         : { x: box.left + box.width / 2, y: box.top + box.height * (0.04 + 0.92 * ((k - 0.5) * 2)) });
       spare.slice(0, 150).forEach((d, i, all) => {
         const p = along_((i + rnd() * 0.6) / all.length);
-        backs.push({ x0: d.x, y0: d.y, x1: p.x, y1: p.y, ...curve(d.x, d.y, p.x, p.y), r0: 1.1, r1: 1.1, c0: rgb(d.color), c1: [224, 171, 94],
+        backs.push({ x0: d.x, y0: d.y, x1: p.x, y1: p.y, ...curve(d.x, d.y, p.x, p.y), r0: 1.1, r1: 1.1, c0: dustTint(d.color), c1: gold,
           delay: rnd() * 0.25, dur: 0.75 + rnd() * 0.35, dot: false, end: 1.65 });
       });
       backT = 0; backLast = window.deckNow?.() ?? performance.now();
       show(true);
-      backRaf = requestAnimationFrame(unfly);
+      backRaf = scheduleFrame(unfly);
     });
   };
 
@@ -566,10 +642,15 @@
   // alone. Every entry starts it from a clean slate (no script animation or inline style left on it by an earlier
   // visit), and once the entry has played, it is up whatever path the entry took.
   const frame = [vis, root, ...root.querySelectorAll('.gp-axes, .gp-axes path, .gp-ax, .gp-zone, .gp-empty')].filter(Boolean);
-  const cleanFrame = () => frame.forEach((el) => {
-    el.getAnimations().forEach((a) => { if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.cancel(); });
-    ['opacity', 'visibility', 'transition', 'animation'].forEach((p) => el.style.removeProperty(p));
-  });
+  const cleanFrame = () => {
+    // getAnimations() resolves styles. Inspect every chart element before
+    // cancelling an effect or changing any of the inline styles.
+    const animations = frame.flatMap((el) => el.getAnimations());
+    for (const a of animations) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.cancel();
+    for (const el of frame) {
+      for (const property of ['opacity', 'visibility', 'transition', 'animation']) el.style.removeProperty(property);
+    }
+  };
   const frameUp = () => {
     root.classList.add('is-drawn', 'is-labelled');
     if (!pack) root.classList.remove('is-away');
@@ -589,7 +670,8 @@
     return promise;
   };
   const sceneExit = (ctx) => {
-    clearInterval(asking);
+    watching = false;
+    syncQuestions();
     focus(null);
     const homing = !!(pack && packBack); // cut short on their way home: they scatter where they are
     if (homing) { if (ctx.to === 3) scatter(); else settle(); }
@@ -622,7 +704,11 @@
     });
     waiting.observe(html, { attributes: true, attributeFilter: ['class'] });
   };
-  window.addEventListener('deck-motion', () => { if (motionOff() && slide.classList.contains('on')) enter(0, visitCtx); });
+  window.addEventListener('deck-motion', () => {
+    if (!motionOff()) return;
+    if (slide.classList.contains('on')) enter(0, visitCtx);
+    else if (pack) settle();
+  });
   const sceneRestore = (ctx) => {
     if (backs.length || backRaf || departRaf) endDepart();
     if (waiting) { waiting.disconnect(); waiting = null; }
@@ -633,7 +719,7 @@
     // Flight endpoints were measured in the old viewport. Finish at the new
     // chart instead of leaving old pixel coordinates suspended over it.
     show(false);
-    g?.clearRect(0, 0, innerWidth, innerHeight);
+    clearFlight();
     root.classList.add('is-drawn', 'is-labelled');
     tools.forEach((el) => { el.classList.add('is-in'); el.style.removeProperty('--m'); });
     return true;
@@ -673,18 +759,34 @@
     document.body.appendChild(primer);
     requestAnimationFrame(() => requestAnimationFrame(() => { primer?.remove(); primer = null; resolve(); }));
   });
-  const prepareAhead = () => {
-    if (readyAhead || readyAheadBusy) return;
-    readyAheadBusy = true;
-    const imgs = tools.map((el) => el.querySelector('img')).filter((img) => img && img.getAttribute('src'));
-    loadFaces().then(() => Promise.all(imgs.map((img) => (img.decode ? img.decode().catch(() => {}) : null))))
-      .then(paintAhead).catch(() => {}).then(() => { readyAheadBusy = false; readyAhead = imgs.length === tools.filter((el) => el.querySelector('img')).length; });
+  // The viewer may advance while a font or logo is loading. Keep the
+  // primer out of transitions and resume when either scene is at rest.
+  const canPrepare = () => !document.hidden && !document.getElementById('overview')?.classList.contains('on') &&
+    [fieldSlide, slide].some((s) => s?.classList.contains('on') && s.hasAttribute('data-settled'));
+  const prepareAhead = async () => {
+    try {
+      if (!canPrepare()) return;
+      const imgs = tools.map((el) => el.querySelector('img')).filter(Boolean);
+      if (imgs.some((img) => !img.getAttribute('src'))) return;
+      await loadFaces();
+      if (!canPrepare()) return;
+      await Promise.all(imgs.map((img) => img.decode?.().catch(() => {})));
+      if (!canPrepare()) return;
+      await paintAhead();
+      readyAhead = true;
+    } catch { /* Optional preparation must never block the actual chart. */ }
+    finally { readyAheadBusy = false; }
   };
-  // Once slide 2 is at rest (and for a direct load on slide 2 or 3, when it settles): in a quiet moment, so slide 2's own
-  // reveal is never competing with it. The slide's pictures arrive when it is the next slide; if they are not in yet, a later settle tries again.
-  const readySoon = () => setTimeout(() => idleSoon(() => { if (fieldSlide?.classList.contains('on') || slide.classList.contains('on')) prepareAhead(); }), 400);
-  const settledWatch = new MutationObserver(() => { if ((fieldSlide?.hasAttribute('data-settled') || slide.hasAttribute('data-settled')) && !readyAhead) readySoon(); });
-  [fieldSlide, slide].filter(Boolean).forEach((s) => settledWatch.observe(s, { attributes: true, attributeFilter: ['data-settled', 'class'] }));
-  if (fieldSlide?.hasAttribute('data-settled') || slide.hasAttribute('data-settled')) readySoon();
+  const readySoon = () => {
+    if (readyAhead || readyAheadBusy || !canPrepare()) return;
+    readyAheadBusy = true;
+    idleSoon(prepareAhead);
+  };
+  const settledWatch = new MutationObserver(readySoon);
+  [fieldSlide, slide].filter(Boolean).forEach((s) => settledWatch.observe(s, { attributes: true, attributeFilter: ['data-settled'] }));
+  slide.addEventListener('deck-pictures', readySoon);
+  document.addEventListener('visibilitychange', readySoon);
+  window.addEventListener('deck-overview', readySoon);
+  readySoon();
   window.deckRegisterScene?.([2], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
 })();

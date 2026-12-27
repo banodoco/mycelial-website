@@ -42,6 +42,7 @@
  * ==================================================================== */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHeroFieldGate } from '../journey/hero-field.js';
 
 /* ---------- the world: fake clock, timers, DOM, worker ---------- */
 let clock = 1000;
@@ -114,8 +115,33 @@ const moduleUrl = new URL('../organism/hero-spores.js', import.meta.url);
 const source = readFileSync(moduleUrl, 'utf8').replace(/from\s+'(\.[^']+)'/g,
   (_, specifier) => `from '${new URL(specifier, moduleUrl).href}'`);
 const subject = await import('data:text/javascript;base64,' +
-  Buffer.from(source + '\nexport { createPreload, fieldSnapshot };').toString('base64'));
+  Buffer.from(source + '\nexport { createPreload, fieldSnapshot, createPreludeCore };').toString('base64'));
 const { createPreload, fieldSnapshot, createHeroSporeField } = subject;
+
+// Submit all links before the first potentially blocking status check.
+// The static fallback must still get the original diagnostic on failure.
+for (const failure of [null, 'vertex', 'fragment', 'link']) {
+  let linked = 0, shaderChecks = 0, programChecks = 0;
+  const gl = {
+    VERTEX_SHADER: 'vertex', FRAGMENT_SHADER: 'fragment',
+    createProgram: () => ({}), createShader: type => type,
+    shaderSource() {}, compileShader() {}, attachShader() {},
+    linkProgram() { linked++; },
+    getProgramParameter() {
+      assert.equal(linked, 3);
+      programChecks++;
+      return failure === null;
+    },
+    getShaderParameter(shader) { shaderChecks++; return shader !== failure; },
+    getShaderInfoLog: shader => shader, getProgramInfoLog: () => 'link',
+    getAttribLocation() { throw Error('ready for attribute lookups'); },
+  };
+  const message = failure === null ? 'ready for attribute lookups'
+    : failure === 'link' ? 'hero-spores link: link' : 'hero-spores shader: ' + failure;
+  assert.throws(() => subject.createPreludeCore(gl, null), { message });
+  assert.equal(programChecks, failure ? 1 : 3);
+  assert.equal(shaderChecks, failure === null ? 0 : failure === 'vertex' ? 1 : 2);
+}
 
 /** A booted worker-path preload with a scene waiting on its carry. */
 function bootPreload() {
@@ -229,6 +255,12 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
 {
   const holds = [];
   const animators = [];
+  function attribute(length) {
+    return {
+      array: new Float32Array(length), version: 0,
+      set needsUpdate(value) { if (value) this.version++; },
+    };
+  }
   const ctx = {
     holdRender: (on) => holds.push(on),
     addAnimator: (name, fn) => animators.push(fn),
@@ -236,7 +268,9 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
     pushC: (arr) => arr.push(1, 1, 1),
     scene: { add() {} },
     makePoints: (pos, col) => ({
-      geometry: { attributes: { position: { array: new Float32Array(pos.length) }, color: { array: new Float32Array(col.length) } } },
+      userData: {},
+      layers: { mask: 1, disable(layer) { this.mask &= ~(1 << layer); } },
+      geometry: { attributes: { position: attribute(pos.length), color: attribute(col.length) } },
       material: { uniforms: { uOpacity: { value: 0 } } },
     }),
   };
@@ -247,7 +281,7 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
     const realWhen = carried.whenAdopted;
     let door = null;
     carried.whenAdopted = (begin) => { doors++; door = begin; realWhen(begin); };
-    createHeroSporeField(ctx, carried, 0.9);
+    const { points } = createHeroSporeField(ctx, carried, 0.9);
     assert.equal(doors, 1);
     assert.deepEqual(holds, [true], 'F1: the scene holds while it waits');
     pre.adopt();
@@ -255,6 +289,26 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
     assert.deepEqual(holds, [true, false], 'F1: the snapshot releases the hold');
     door({ fadeFromEpoch: performance.timeOrigin + clock, fadeMs: 900, epoch0: 0 });
     assert.deepEqual(holds, [true, false], 'F1: a second begin is inert');
+    const gate = createHeroFieldGate({ groups: { heroField: points } });
+    const { color, position } = points.geometry.attributes;
+    const tick = a => {
+      clock += 16;
+      animators.forEach(fn => fn(clock / 1000, .016));
+      gate.set(a);
+    };
+    tick(.3);
+    const partial = position.version;
+    tick(1);
+    assert.equal(gate.shown, .3);
+    assert.equal(points.layers.mask, 1);
+    assert.ok(position.version > partial, 'a reversal at partial brightness keeps drifting');
+    tick(0);
+    assert.equal(points.layers.mask, 0);
+    assert.ok(color.array.every(v => v === 0));
+    const last = [color.version, position.version];
+    for (let i = 0; i < 120; i++) tick(1);
+    assert.equal(gate.shown, 0);
+    assert.deepEqual([color.version, position.version], last, 'no more uploads after the final fade');
   }
   // 2: a carry that never begins is released by the ceiling
   {
@@ -267,7 +321,8 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
       settle: () => false,
     };
     errors.length = 0;
-    createHeroSporeField(ctx, stuck, 0.9);
+    const { points } = createHeroSporeField(ctx, stuck, 0.9);
+    createHeroFieldGate({ groups: { heroField: points } }).set(0);
     assert.deepEqual(holds, [true]);
     const frame = () => animators.forEach((fn) => fn(0, 1 / 60));
     for (let i = 0; i < 10; i++) { clock += 1000; frame(); }
@@ -280,6 +335,29 @@ const asked = (w) => w.posted.filter((m) => m.type === 'adopt').length;
     assert.ok(errors.some((e) => /ceiling/.test(e)), 'F2: and recorded on the page error channel');
     clock += 1000; frame();
     assert.deepEqual(holds, [true, false], 'F2: once');
+  }
+  // 3: a visitor who stays at Mission sees the whole stream drift off.
+  {
+    holds.length = 0; animators.length = 0;
+    const { pre, worker, carried, snapshot } = bootPreload();
+    const { field, points } = createHeroSporeField(ctx, carried, .9);
+    pre.adopt();
+    worker.reply(snapshot());
+    field.released = true;
+    const { color, position } = points.geometry.attributes;
+    const frame = () => {
+      clock += 50;
+      animators.forEach(fn => fn(clock / 1000, .05));
+    };
+    frame();
+    assert.equal(points.layers.mask, 1, 'release alone cannot truncate the stream');
+    for (let i = 0; i < 6000 && points.layers.mask; i++) frame();
+    assert.equal(points.layers.mask, 0, 'retire a drained field even without a departure');
+    assert.equal(field.rings.length, 0);
+    assert.ok(color.array.every(v => v === 0), 'every visible contribution finished');
+    const last = position.version;
+    frame();
+    assert.equal(position.version, last);
   }
 }
 

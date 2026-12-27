@@ -37,7 +37,7 @@
 //   W13 the first rest after the intro waits WARM_START_MS; input within
 //       WARM_INPUT_QUIET_MS waits
 //   W14 from the Intro only its neighbour until WARM_FAR_IDLE_MS of rest;
-//       a texture over WARM_LARGE_BYTES never at the Intro
+//       a texture at or over WARM_LARGE_BYTES never at the Intro
 //   W15 large textures only next to their chapter, each alone in a slice,
 //       never two within WARM_LARGE_GAP_MS
 //   W16 navigator.deviceMemory <= 8 = the conservative profile (adjacent
@@ -62,7 +62,7 @@ const start = src.indexOf('  async function prepareGpu()');
 const end = src.indexOf('\n  state.ready = prepareGpu();', start);
 assert(start > 0 && end > start, 'warm queue slice found');
 const slice = src.slice(start, end);
-assert(/registerRestWarmTask\(\s*\(\) => !!manifestoBranch && !manifestoBranch\.prewarm\(\{ budgetMs: 8 \}\),\s*\{ chapter: 'final', repeat: true \},?\s*\)/.test(slice),
+assert(/registerRestWarmTask\(\s*deadline => !!manifestoBranch && !manifestoBranch\.prewarm\(\{[^}]*\}\),\s*\{ chapter: 'final', repeat: true \},?\s*\)/.test(slice),
   'W11 the Manifesto task is wired negated (prewarm true = done; queue true = again), at Purpose, repeating');
 const constant = (name) => +slice.match(new RegExp(`const ${name} = ([^;]+);`))[1].replace('1 << 20', String(1 << 20));
 const WARM_DRAW_BYTES = constant('WARM_DRAW_BYTES');
@@ -74,7 +74,15 @@ let now = 0;
 const timers = [];
 const idles = [];
 let idleMode = 'idle';   // 'idle': 50 ms idle periods; 'starved': timeouts only
-const fakeSetTimeout = (fn, ms = 0) => { timers.push({ at: now + ms, fn }); return timers.length; };
+const fakeSetTimeout = (fn, ms = 0) => {
+  const timer = { at: now + ms, fn };
+  timers.push(timer);
+  return timer;
+};
+const fakeClearTimeout = timer => {
+  const index = timers.indexOf(timer);
+  if (index >= 0) timers.splice(index, 1);
+};
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 async function advance(ms) {
   const until = now + ms;
@@ -89,8 +97,13 @@ async function advance(ms) {
       fn({ didTimeout: false, timeRemaining: () => Math.max(0, ends - now) });
       continue;
     }
-    // starved: an idle callback only ever fires by its timeout
-    for (const i of idles.splice(0)) timers.push({ at: now + i.timeout, fn: () => i.fn({ didTimeout: true, timeRemaining: () => 0 }) });
+    // A long wait can also end in a real idle callback, with either
+    // very little time left in this frame or a full 50 ms available.
+    for (const i of idles.splice(0)) {
+      const late = typeof idleMode === 'number' ? idleMode : null;
+      timers.push({ at: now + (late === null ? i.timeout : 1050),
+        fn: () => i.fn({ didTimeout: late === null, timeRemaining: () => late ?? 0 }) });
+    }
     timers.sort((a, b) => a.at - b.at);
     if (!timers.length || timers[0].at > until) break;
     const t = timers.shift();
@@ -137,6 +150,14 @@ const groups = {
 const finalMany = new Obj('final-many', { visible: false });
 for (let i = 0; i < 300; i++) finalMany.add(new Obj(`final-many-${i}`, { bytes: 20000 }));
 groups.final.add(finalMany);
+const [points, lines, mesh, empty] = finalMany.children;
+for (const obj of [points, lines, mesh, empty]) obj.geometry.drawRange = { start: 5, count: 42444 };
+points.isPoints = true;
+lines.isLine = true;
+Object.assign(lines.geometry, { isInstancedBufferGeometry: true, instanceCount: 37 });
+Object.assign(mesh, { isInstancedMesh: true, count: 52 });
+empty.geometry.drawRange.count = 0;
+const warmRanges = new Map();
 // one object larger than a batch on its own
 groups.final.add(new Obj('final-huge', { bytes: 2.2e6, material: { visible: false } }));
 // W9: a uniform ARRAY of textures and a material-slot map, inside a hidden parent
@@ -181,6 +202,8 @@ const renderer = {
       if (o.geometry && o.layers.test(cam.layers)) {
         assert.equal(registered.has(o.geometry), false, `W2 ${o.name} was already on the GPU`);
         assert.equal(o.frustumCulled, false, 'W2 culling off for the warm draw');
+        if (o.geometry.drawRange) warmRanges.set(o, [o.geometry.drawRange.start, o.geometry.drawRange.count,
+          o.geometry.instanceCount ?? o.count]);
         register(o.geometry); drawn.push(o.name);
       }
       o.children.forEach(walk);
@@ -205,31 +228,34 @@ const transition = { blend: null, cameraStateDisagree: false };
 let progressId = 'mission';
 const journey = { progress: 0 };
 const cardWarmCalls = [];
-const cardJobs = [];
+const cardJobs = [], cardSlices = [];
 // the Manifesto branch: prewarm is false (not yet done) twice, then true
 let prewarmCalls = 0, prewarmLeft = 2;
+const prewarmBudgets = [];
 const manifestoBranch = {
   active: false, returning: false, progress: 0,
-  prewarm({ budgetMs }) { assert.equal(budgetMs, 8); prewarmCalls++; log.push(['prewarm', progressId]); return prewarmLeft-- <= 0; },
+  prewarm({ budgetMs }) { prewarmBudgets.push(budgetMs); prewarmCalls++; log.push(['prewarm', progressId]); return prewarmLeft-- <= 0; },
 };
-const state = {};
+const state = {}, scroll = { enabled: true, rate: 0, resolving: false };
 // the device, and the window's input listeners (W13 dispatches to them)
 const fakeNavigator = {};
 const pageErrors = [];
 const factory = new Function('sceneApi', 'chapters', 'transition', 'manifestoBranch', 'journey', 'chapterAt',
   'CHAPTER_IDS', 'compileForFrame', 'prepareGpuWarmup', 'window', 'performance',
-  'setTimeout', 'requestAnimationFrame', 'location', 'console', 'state', 'startCardWarming',
-  'navigator', 'NOWARM', 'WARM_PROFILE', 'reportPageError',
-  'let startupFailed = false;\n' + slice
-  + '\nreturn { warmHiddenChapters, registerRestWarmTask, isAtRest, report: () => warmProbe && warmProbe() };');
+  'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'location', 'console', 'state', 'startCardWarming',
+  'navigator', 'NOWARM', 'WARM_PROFILE', 'reportPageError', 'scroll = {}',
+  'let startupFailed = false, scrollInputPending = false; const restPoseOf = id => ({ id });\n'
+  + 'const visibleSize = () => sceneApi.viewport || {}, innerSize = visibleSize;\n'
+  + 'const warmFirstLeg = (...args) => { sceneApi.legs?.push(args.slice(0, 2)); return false; };\n' + slice
+  + '\nreturn { prepareGpu, warmHiddenChapters, registerRestWarmTask, isAtRest, cameraAtRest: () => restBlocker(true) === null, setPending: v => { scrollInputPending = v; }, report: () => warmProbe && warmProbe() };');
 const q = factory(sceneApi, chapters, transition, manifestoBranch, journey, () => ({ id: progressId }),
   ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'],
   (api, o) => api.renderer.compileAsync(o), null,
-  { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }) }, { now: () => now }, fakeSetTimeout,
+  { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }) }, { now: () => now }, fakeSetTimeout, fakeClearTimeout,
   (fn) => fakeSetTimeout(fn, 16), { search: '' }, { warn() {}, info() {} }, state,
   /* the card-media warmer: records how journey.js wires it (P1 deferral) */
-  (o) => { cardWarmCalls.push(o); for (let i = 0; i < 3; i++) o.enqueue(() => { cardJobs.push(i); log.push(['card', i]); }); },
-  fakeNavigator, false, null, (m, e) => pageErrors.push(m + (e ? ': ' + e.message : '')));
+  (o) => { cardWarmCalls.push(o); for (let i = 0; i < 3; i++) o.enqueue(() => { cardJobs.push(i); cardSlices.push(report().slices); log.push(['card', i]); }); },
+  fakeNavigator, false, null, (m, e) => pageErrors.push(m + (e ? ': ' + e.message : '')), scroll);
 const report = () => { probing = true; try { return q.report(); } finally { probing = false; } };
 
 let taskRuns = 0;
@@ -243,9 +269,35 @@ assert.equal(log.length, 0, 'W1 nothing runs during a flight');
 assert.equal(cardWarmCalls.length, 1, 'W7 journey.js hands card-media warming to the queue exactly once');
 assert.equal(typeof cardWarmCalls[0].enqueue, 'function', 'W7 via the enqueue option (no timers of its own)');
 assert.equal(q.isAtRest(), false);
+assert.equal(q.cameraAtRest(), false);
 assert.equal(report().lastSkip, 'flight', 'W12 the report names the last skip');
 // lands at Connect; nothing within the 300 ms rest window
 transition.blend = null; progressId = 'connect';
+transition.chapterEntry = { id: 'connect', t: 0 };
+await advance(5000);
+assert.equal(q.isAtRest(), false, 'the camera has stopped but Connect is still lighting');
+assert.equal(q.cameraAtRest(), true);
+assert.equal(report().lastSkip, 'chapter arrival');
+assert.equal(log.length, 0, 'W1 no GPU work during a delayed chapter arrival');
+transition.chapterEntry = null;
+// W26: a wheel or touch flight need not have a jump blend. Even the
+// last part with no new input must hold the shared governor/queue gate.
+q.setPending(true);
+assert.equal(q.isAtRest(), false, 'input already arrived before the scroll animator ran');
+assert.equal(q.cameraAtRest(), true, 'the diagnostic endpoint measures residual motion separately');
+q.setPending(false);
+scroll.resolving = true;
+await advance(1250);
+assert.equal(report().lastSkip, 'scroll');
+assert.equal(q.isAtRest(), false);
+scroll.resolving = false;
+scroll.rate = -.02;
+await advance(1250);
+assert.equal(log.length, 0, 'W26 no uploads, draws or CPU warm jobs during a glide');
+assert.equal(q.isAtRest(), false);
+scroll.enabled = false;
+assert.equal(q.isAtRest(), true, 'disabled input cannot strand a placed camera');
+scroll.rate = 0; scroll.enabled = true;
 await advance(200);
 assert.equal(log.length, 0, 'W1 nothing runs in the first WARM_REST_MS of rest');
 
@@ -292,6 +344,13 @@ assert.equal(groups.owned.children[2].visible, false, 'W3 hidden ancestor restor
 assert.equal(groups.final.children.find((o) => o.name === 'final-huge').material.visible, false, 'W3 hidden material restored');
 assert.equal(hero.visible, true, 'W3 sibling untouched');
 assert.equal(target, null, 'W3 render target restored');
+assert.deepEqual(warmRanges.get(points), [5, 1, undefined]);
+assert.deepEqual(warmRanges.get(lines), [5, 2, 1]);
+assert.deepEqual(warmRanges.get(mesh), [5, 3, 1]);
+assert.deepEqual(warmRanges.get(empty), [5, 0, undefined]);
+for (const obj of [points, lines, mesh]) assert.deepEqual(obj.geometry.drawRange, { start: 5, count: 42444 });
+assert.equal(lines.geometry.instanceCount, 37);
+assert.equal(mesh.count, 52);
 
 // W4 / W9
 const texs = log.filter((e) => e[0] === 'tex').map((e) => e[1]);
@@ -312,6 +371,8 @@ const firstCard = log.findIndex((e) => e[0] === 'card');
 assert(firstCard > lastOf('owned'), 'W7 card media does not delay the next stop\'s GPU units');
 assert.deepEqual(cardJobs, [0, 1, 2], 'W7 queued card-media jobs all ran, in order, once the journey rested');
 
+assert.equal(new Set(cardSlices).size, cardJobs.length, 'W7 each card job gets a separate idle callback');
+
 // W12: nothing missing near here; the report says so and drew nothing.
 let rep = report();
 for (const id of ['connect', 'final', 'equip', 'inspire']) {
@@ -325,7 +386,7 @@ assert.equal(rep.lastSkip, 'nothing missing');
 
 // W6: the Purpose tasks wait for a Purpose rest.
 assert.equal(taskRuns, 0, 'W6 chapter task does not run away from its chapter');
-assert.equal(prewarmCalls, 0, 'W11 the Manifesto prewarm only runs at Purpose');
+assert.equal(prewarmCalls, 0, 'W11 no speculative planning in timed-out idle periods');
 transition.blend = { dur: 3 }; progressId = 'final';
 await advance(2000);
 assert.equal(taskRuns + prewarmCalls, 0, 'W6 not during the flight');
@@ -340,6 +401,8 @@ assert.equal(taskRuns, 1, 'W6 runs once at its chapter rest');
 assert(log.findIndex((e) => e[0] === 'draw' && e[1].includes('final-late')) < log.findIndex((e) => e[0] === 'task'), 'W6 after the chapter\'s own units');
 // W11: prewarm false, false, true: called until done, then not again
 assert.equal(prewarmCalls, 3, 'W11 the queue calls prewarm until it reports done');
+// The first elapsed slice has six ms less a four-ms draw and a one-ms margin.
+assert.deepEqual(prewarmBudgets, [1, 8, 8], 'W11 resuming uses only what remains, then the normal idle allowance');
 await advance(10000);
 assert.equal(prewarmCalls, 3, 'W11 and not after it is done');
 assert.equal(log.filter((e) => e[0] === 'draw').length, drawsBefore + 1, 'W8 the late object is drawn; nothing already on the GPU redrawn');
@@ -358,21 +421,22 @@ assert(log.some((e) => e[0] === 'tex' && e[1] === 'owned-swapped'), 'W8 a swappe
 prewarmLeft = 0;
 transition.blend = { dur: 3 }; await advance(1000); transition.blend = null; await advance(5000);
 assert.equal(prewarmCalls, 4, 'W11 asked again at the next Purpose rest, once, as it is already done');
+assert.equal(prewarmBudgets.at(-1), 5, 'W11 a fresh elapsed slice still reserves a millisecond');
 assert.equal(taskRuns, 1, 'one-shot tasks do not repeat');
 rep = report();
 assert.deepEqual(rep.chapters.owned.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W12 owned lacks nothing');
-assert.deepEqual(rep.tasks, [], 'W12 no task pending');
+assert.deepEqual(rep.tasks, ['mission', 'inspire'], 'W12 only tasks at other rests are pending');
 
 /* ---- W13-W19: the good citizen (2026-11, C2/C3) ------------------------
    Each scenario is a fresh queue over a fresh world on the same fake clock.
-   Every chapter holds one small object and one small texture; Owned also
-   holds the 4096x1024 hover atlas (16 MB) and Purpose an 8 MB atlas — the
-   two "large" uploads. */
+   Every chapter holds one small object and one small texture. Owned also
+   holds two 2048x512 sheets (4 MiB each) and Purpose an 8 MiB atlas. */
 const WARM_START_MS = constant('WARM_START_MS');
 const WARM_FAR_IDLE_MS = constant('WARM_FAR_IDLE_MS');
 const WARM_LARGE_GAP_MS = constant('WARM_LARGE_GAP_MS');
-function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'mission', cost = () => UNIT_MS } = {}) {
-  const S = { here, log: [], walks: 0, cards: 0, listeners: {} };
+function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'mission', cost = () => UNIT_MS,
+  rendererName = 'Fake GPU', search = '', compile, document } = {}) {
+  const S = { here, log: [], walks: 0, cards: 0, listeners: {}, plans: [], legs: [], budgets: [] };
   const reg = new Set();
   const P = new Map();
   let tgt = null;
@@ -383,37 +447,85 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
     g.add(new Obj(`${id}-o`, { bytes: 1000, material: shader(tex(`${id}-t`)) }));
     gs[id] = g; world.add(g);
   }
-  gs.owned.add(new Obj('owned-hover', { bytes: 1000, material: shader(tex('owned-big', { image: { width: 4096, height: 1024 } })) }));
+  gs.owned.add(new Obj('owned-photos', { bytes: 1000, material: shader(tex('owned-big', { image: { width: 2048, height: 512 } })) }));
+  gs.owned.add(new Obj('owned-busts', { bytes: 1000, material: shader(tex('bust-big', { image: { width: 2048, height: 512 } })) }));
+  // A second geometry uses the same photo material inside a material
+  // array. Neither may enter a geometry batch before the upload.
+  gs.owned.add(new Obj('owned-shared', { bytes: 500, material: [
+    gs.owned.children[0].material, gs.owned.children[1].material,
+  ] }));
   gs.final.add(new Obj('final-atlas', { bytes: 1000, material: shader(tex('final-big', { image: { width: 2048, height: 1024 } })) }));
   // a material whose reads count the rescan's walks over Purpose
   const counted = gs.final.children[0].material;
   const uniforms = counted.uniforms;
   Object.defineProperty(counted, 'uniforms', { get() { S.walks++; return uniforms; } });
+  S.bufferReads = 0;
+  for (const group of Object.values(gs)) for (const { geometry } of group.children) {
+    const attributes = geometry.attributes;
+    Object.defineProperty(geometry, 'attributes', { get() { S.bufferReads++; return attributes; } });
+  }
   const r2 = {
     properties: { has: (t) => P.has(t), get: (t) => { if (!P.has(t)) P.set(t, {}); return P.get(t); } },
-    compileAsync: (o) => { S.log.push(['compile', o.name, now]); return Promise.resolve(); },
+    compileAsync: (o, options) => { S.log.push(['compile', o.name, now]); return compile ? compile(o, options) : Promise.resolve(); },
     initTexture: (t) => { r2.properties.get(t).__version = t.version; S.log.push(['tex', t.name, now]); now += cost(t); },
     getRenderTarget: () => tgt, setRenderTarget: (t) => { tgt = t; },
     getContext: () => ({ isContextLost: () => false }),
     render: (sc, cam) => {
+      S.chapterTarget = tgt;
       const names = [];
-      const visit = (o) => { if (!o.visible) return; if (o.geometry && o.layers.test(cam.layers) && !reg.has(o.geometry)) { reg.add(o.geometry); o.geometry._listeners = { dispose: [() => {}] }; names.push(o.name); } o.children.forEach(visit); };
+      const visit = (o) => {
+        if (!o.visible) return;
+        if (o.geometry && o.layers.test(cam.layers) && !reg.has(o.geometry)) {
+          // A real warm render also uploads a newly bound texture.
+          for (const material of [].concat(o.material || [])) {
+            const map = material?.uniforms?.uMap?.value;
+            if (map && map.version > 0 && P.get(map)?.__version !== map.version) r2.initTexture(map);
+          }
+          reg.add(o.geometry);
+          o.geometry._listeners = { dispose: [() => {}] };
+          names.push(o.name);
+        }
+        o.children.forEach(visit);
+      };
       sc.children.forEach(visit);
       S.log.push(['draw', names, now]); now += UNIT_MS;
     },
   };
-  const api = { renderer: r2, scene: world, camera, rendererName: 'Fake GPU', intro: { complete: true },
+  S.viewport = { width: 1440, height: 900 };
+  const api = { renderer: r2, scene: world, camera, viewport: S.viewport, rendererName, intro: { complete: true }, legs: S.legs,
     composer: { readBuffer: { clone: () => ({ w: 0, setSize(w) { this.w = w; } }) } } };
   const tr = { blend: null, cameraStateDisagree: false };
   const qq = factory(api, Object.fromEntries(Object.entries(gs).map(([id, group]) => [id, { group }])), tr,
-    { active: false, returning: false, progress: 0, prewarm: () => true }, { progress: 0 }, () => ({ id: S.here }),
-    ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'], (a, o) => a.renderer.compileAsync(o), null,
-    { requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }),
+    { active: false, returning: false, progress: 0, prewarm: options => {
+      if (options.planOnly) S.plans.push(options);
+      else { S.budgets.push(options.budgetMs); S.colonyTarget = options.getWarmTarget(); }
+      return true;
+    } }, { progress: 0 }, () => ({ id: S.here }),
+    ['mission', 'inspire', 'equip', 'connect', 'owned', 'final'], (a, o, options) => a.renderer.compileAsync(o, options),
+    (a, { onCompiled }) => { onCompiled(a.renderer.properties); return true; },
+    { document, requestIdleCallback: (fn, o) => idles.push({ fn, timeout: o.timeout }),
       addEventListener: (type, fn, o) => { assert(o && o.passive && o.capture, 'W13 input is watched passively'); (S.listeners[type] ||= []).push(fn); } },
-    { now: () => now }, fakeSetTimeout,
-    (fn) => fakeSetTimeout(fn, 16), { search: '' }, { warn() {}, info() {} }, {},
+    { now: () => now, mark() {} }, fakeSetTimeout, fakeClearTimeout,
+    (fn) => fakeSetTimeout(fn, 16), { search }, { warn() {}, info() {} }, {},
     () => { S.cards++; }, nav, nowarm, profileFlag, (m) => pageErrors.push(m));
   S.q = qq; S.tr = tr;
+  S.link = async () => {
+    for (const g of Object.values(gs)) {
+      for (const child of g.children) {
+        for (const m of [child.material].flat()) P.set(m, { currentProgram: {} });
+      }
+    }
+    await qq.prepareGpu();
+    return gs;
+  };
+  S.restore = () => {
+    // A renderer restore replaces WebGLProperties and invalidates every
+    // buffer, but existing Three geometry dispose listeners stay attached.
+    reg.clear();
+    P.clear();
+    r2.properties = { ...r2.properties };
+    S.log.length = 0;
+  };
   S.input = (type) => { for (const fn of S.listeners[type] || []) fn({ type }); };
   S.report = () => qq.report();
   S.touched = (id) => S.log.some((e) => (e[0] === 'tex' && e[1].startsWith(id + '-')) || (e[0] === 'draw' && e[1].some((n) => n.startsWith(id + '-'))));
@@ -430,9 +542,12 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   S.input('wheel');                 // the visitor scrolls
   await advance(400);
   assert.equal(S.log.length, 0, 'W13 nothing before WARM_START_MS, nor within 500 ms of input');
+  assert.deepEqual(S.plans, [], 'speculative flight planning follows the same input guard');
   await advance(1500);
   assert(S.log.length > 0, 'W13 then it starts');
   assert.equal(S.report().started, true);
+  assert.deepEqual(S.plans, [{ anchor: { id: 'final' }, budgetMs: 3, planOnly: true }],
+    'a quiet Mission rest prepares the direct flight without touching GPU or copy');
 }
 
 // W14 NEED: from the Intro only its neighbour (Inspire) until the visitor
@@ -442,6 +557,7 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   const S = scenario();
   await advance(WARM_FAR_IDLE_MS - 1000);
   assert(S.touched('inspire'), 'W14 the Intro\'s neighbour is warmed');
+  assert.deepEqual(S.legs, [['mission', 'inspire']], 'only the first leg from the current rest is sampled');
   // W20 THE PURPOSE KEPT: after a normal rest, the next hop finds its
   // destination resident (no upload left for the flight)
   assert.deepEqual(S.report().chapters.inspire.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, 'W20 a normal rest at the Intro leaves Inspire nothing to upload');
@@ -449,17 +565,23 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
   await advance(120000);
   assert(S.touched('equip') && S.touched('owned'), 'W14 far chapters after a long idle (normal profile)');
   const texs = S.log.filter((e) => e[0] === 'tex').map((e) => e[1]);
-  assert.equal(texs.includes('owned-big') || texs.includes('final-big'), false, 'W14 no large texture at the Intro');
+  assert.equal(texs.some(id => id.endsWith('-big')), false, 'W14 no large texture at the Intro');
+  assert.equal(S.log.some(e => e[0] === 'draw' && e[1].includes('owned-shared')), false,
+    'W14 an unready sampler blocks a draw even in a mixed material array');
   assert.equal(S.report().profile.name, 'normal');
   // W15 THE LARGE RULE: at Connect (Purpose's and Owned's neighbour) both
   // large atlases are warmed, each alone in its slice, a second apart at least
   await S.fly('connect');
   await advance(30000);
   const big = S.log.filter((e) => e[0] === 'tex' && /-big$/.test(e[1]));
-  assert.equal(big.length, 2, 'W15 both large textures warmed next to their chapter');
-  assert(Math.abs(big[1][2] - big[0][2]) >= WARM_LARGE_GAP_MS, `W15 never two large uploads within ${WARM_LARGE_GAP_MS} ms`);
+  assert.equal(big.length, 3, 'W15 all large textures warmed next to their chapter');
+  for (let i = 1; i < big.length; i++) {
+    const gap = big[i][2] - big[i - 1][2];
+    assert(gap >= WARM_LARGE_GAP_MS, `W15 never two large uploads within ${WARM_LARGE_GAP_MS} ms`);
+    assert(gap < WARM_LARGE_GAP_MS + 500, 'W15 an idle machine need not wait for a full rescan');
+  }
   const solo = S.report().log.filter((e) => /^texture:(owned|final)/.test(e.what || '') && e.solo);
-  assert(solo.length >= 2, 'W15 each large upload ran alone in its slice');
+  assert(solo.length >= 3, 'W15 each large upload ran alone in its slice');
   for (const id of ['final', 'owned', 'equip']) {
     assert.deepEqual(S.report().chapters[id].missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 }, `W20 a rest at Connect leaves ${id} nothing to upload`);
   }
@@ -513,4 +635,225 @@ function scenario({ nav = {}, nowarm = false, profileFlag = null, here = 'missio
 }
 assert.deepEqual(pageErrors, [], 'no warm unit failed');
 
-console.log('rest warm queue: W1-W20 passed');
+// W21 A context restore can happen while the queue is drained. Skip the
+// stale rescan delay and reapply the same input, flight and upload budgets.
+{
+  const S = scenario({ here: 'connect' });
+  await advance(90000);
+  for (let cycle = 0; cycle < 2; cycle++) {
+    assert.equal(S.report().chapters.owned.missing.geometries, 0);
+    S.restore();
+    S.input('pointerdown');
+    const state = S.report().chapters.owned;
+    assert.equal(state.compiled, false);
+    assert.ok(state.missing.textures > 0 && state.missing.geometries > 0);
+    await advance(400);
+    assert.equal(S.log.length, 0, 'W21 do no work under active input');
+    await advance(12000);
+    assert(S.log.some(([kind, name]) => kind === 'compile' && name === 'owned'));
+    assert(S.log.some(([kind, name]) => kind === 'tex' && name === 'owned-big'));
+    assert(S.log.some(([kind, names]) => kind === 'draw' && names.includes('owned-photos')));
+    assert.equal(S.report().chapters.owned.missing.textures, 0);
+  }
+}
+// W22 A timed-out slice on a conservative device gets four milliseconds.
+// Keep a millisecond for returning control even at Purpose.
+{
+  idleMode = 'starved';
+  const S = scenario({ nav: { hardwareConcurrency: 2 }, here: 'final' });
+  await advance(30000);
+  assert.equal(S.budgets.length, 1, 'W22 a busy Purpose rest still prepares the flight');
+  assert.ok(S.budgets[0] >= 1 && S.budgets[0] <= 3, 'W22 respects the smaller idle budget');
+}
+// W23 The elapsed starvation budget also applies without a native timeout.
+for (const available of [1, 50]) {
+  idleMode = available;
+  const S = scenario({ nav: { hardwareConcurrency: 2 }, here: 'final' });
+  await advance(30000);
+  assert.equal(S.budgets.length, 1, 'W23 a long wait still allows one flight preparation');
+  assert.ok(S.budgets[0] >= 1 && S.budgets[0] <= 3,
+    'W23 the native idle period cannot override the starvation budget');
+}
+// W24 A viewport change between polls re-arms repeat work only after
+// settling. It must not wait for a minute-long rescan or a fresh flight.
+{
+  idleMode = 'idle';
+  const S = scenario();
+  await advance(75000);
+  const cards = S.cards;
+  assert.deepEqual(S.legs, [['mission', 'inspire']]);
+  S.viewport.width = 390;
+  S.viewport.height = 844;
+  await advance(200);
+  assert.equal(S.legs.length, 1);
+  await advance(2000);
+  assert.equal(S.legs.length, 2);
+  S.here = 'inspire';
+  await advance(5000);
+  assert.equal(S.legs.length, 3);
+  assert.deepEqual(S.legs.at(-1), ['inspire', 'mission']);
+  assert.equal(S.cards, cards);
+}
+// W25 The colony shares the same tiny render target and the same
+// software-renderer exception as every ordinary chapter.
+for (const [rendererName, search, draws] of [
+  ['Fake GPU', '', true], ['ANGLE SwiftShader', '', false], ['llvmpipe', '?warmdraw=1', true],
+]) {
+  const S = scenario({ rendererName, search, here: 'final' });
+  await advance(10000);
+  // Read before report() explicitly asks for missing buffer sizes.
+  assert.equal(S.bufferReads > 0, draws, 'W25 only price geometry on renderers that will warm-draw it');
+  assert.ok(S.log.some(([kind]) => kind === 'tex'), 'W25 ordinary textures still upload');
+  assert.equal(S.report().warmDraws, draws);
+  assert.equal(S.budgets.length, 1, 'W25 CPU jobs still run on software renderers');
+  if (draws) {
+    assert.equal(S.chapterTarget.w, 1);
+    assert.equal(S.colonyTarget, S.chapterTarget);
+  } else {
+    assert.equal(S.chapterTarget, undefined);
+    assert.equal(S.colonyTarget, null);
+  }
+}
+// W27: a never-ready program cannot retain its polling loop and block every
+// other chapter. Its geometry is safe to try again in a restored context.
+{
+  let hung = true, aborts = 0;
+  const S = scenario({ here: 'connect', compile(group, { signal }) {
+    assert.equal(group.visible, false, 'compile must leave hidden scene roots alone');
+    signal.addEventListener('abort', () => { aborts++; });
+    if (group.name !== 'connect' || !hung) return Promise.resolve();
+    return new Promise((_, reject) => signal.addEventListener('abort', () =>
+      reject(new DOMException('cancelled', 'AbortError'))));
+  } });
+  await advance(32000);
+  assert.equal(aborts, 1);
+  assert.equal(S.report().chapters.connect.compileTimedOut, true);
+  assert.equal(S.touched('connect'), false);
+  assert.equal(S.touched('equip'), true);
+  assert.equal(S.touched('final'), true);
+  S.restore();
+  hung = false;
+  await advance(18000);
+  assert.equal(S.report().chapters.connect.compileTimedOut, false);
+  assert.equal(S.touched('connect'), true);
+  assert.equal(aborts, 1, 'settled programs cancel their deadline');
+}
+// W28: no work in a hidden page, including a rescan after the queue drained.
+{
+  const document = new EventTarget();
+  document.hidden = true;
+  const S = scenario({ here: 'connect', document });
+  await advance(10000);
+  assert.equal(S.log.length, 0);
+  assert.equal(S.report().lastSkip, 'hidden');
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await advance(2000);
+  assert.equal(S.log.length, 0, 'visibility return keeps the initial quiet interval');
+  await advance(30000);
+  assert(S.touched('connect'));
+  document.hidden = true;
+  S.restore();
+  await advance(70000);
+  assert.equal(S.log.length, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await advance(10000);
+  assert(S.touched('connect'));
+}
+// W29: only the existing programs in this context are reusable. Texture
+// and geometry work stays queued even if the whole group is already linked.
+{
+  const S = scenario({ here: 'connect' });
+  const gs = await S.link();
+  gs.owned.children.at(-1).material.push(shader(tex('late-photo')));
+  await advance(32000);
+  assert.deepEqual(S.log.filter(([kind]) => kind === 'compile').map(([, id]) => id), ['owned']);
+  assert(S.touched('connect') && S.touched('final'));
+  assert(S.report().chapters.final.compiled);
+  S.restore();
+  await advance(32000);
+  assert(S.log.some(([kind, id]) => kind === 'compile' && id === 'final'));
+  assert(S.touched('final'));
+}
+// W30: a deferred 4 MiB texture can exhaust a slice all by itself. A later
+// chapter must still be scanned, and the same deferred sheet must become
+// eligible at its neighbouring rest. Keep the report truthful throughout.
+{
+  idleMode = 'starved';
+  const S = scenario();
+  const gs = await S.link();
+  let walks = 0;
+  Object.defineProperty(gs.final.children[1].material, 'costlyScan', {
+    enumerable: true, get() { walks++; now += 7; return null; },
+  });
+  await advance(75000);
+  assert.ok(walks < 16, `W30 must not spin on an unready atlas (saw ${walks} walks)`);
+  assert.ok(S.log.some(([kind, name]) => kind === 'tex' && name === 'owned-t'),
+    'W30 later chapter made progress despite a costly deferred scan');
+  assert.equal(S.report().chapters.final.scanned, false);
+  assert.equal(S.report().chapters.final.missing.textures, 1);
+  gs.final.children[1].material.uniforms.late = { value: tex('new-small') };
+  await advance(75000);
+  assert.ok(S.log.some(([kind, name]) => kind === 'tex' && name === 'new-small'),
+    'W30 rest rescan picks up a new small texture on the blocked material');
+  S.restore();
+  await advance(70000);
+  assert.ok(S.log.some(([kind, name]) => kind === 'tex' && name === 'new-small'),
+    'W30 context restoration does not inherit a blocked scan');
+  assert.equal(S.log.some(([kind, name]) => kind === 'tex' && name.endsWith('-big')), false);
+  await S.fly('connect');
+  await advance(40000);
+  assert.equal(S.log.filter(([kind, name]) => kind === 'tex' && name.endsWith('-big')).length, 3,
+    'W30 all blocked sheets admitted at the next eligible rest');
+  assert.deepEqual(S.report().chapters.final.missing, { geometries: 0, bytes: 0, textures: 0, textureBytes: 0 });
+  idleMode = 'idle';
+}
+// W31: native momentum scroll can outlast the pointer and wheel events.
+// The Ownership reader still paints on scroll even though its camera rests.
+{
+  const S = scenario({ here: 'owned' });
+  await S.link();
+  await advance(WARM_START_MS - 150);
+  S.input('touchstart');
+  for (let i = 0; i < 165; i++) {
+    S.input('scroll');
+    await advance(20);
+  }
+  await advance(400);
+  assert.equal(S.log.length, 0, 'W31 no uploads while the reader is still coasting');
+  await advance(15000);
+  assert(S.touched('owned'));
+  assert.equal(S.report().chapters.owned.missing.textures, 0);
+}
+// W32: an explicit failure must suppress speculative draws just as a
+// timeout does. The colony uses the same scene through a separate task.
+for (const mode of ['timeout', 'reject', 'throw']) {
+  let failing = true;
+  const before = pageErrors.length;
+  const S = scenario({ here: 'final', compile(group, { signal }) {
+    if (!failing || group.name !== 'final') return Promise.resolve();
+    if (mode === 'throw') throw Error('driver refused');
+    if (mode === 'reject') return Promise.reject(Error('driver refused'));
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('timeout'))));
+  } });
+  await advance(32000);
+  const state = S.report().chapters.final;
+  assert.equal(state.compiled, false);
+  assert.equal(state.compileTimedOut, mode === 'timeout');
+  assert.equal(state.compileFailed, mode !== 'timeout');
+  assert.equal(S.touched('final'), false);
+  assert.equal(S.touched('owned'), true);
+  assert.equal(S.budgets.length, 1, 'W32 CPU flight planning still runs');
+  assert.equal(S.colonyTarget, null, 'W32 no retry through the colony');
+  assert.deepEqual(pageErrors.splice(before), mode === 'timeout' ? [] :
+    ['[journey-v6] rest-time GPU warming: a compile or task promise rejected']);
+  S.restore();
+  failing = false;
+  await advance(32000);
+  assert(S.touched('final'));
+  assert(S.report().chapters.final.compiled);
+  assert.equal(S.colonyTarget.w, 1);
+}
+assert.deepEqual(pageErrors, [], 'no warm job or cancellation reported a page error');
+console.log('rest warm queue: W1-W32 passed');

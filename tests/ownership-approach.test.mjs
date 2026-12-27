@@ -45,8 +45,9 @@ test('the direct Ownership descent staggers resting sheets and only paints activ
     await next();
     const sheet = u.uMapH.value;
     const { width, height } = sheet.image;
-    const ctx = sheet.image.getContext('2d');
-    const filled = y => ctx.getImageData(256, y, 1, 1).data[3] > 0;
+    const filled = y => sheet.isDataTexture
+      ? sheet.image.data[((height - y - 1) * width + 256) * 4 + 3] > 0
+      : sheet.image.getContext('2d').getImageData(256, y, 1, 1).data[3] > 0;
     const both = filled(256) && filled(768);
     const version = sheet.version;
     await next();

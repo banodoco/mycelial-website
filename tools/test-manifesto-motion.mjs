@@ -120,6 +120,7 @@ class Element {
     this.classes = new Set();
     this.style = { setProperty(name, value) { this[name] = value; } };
     this.classList = {
+      contains: name => this.classes.has(name),
       add: (...names) => names.forEach(n => this.classes.add(n)),
       remove: (...names) => names.forEach(n => this.classes.delete(n)),
       toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name),
@@ -130,7 +131,7 @@ class Element {
   setAttribute() {}
   appendChild(child) { this.children.push(child); }
   append(...children) { this.children.push(...children); }
-  querySelector(selector) { return this.parts[selector]; }
+  querySelector(selector) { return this.parts?.[selector]; }
   querySelectorAll() { return this.children; }
   focus() { document.activeElement = this; }
   addEventListener(type, fn) { this.listeners[type] = fn; }
@@ -345,7 +346,45 @@ assert.ok(maxStep < 3, `the bend is a glide, not a swing (largest step ${maxStep
     assert.deepEqual(pos(), restPos, 'on the exact rest');
   }
 }
-branch.destroy();
+// Track only timers started by the first sentence, leaving chrome and
+// unrelated work on their own clocks. No wall-time wait for the CSS fade.
+{
+  const { setTimeout, clearTimeout, getComputedStyle } = globalThis;
+  const pending = new Map();
+  const panel = root.querySelector('.j-manifesto-panel');
+  const opacityEnd = () => panel.listeners.transitionend({ target: panel, propertyName: 'opacity' });
+  const openReading = () => {
+    branch.begin();
+    globalThis.setTimeout = (fn, ms) => {
+      const id = setTimeout(fn, ms);
+      pending.set(id, ms);
+      return id;
+    };
+    tick(FIRST_LINE_SECONDS + .2);
+    globalThis.setTimeout = setTimeout;
+    assert.ok([...pending.values()].includes(120) && pending.size > 1, 'word and settlement timers started');
+  };
+  try {
+    globalThis.clearTimeout = id => { pending.delete(id); clearTimeout(id); };
+    openReading();
+    branch.returnTo();
+    opacityEnd();
+    assert.ok(pending.size > 1, 'the visible departure keeps its word clock');
+    globalThis.getComputedStyle = () => ({ opacity: '0' });
+    opacityEnd();
+    assert.equal(pending.size, 0, 'the faded panel has no pending ink');
+    tick(branch.returnSeconds + .1);
+    openReading();
+    opacityEnd();
+    assert.ok(pending.size > 1, 'a stale transition cannot retire a reopened reading');
+    branch.returnTo();
+    tick(branch.returnSeconds + .1);
+    assert.equal(pending.size, 0, 'exit retires ink even without transitionend');
+    openReading();
+    branch.destroy();
+    assert.equal(pending.size, 0, 'destroy retires ink during a reading');
+  } finally { Object.assign(globalThis, { setTimeout, clearTimeout, getComputedStyle }); }
+}
 // Exercise the actual desktop branch (not just its flight helper): Inspire
 // is across the heading, where the old two-target blend flipped at the pole.
 {
@@ -553,8 +592,50 @@ assert.deepEqual(snapshot(), original);
 accessible.destroy();
 console.log('Manifesto branch: no page controls, full reading flight, long reading hold, far plane, eased Return, mid-descent retarget, focus, reduced motion and Escape pass.');
 
-// Geometry fixtures select their viewport by aspect after the DOM branch tests.
+// Exercise the real branch's two ways out of font waiting. Capture its
+// deadline so the test has no wall-time dependency.
 window.innerWidth = 1440;
+for (const late of [false, true]) {
+  const { getEventListeners } = await import('node:events');
+  let resolveFont, deadline, reading;
+  const weight = new Promise(resolve => { resolveFont = resolve; });
+  const fonts = document.fonts = new EventTarget();
+  fonts.load = () => weight;
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 2500) deadline = fn;
+    return timer(fn, ms, ...args);
+  };
+  try {
+    reading = createManifestoBranch({ camera, controls, groups: { sway: { traverse() {} } }, scene: { fog } });
+  } finally { globalThis.setTimeout = timer; }
+  const sheet = document.body.children.findLast(e => e.className === 'j-manifesto');
+  const panel = sheet.querySelector('.j-manifesto-panel');
+  let reads = 0;
+  panel.getBoundingClientRect = () => { reads++; return { left: 40 }; };
+  reading.begin();
+  assert.equal(getEventListeners(fonts, 'loadingdone').length, 1);
+  assert.ok(sheet.classes.has('is-font-pending'));
+  if (late) {
+    deadline();
+    assert.ok(!sheet.classes.has('is-font-pending'), 'deadline releases fallback text');
+  }
+  const before = reads;
+  resolveFont([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!sheet.classes.has('is-font-pending'));
+  assert.equal(reads, before + 1, 'settled weights fit once, including after the fallback deadline');
+  deadline();
+  assert.equal(reads, before + 1, 'the same deadline cannot release the text twice');
+  fonts.dispatchEvent(Object.assign(new Event('loadingdone'), { fontfaces: [{ family: 'Eubergine' }] }));
+  assert.equal(reads, before + 1, 'a completed card does no manuscript measurements');
+  fonts.dispatchEvent(new Event('loadingdone'));
+  assert.equal(reads, before + 2, 'unknown fonts still refit a live manuscript');
+  reading.destroy();
+  assert.equal(getEventListeners(fonts, 'loadingdone').length, 0);
+  delete document.fonts;
+}
+// Geometry fixtures select their viewport by aspect after the DOM branch tests.
 // All frame directions have a prepared continuation, with no rows or ring.
 let seed = 41;
 const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -644,6 +725,7 @@ const connectedSource = readFileSync(new URL('../journey/manifesto/connected-lin
 const connectedURL = 'data:text/javascript;base64,' + Buffer.from(connectedSource).toString('base64');
 let colonySource = readFileSync(new URL('../journey/manifesto/colony.js', import.meta.url),'utf8')
   .replace("'three'", JSON.stringify(threeURL)).replace("'./pose.js'", JSON.stringify(poseURL))
+  .replace("'../../visible-viewport.js'", JSON.stringify(new URL('../visible-viewport.js', import.meta.url).href))
   .replace("'./connected-lines.js'", JSON.stringify(connectedURL))
   .replace("'../lib/body-dissolve.js'", JSON.stringify(dissolveURL))
   .replace("'./retirement.js'", JSON.stringify(new URL("../journey/manifesto/retirement.js", import.meta.url).href))

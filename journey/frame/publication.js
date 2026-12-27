@@ -73,6 +73,7 @@
 // can be rewritten to consult it and then break on a page with no journey.
 
 import * as THREE from 'three';
+import { innerSize } from '../../visible-viewport.js';
 
 /** Create the journey's one frame publisher.
  *
@@ -161,6 +162,7 @@ export function createFramePublisher(sceneApi) {
       fogNear: fog.near,
       fogFar: fog.far,
     });
+    const { width, height } = innerSize();
     seq += 1;
     latest = Object.freeze({
       seq,
@@ -171,7 +173,7 @@ export function createFramePublisher(sceneApi) {
       presentedP,
       scenePresentedP,
       cameraPose,
-      viewport: Object.freeze({ w: window.innerWidth, h: window.innerHeight }),
+      viewport: Object.freeze({ w: width, h: height }),
       // The responsive layout authority is not built yet. The key exists so
       // that the reader contract does not change when it arrives; the value
       // is null and its owner is the responsive hero/sidebar/rail order.

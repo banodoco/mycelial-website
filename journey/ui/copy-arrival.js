@@ -319,10 +319,15 @@ export function createCopyArrival({ blocks, actionRows, heroBlock, rail, reduceM
       arriving footer. The footer is gone — its content lives in the rail's
       site-map panel — so the epilogue copy now simply holds through the
       end-hold, which its own band (hi: 2) always said it could.) */
+  const painted = Object.create(null);
   function paintCopy(id, s) {
     const surface = COPY_SURFACES[id];
-    if (!surface) return;
+    // This instance owns the inline opacity, visibility, line transforms
+    // and row inertness. Keep the unrounded value so reversals at any speed
+    // still follow the ticket, but leave settled and hidden blocks alone.
+    if (!surface || painted[id] === s) return;
     PAINTERS[surface.host](id, s);
+    painted[id] = s;
   }
 
   /* ---------------- the jump entry ---------------- */

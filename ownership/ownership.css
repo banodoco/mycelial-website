@@ -622,6 +622,21 @@ tbody tr:hover { background: rgba(240, 200, 119, 0.045); }
   opacity: 1;
   transform: translateY(0);
 }
+/* Avoid laying out hundreds of hidden paragraphs on sorts. Keep the
+   original opacity-only fallback where display cannot be transitioned. */
+@supports (transition-behavior: allow-discrete) {
+  .ownership-table td.contributor.has-reason::after {
+    display: none;
+    transition: opacity .14s ease, transform .14s ease, display .14s allow-discrete;
+  }
+  .ownership-table td.contributor.has-reason:is(:hover, :focus-visible)::after { display: block; }
+  @starting-style {
+    .ownership-table td.contributor.has-reason:is(:hover, :focus-visible)::after {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
 .ownership-table th:nth-child(2), .ownership-table th:nth-child(3),
 .ownership-table td:nth-child(2), .ownership-table td:nth-child(3) {
   text-align: right;

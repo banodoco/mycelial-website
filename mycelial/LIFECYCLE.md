@@ -15,6 +15,24 @@ an idempotent cancellation function. Recheck transition ownership immediately
 before any write after an asynchronous boundary; guarding only before `await`
 is insufficient. A settled visit remains current while its transition is closed.
 
+Use `deckFrame(callback)` and `deckCancelFrame(handle)` together for handoffs
+driven by `deckNow()`. The deck clock stops while the overview is open or the
+document is hidden. Requests made during that pause wait for the next visible
+frame. Treat the handle as opaque and cancel it on disposal, including while
+paused. Keep the transition guard around callbacks that depend on the visit.
+
+Pass the handles from `Element.animate()` on moving slide artwork to
+`deckTrackAnimations(handles)`. These effects have their own clocks. The
+controller pauses them during overview or a hidden tab and resumes only
+the effects it paused. The caller still owns cancellation on an interrupted
+visit. Completion and cancellation both release the controller's references.
+
+Use `deckLater(callback, milliseconds, context)` for a delay on that same
+clock. The deadline stays in deck time. The controller schedules one wake and
+adjusts it when pace or visibility changes. Cancel the returned handle with
+`deckCancelLater(handle)`. Aborting the owning visit also cancels it, even
+when the overview has parked the timer.
+
 The controller's terminal transaction revokes transition writers, cancels text
 holds and transition cleanup, retires presentation grants,
 attempts picture restoration for interruptions, and always attempts canonical copy independently
@@ -59,6 +77,10 @@ Terminal restore/layout hooks are synchronous. A
 separately scheduled layout continuation must check `claim.isCurrent()` just
 before writing; the claim expires on newer endpoint/navigation/viewport work.
 The claim carries `reason`, viewport generation and the requested size.
+For resize and recovery the controller sets `claim.pairedLayout`. Both hooks
+run synchronously in that transaction. A scene can retire temporary work in
+`restore` and draw its final picture once in `resize`, after the network
+positions the copy. A standalone restoration still paints immediately.
 
 A physical viewport change debounces for 120 ms, then closes the latest
 selected target and applies current geometry. Navigation before debounce makes
@@ -71,8 +93,9 @@ Failure removes `data-settled`, sets `data-deck-failed`, emits `deck-failure`
 (with generation, reason and errors), and logs the failure. Debug controller
 state also exposes it. Failure releases navigation; there is no automatic retry
 loop. A later navigation works normally, and a later current-size resize can
-retry layout. Hidden/overview pauses retain the existing clock behavior; an
-expired current turn is recovered on visibility return/pageshow. This policy is
+retry layout. Time spent in the overview does not count towards the watchdog.
+Outside the overview, an expired hidden turn is recovered on visibility
+return or pageshow. This policy is
 idempotent and does not imply testing of actual OS suspension.
 
 Temporary copy clones, transition hides and borrowed visuals belong to the

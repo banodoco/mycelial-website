@@ -20,15 +20,16 @@
  * ---------------------------------------------------------------------
  * THIS FILE INVENTS NO TEMPO.
  * ---------------------------------------------------------------------
- * The field's presence IS the hero furniture's painted scalar: the same
+ * The field's presence follows the running minimum of the hero's painted
+ * scalar. Only the opening atmosphere fades away permanently. We read the same
  * number journey.js's paintHeroFurniture puts on `.callouts`, `.scrim`
  * and `.spill` every frame, which is PRESENCE x ARRIVAL max()ed with the
  * DEPARTURE term. Riding that number rather than re-deriving it is the
  * whole design, and it is what buys — for free, and with no second law
  * to keep in step with the first:
  *
- *   · THE TEMPO ITSELF. The fade out on leaving and the fade in on return
- *     are heroPresence over p (authored lead 0.006, fade width 0.05), so
+ *   · THE TEMPO ITSELF. The fade out on leaving follows heroPresence
+ *     over p (authored lead 0.006, fade width 0.05), so
  *     the field leaves with the copy and the callouts rather than to a
  *     tempo somebody chose for it.
  *   · THE INTERRUPTION LAW. Every retarget continues the envelope from
@@ -36,10 +37,9 @@
  *     value read here IS the painted one. armHeroExit seeds `from` off
  *     heroShownNow(); cancelHeroEntry drops the AUTHORITY and never the
  *     value, relaxing back on COPY_IN_K; setHeroEntryPlay reverses a
- *     steered lap along the curve it entered on. Leaving and reversing
- *     halfway back brings the field up from wherever it had faded to
- *     because that is simply what that number does — there is no reset
- *     here to forget to skip, and no stale origin to snap from.
+ *     steered lap along the curve it entered on. The field keeps the
+ *     dimmest level reached on a reversal. It continues drifting at any
+ *     positive level, including during an interrupted departure.
  *   · THE CEREMONIAL LAP LATCH (ledger section 43). The bookend wraps are
  *     >360 degree laps and pass near home's azimuth on the way. heroGate
  *     holds a lap's arrival dark until the TRUE approach (its lead is
@@ -165,6 +165,9 @@ export function createHeroFieldGate(sceneApi) {
       // This is opening atmosphere, not recurring hero furniture. Preserve
       // the departure fade, but never restore light on a return/reversal.
       const next = Math.min(shown, a > 1 ? 1 : a < 0 ? 0 : (a || 0));
+      // Zero is permanent. Keep the final black buffer for observers and
+      // skip its additive draw, including after Purpose restores visibility.
+      if (next === 0 && shown > 0) points.layers?.disable(0);
       shown = next;
       /* A read-only mirror for the instrumented probes (evidence/
          r11-fieldgate). userData rather than a window global: the global

@@ -25,19 +25,17 @@ import { ndcToClientX, ndcToClientY, visibleSize } from '../../visible-viewport.
  * one; scenery zones light and go dark and that is all.
  *
  *   states    IDLE -> DWELLING -> COMMITTED -> (BUSY) -> IDLE
- *   mode      `spent` is the mode binding. false = this visit may still
- *             commit; true = it has, and will not again until the visitor
- *             leaves. `busyUntil` is a REFUSAL WINDOW layered over it, not
- *             a state: it is the chapter saying "a swap is already in
- *             flight", and it refuses WITHOUT spending (2026-08-16).
- *   events    pointerenter / focus  -> IDLE, dwell poll armed
+ *   mode      `spent` remembers one successful commit per hover visit.
+ *             The chapter's busy check refuses without spending a visit.
+ *   events    pointerenter -> IDLE, dwell poll armed
  *             the 340 ms dwell expiring -> COMMITTED
- *             click -> COMMITTED, unless already spent
+ *             mouse click -> COMMITTED, unless already spent
+ *             tap / keyboard click -> a distinct commit when available
  *             pointerleave / blur -> IDLE, re-armed
  *             the frame pass losing the zone -> IDLE, timers dropped
  *   clocks    `dwellTimer` polls at 90 ms (a moving deadline is cheaper
- *             polled than re-armed per pointermove); `busyTimer` is the
- *             chapter's own refusal window expiring.
+ *             polled than re-armed per pointermove). Keep `busyTimer` for
+ *             actions which only provide a wall-clock duration.
  *
  * MACHINE 2 — THE LIGHT. `z.hot` is the mode, `light()` is the only
  * transition, and it is idempotent per visit by construction. Hover, focus
@@ -114,17 +112,18 @@ export function createHoverZones({ hotState, owner, announce, host, el, sheetQue
         // at random. Refusing without spending means the gesture simply has no
         // effect while a swap is already running, which is the truth: a switch
         // is in flight. Nothing reschedules, so this cannot fire late either.
-        if (performance.now() < busyUntil) return;
-        spent = true;
+        if (z.busyWhile ? z.busyWhile() : performance.now() < busyUntil) return;
         const res = act();
         // The chapter refuses while its own transition is running; that is
         // its call to make, and it is not an error.
         if (!res) return;
+        spent = true;
         const msg = (res && typeof res.announce === 'string') ? res.announce : fallback;
         if (msg) announce(msg);
         const ms = (res && typeof res.busyMs === 'number') ? res.busyMs : 0;
-        if (ms > 0) {
-          busyUntil = performance.now() + ms;
+        z.busyWhile = typeof res.busyWhile === 'function' ? res.busyWhile : null;
+        if (ms > 0 || z.busyWhile) {
+          busyUntil = z.busyWhile ? 0 : performance.now() + ms;
           // aria-disabled, NOT the `disabled` attribute. A real `disabled`
           // blurs the element the instant it is set, so a keyboard visitor
           // who pressed Enter would be thrown back to <body>. This keeps
@@ -132,7 +131,7 @@ export function createHoverZones({ hotState, owner, announce, host, el, sheetQue
           // guard above is what actually refuses the second commit.
           zEl.setAttribute('aria-disabled', 'true');
           if (busyTimer) clearTimeout(busyTimer);
-          busyTimer = owner.timer(() => {
+          busyTimer = z.busyWhile ? null : owner.timer(() => {
             busyTimer = null;
             zEl.removeAttribute('aria-disabled');
           }, ms);
@@ -167,22 +166,28 @@ export function createHoverZones({ hotState, owner, announce, host, el, sheetQue
         light(false);
       });
       owner.listen(zEl, 'pointerdown', (e) => { lastPointerType = e.pointerType; });
+      // Holding Enter auto-clicks a native button. Treat that as a single
+      // activation even if the wave finishes before the key is released.
+      owner.listen(zEl, 'keydown', (event) => {
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      });
       // click covers mouse, pen, tap AND Enter/Space on the <button>.
-      owner.listen(zEl, 'click', () => {
+      owner.listen(zEl, 'click', (event) => {
         // A finger has no hover, so the tap has to bring the light with it —
         // and the crown's own response is a one-shot wave, so firing it here
         // is exactly the gesture a mouse gets on entry. Keyboard gets its
         // light from focus (below), so only touch needs this.
-        if (lastPointerType === 'touch') { z.hot = false; light(true); }
+        const touch = (event.pointerType || lastPointerType) === 'touch';
+        if (touch) { z.hot = false; light(true); }
         lastPointerType = '';
         // ONE COMMIT PER VISIT INCLUDES THE CLICK (2026-08-16). This used to
         // call fire() unconditionally, so a mouse visitor whose hover had
         // already committed got a SECOND re-deal the moment they clicked the
         // thing they were looking at — two swaps from one gesture, the
-        // "contradictory effects" in Hannah's report. `spent` is false on
-        // touch (no hover ever happened) and false for a keyboard press that
-        // did not dwell, so both of those still commit exactly once.
-        if (spent) return;
+        // "contradictory effects" in Hannah's report. A tap has no hover
+        // visit. Keyboard and assistive activation have click detail zero.
+        // Both can repeat without leaving the control or moving focus.
+        if (spent && !touch && event.detail !== 0) return;
         fire();
       });
       // Focus is hover's equal (PL-2.2): the colony lights for a keyboard
@@ -235,6 +240,12 @@ export function createHoverZones({ hotState, owner, announce, host, el, sheetQue
   function frame({ detail, copyEase, geom }) {
     const { projectRaw, viewDepth, tanHalf } = geom;
     for (const z of zones) {
+      // The animator limits dt on a slow CPU. A timer alone can enable
+      // the button halfway through the wave. Check even while off-screen.
+      if (z.busyWhile && !z.busyWhile()) {
+        z.busyWhile = null;
+        z.el.removeAttribute('aria-disabled');
+      }
       const gate = copyEase(z.chapter);
       let live = gate > 0.72 && !detail;
       if (live) {

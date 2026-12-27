@@ -11,10 +11,11 @@
 
 import { visibleSize } from '../visible-viewport.js';
 import { CONTENT } from '../content/content.js';
+import { contributorUpdates } from './contributor-updates.js';
 import { CARD_ICONS } from './cards/index.js';
 import { createRail } from './rail.js';
 import { createRailExclusion, railBox } from './layout/rail-geometry.js';
-import { createPurposeCopyFit } from './layout/purpose-copy-fit.js';
+import { createPurposeCopyFit, copyFontListener } from './layout/purpose-copy-fit.js';
 import { createFrameProjection } from './ui/frame-projection.js';
 import { createHotspotFrame } from './ui/hotspot-frame.js';
 import { createHoverZones } from './ui/hover-zone.js';
@@ -275,7 +276,7 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
     host: copyHost, link: learn, owner, rail, onReaderDepth,
   });
   const fitPurposeCopy = createPurposeCopyFit(blocks.final);
-  if (document.fonts) owner.listen(document.fonts, 'loadingdone', () => fitPurposeCopy(true));
+  if (document.fonts) owner.listen(document.fonts, 'loadingdone', copyFontListener(() => fitPurposeCopy(true)));
   const heroBlock = document.querySelector('.ui .hero');
 
   /* ==========================================================================
@@ -638,9 +639,9 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
      A zone may now declare an `action`. When it does it is a real control and
      gets three things it did not have: a <button> element, an accessible
      name, and the trigger contract the retired copy-level button used —
-     `{ announce?, busyMs? }`, where `announce` goes to the polite live region
-     (a scene change with no focus move is otherwise silent) and `busyMs`
-     refuses a second commit for exactly as long as the field is turning over.
+     `{ announce?, busyMs?, busyWhile? }`. The polite live region speaks
+     `announce`. A live `busyWhile` predicate takes precedence over the
+     nominal duration when the animation clock falls behind.
 
      THE LIGHT AND THE COMMIT ARE NOT THE SAME EVENT, and that is the one real
      judgement in here. The literal reading — re-deal on `pointerenter` — was
@@ -673,9 +674,9 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
          real <button>. Focus lights the colony exactly as hover does, so the
          keyboard's feedback is the pointer's feedback.
 
-     ONE COMMIT PER VISIT. After a re-deal the zone will not fire again until
-     the pointer leaves and returns (or the visitor presses). A pointer parked
-     on the crown watching the wave land must not be handed a second wave.
+     ONE COMMIT PER HOVER VISIT. A mouse press after a successful dwell
+     belongs to that same visit. Each tap or keyboard activation is a new
+     gesture, subject to the same busy check.
 
      ---- stacking ----
 
@@ -818,6 +819,10 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
     place: placeCard,
     onClose, isDetailOpen,
   });
+  owner.listen(contributorUpdates(CONTENT.contributors), 'change', () => {
+    policies.refreshContributors(CONTENT.contributors);
+    cardTier.refreshContributor();
+  });
 
   /* ---------------- the frame's projection ----------------
      The one thing the placement solve cannot work out for itself: the
@@ -865,7 +870,7 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
       // show has nothing to be near, and pretending otherwise would put the
       // card at an arbitrary edge.
       const p0 = card.getBoundingClientRect();
-      card.dataset.side = 'flank';
+      if (card.dataset.side !== 'flank') card.dataset.side = 'flank';
       card.style.transform = `translate(${Math.round(view.w * 0.966 - p0.width)}px, ${Math.round((view.h - p0.height) / 2)}px)`;
       card.style.removeProperty('--j-card-fx');
       card.style.removeProperty('--j-card-fy');
@@ -873,9 +878,9 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
     }
     const p = card.getBoundingClientRect();
     const placed = resolveCardPlacement(a, p, view,
-      railBox(railGeom.snapshot(), RAIL_EXCLUSION_PAD));
+      railBox(railGeom.snapshot() ?? railGeom.refresh(), RAIL_EXCLUSION_PAD));
     const { fx, fy } = filamentOffset(a, placed, p);
-    card.dataset.side = placed.side;
+    if (card.dataset.side !== placed.side) card.dataset.side = placed.side;
     card.style.transform = `translate(${Math.round(placed.x)}px, ${Math.round(placed.y)}px)`;
     card.style.setProperty('--j-card-fx', `${fx.toFixed(1)}px`);
     card.style.setProperty('--j-card-fy', `${fy.toFixed(1)}px`);
@@ -983,22 +988,16 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
         no detail open, `popover.isPinned()` is never called.
      3. RAIL, which PAINTS the navigator for this frame. Everything that
         measures the rail must come after it, and nothing that writes may come
-        between it and the measurement in step 6.
+        between it and the measurement in step 5.
      4. COPY, which owns the eased opacities every gate below reads.
 
      Then the frame's DOM work, and the read/write barrier that governs it:
 
-     5. MEASURE — every DOM read, one pass. Interleaving a read with the
-        writes in step 8 would force a reflow per chip.
-     6. PROJECT and MASK — pure arithmetic, then the ONE rail measurement, at
-        the one instant the navigator's painted geometry is settled. Still on
-        the read side of the barrier.
-     7. PLACE, DODGE, PAD — every DOM write.
-     8. ZONES, then the two disclosure vessels.
-
-     Steps 5 and 6 are separated for that barrier alone: `hotspots.measure()`
-     and `hotspots.place()` are one owner's two phases, and the rail's read
-     sits between them because it, too, is a read. */
+     5. PROJECT and MASK — pure arithmetic, then the ONE rail measurement
+        after the navigator's painted geometry settles.
+     6. CHIPS — resolve candidates against that mask, then measure all their
+        pills and copy before painting any chip, dodge or hit pad.
+     7. ZONES, then the two disclosure vessels. */
   function update(p, chapterId, camera, dt = 0,
     {
       cameraStateDisagree = false,
@@ -1047,13 +1046,12 @@ export function createUI({ onNav, onOpen, onClose, isDetailOpen, project,
     cardTier.syncRailVisibility();
     copy.step({ chapterId, dt, travelP, railWrap, railFlight, departureOpacity });
 
-    chips.measure();
     const geom = projection.publish(camera);
-    const excluded = railMask.refresh({ geom });
+    const excluded = railMask.refresh({ geom, cardOpen: detailNow, copyEase: copy.ease });
 
     chips.place({
       p, dt, detail, chapterId, railFlight,
-      copyEase: copy.ease, excluded, geom, now: performance.now(),
+      copyEase: copy.ease, excluded, geom,
     });
     zones.frame({ detail, copyEase: copy.ease, geom });
 

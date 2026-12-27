@@ -1,7 +1,69 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createPixelRatioPolicy } from './performance.js';
 import { visibleSize } from '../visible-viewport.js';
+
+// Only the scene needs the multisampled target. Start every frame (including
+// warm draws) with that target bound for reading by the post-processing chain.
+export function pinSceneTarget(composer) {
+  composer.readBuffer = composer.renderTarget1;
+  composer.writeBuffer = composer.renderTarget2;
+}
+
+// RenderPass has already resolved the antialiased scene. Bloom's last
+// operation adds the same colour to every sample of a pixel. On Three's
+// explicit-blit path, add it to the resolved colour directly and save a
+// second full-size 4x blend and resolve. The private framebuffer is only a
+// capability check. Implicit resolve, masked passes and other renderer
+// versions can keep the standard path. No new targets or GL queries.
+export class SceneBloomPass extends UnrealBloomPass {
+  render(renderer, writeBuffer, readBuffer, dt, maskActive) {
+    const samples = readBuffer.samples;
+    if (!maskActive && !this.renderToScreen && samples > 0
+        && renderer.properties?.get(readBuffer)?.__webglMultisampledFramebuffer) {
+      try {
+        readBuffer.samples = 0;
+        return super.render(renderer, writeBuffer, readBuffer, dt, maskActive);
+      } finally {
+        readBuffer.samples = samples;
+      }
+    }
+    return super.render(renderer, writeBuffer, readBuffer, dt, maskActive);
+  }
+}
+
+// Three updates the entire tree before it checks visibility. Purpose alone
+// has over 500 objects. Limit the automatic render-time traversal to painted
+// branches. Explicit updates for projections, picks and warm draws still use
+// Three's normal methods. Force the whole branch current on its first draw.
+export function renderSceneFrame(scene, composer) {
+  const auto = scene.matrixWorldAutoUpdate;
+  try {
+    if (auto && scene.matrixAutoUpdate && !scene.parent) {
+      scene.updateWorldMatrix(false, false);
+      for (const root of scene.children) {
+        if (root.visible || !root.isGroup) root.updateMatrixWorld(true);
+      }
+      scene.matrixWorldAutoUpdate = false;
+    }
+    composer.render();
+  } finally {
+    scene.matrixWorldAutoUpdate = auto;
+    pinSceneTarget(composer);
+  }
+}
+
+// The temporal blend has just read the old history and written its successor.
+// EffectComposer swaps after the pass. Put the old history on the read side
+// now, so the swap makes it the next pass's scratch buffer. The grade can
+// then use a single-sample target without overwriting next frame's history.
+export function keepTemporalFrame(composer, pass, blended) {
+  composer.renderTarget2 = pass.history;
+  composer.readBuffer = pass.history;
+  pass.history = blended;
+  pass.validHistory = true;
+}
 
 export function createRendererSetup({ panX, container, camY, camZ, targetY, camAzimuth, bg, fov, pinPr }) {
   const scene = new THREE.Scene();
@@ -29,9 +91,11 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
      scene draw (the warm-ups included) binds an offscreen target. Measured
      at 2924x1454 that is a 17 MB depth/stencil buffer nothing read. */
   const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance' });
-  renderer.setSize(view.width, view.height);
   const pixelRatioPolicy = createPixelRatioPolicy(pinPr);
+  // setPixelRatio also resizes the backing buffer. Do it while the
+  // canvas still has its small default dimensions.
   renderer.setPixelRatio(pixelRatioPolicy.initial);
+  renderer.setSize(view.width, view.height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   /* NO SYNCHRONOUS SHADER-ERROR CHECK IN PRODUCTION (2026-10-03 — load lag).
@@ -145,9 +209,13 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
  *        lives here; the registration decision does not.
  */
 export function createViewportSync({ renderer, camera, onSize }) {
+  const logical = new THREE.Vector2();
   function sync() {
     const { width, height } = visibleSize();
-    renderer.setSize(width, height);
+    // Three's setPixelRatio already resized the drawing buffer. Reassigning
+    // canvas.width/height a second time would clear and reallocate it again.
+    renderer.getSize(logical);
+    if (logical.x !== width || logical.y !== height) renderer.setSize(width, height);
     onSize(renderer.getDrawingBufferSize(new THREE.Vector2()), width, height);
   }
   function resize() {

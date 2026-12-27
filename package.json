@@ -10,6 +10,8 @@
     "runtime:build": "node tools/build-portrait-pool.mjs && node tools/build-runtime-release.mjs",
     "runtime:check": "node tools/build-portrait-pool.mjs --check && node tools/build-runtime-release.mjs --check",
     "test:runtime": "node tools/test-runtime-release.mjs",
+    "test:performance": "node --test --test-concurrency=1 tests/transition-profile.test.mjs tests/manifesto-glide-cost.test.mjs tests/chapter-performance.test.mjs tests/organism-cost.test.mjs tests/portrait-warming.test.mjs tests/contributor-updates.test.mjs tests/remix-input.test.mjs tests/ownership-performance.test.mjs tests/purpose-performance.test.mjs && node tools/test-prelude-adoption.mjs && node tools/test-spore-cap-flow.mjs && node tools/test-mobile-stability.mjs && node tools/test-hotspot-departure.mjs && node tools/test-rest-warm-queue.mjs",
+    "test:performance:browser": "node --test --test-concurrency=1 tests/rail-performance.test.mjs tests/purpose-labels.test.mjs tests/portrait-canvas.test.mjs tests/manifesto-reading.test.mjs tests/ownership-ledger.test.mjs tests/popover-performance.test.mjs",
     "lint": "eslint .",
     "cycles": "node tools/check-cycles.mjs",
     "test:harness": "node tools/test-intro-clock.mjs && node tools/test-initial-render-target-size.mjs && node tools/test-pixel-ratio-cap.mjs && node tools/test-baked-manifest.mjs && python3 tools/test-gate-rebuild.py && python3 tools/test-gate-package-public.py && python3 tools/test-gate-capture.py && node tools/test-serve-range.mjs && node tools/test-browser-smoke-lifecycle.mjs && node tools/test-gate-browser-smoke.mjs && node tools/test-hero-spore-cutoff.mjs && node tools/test-intro-readiness.mjs && node tools/test-gpu-preparation.mjs && node tools/test-hero-handoff.mjs && node tools/test-hero-cue-style.mjs && node tools/test-prelude-adoption.mjs && node tools/test-startup-recovery.mjs",
@@ -27,7 +29,7 @@
     "check:captures": "tools/check.sh",
     "check:browser": "npm run check && npm run test:browser && npm run test:mobile",
     "test:gpu:browser": "node tools/test-gpu-preparation-browser.mjs",
-    "test:deck": "node --test mycelial/tests/filament-contract.test.mjs tests/community-expansion.test.cjs tests/deck-copy-surfaces.test.mjs tests/deck-flowers-return.test.mjs tests/deck-font-readiness.test.mjs tests/deck-scene-resilience.test.mjs tests/deck-story.test.mjs tests/visible-view.test.mjs"
+    "test:deck": "node tools/deck/build-film-samples.mjs --check && node --test mycelial/tests/deck-performance.test.mjs mycelial/tests/editor-handoff.test.mjs mycelial/tests/filament-contract.test.mjs tests/community-expansion.test.cjs tests/deck-copy-surfaces.test.mjs tests/deck-flowers-return.test.mjs tests/deck-font-readiness.test.mjs tests/deck-scene-resilience.test.mjs tests/deck-story.test.mjs tests/visible-view.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

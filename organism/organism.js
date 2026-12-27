@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createSpores } from './spores.js';
@@ -9,10 +8,11 @@ import { heroSpores, createHeroSporeField } from './hero-spores.js';
 import { setupIntro, GROWTH } from './intro.js';
 import { createHighlights, registerTrackers } from './furniture.js';
 import { createRandomGeometryHelpers } from './random.js';
+import { nearestNodes } from './neighbors.js';
 import { createAnimationLifecycle } from './animation.js';
 import { createAdaptiveResolution } from './performance.js';
 import { DRAW_GLSL, PULSE_GLSL } from './shaders.js';
-import { createRendererSetup, createViewportSync } from './renderer.js';
+import { createRendererSetup, createViewportSync, keepTemporalFrame, pinSceneTarget, renderSceneFrame, SceneBloomPass } from './renderer.js';
 import { NOTAA, TAA_CLASSIC, NOFADE, DBG, PIN_PR, CAPTURE } from '../flags.js';
 import { createRestCadence } from './rest-cadence.js';
 import { visibleViewport, visibleSize } from '../visible-viewport.js';
@@ -207,7 +207,9 @@ const _cssSize = renderer.getSize(new THREE.Vector2());
 const _dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
   // 4x; measured, 8x buys no further smoothness here and costs twice the fill
-  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, samples: 4 }));
+  // Keep the depth test during scene drawing. Only colour is subsequently
+  // sampled by bloom and the other full-screen passes.
+  _dbSize.width, _dbSize.height, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false }));
 // A supplied target makes EffectComposer assume its dimensions are logical
 // CSS pixels. This target is already in physical drawing-buffer pixels, so
 // normalize the composer's logical size before adding any passes; otherwise it
@@ -220,10 +222,9 @@ composer.setSize(_cssSize.width, _cssSize.height);
    GPU memory (4x RGBA16F colour + 4x depth) for a buffer that only ever
    receives full-screen passes, where every sample of a pixel is the same
    value and the resolve returns it unchanged. Only the scene draw needs
-   the samples. It landed in rt2 on alternate frames because this pipeline
-   swaps an odd number of times per frame (TAA, grade, output), so the
-   read buffer flipped every frame; `pinSceneTarget` below swaps back after
-   each composed frame, so the scene always draws into rt1 — which is also
+   the samples. The two depthless targets alternate between history and
+   scratch. After every composed frame, pinSceneTarget restores rt1 as
+   the scene target regardless of which passes ran — which is also
    what the warm-up and compile helpers that bind `composer.readBuffer`
    (journey/boot/hero-gpu.js, journey.js warm queue) always assumed. */
 {
@@ -233,14 +234,13 @@ composer.setSize(_cssSize.width, _cssSize.height);
   composer.renderTarget2 = single;
   // the constructor starts with readBuffer = rt2; the scene must draw into
   // the multisampled one from the very first frame (and the boot warm-ups)
-  composer.readBuffer = composer.renderTarget1;
-  composer.writeBuffer = single;
+  pinSceneTarget(composer);
 }
-const pinSceneTarget = () => {
-  if (composer.readBuffer !== composer.renderTarget1) composer.swapBuffers();
-};
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(_cssSize.width, _cssSize.height), 0.56, 0.45, 0.1);
+const scenePass = new RenderPass(scene, camera);
+// The scene's solid background already clears colour and depth in Three.
+scenePass.clear = !scene.background?.isColor;
+composer.addPass(scenePass);
+const bloom = new SceneBloomPass(new THREE.Vector2(_cssSize.width, _cssSize.height), 0.56, 0.45, 0.1);
 composer.addPass(bloom);
 // Keep first construction identical to syncRenderSizes(): the bloom spread is
 // intentionally authored in CSS pixels rather than drawing-buffer pixels.
@@ -319,29 +319,17 @@ class TemporalAccumulatePass extends Pass {
         }`,
       depthTest: false, depthWrite: false,
     });
-    this.copyMat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null } },
-      vertexShader: vsh,
-      fragmentShader: `
-        uniform sampler2D tDiffuse; varying vec2 vUv;
-        void main() { gl_FragColor = texture2D(tDiffuse, vUv); }`,
-      depthTest: false, depthWrite: false,
-    });
     this.quad = new FullScreenQuad(this.blendMat);
   }
   render(renderer, writeBuffer, readBuffer) {
     this.blendMat.uniforms.tDiffuse.value = readBuffer.texture;
     this.blendMat.uniforms.tHistory.value = this.history.texture;
     this.blendMat.uniforms.uW.value = this.validHistory ? this.weight : 0;
-    this.quad.material = this.blendMat;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
-    // the blended frame becomes next frame's history
-    this.copyMat.uniforms.tDiffuse.value = writeBuffer.texture;
-    this.quad.material = this.copyMat;
-    renderer.setRenderTarget(this.history);
-    this.quad.render(renderer);
-    this.validHistory = true;
+    // Keep the blended image itself. The lens reads it once before output.
+    if (this.renderToScreen) this.validHistory = false;
+    else keepTemporalFrame(composer, this, writeBuffer);
   }
   setSize(width, height) {
     this.history.setSize(width, height);
@@ -957,7 +945,7 @@ const ctx = {
   rand, randRange, gauss, heat, pushC,
   makePoints, makeLines, makeDenseLines,
   drawU, drawWin,
-  capUnderPt, groundY, breeze,
+  capUnderPt, capUnderHeight, groundY, breeze,
   // cap form language the spore system's braid modes are authored against:
   // the organism's OWN functions — the journey's anatomy.js mirror exists
   // for chapter geometry, but spore behaviour reads the one truth here.
@@ -1017,13 +1005,18 @@ function capTopPt(u, a) { // u in [0,1] from apex to rim
   const x = Math.cos(a) * r - 0.15 * (1 - uc * uc); // apex nudged off-center
   return new THREE.Vector3(x, y, Math.sin(a) * r);
 }
-function capUnderPt(u, a) { // gill skirt underside — shallow, so the cap keeps its flesh
-  const r = Math.max(u * rimRad(a), 0.2);
+// The spore collision solver only needs height, several times per mote.
+function capUnderHeight(u, a) {
   const edge = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2);
-  const y = CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
+  return CAP_Y + 0.5 * Math.pow(Math.max(0, 1 - u), 1.8) + 0.03
           + rimYoff(a) * Math.pow(u, 1.6) + marginDroop(u, a)
           - 0.11 * edge // the margin has thickness
           - 0.36 * Math.exp(-Math.pow(u / 0.22, 2)); // rounded throat into the stem
+}
+
+function capUnderPt(u, a) { // gill skirt underside — shallow, so the cap keeps its flesh
+  const r = Math.max(u * rimRad(a), 0.2);
+  const y = capUnderHeight(u, a);
   const x = Math.cos(a) * r - 0.075 * (1 - u * u);
   return new THREE.Vector3(x, y, Math.sin(a) * r);
 }
@@ -1251,12 +1244,7 @@ function growCapBody(mesh, start, end, fromRim = false) {
   }
   const olp = [], olc = [];
   for (const n of nodes) {
-    const near = nodes
-      .filter(m => m !== n)
-      .map(m => ({ m, d: m.distanceTo(n) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 2);
-    for (const { m } of near) {
+    for (const m of nearestNodes(n, nodes, 2)) {
       olp.push(n.x, n.y, n.z, m.x, m.y, m.z);
       const b = 0.35 + rand() * 0.15;
       pushC(olc, b); pushC(olc, b);
@@ -1771,13 +1759,7 @@ ctx.groundGroup = groundGroup;
 
   for (let hubIndex = 0; hubIndex < hubs.length; hubIndex++) {
     const hub = hubs[hubIndex];
-    const near = hubs
-      .filter(m => m !== hub)
-      .map(m => ({ m, d: m.p.distanceTo(hub.p) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 3);
-    for (const { m, d } of near) {
-      if (d > 2.3) continue;
+    for (const m of nearestNodes(hub, hubs, 3, 2.3)) {
       wigglyLine(hub.p, m.p, hub.h, m.h);
     }
     if ((hubIndex & 15) === 15) await yieldBuildFrame();
@@ -1994,6 +1976,8 @@ ctx.groundGroup = groundGroup;
       opacity: 0.45,
       depthWrite: false,
       side: THREE.DoubleSide,
+      // Flat additive ribbons need both faces, without a back-to-front sort.
+      forceSinglePass: true,
     });
     drawAttr(geo, rpos.length / 3); // ribbons stroke in along their length too
     injectDraw(mat, true);
@@ -2260,7 +2244,7 @@ const animationLifecycle = createAnimationLifecycle({
     taaFrame();
     heroSpores.syncCamera(camera, _steadyProj);
   },
-  render: () => { composer.render(); pinSceneTarget(); },
+  render: () => renderSceneFrame(scene, composer),
   viewSize: visibleSize,
 });
 const { animators, addAnimator } = animationLifecycle;
@@ -2356,7 +2340,9 @@ addAnimator('breeze', (t, dt) => {
   // the head trails the stalk: same signals, delayed, so the cap whips a beat
   // late (the tap's delay is a first-order Taylor step back along its motion)
   capBend.rotation.z = -breeze(t - 0.30) * 0.013 + (tap.z - 0.30 * tap.vz) * 0.38;
-  swayGroup.updateMatrixWorld(true); // trackers read this matrix later in the frame
+  // Only the cap and its ancestors are sampled before the scene draw. The
+  // renderer will update the individual stem and gill meshes as it draws.
+  mushroom.updateWorldMatrix(true, false);
   ctx.swayCos = Math.cos(z);
   ctx.swaySin = Math.sin(z);
   if (_dbg) _dbg.textContent =
@@ -2442,6 +2428,7 @@ animationLifecycle.start();
 const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
+    animationLifecycle.invalidateFrame();
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
     taaPass.setSize(db.width, db.height);
@@ -2541,6 +2528,7 @@ if (PIN_PR === null)
     renderer,
     policy: pixelRatioPolicy,
     syncSizes: viewport.sync,
+    canSample: animationLifecycle.canSampleFrame,
     calibrateAt: intro > 0 ? intro + 1.4 : 2.5,
     /* WHEN THE FRAME TIMES START MEANING SOMETHING. The shared clock starts
        here, at createScene — but the prelude has been carrying the page since
@@ -2555,7 +2543,7 @@ if (PIN_PR === null)
        A page with no intro to wait for (?nointro, a skipped or frozen entry)
        has no boot window to sit out and settles immediately. */
     bootSettled: () => introApi.started || introApi.complete || intro <= 0,
-    // A catastrophic-ratchet step waits for the camera to land, on the same
+    // Both calibration and later steps wait for the camera to land, on the same
     // at-rest predicate the journey's warm queue uses (journey.js isAtRest).
     canStep: () => !(globalThis.journey && globalThis.journey.atRest === false),
   }));
@@ -2832,6 +2820,7 @@ return {
   invalidateFrameHistory() {
     const db = renderer.getDrawingBufferSize(_taaDb);
     taaPass.setSize(db.width, db.height);
+    animationLifecycle.invalidateFrame();
   },
   /** The spore SYSTEM handle (merge doc §3) — the same dots as
    *  `groups.spores`, plus `shedSpores` and the driver seat: a journey

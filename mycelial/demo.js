@@ -4,7 +4,9 @@
   if (!root) return;
   const slide = root.closest('.slide');
   const coreSlide = document.querySelector('[data-astrid-core]')?.closest('.slide');
-  const link = slide.querySelector('.as-link');
+  // The story overlay owns its consistently underlined desktop and phone
+  // links. Only the original inline heading needs the arrival animation.
+  const link = slide.querySelector('h1 > .as-link');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
   let entryCtx = null, entryCompletion = null;
@@ -28,8 +30,9 @@
       el.addEventListener(type, scoped); mediaCleanups.push([el, type, scoped]);
     };
     videos.forEach((v) => bind(v, 'seeked', () => drawPic(now())));
-    videos.forEach((v) => bind(v, 'loadeddata', () => { if (motionOff() && slide.classList.contains('on')) drawPic(now()); }));
+    videos.forEach((v) => bind(v, 'loadeddata', () => { if ((motionOff() || hold) && slide.classList.contains('on')) drawPic(now()); }));
     videos.forEach((v) => bind(v, 'error', () => drawPic(now())));
+    bind(finalPoster, 'load', () => { if (view.mode === 'final-hold') drawPic(now()); });
     anchors.forEach((img) => bind(img, 'load', () => { if (motionOff() && slide.classList.contains('on')) drawPic(now()); }));
   };
   const pic = root.querySelector('.as-pic'), pg = pic.getContext('2d');
@@ -103,7 +106,7 @@
     if (!mediaStates.has(v)) mediaStates.set(v, { pending: false, failed: false, at: now(), time: v.currentTime });
     return mediaStates.get(v);
   };
-  const mediaMayPlay = (v) => running && !paused && !motionBlocked() && !mediaStates.get(v)?.failed && entryCtx?.isCurrent?.()
+  const mediaMayPlay = (v) => running && !paused && !document.hidden && !motionBlocked() && !mediaStates.get(v)?.failed && entryCtx?.isCurrent?.()
     && (primingVideo === v || (v === guide ? view.mode === 'guide' : view.mode === 'play'));
   const mediaUnavailable = (v) => {
     const state = mediaState(v);
@@ -143,8 +146,7 @@
     picFade = { at: null };
     picKey = '';
   };
-  const sizePic = () => {
-    const b = pic.getBoundingClientRect();
+  const sizePic = (b = pic.getBoundingClientRect()) => {
     pdpr = Math.min(2, devicePixelRatio || 1);
     const width = Math.max(1, Math.round(b.width * pdpr)), height = Math.max(1, Math.round(b.height * pdpr));
     if (pic.width === width && pic.height === height) return;
@@ -159,7 +161,10 @@
     if (hasPicFrame && savedG && pg) pg.drawImage(saved, 0, 0, pic.width, pic.height);
     picKey = ''; // sizing a canvas clears it
   };
-  new ResizeObserver((es) => { for (const e of es) { picCW = e.contentRect.width; picCH = e.contentRect.height; } }).observe(pic);
+  new ResizeObserver((es) => {
+    for (const e of es) { picCW = e.contentRect.width; picCH = e.contentRect.height; }
+    if (hold) drawPic(now());
+  }).observe(pic);
   const drawPic = (t) => {
     if (!pg) return;
     const cw = picCW < 0 ? pic.clientWidth : picCW, ch = picCH < 0 ? pic.clientHeight : picCH;
@@ -169,7 +174,8 @@
         ? (mediaStates.get(videos[0])?.failed || (view.mode === 'final-hold' && (videos[0].readyState < 2 || videos[0].seeking)) ? finalPoster : videos[0]) : null;
     const ready = !!src && (src.tagName === 'VIDEO' ? src.readyState >= 2 && !src.seeking : src.complete && src.naturalWidth > 0);
     root.classList.toggle('has-frame', ready || hasPicFrame);
-    const key = picFade || ((view.mode === 'play' || view.mode === 'guide') && ready) ? '' : `${view.mode}|${view.i}|${ready}|${src?.tagName}`;
+    const live = (view.mode === 'play' || view.mode === 'guide') && ready && src.tagName === 'VIDEO';
+    const key = picFade || live ? '' : `${view.mode}|${view.i}|${ready}|${src?.tagName}`;
     if (key && key === picKey) return; // the same picture as last frame
     picKey = key;
     const w = pic.width, h = pic.height;
@@ -185,6 +191,10 @@
       else picFade = null;
     }
     hasPicFrame = true;
+    // The paused seek may finish after the stack refreshed its copy.
+    if (view.mode === 'final-hold' && entryCtx?.back && entryCtx.isTransitionCurrent()) {
+      root.dispatchEvent(new Event('astrid-preview-ready'));
+    }
   };
   // Frame changes cut with the playhead: a dissolve would leave the old frame visible at the new time.
   const showStill = (i) => { picFade = null; view.mode = 'still'; view.i = i; view.seq = -1; videos.forEach((v) => v.pause()); };
@@ -261,7 +271,12 @@
   // column as last laid out (kept by a ResizeObserver). The clock's text is only replaced when its reading changes.
   // Until its first step it stands where the stylesheet puts it, as before.
   let tlW = 0, tlL = 0, hcol = 0, headF = null, headX = '', clock = '';
-  const measureTl = (w) => { tlW = w ?? parseFloat(getComputedStyle(tl).width); tlL = tl.getBoundingClientRect().left - 1; hcol = parseFloat(getComputedStyle(tl).getPropertyValue('--as-hcol')) || 0; };
+  const measureTl = (w) => {
+    const style = getComputedStyle(tl);
+    tlW = w ?? parseFloat(style.width);
+    tlL = tl.getBoundingClientRect().left - 1;
+    hcol = parseFloat(style.getPropertyValue('--as-hcol')) || 0;
+  };
   const placeHead = () => {
     if (headF === null) return;
     // Whole device pixels, as the line was snapped when laid out (a layer at a fraction would be resampled, softer).
@@ -299,10 +314,10 @@
   let follow = true, followedRange = 0;
   // Mobile now uses the same scrollable, top-justified chat history as desktop.
   // Keep the flex-end fallback for any compact layout without a scroll range.
-  const chatEnd = () => getComputedStyle(msgs).justifyContent === 'flex-end' ? 0 : Math.max(0, msgs.scrollHeight - msgs.clientHeight);
-  const toBottom = () => {
+  const chatRange = () => Math.max(0, msgs.scrollHeight - msgs.clientHeight);
+  const toBottom = (range) => {
     if (!follow) return;
-    followedRange = chatEnd();
+    followedRange = range ?? (getComputedStyle(msgs).justifyContent === 'flex-end' ? 0 : chatRange());
     if (Math.abs(msgs.scrollTop - followedRange) > .5) msgs.scrollTop = followedRange;
   };
   // Keep a followed conversation pinned when fonts, the avatar, or the panel
@@ -310,11 +325,11 @@
   const chatLayout = new ResizeObserver(() => { if (running) toBottom(); });
   chatLayout.observe(msgs);
   msgs.addEventListener('scroll', () => {
-    if (getComputedStyle(msgs).justifyContent === 'flex-end') { follow = true; toBottom(); return; }
-    const range = chatEnd();
+    if (getComputedStyle(msgs).justifyContent === 'flex-end') { follow = true; toBottom(0); return; }
+    const range = chatRange();
     // WebKit can dispatch its layout/anchor scroll before ResizeObserver.
     // A changed scroll range is not a reader choosing to leave the bottom.
-    if (follow && range !== followedRange) { toBottom(); return; }
+    if (follow && range !== followedRange) { toBottom(range); return; }
     follow = msgs.scrollTop >= range - 12;
     followedRange = range;
   }, { passive: true });
@@ -416,12 +431,12 @@
         typed.textContent = '';
         root.classList.remove('is-typing', 'has-draft');
         root.classList.add('is-working');
-        bubble('as-msg is-user', b.ask + (b.att ? `<br><span class="as-att">${b.att}</span>` : ''));
+        bubble('as-msg is-user', b.ask + (b.att ? `<br><span class="as-att">${b.att}</span>` : ''), false);
         bubble('as-msg is-astrid as-thinking', '<i></i><span>Thinking…</span>');
       }
       if (passed(T.reply)) {
         msgs.querySelectorAll('.as-thinking').forEach((el) => { chatLayout.unobserve(el); el.remove(); });
-        bubble('as-msg is-astrid', b.reply);
+        bubble('as-msg is-astrid', b.reply, false);
         rows[bi] = bubble('as-step is-active', `<i></i><span>${b.step[0]}</span><code><b>${b.step[1]}</b> ${b.step[2]}</code>`);
       }
       if (next >= T.act && was < T.done + 0.5) act(bi, next - T.act, was - T.act);
@@ -504,7 +519,6 @@
       bubble('as-step is-done', `<i></i><span>${b.step[0]}</span><code><b>${b.step[1]}</b> ${b.step[2]}</code>`, false);
     });
     msgs.querySelectorAll('.as-in').forEach((el) => el.classList.remove('as-in'));
-    toBottom();
     sceneEl.style.opacity = ''; sceneEl.classList.add('is-ready', 'is-animated');
     anchorEls.forEach((el) => { el.style.opacity = ''; el.classList.add('is-ready'); kind(el, 'Qwen'); });
     resultEl.style.opacity = ''; resultEl.classList.add('is-ready', 'is-animated');
@@ -512,7 +526,11 @@
     view.mode = 'final-hold'; view.i = 0; view.seq = 4;
     try { videos[0].currentTime = 4; } catch { /* not loaded */ }
     videos.forEach((v) => v.pause());
-    headTo(4, true); stepHead(0); notes?.update();
+    headTo(4, true); stepHead(0);
+    // The returning stack copies the chat on its first frame. Pin it now,
+    // then measure the preview and timeline against the same finished DOM.
+    // layout() also places the playhead with the freshly measured width.
+    toBottom(); layout(); notes?.update();
   };
 
   // Two Core rings unfold into the live panel frames, with Astrid flying to
@@ -530,8 +548,17 @@
   // data URL keeps the landing visible even if its tiny image is slow or fails.
   const avatarImage = root.querySelector('.as-avatar img');
   let avatarFallback = '';
+  let spriteFill = -1;
+  const paintSprite = (fill) => {
+    // The full sprite travels for most of the flight. Its pixels only
+    // change during the short reveal (or its reversal on the way back).
+    if (spriteFill === fill) return;
+    spriteContext.clearRect(0, 0, 23, 20);
+    for (const cell of spriteCells) if (cell.at <= fill) { spriteContext.fillStyle = cell.color; spriteContext.fillRect(cell.x, cell.y, 1, 1); }
+    spriteFill = fill;
+  };
   if (spriteContext && spriteCells.length) {
-    for (const cell of spriteCells) { spriteContext.fillStyle = cell.color; spriteContext.fillRect(cell.x, cell.y, 1, 1); }
+    paintSprite(1);
     try { avatarFallback = flightSprite.toDataURL(); } catch { /* The normal image remains the fallback. */ }
   }
   const ensureAvatar = () => {
@@ -541,6 +568,7 @@
   const stopFlight = () => {
     if (!flight) return;
     cancelAnimationFrame(flight.raf);
+    if (flight.checkSize) window.removeEventListener('resize', flight.checkSize);
     const { done, ctx, back, oldOpacity, avatarImage, oldAvatarOpacity, releaseText, coreArt, oldCoreOpacity, oldCoreTransition } = flight;
     releaseText?.();
     if (back) {
@@ -561,8 +589,9 @@
     arc(b.left + rad, b.top + rad, Math.PI); pts.push([b.left + b.width / 2, b.top]);
     const lengths = [0];
     for (let i = 1; i < pts.length; i++) lengths.push(lengths[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    let j = 1;
     return Array.from({ length: n }, (_, i) => {
-      const d = i / n * lengths.at(-1); let j = 1;
+      const d = i / n * lengths.at(-1);
       while (lengths[j] < d) j++;
       const q = (d - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1);
       return [pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * q, pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * q];
@@ -589,7 +618,9 @@
     }
     else { ctx.present(coreSlide, 'dt-return'); root.style.opacity = '0.22'; }
     document.body.appendChild(canvas);
-    ctx.defer(() => { if (flight === f) stopFlight(); });
+    // The visit continues while the editor plays. The handoff canvas must
+    // be gone at settlement even if its final animation frame arrives late.
+    ctx.transitionDefer(() => { if (flight === f) stopFlight(); });
     f.raf = requestAnimationFrame(() => {
       if (flight !== f) return;
       if (!ctx.isTransitionCurrent()) return stopFlight();
@@ -601,7 +632,14 @@
       const boxes = [root.querySelector('.as-chat'), root.querySelector('.as-edit')].map(finalBox);
       const avatar = finalBox(avatarImage), avatarCircle = finalBox(root.querySelector('.as-avatar'));
       if (!core || !minkArt || !spriteContext || boxes.some(b => !b.width || !b.height)) return stopFlight();
+      const titleBottom = slide.querySelector('.split h1').getBoundingClientRect().bottom - shift;
       const dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
+      // Stop an obsolete handoff as soon as the viewport changes, without
+      // synchronously querying layout on every frame of the flight.
+      f.checkSize = () => {
+        if (flight === f && (innerWidth !== w || innerHeight !== h)) stopFlight();
+      };
+      window.addEventListener('resize', f.checkSize);
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const frames = boxes.map(b => roundFrame(b, 180));
       const xs = core.outline.map(p => p[0]), ys = core.outline.map(p => p[1]);
@@ -609,8 +647,8 @@
       const origin = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
       const target = { x: avatar.left + avatar.width / 2, y: avatar.top + avatar.height / 2 };
       const distance = Math.hypot(target.x - origin.x, target.y - origin.y);
-      const rise = innerWidth <= 760 ? clamp(distance * 0.35, 30, 110) : clamp(distance * 0.45, 60, 200);
-      const control = { x: (origin.x + target.x) / 2, y: Math.max(slide.querySelector('.split h1').getBoundingClientRect().bottom - shift + 10, Math.min(origin.y, target.y) - rise) };
+      const rise = w <= 760 ? clamp(distance * 0.35, 30, 110) : clamp(distance * 0.45, 60, 200);
+      const control = { x: (origin.x + target.x) / 2, y: Math.max(titleBottom + 10, Math.min(origin.y, target.y) - rise) };
       const spritePoint = ([x, y]) => [avatar.left + x * 1.44, avatar.top + ((y - 1.5) * 1.345 + 0.5)];
       const outlineTo = minkArt.smooth(minkArt.OUTLINE, 10).map(spritePoint), throatTo = minkArt.smooth(minkArt.THROAT, 10).map(spritePoint);
       // A small, deterministic echo of the original slot and orbit motes.
@@ -622,12 +660,11 @@
         const dx = p.x - origin.x, dy = p.y - origin.y, length = Math.hypot(dx, dy) || 1, v = (i * 37 % 97) / 97;
         motes.push({ x: p.x, y: p.y, tx: p.x + dx / length * (40 + 60 * v), ty: p.y + dy / length * (40 + 60 * v) + 30, delay: v * 0.3, r: 0.7 + v * 0.5, away: true });
       });
-      let first = null;
+      const first = ctx.now();
       const draw = () => {
         if (flight !== f) return;
-        if (!ctx.isTransitionCurrent() || motionOff() || innerWidth !== w || innerHeight !== h) return stopFlight();
+        if (!ctx.isTransitionCurrent() || motionOff()) return stopFlight();
         const t = ctx.now();
-        if (first === null) first = t;
         const elapsed = Math.min(back ? 2.1 : 1.85, (t - first) / 1000), e = back ? Math.max(0, 1.85 - elapsed) : elapsed;
         const cross = back ? clamp((elapsed - 1.45) / 0.6) : 0;
         const coreMix = cross * cross * (3 - 2 * cross);
@@ -645,14 +682,17 @@
         // Fade at either end so the real Core and panel edges remain the only settled pictures.
         const edge = back ? Math.min(1, elapsed / 0.18) * (1 - coreMix) : Math.min(1, elapsed / 0.18, (1.85 - elapsed) / 0.3);
         const alpha = edge * (1 - clamp((e - 1.15) / 0.45));
-        g.clearRect(0, 0, w, h); g.lineWidth = core.lineWidth + (1.2 - core.lineWidth) * q; g.strokeStyle = `rgba(240,200,119,${0.8 * alpha})`;
-        core.rings.forEach((r, side) => {
-          g.beginPath(); frames[side].forEach(([x, y], i) => {
-            const [px, py] = r.strand[i];
-            const xx = px + (x - px) * q, yy = py + (y - py) * q;
-            i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
-          }); g.closePath(); g.stroke();
-        });
+        g.clearRect(0, 0, w, h);
+        if (alpha > 0) {
+          g.lineWidth = core.lineWidth + (1.2 - core.lineWidth) * q; g.strokeStyle = `rgba(240,200,119,${0.8 * alpha})`;
+          core.rings.forEach((r, side) => {
+            g.beginPath(); frames[side].forEach(([x, y], i) => {
+              const [px, py] = r.strand[i];
+              const xx = px + (x - px) * q, yy = py + (y - py) * q;
+              i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+            }); g.closePath(); g.stroke();
+          });
+        }
         for (const p of motes) {
           const m = clamp((e - p.delay) / 0.9); if (m <= 0 || m >= 1) continue;
           const v = p.away ? 1 - Math.pow(1 - m, 3) : easeIO(m); g.fillStyle = `rgba(255,217,145,${(p.away ? 0.45 : 0.7) * Math.sin(Math.PI * m) * edge})`;
@@ -665,7 +705,7 @@
         const fill = clamp((e - 0.05) / 0.35);
         // The real Core's thread becomes the profile from the head down, then
         // follows the same arc to the avatar. At the Core end both bounds match.
-        if (fill < 1) {
+        if (fill < 1 && edge > 0) {
           for (const [from, to, width, opacity] of [[core.outline, outlineTo, 1.2, 0.9], [core.throat, throatTo, 0.8, 0.45]]) {
             g.lineWidth = width; g.strokeStyle = `rgba(255,217,145,${opacity * (1 - fill) * edge})`; g.beginPath();
             from.forEach(([px, py], i) => { const xx = px + (to[i][0] - px) * u + arcX, yy = py + (to[i][1] - py) * u + arcY; i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
@@ -673,27 +713,55 @@
           g.fillStyle = `rgba(255,236,200,${(1 - fill) * edge})`; g.beginPath();
           g.arc(core.eye.x + (avatar.left + 16 - core.eye.x) * u + arcX, core.eye.y + (avatar.top + 5 - core.eye.y) * u + arcY, 3 * (1 - u) + u, 0, Math.PI * 2); g.fill();
         }
-        if (fill > 0) {
-          spriteContext.clearRect(0, 0, 23, 20);
-          for (const cell of spriteCells) if (cell.at <= fill) { spriteContext.fillStyle = cell.color; spriteContext.fillRect(cell.x, cell.y, 1, 1); }
+        const spriteAlpha = edge * (1 - clamp((e - 1.25) / 0.35));
+        if (fill > 0 && spriteAlpha > 0) {
+          paintSprite(fill);
           const width = (bounds.right - bounds.left) * (1 - u * u) + avatar.width * u * u;
           const height = (bounds.bottom - bounds.top) * (1 - u * u) + avatar.height * u * u;
           g.save();
           if (u >= 1) {
             g.beginPath(); g.arc(avatarCircle.left + avatarCircle.width / 2, avatarCircle.top + avatarCircle.height / 2, avatarCircle.width / 2, 0, Math.PI * 2); g.clip();
           }
-          g.globalAlpha = edge * (1 - clamp((e - 1.25) / 0.35));
+          g.globalAlpha = spriteAlpha;
           g.imageSmoothingEnabled = false; g.drawImage(flightSprite, x - width / 2, y - height / 2, width, height); g.restore();
         }
         if (elapsed >= (back ? 2.1 : 1.85)) stopFlight(); else f.raf = requestAnimationFrame(draw);
       };
-      f.raf = requestAnimationFrame(draw);
+      // Geometry is final for this frame. Don't spend another refresh
+      // waiting with an empty layer while the text deadline is running.
+      draw();
     });
     return completion;
   };
 
   // Clock
-  let running = false, raf = 0, oneFrame = 0, last = 0, ticking = false, requested = false;
+  let running = false, raf = 0, last = 0, ticking = false, requested = false;
+  // The editor and playhead are static until the reset fade. Sleep for
+  // the remaining reading time on the same clock as the live tour.
+  let hold = null;
+  const releaseHold = () => {
+    if (hold?.timer) {
+      window.deckCancelLater(hold.timer);
+      // An interruption just as the deadline arrives must leave the reset
+      // event for the next tick to dispatch, never skip past it.
+      const elapsed = Math.min(RESET - 1e-7 - td, Math.max(0, now() - hold.at) / 1000);
+      td += elapsed;
+      last = hold.at + elapsed * 1000;
+    }
+    hold = null;
+  };
+  const parkHold = (ctx, at) => {
+    const parked = hold = { at, timer: null };
+    if (notes?.isOpen()) return;
+    const left = (RESET - td) * 1000 - (now() - at);
+    parked.timer = window.deckLater(() => {
+      if (parked !== hold || ctx !== entryCtx || !running || paused) return;
+      // Advance the clock before queuing the paint. A visibility change in
+      // between must not restart the full hold. Leave any overshoot for dt.
+      releaseHold();
+      raf = requestAnimationFrame(() => tick(ctx));
+    }, Math.max(0, left), ctx);
+  };
   const tick = (ctx) => {
     raf = 0;
     if (!running || paused || ctx !== entryCtx || !ctx?.isCurrent?.()) return;
@@ -702,39 +770,58 @@
     const dt = Math.max(0, (t - (last || t)) / 1000);
     last = t;
     // Coming back from slide 6 the finished editor waits, hidden, for the stack to fold back into it (dt-await).
-    const busy = stepBeats(slide.classList.contains('dt-await') ? 0 : dt);
+    const awaiting = slide.classList.contains('dt-await');
+    const busy = stepBeats(awaiting ? 0 : dt);
     drawPic(t);
     ticking = false;
+    if (busy && !requested && !awaiting && !picFade && view.mode === 'final-hold' &&
+        events[eventIndex]?.at === RESET && (!notes || notes.onChange)) {
+      parkHold(ctx, t);
+      return;
+    }
     if (busy || requested) { requested = false; raf = requestAnimationFrame(() => tick(ctx)); }
   };
-  const wake = () => { if (!running || paused) return; if (ticking) { requested = true; return; } if (!raf) { last = now(); const ctx = entryCtx; raf = requestAnimationFrame(() => tick(ctx)); } };
+  const wake = () => { if (!running || paused || hold) return; if (ticking) { requested = true; return; } if (!raf) { last = now(); const ctx = entryCtx; raf = requestAnimationFrame(() => tick(ctx)); } };
+  notes?.onChange?.(() => {
+    if (!hold) return;
+    releaseHold();
+    wake();
+  });
   const net = document.querySelector('.dt-net');
-  const softenNet = (on, ctx = entryCtx) => {
+  const softenNet = (on, ctx = entryCtx, bounds) => {
     if (!net) return;
     if (!on) { window.deckClearNetMask?.(ctx, 'demo'); return; }
-    const b = slide.querySelector('.split').getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 14;
+    const b = bounds || slide.querySelector('.split').getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 14;
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><filter id='f'><feGaussianBlur stdDeviation='12'/></filter><rect width='${W}' height='${H}' fill='white'/><rect x='${Math.round(b.left - pad)}' y='${Math.round(b.top - pad)}' width='${Math.round(b.width + 2 * pad)}' height='${Math.round(b.height + 2 * pad)}' rx='18' fill='black' fill-opacity='.75' filter='url(%23f)'/></svg>`;
     const value = `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}")`;
     window.deckSetNetMask?.(ctx, 'demo', { image: value, mode: 'luminance', size: '100% 100%' });
   };
-  const layout = () => { sizePic(); measureTl(); placeHead(); toBottom(); if (slide.classList.contains('on')) softenNet(true, entryCtx); };
+  const layout = () => {
+    // Snapshot the preview, copy and timeline together. Sizing a canvas
+    // and positioning the playhead can both invalidate subsequent reads.
+    const preview = pic.getBoundingClientRect();
+    const copy = net && slide.classList.contains('on') && slide.querySelector('.split').getBoundingClientRect();
+    measureTl();
+    sizePic(preview); placeHead();
+    if (copy) softenNet(true, entryCtx, copy);
+  };
   new ResizeObserver((es) => { for (const e of es) if (e.target === tl) { measureTl(e.contentRect.width); placeHead(); } }).observe(tl);
   const start = (ctx) => {
     entryCtx = ctx;
-    if (document.getElementById('overview')?.classList.contains('on') || (window.deckStill?.() && !motionOff())) { pendingStart = ctx; return; }
+    if (document.getElementById('overview')?.classList.contains('on') || (document.hidden && !motionOff())) { pendingStart = ctx; return; }
     pendingStart = null;
     bindMediaHandlers(ctx);
     // Also warm direct #5 entry.
     window.warmDeckMedia(slide);
     ensureAvatar();
     running = true;
-    layout();
     // A rapid step can arrive from Core as well as Stack. Show the complete
     // editor immediately, then let the usual reading hold and replay run.
     if (motionOff() || ctx?.superseded || (ctx?.from === 5 && (ctx?.back || ctx?.dir < 0))) {
       settledState(); td = beatTimes(BEATS[BEATS.length - 1]).done; eventIndex = events.findIndex((event) => event.at > td); wait = 0;
       entryCompletion?.(ctx, 'completed'); wake(); return;
     }
+    layout();
     clearAll();
     td = 0; wait = 0; eventIndex = 0; videoGateSeeking = false; guideGateSeeking = false; imageGate = null; imageGateWait = 0;
     primeCompactChat();
@@ -750,6 +837,7 @@
       const arrival = editor.animate([{ opacity: 0 }, { opacity: 1 }], {
         delay: 550, duration: 2150, easing: 'ease-in-out', fill: 'backwards',
       });
+      window.deckTrackAnimations?.([arrival]);
       ctx.defer(() => arrival.cancel());
     }
     // The live editor stays mounted while the decorative flight runs.
@@ -758,14 +846,14 @@
     wake();
   };
   const stop = () => {
+    releaseHold();
     notes?.reset();
     clearPicFade();
     running = false;
     clearMediaHandlers();
     paused = false; pendingStart = null; pausedVideos = [];
     if (raf) cancelAnimationFrame(raf);
-    if (oneFrame) cancelAnimationFrame(oneFrame);
-    raf = 0; oneFrame = 0; requested = false;
+    raf = 0; requested = false;
     softenNet(false);
     videos.forEach((v) => v.pause());
   };
@@ -773,8 +861,9 @@
   const syncMotion = () => {
     if (motionOff() || motionBlocked()) stopFlight();
     if (motionOff() && slide.classList.contains('on')) entryCompletion?.(entryCtx, 'completed');
-    if (motionBlocked()) {
+    if (document.hidden || motionBlocked()) {
       if (!running || paused) return;
+      releaseHold();
       paused = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -794,6 +883,7 @@
   };
   window.addEventListener('deck-overview', syncMotion);
   window.addEventListener('deck-motion', syncMotion);
+  document.addEventListener('visibilitychange', syncMotion);
   const makeCompletion = (ctx, setter, cleanup) => {
     let resolve, settled = false;
     const promise = new Promise((done) => { resolve = done; });
@@ -808,7 +898,7 @@
     return promise;
   };
   const enter = (ctx) => {
-    link.classList.remove('is-underlined');
+    link?.classList.remove('is-underlined');
     const promise = makeCompletion(ctx, (fn) => { entryCompletion = fn; }, () => {
       if (entryCtx === ctx) { stop(); }
     });
@@ -820,15 +910,17 @@
   const resize = (ctx) => {
     stopFlight();
     if (!slide.classList.contains('on') || entryCtx !== ctx) return true;
-    if (!root.getBoundingClientRect().width || !root.getBoundingClientRect().height) return false;
-    layout(); drawPic(now());
+    const bounds = root.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return false;
+    layout(); toBottom(); drawPic(now());
     entryCompletion?.(ctx, 'completed');
     if (running && !paused) wake();
     return true;
   };
   const restore = (ctx) => {
     if (ctx.to !== 4) return true;
-    if (!root.getBoundingClientRect().width || !root.getBoundingClientRect().height) return false;
+    const bounds = root.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return false;
     drawPic(now()); softenNet(true, ctx);
     return true;
   };
@@ -848,8 +940,10 @@
     }
     link.classList.add('is-underlined');
   };
-  window.addEventListener('deck-transaction', underline);
-  link.addEventListener('click', (e) => e.stopPropagation());
+  if (link) {
+    window.addEventListener('deck-transaction', underline);
+    link.addEventListener('click', (e) => e.stopPropagation());
+  }
   // Clicks on the demos stay here; they never turn the slide.
   root.addEventListener('click', (e) => { if (e.target.closest('.as-panel')) e.stopPropagation(); });
   clearAll();

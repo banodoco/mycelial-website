@@ -58,7 +58,7 @@ PAINT = """() => {
     }
     return true;
   };
-  const scene = ['.vc-tile', '.ff-canvas', '.gp-dot', '.ac canvas', '.as-panel',
+  const scene = ['.vc-tile', '.workflow-box.wf-ready', '.gp-dot', '.ac canvas', '.as-panel',
     '.st-plane', '.pa-canvas', '.fl canvas', '.fw-canvas', '.fw-canvas', '.fw-canvas'][deckNav.to];
   const layers = [...document.querySelectorAll(scene)];
   const count = layers.filter(visible).length;
@@ -88,10 +88,12 @@ def run(browser, options, phone):
     count, timings = 0, []
     device = 'portrait' if phone else 'desktop'
 
-    def check(n):
+    def check(n, deep_link=False):
         state = page.evaluate(STATE)
         assert not errors and not state['errors'], (errors, state)
-        assert (state['slide'], state['count'], state['saved'], state['hash']) == (n, 1, n, f'#{n}'), (n, state)
+        # A return to the opening clears the fragment. An explicit #1 link stays intact.
+        fragment = f'#{n}' if n != 1 or deep_link else ''
+        assert (state['slide'], state['count'], state['saved'], state['hash']) == (n, 1, n, fragment), (n, state)
         if state['snapped']:
             assert not state['masked'] and not state['artifacts'], (n, state)
             assert n != 5 or state['editor'], ('interrupted visit has an empty editor', state)
@@ -99,7 +101,7 @@ def run(browser, options, phone):
     def go(n):
         page.evaluate("n => location.hash = '#' + n", n)
         page.wait_for_function('n => deckNav.to + 1 === n && deckNav.terminal', arg=n)
-        check(n)
+        check(n, deep_link=True)
 
     def step(n, direction, buttons=False):
         nonlocal count

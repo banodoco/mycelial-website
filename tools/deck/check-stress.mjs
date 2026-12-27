@@ -114,13 +114,13 @@ async function snapshot(page) {
       overviewOpen: document.querySelector('#overview')?.classList.contains('on') || false };
   });
 }
-function problems(s, expected) {
+function problems(s, expected, fragment) {
   const failures = [];
   if (s.slideCount !== 11) failures.push(`expected 11 slides, found ${s.slideCount}`);
   if (s.onCount !== 1) failures.push(`expected one .slide.on, found ${s.onCount}`);
   if (s.onIndex !== expected) failures.push(`expected slide ${expected}, active ${s.onIndex}`);
   if (s.deckSlide !== expected) failures.push(`expected history.state.deckSlide ${expected}, got ${s.deckSlide}`);
-  if (s.hash !== `#${expected}`) failures.push(`expected current slide hash #${expected}, got ${s.hash}`);
+  if (s.hash !== fragment) failures.push(`expected current slide hash "${fragment}", got "${s.hash}"`);
   if (!s.visible || !s.textNodes || !s.heading) failures.push('blank or hidden narrative');
   if (s.introActive || s.overviewOpen) failures.push('intro or overview still covering the deck');
   return [...failures, ...s.textProblems, ...s.flightProblems];
@@ -136,21 +136,22 @@ async function run(browser, id, description, action, options = {}) {
     page.on('crash', () => rec.errors.push('page: renderer crashed'));
     page.on('pageerror', e => rec.errors.push(`page: ${e.message}`));
     page.on('console', m => { if (m.type() === 'error') rec.errors.push(`console: ${m.text()}`); });
-    const check = async (label, expected) => {
+    // Arrow navigation back to the opening clears the fragment. Explicit #1 links keep it.
+    const check = async (label, expected, fragment = expected === 1 ? '' : `#${expected}`) => {
       await page.waitForFunction(() => document.querySelector('.slide.on[data-settled], .slide.on[data-deck-failed]'),
         null, { timeout: 30000 });
       await sleep(400);
       const first = await deadline(snapshot(page), 'Inspect first landing');
       await sleep(250);
       const state = await deadline(snapshot(page), 'Inspect stable landing');
-      const failures = [...new Set([...problems(first, expected), ...problems(state, expected), ...rec.errors])];
+      const failures = [...new Set([...problems(first, expected, fragment), ...problems(state, expected, fragment), ...rec.errors])];
       rec.checks.push({ label, expected, state, failures });
       rec.failures.push(...failures.map(f => `${label}: ${f}`));
       console.error(`  ${label}: ${failures.length ? failures.join('; ') : 'PASS'}`);
     };
     await page.goto(url.href, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => !document.documentElement.classList.contains('dt-intro'), null, { timeout: 60000 });
-    await check('opening', 1);
+    await check('opening', 1, '#1');
     await action({ page, check, rec });
   } catch (e) {
     rec.failures.push(e.stack || String(e));
@@ -195,7 +196,7 @@ async function desktop(browser) {
   await run(browser, 'C', 'Reverse 300 ms into every adjacent forward transition', async ({ page, check }) => {
     for (let n = 1; n <= 10; n++) {
       await hash(page, n);
-      await check(`start ${n}`, n);
+      await check(`start ${n}`, n, `#${n}`);
       await page.keyboard.press('ArrowRight'); await sleep(300);
       await page.keyboard.press('ArrowLeft'); await check(`${n}→${n + 1}→${n}`, n);
     }
@@ -254,7 +255,7 @@ async function desktop(browser) {
     for (const n of [7, 11, 1]) {
       await page.goto(`${url.origin}${url.pathname}${url.search}#${n}`, { waitUntil: 'load', timeout: 60000 });
       await page.waitForFunction(() => !document.documentElement.classList.contains('dt-intro'), null, { timeout: 60000 });
-      await check(`load #${n}`, n);
+      await check(`load #${n}`, n, `#${n}`);
       rec.loads.push({ n, url: page.url() });
     }
   });

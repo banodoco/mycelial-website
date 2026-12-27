@@ -1,4 +1,5 @@
 import * as H from '../../lib/helpers.js';
+import { contributorUpdates } from '../../contributor-updates.js';
 import { PORTRAIT_SPRITE } from '../../../assets/contributor-portraits/manifest.js';
 import { CONTRIBUTOR_POOL } from '../../../assets/contributor-portraits/pool.js';
 
@@ -42,6 +43,7 @@ export function createPortraitDealer({ nodes, contributors, nodeCount }) {
         rows: PORTRAIT_SPRITE.rows,
       };
     });
+    contributorUpdates(contributors).dispatchEvent(new Event('change'));
   }
 
   function photoSpecs(variant, photoSheet, grade) {

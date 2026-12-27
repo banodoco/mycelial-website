@@ -146,8 +146,31 @@ test('compact layout has positive scale and preserves normal viewport slot posit
   assert.match(stack,/const k = Math.max\(0.01, Math.min/);
 });
 test('capture surfaces release backing pixels after the handoff, not while attached',()=>{
-  assert.match(stack,/gh.remove\(\); gh.replaceChildren\(\); gh.removeAttribute\('style'\);\s*ghostCanvases\[i\].forEach\(c => \{ c.width = c.height = 1;/);
-  assert.match(stack,/carry.remove\(\);[\s\S]*carryCv.width = carryCv.height = 1;/);
+  const writes = [];
+  const panel = () => ({
+    attached: true, dataset: {}, style: {}, classList: { remove() {} },
+    remove() { this.attached = false; }, replaceChildren() {}, removeAttribute() {},
+  });
+  const surface = owner => new Proxy({ width: 800, height: 600 }, {
+    set(target, key, value) {
+      assert.equal(owner.attached, false);
+      writes.push(key);
+      return Reflect.set(target, key, value);
+    },
+  });
+  const carry = panel(), ghost = panel(), carryCv = surface(carry), clone = surface(ghost);
+  const { fn } = expose(section(stack,'  const releasePixels =','  const clearGhosts ='), {
+    carry, carryCv, cy: {}, carryPic: { style: { removeProperty() {} } },
+    planes: [panel()], ghosts: [ghost], shown: [{}], PL: [{}],
+  }, '({endCarry, retireGhosts, ghostCanvases})');
+  fn.ghostCanvases[0].push(clone);
+  fn.endCarry();
+  fn.retireGhosts();
+  for (const canvas of [carryCv, clone]) assert.deepEqual([canvas.width, canvas.height], [1, 1]);
+  assert.equal(writes.length, 4);
+  fn.endCarry();
+  fn.retireGhosts();
+  assert.equal(writes.length, 4, 'repeated cleanup does not reset a detached context');
 });
 test('recovery changes neither copy renderer nor stack timing constants',()=>{
   assert.match(stack,/const FROM5 = \{ a: \{ 0: \[0.05, 1.3\], 1: \[0.12, 1.42\], 3: \[0.2, 1.62\]/);

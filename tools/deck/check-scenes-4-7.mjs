@@ -34,8 +34,12 @@ try {
   const handoff=await page.evaluate(()=>{const c=document.querySelector('.as-core-flight'), r=document.querySelector('[data-astrid-demo]');
     const data=c?.getContext('2d').getImageData(0,0,c.width,c.height).data; let pixels=0;
     if(data) for(let i=3;i<data.length;i+=4) if(data[i]) pixels++;
-    return {pixels,pointer:c&&getComputedStyle(c).pointerEvents,panels:[...r.querySelectorAll('.as-panel')].map(el=>({opacity:getComputedStyle(el).opacity,visibility:getComputedStyle(el).visibility}))};});
-  assert(handoff.pixels>0&&handoff.pointer==='none'&&handoff.panels.every(p=>p.opacity==='1'&&p.visibility==='visible'),JSON.stringify(handoff));
+    return {pixels,pointer:c&&getComputedStyle(c).pointerEvents,panels:[...r.querySelectorAll('.as-panel')].map(el=>({
+      opacity:getComputedStyle(el).opacity,visibility:getComputedStyle(el).visibility,
+      arriving:el.matches('.as-edit') && el.getAnimations().some(a=>a.playState==='running' && a.effect.getKeyframes().at(-1)?.opacity==='1'),
+    }))};});
+  // The editor has a delayed fade while the chat is fully visible.
+  assert(handoff.pixels>0&&handoff.pointer==='none'&&handoff.panels.every(p=>(p.opacity==='1'||p.arriving)&&p.visibility==='visible'),JSON.stringify(handoff));
   await page.keyboard.press('ArrowLeft'); await settled(4); await wait(300);
   const claims=await page.evaluate(()=>({overlay:document.querySelectorAll('.as-core-flight').length,canvasOpacity:document.querySelector('[data-astrid-core] canvas').style.opacity,editorClasses:document.querySelector('[data-astrid-demo]').className}));
   assert.equal(claims.overlay,0); assert.equal(claims.canvasOpacity,''); assert(!/is-morphing|is-minkless/.test(claims.editorClasses));

@@ -11,7 +11,7 @@
 // The em-dash, en-dash and middle dot below are the site's own characters,
 // not typo'd hyphens.
 
-import { CARD_ASSETS, REDUCE } from './runtime.js';
+import { CARD_ASSETS, REDUCE, cardTimer } from './runtime.js';
 
 const CYCLE_MS = 3200;   // one ledger entry per hover; fade is 160ms
 
@@ -34,7 +34,8 @@ const LEDGER = [
   { text: 'Persoon — Obscura Remova IC-LoRA · 40h',        avatar: 'persoon.jpg' },
 ];
 
-let rows = [], idx = 0, timer = null;
+let rows = [], idx = 0;
+const timer = cardTimer(true);
 
 function show(i) {
   idx = i;
@@ -107,12 +108,12 @@ export default {
   },
 
   activate() {
-    if (REDUCE.matches || timer) return;
+    if (REDUCE.matches || timer.active) return;
     show(0);   // fresh reveal always opens on the newest grant
-    timer = setInterval(() => show((idx + 1) % rows.length), CYCLE_MS);
+    timer.start(() => show((idx + 1) % rows.length), CYCLE_MS);
   },
 
   deactivate() {
-    if (timer) { clearInterval(timer); timer = null; }
+    timer.cancel();
   },
 };

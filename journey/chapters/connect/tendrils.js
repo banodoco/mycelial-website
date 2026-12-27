@@ -263,13 +263,17 @@ function arcLengths(poly) {
 }
 
 /** Point at arc-fraction t of a polyline (with its arc table). */
-function polyAt(poly, arcs, t) {
+function polyAt(poly, arcs, t, out = new V3()) {
   const target = t * arcs[arcs.length - 1];
-  let i = 1;
-  while (i < arcs.length - 1 && arcs[i] < target) i++;
+  let i = 1, hi = arcs.length - 1;
+  while (i < hi) {
+    const mid = (i + hi) >>> 1;
+    if (arcs[mid] < target) i = mid + 1;
+    else hi = mid;
+  }
   const seg = arcs[i] - arcs[i - 1] || 1e-6;
   const f = (target - arcs[i - 1]) / seg;
-  return poly[i - 1].clone().lerp(poly[i], f);
+  return out.copy(poly[i - 1]).lerp(poly[i], f);
 }
 
 /* ================================================================
@@ -865,8 +869,6 @@ export function buildTendrils(group, U) {
     strandsGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
     strandsGeo.setAttribute('aA', new THREE.Float32BufferAttribute(sA, 4));
     strandsGeo.setAttribute('aB', new THREE.Float32BufferAttribute(sB, 4));
-  }
-  {
     const position = strandsGeo.attributes.position;
     const spec = strandsGeo.attributes.aA;
     const light = strandsGeo.attributes.aB;
@@ -935,6 +937,7 @@ export function buildTendrils(group, U) {
     counts.particles = N_PART;
   }
 
+  const nGlints = counts.glints;
   let pointGeo;
   if (baked) {
     pointGeo = baked.points;
@@ -945,16 +948,13 @@ export function buildTendrils(group, U) {
     pointGeo.setAttribute('aR', new THREE.Float32BufferAttribute(gR, 1));
     const lifeArr = new Float32Array(gp.length / 3).fill(1);
     pointGeo.setAttribute('aLife', new THREE.BufferAttribute(lifeArr, 1));
-  }
-  const nGlints = counts.glints;
-  /* Static glints share one Points draw with particles, but their baked data
-     predates the responsive dodge and contains no route-tier attribute. Build
-     a tiny runtime-only weight from the authored geometry: junction glints
-     within the primary corridor inherit its exact planted-root feather;
-     ADOS-owned hair/far-field glints translate with those full-shift layers.
-     The 0.22 world-unit corridor is below hairline fill's authored 0.25-unit
-     minimum offset, so the two classes are separated by construction. */
-  {
+
+    /* Static glints share one Points draw with particles. Bake the attachment
+       weight from the authored geometry once per glint. Junction glints
+       within the primary corridor inherit its exact planted-root feather.
+       ADOS-owned hair/far-field glints translate with those full-shift layers.
+       The 0.22 world-unit corridor is below hairline fill's authored 0.25-unit
+       minimum offset, so the two classes are separated by construction. */
     const position = pointGeo.attributes.position;
     const litRoute = pointGeo.attributes.aR;
     const shift = new Float32Array(position.count);
@@ -975,6 +975,7 @@ export function buildTendrils(group, U) {
   const posAttr = pointGeo.attributes.position;
   const pAttr = pointGeo.attributes.aP;
   const lifeAttr = pointGeo.attributes.aLife;
+  const particlePosition = new V3();
 
   /** Particle drift — pure in t (frozen-capture safe: t held => positions held). */
   function updateParticles(t) {
@@ -982,7 +983,7 @@ export function buildTendrils(group, U) {
       const d = partData[i];
       const R = routes[d.route];
       const f = (d.phase + t * d.speed) % 1;
-      const p = polyAt(R.poly, R.arcs, f);
+      const p = polyAt(R.poly, R.arcs, f, particlePosition);
       const k = (nGlints + i) * 3;
       posAttr.array[k] = p.x;
       posAttr.array[k + 1] = gy(p.x, p.z, 0.045) + 0.01;

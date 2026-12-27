@@ -114,7 +114,7 @@ import { heroSpores } from '../../organism/hero-spores.js';
  */
 export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   bakedGeomReady, skipIntro, frozen, introSeconds, onNavigate = null,
-  onRail = null }) {
+  onRail = null, takeBusts = null }) {
   // Read the specimen's clock rather than running a second CSS duration.
   // This is a one-shot entrance: navigation back to Mission cannot restart it.
   const heroCopy = document.querySelector('.ui .hero');
@@ -367,6 +367,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     takeBootInput();
     // Cleanup must never replace the original diagnosis.
     const cleanup = (action) => { try { action(); } catch (err) { console.error('[journey-v6] fallback cleanup failed', err); } };
+    cleanup(() => takeBusts?.());
     cleanup(() => failedState?.failStartup?.());
     cleanup(() => earlyRail?.setReady(false));
     cleanup(releaseIntro);
@@ -575,12 +576,12 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         await growthSettled();
         if (journeyFailed) return null;
         stage = 'building chapters';
-        let remaining = m.prepareChapter ? m.prepareChapter(scene) : 0;
+        let remaining = m.prepareChapter ? m.prepareChapter(scene, takeBusts) : 0;
         while (remaining > 0) {
           await nextTask();
           await growthSettled();
           if (journeyFailed) return null;
-          remaining = m.prepareChapter ? m.prepareChapter(scene) : 0;
+          remaining = m.prepareChapter ? m.prepareChapter(scene, takeBusts) : 0;
         }
         await nextTask();
         await growthSettled();

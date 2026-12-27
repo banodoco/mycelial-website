@@ -156,9 +156,11 @@ export function capOcclusionFor(sceneApi) {
           m.uniforms.uCapWorldToLocal.value.copy(worldToCap);
           m.uniforms.uCapCorePixelScale.value = corePixelScale;
         }
-        sway.updateMatrixWorld();
+        // localToWorld refreshes sway and its parents even on a cold frame.
+        // The second sample needs the same transform, never a traversal of
+        // every mesh below the stem and cap.
         sway.localToWorld(_c.set(0, CAP_Y, 0));
-        const r = sway.localToWorld(_r.set(CAP_R, CAP_Y, 0)).distanceTo(_c);
+        const r = _r.set(CAP_R, CAP_Y, 0).applyMatrix4(sway.matrixWorld).distanceTo(_c);
         for (const m of mats) { m.uniforms.uCapC.value.copy(_c); m.uniforms.uCapR.value = r; }
       }
       for (const m of mats) m.uniforms.uCapOcc.value = a;

@@ -1,5 +1,6 @@
 import { CONTENT } from '../../content/content.js';
 import { manifestoVerse } from '../../content/manifesto-verse.js';
+import { innerSize } from '../../visible-viewport.js';
 
 // The CSS reveal and camera finish share these durations. Paragraph pauses
 // retain their own reading rhythm; the flight follows the finished last word.
@@ -113,19 +114,26 @@ function cruise(t, lead, tail, seconds) {
   const length = seconds - lead / 2 - tail / 2;
   return Math.min(t <= seconds - tail ? gather(t, lead) : length - gather(seconds - t, tail), length) / length;
 }
-export const isMobileManifesto = aspect => aspect < 0.9 ||
-  (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth <= 720);
+export function isMobileManifesto(aspect) {
+  if (aspect < 0.9) return true;
+  const { width } = innerSize();
+  return width > 0 && width <= 720;
+}
 const FRAME_SHIFT_IN = 8.5 / 37.58, FRAME_SHIFT_RISE = 5 / 37.58, FRAME_SHIFT_OUT = 19 / 37.58;
 /** How much of the 8-unit reading-column shift the climb holds at `seconds`
  *  (0..1; desktop only). */
 export function frameShiftAmount(seconds, aspect = 1.6) {
-  if (isMobileManifesto(aspect)) return 0;
+  return isMobileManifesto(aspect) ? 0 : desktopShiftAmount(seconds);
+}
+function desktopShiftAmount(seconds) {
   const u = seconds / CAMERA_SECONDS;
   return smoother((u - FRAME_SHIFT_IN) / FRAME_SHIFT_RISE)
     * (1 - smoother((u - FRAME_SHIFT_OUT) / (1 - FRAME_SHIFT_OUT)));
 }
 export function frameShiftAt(seconds, aspect = 1.6, from = { position: { x: -14.72, z: 2.7 } }) {
-  if (isMobileManifesto(aspect)) return { x: 0, z: 0 };
+  return isMobileManifesto(aspect) ? { x: 0, z: 0 } : desktopShiftAt(seconds, from);
+}
+function desktopShiftAt(seconds, from) {
   const spiral = spiralAt(seconds);
   const az = Math.atan2(from.position.z, from.position.x) + spiral * Math.PI * 100 / 180;
   // Keep the growing colony on the image's right while the reading column
@@ -134,7 +142,7 @@ export function frameShiftAt(seconds, aspect = 1.6, from = { position: { x: -14.
   // the orbit's heading, and relinquish this framing at the settled view.
   // The window is a fraction of the flight (authored as 8.5/5/19 s of a
   // 37.58 s flight) so it keeps its place when the reading rhythm changes.
-  const middle = frameShiftAmount(seconds, aspect);
+  const middle = desktopShiftAmount(seconds);
   const distance = 11 * spiral + 8 * middle;
   return { x: -Math.sin(az) * distance, z: Math.cos(az) * distance };
 }
@@ -146,14 +154,16 @@ export function frameShiftAt(seconds, aspect = 1.6, from = { position: { x: -14.
  *  Hannah: it should "not reach the end until we've reached the actual top
  *  of the manifesto journey"). */
 export function ascentAt(seconds, aspect = 1.6) {
-  if (isMobileManifesto(aspect)) return mobileClimbAt(seconds);
+  return isMobileManifesto(aspect) ? mobileClimbAt(seconds) : desktopClimbAt(seconds);
+}
+function desktopClimbAt(seconds) {
   return 0.60 * smoother(seconds / 10) + 0.40 * smoother(seconds / CAMERA_SECONDS);
 }
 
 // The climb's height above the rest, desktop and phone.
 function desktopHeightAbove(fromY, seconds, aspect) {
   const height = Math.max(70, 76 / Math.max(0.38, aspect));
-  return 8 * smoother(seconds / 3.0) + (height - fromY - 8) * ascentAt(seconds, aspect);
+  return 8 * smoother(seconds / 3.0) + (height - fromY - 8) * desktopClimbAt(seconds);
 }
 const mobileClimbAt = seconds => cruise(seconds, MOBILE_CLIMB_LEAD_SECONDS,
   MOBILE_SETTLE_FRACTION * CAMERA_SECONDS, CAMERA_SECONDS);
@@ -218,13 +228,13 @@ function mobilePose(from, seconds) {
 
 /** Desktop retains its authored lift and counterclockwise orbit. */
 export const spiralAt = seconds => smoother((seconds - SPIRAL_START_SECONDS) / (CAMERA_SECONDS - SPIRAL_START_SECONDS));
-export function manifestoPose(from, seconds, aspect = 1.6) {
-  if (isMobileManifesto(aspect)) return mobilePose(from, seconds);
+export function manifestoPose(from, seconds, aspect = 1.6, phone = isMobileManifesto(aspect)) {
+  if (phone) return mobilePose(from, seconds);
   const lift = smoother(seconds / 3.0);
   const spiral = spiralAt(seconds);
   const az = Math.atan2(from.position.z, from.position.x) + spiral * Math.PI * 100 / 180;
   const r = mix(Math.hypot(from.position.x, from.position.z), 60, spiral);
-  const { x: shiftX, z: shiftZ } = frameShiftAt(seconds, aspect, from);
+  const { x: shiftX, z: shiftZ } = desktopShiftAt(seconds, from);
   return {
     position: {
       x: (!(spiral > 0) ? from.position.x : Math.cos(az) * r) + shiftX,
@@ -395,15 +405,16 @@ export function aerialBodyInView(body, frame) {
  *  `stop()` is asked between runs. The carried state (frames, view union,
  *  edgeLoad, i) is exactly what the one-call loop carried, so the output is
  *  bit-identical however it is sliced (tools/test-manifesto-motion.mjs). */
-export function aerialRevealJob(bodies, from, aspect, output) {
+export function aerialRevealJob(bodies, from, aspect, output, phone = isMobileManifesto(aspect)) {
   const clockScale = CAMERA_SECONDS / 28;
-  const phone = isMobileManifesto(aspect);
-  let frames = null, phoneFrames = phone ? null : undefined, i = 0;
+  const frames = [];
+  let frameT = 2.5 * clockScale, phoneFrames = phone ? null : undefined, i = 0;
   const edgeLoad = new Uint16Array(4 * 7);
-  function cameraFrames() {
-    frames = [];
-    for (let seconds = 2.5 * clockScale; seconds <= CAMERA_SECONDS - clockScale; seconds += 0.25 * clockScale) {
-      const pose = manifestoPose(from, seconds, aspect);
+  function cameraFrames(stop) {
+    while (frameT <= CAMERA_SECONDS - clockScale) {
+      const seconds = frameT;
+      frameT += 0.25 * clockScale;
+      const pose = manifestoPose(from, seconds, aspect, phone);
       const { position: p, target: q } = pose;
       const n = Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z);
       const fx = (q.x-p.x)/n, fy = (q.y-p.y)/n, fz = (q.z-p.z)/n;
@@ -411,7 +422,9 @@ export function aerialRevealJob(bodies, from, aspect, output) {
       frames.push({ seconds, p, fx, fy, fz, rx, rz,
         ux: -fy*rz, uy: fx*rz-fz*rx, uz: fy*rx,
         tangent: Math.tan(pose.fov*Math.PI/360) });
+      if ((frames.length & 31) === 0 && stop()) return false;
     }
+    return true;
   }
   // Prepare the union of the actual phone views, including both endpoints.
   // The same path is replayed on return. Distance from the field's origin
@@ -421,10 +434,10 @@ export function aerialRevealJob(bodies, from, aspect, output) {
   function phoneViews(stop) {
     views ||= [];
     for (; viewT < CAMERA_SECONDS; viewT += .25) {
-      views.push(manifestoViewFrame(manifestoPose(from, viewT, aspect), aspect));
+      views.push(manifestoViewFrame(mobilePose(from, viewT), aspect));
       if ((views.length & 31) === 0 && stop()) { viewT += .25; return false; }
     }
-    views.push(manifestoViewFrame(manifestoPose(from, CAMERA_SECONDS, aspect), aspect));
+    views.push(manifestoViewFrame(mobilePose(from, CAMERA_SECONDS), aspect));
     phoneFrames = views;
     return true;
   }
@@ -462,7 +475,7 @@ export function aerialRevealJob(bodies, from, aspect, output) {
   return {
     output,
     step(stop = () => false) {
-      if (!frames) { cameraFrames(); if (stop()) return false; }
+      if (frameT <= CAMERA_SECONDS - clockScale && (!cameraFrames(stop) || stop())) return false;
       if (phoneFrames === null) { if (!phoneViews(stop) || stop()) return false; }
       for (; i < bodies.length; i++) {
         body(i);

@@ -21,7 +21,12 @@ const settled = (p, n) => p.waitForFunction(n => {
 const go = async n => { await page.evaluate(n => { location.hash = `#${n}`; }, n); await settled(page, n); };
 async function visible(p, name) {
   await p.evaluate(() => document.fonts.ready);
-  await p.waitForTimeout(650); // Let the labels' CSS opacity transition finish.
+  // The CSS transition starts with the first style update after recovery.
+  // Under load that update can land well after the controller settles.
+  await p.waitForFunction(() => {
+    const buttons = document.querySelectorAll('.slide.on .st-flag');
+    return buttons.length === 5 && [...buttons].every(button => +getComputedStyle(button).opacity > .98);
+  }, null, { timeout: 5000 });
   const state = await p.evaluate(() => {
     const root = document.querySelector('.slide.on [data-astrid-stack]');
     const inspect = el => {

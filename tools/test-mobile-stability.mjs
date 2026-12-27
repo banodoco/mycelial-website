@@ -11,12 +11,13 @@
  *       every frame, a window resize always draws, animators run every frame.
  *   M3  one multisampled composer target: renderTarget2 is single-sampled
  *       with no depth, the scene target is pinned back to rt1 after every
- *       composed frame, and (simulated with the vendored composer's own swap
- *       rule) the scene never draws into rt2 whatever the swap parity.
+ *       composed frame. Exercise the real composer with recording passes
+ *       across changes in temporal accumulation and grading.
  *   M4  the canvas is not multisampled (only full-screen passes reach it).
  *   M5  a retired portrait atlas releases its canvas backing store at once.
  */
 import assert from 'node:assert/strict';
+import { installVendorResolver } from './render-report-lib.mjs';
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -92,6 +93,23 @@ const loop = () => {
   L.step = (n) => { for (let i = 0; i < n; i++) q.shift()(); };
   return L;
 };
+row('M2d', 'a reallocated canvas draws once at constant CSS size, even under a cover', () => {
+  const L = loop();
+  L.life.setCadenceSource(() => 0);
+  L.step(2);
+  const r = L.renders;
+  L.life.invalidateFrame();
+  L.step(3);
+  assert.equal(L.renders, r + 1);
+  L.life.holdRender(true, 0);
+  L.life.setRenderEnabled(false);
+  L.life.invalidateFrame();
+  L.step(3);
+  assert.equal(L.renders, r + 1, 'context loss still wins');
+  L.life.setRenderEnabled(true);
+  L.step(3);
+  assert.equal(L.renders, r + 2, 'one replacement frame after restoration');
+});
 row('M2a', 'no cadence source: every frame draws (unchanged behaviour)', () => {
   const L = loop(); L.step(10); assert.equal(L.renders, 11);
 });
@@ -113,33 +131,151 @@ row('M2c', 'cadence 0 holds (no draws); 1 draws every frame; a resize always dra
 
 /* ---- M3 ---- */
 const org = await readFile(join(root, 'organism/organism.js'), 'utf8');
-const composerSrc = await readFile(join(root, 'vendor/three/addons/postprocessing/EffectComposer.js'), 'utf8');
+installVendorResolver();
+const { EffectComposer } = await import('../vendor/three/addons/postprocessing/EffectComposer.js');
+const { Group, Object3D, Scene, WebGLRenderTarget } = await import('../vendor/three/three.module.js');
+const { pinSceneTarget, keepTemporalFrame, renderSceneFrame, SceneBloomPass } = await import('../organism/renderer.js');
+const { createLens } = await import('../journey/lens.js');
+row('M3f', 'bloom only reuses an explicitly resolved framebuffer and restores the sample count on failure', () => {
+  const bloom = new SceneBloomPass();
+  const input = new WebGLRenderTarget(32, 32, { samples: 4 });
+  const props = {};
+  const blends = [];
+  let fail = false;
+  const renderer = {
+    properties: { get: target => target === input ? props : null },
+    getClearColor() {}, getClearAlpha() {}, setClearColor() {}, clear() {}, render() {},
+    state: { buffers: { stencil: { setTest() {} } } },
+    setRenderTarget(target) {
+      if (target !== input) return;
+      blends.push(target.samples);
+      if (fail) throw Error('failed blend');
+    },
+  };
+  bloom.render(renderer, null, input);
+  props.__webglMultisampledFramebuffer = {};
+  bloom.render(renderer, null, input);
+  assert.equal(input.samples, 4);
+  bloom.render(renderer, null, input, 0, true);
+  fail = true;
+  assert.throws(() => bloom.render(renderer, null, input), /failed blend/);
+  assert.deepEqual(blends, [4, 0, 4, 0]);
+  assert.equal(input.samples, 4);
+  bloom.dispose();
+  input.dispose();
+});
+row('M3e', 'the grade follows a drawing-buffer resize without a viewport event', () => {
+  let tick;
+  const renderer = { ratio: 2, getDrawingBufferSize(v) {
+    return v.set(390 * this.ratio, 844 * this.ratio).floor();
+  } };
+  const composer = {
+    passes: [{ history: {}, blendMat: { fragmentShader: 'sanitise' } }],
+    insertPass(pass, index) { this.passes.splice(index, 0, pass); },
+  };
+  createLens({ renderer, composer, camera: {}, addAnimator(_name, fn) { tick = fn; } });
+  const res = composer.passes[0].uniforms.uResolution;
+  const initial = res.value;
+  assert.deepEqual(initial.toArray(), [780, 1688]);
+  renderer.ratio = 1.25;
+  tick(1);
+  assert.equal(res.value, initial);
+  assert.deepEqual(res.value.toArray(), [487, 1055]);
+});
 row('M3a', 'renderTarget2 is replaced by a single-sampled, depthless target and the old one disposed', () => {
   const at = org.indexOf('const composer = new EffectComposer');
-  const blk = org.slice(at, org.indexOf('composer.addPass(new RenderPass', at));
+  const blk = org.slice(at, org.indexOf('const scenePass = new RenderPass', at));
+  assert.match(blk, /samples: 4, resolveDepthBuffer: false/);
   assert.match(blk, /new THREE\.WebGLRenderTarget\(_dbSize\.width, _dbSize\.height,\s*\{ type: THREE\.HalfFloatType, depthBuffer: false \}\)/);
   assert.doesNotMatch(blk.slice(blk.indexOf('const single')), /samples/);
   assert.match(blk, /composer\.renderTarget2\.dispose\(\);\s*composer\.renderTarget2 = single;/);
-  assert.match(blk, /composer\.readBuffer = composer\.renderTarget1;\s*composer\.writeBuffer = single;/);
+  assert.match(blk, /composer\.renderTarget2 = single;[\s\S]*pinSceneTarget\(composer\);/);
 });
-row('M3b', 'every composed frame is followed by the pin back to rt1', () => {
-  assert.match(org, /render: \(\) => \{ composer\.render\(\); pinSceneTarget\(\); \}/);
-  assert.match(org, /const pinSceneTarget = \(\) => \{\s*if \(composer\.readBuffer !== composer\.renderTarget1\) composer\.swapBuffers\(\);/);
+row('M3b', 'every composed frame restores rt1, even after a failed pass', () => {
+  assert.match(org, /render: \(\) => renderSceneFrame\(scene, composer\)/);
+  const scene = new Scene();
+  const c = { renderTarget1: {}, renderTarget2: {}, render() {
+    this.readBuffer = {};
+    throw new Error('test failure');
+  } };
+  assert.throws(() => renderSceneFrame(scene, c), /test failure/);
+  assert.equal(scene.matrixWorldAutoUpdate, true);
+  assert.equal(c.readBuffer, c.renderTarget1);
+  assert.equal(c.writeBuffer, c.renderTarget2);
+  const taa = org.slice(org.indexOf('class TemporalAccumulatePass'), org.indexOf('const TAA_MIN_WEIGHT'));
+  assert.match(taa, /keepTemporalFrame\(composer, this, writeBuffer\)/);
+  assert.equal(taa.match(/this\.quad\.render\(renderer\)/g)?.length, 1, 'no extra history draw');
 });
-row('M3c', 'simulated with the vendored swap rule, the scene never draws into rt2 at any parity', () => {
-  // the vendored composer swaps after each enabled pass with needsSwap
-  assert.match(composerSrc, /if \( pass\.needsSwap \) \{/);
-  assert.match(composerSrc, /this\.writeBuffer = this\.renderTarget1;\s*this\.readBuffer = this\.renderTarget2;/);
-  for (const swaps of [[false, false, true, true, true], [false, false, true, true], [false, false, false, true, true, true]]) {
-    const c = { renderTarget1: 'rt1', renderTarget2: 'rt2', readBuffer: 'rt1', writeBuffer: 'rt2',
-      swapBuffers() { [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer]; } };
-    for (let f = 0; f < 7; f++) {
-      assert.equal(c.readBuffer, 'rt1', `frame ${f}, ${swaps.filter(Boolean).length} swaps: scene target`);
-      for (const s of swaps) if (s) c.swapBuffers();
-      if (c.readBuffer !== c.renderTarget1) c.swapBuffers(); // pinSceneTarget
+row('M3d', 'a hidden chapter skips render traversal and returns with current world matrices', () => {
+  const scene = new Scene(), chapter = new Group(), nested = new Group(), mesh = new Object3D();
+  scene.add(chapter);
+  chapter.add(nested);
+  nested.add(mesh);
+  chapter.visible = false;
+  scene.position.x = 2;
+  chapter.position.y = 5;
+  nested.position.z = 3;
+  let visits = 0;
+  const update = mesh.updateMatrixWorld.bind(mesh);
+  mesh.updateMatrixWorld = force => { visits++; update(force); };
+  const c = { render() { if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld(); } };
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 0);
+  mesh.updateWorldMatrix(true, false);
+  assert.deepEqual(mesh.matrixWorld.elements.slice(12, 15), [2, 5, 3], 'explicit query still works');
+  nested.position.x = 11;
+  chapter.visible = true;
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 1);
+  assert.deepEqual(mesh.matrixWorld.elements.slice(12, 15), [13, 5, 3]);
+  scene.matrixWorldAutoUpdate = false;
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 1);
+  assert.equal(scene.matrixWorldAutoUpdate, false);
+});
+row('M3c', 'real pass swaps keep scene, temporal history and grade destinations separate', () => {
+  const renderer = { getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget() {} };
+  const scene = new WebGLRenderTarget(16, 16, { samples: 4 });
+  const c = new EffectComposer(renderer, scene);
+  c.renderTarget2.dispose();
+  const scratch = c.renderTarget2 = new WebGLRenderTarget(16, 16, { depthBuffer: false });
+  const history = new WebGLRenderTarget(16, 16, { depthBuffer: false });
+  const taa = { history, validHistory: false, needsSwap: true, render(_r, write, read) {
+    assert.equal(read, scene);
+    assert.notEqual(write, this.history);
+    assert.equal(write.samples, 0);
+    keepTemporalFrame(c, this, write);
+  } };
+  const grade = { needsSwap: true, render(_r, write, read) {
+    assert.equal(read, taa.enabled ? taa.history : scene);
+    assert.notEqual(write, taa.history);
+    assert.equal(write.samples, 0);
+    assert.equal(write.depthBuffer, false);
+  } };
+  const output = { needsSwap: true, render(_r, _write, read) {
+    assert.ok(this.renderToScreen);
+    assert.equal(read, grade.enabled ? c.renderTarget2 : taa.enabled ? taa.history : scene);
+  } };
+  c.passes = [taa, grade, output];
+  pinSceneTarget(c);
+  for (const [temporal, grading] of [[true, true], [true, false], [false, true], [false, false], [true, true]]) {
+    taa.enabled = temporal;
+    grade.enabled = grading;
+    for (let frame = 0; frame < 3; frame++) {
+      const previous = taa.history;
+      assert.equal(c.readBuffer, scene);
+      assert.equal(c.writeBuffer, c.renderTarget2);
+      c.render(1 / 60);
+      pinSceneTarget(c);
+      assert.equal(taa.history === previous, !temporal);
+      assert.notEqual(c.renderTarget2, taa.history);
+      assert.equal(taa.history, c.renderTarget2 === scratch ? history : scratch);
     }
   }
+  c.dispose();
+  taa.history.dispose();
 });
+
 /* ---- M4 ---- */
 const rend = await readFile(join(root, 'organism/renderer.js'), 'utf8');
 row('M4', 'the canvas is not multisampled: WebGLRenderer({ antialias: false, ... })', () => {

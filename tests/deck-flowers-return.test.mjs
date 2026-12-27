@@ -6,8 +6,41 @@ const read = f => readFileSync(new URL('../mycelial/'+f, import.meta.url),'utf8'
 const flowers=read('flowers.js'), stack=read('stack.js'), html=read('index.html');
 const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return s.slice(i,j)};
 const expose=(code,b,result)=>{const c=vm.createContext(b);return {c,fn:vm.runInContext(code+'\n'+result,c)}};
-const surface=section(flowers,'  let surfaceOwner =','  const html =');
-function surfaces(){let on=false,live=true;const owner={isCurrent:()=>live},canvas={style:{opacity:'0'},width:1,height:1};const f=expose(surface,{canvas,slide:{classList:{contains:()=>on}},W:390,H:670,dpr:2},'({claimSurface,parkSurface})');return{...f,owner,canvas,on:v=>on=v,live:v=>live=v}}
+const surface=section(flowers,'  const sizeCanvas =','  const html =');
+test('a same-size re-entry preserves the existing bitmap and skips the old size for a fresh layout', () => {
+  const { fn, owner, canvas, c } = surfaces();
+  const writes = [];
+  for (const key of ['width', 'height']) {
+    let value = canvas[key];
+    Object.defineProperty(canvas, key, {
+      get: () => value,
+      set: next => { writes.push([key, next]); value = next; },
+    });
+  }
+  assert.equal(fn.claimSurface(owner, false), true);
+  assert.deepEqual(writes, []);
+  fn.claimSurface(owner);
+  fn.claimSurface(owner);
+  assert.deepEqual(writes, [['width', 780], ['height', 1340]]);
+  fn.parkSurface(owner);
+  fn.parkSurface(owner);
+  assert.deepEqual(writes.slice(2), [['width', 1], ['height', 1]]);
+  for (const bucket of [...c.lvDim, ...c.lvLit]) {
+    assert.equal(bucket.length, 0);
+    assert.equal(bucket.values.length, 0);
+  }
+});
+function surfaces() {
+  let on = false, live = true;
+  const owner = { isCurrent: () => live };
+  const canvas = { style: { opacity: '0' }, width: 1, height: 1 };
+  const bucket = () => ({ length: 1, values: [27, 38] });
+  const f = expose(surface, {
+    canvas, slide: { classList: { contains: () => on } }, W: 390, H: 670, dpr: 2,
+    lvDim: [bucket()], lvLit: [bucket()],
+  }, '({claimSurface,parkSurface})');
+  return { ...f, owner, canvas, on: v => { on = v; }, live: v => { live = v; } };
+}
 test('return explicitly restores canvas visibility and resolution, retaining its node',()=>{const f=surfaces();assert.equal(f.fn.claimSurface(f.owner),true);assert.equal(f.canvas.style.opacity,'1');assert.equal(f.canvas.width,780);assert.equal(f.canvas.height,1340)});
 test('departure releases pixels only after its own fade, not after a newer claim',()=>{const f=surfaces();f.fn.claimSurface(f.owner);f.fn.parkSurface(f.owner);assert.equal(f.canvas.width*f.canvas.height,1);const next={isCurrent:()=>true};f.fn.claimSurface(next);assert.equal(f.fn.parkSurface(f.owner),false);assert.equal(f.canvas.width,780)});
 test('an active slide cannot lose its bitmap to departure cleanup',()=>{const f=surfaces();f.fn.claimSurface(f.owner);f.on(true);assert.equal(f.fn.parkSurface(f.owner),false);assert.equal(f.canvas.width,780)});
@@ -54,14 +87,41 @@ function sceneLoop(scene) {
   let clock = 100, seconds = 0, draws = 0, labels = 0, next;
   const { c, fn } = expose(loop, {
     loop: 1, entryCtx: ctx, running: true, frameRaf: 0, raf: 0, last: clock,
-    window: { deckNow: () => clock }, pulses: [], back7: null, crossing: null,
+    window: { deckNow: () => clock }, pulses: [], ta: 1, back7: null, crossing: null,
+    slide: { classList: { contains: () => false } },
     requestAnimationFrame(fn) { next = fn; return 1; },
     draw() { draws++; }, labels() { labels++; }, advance(dt) { seconds += dt; },
-    step7() { return true; }, recoverFrame(_, error) { throw error; },
+    step7(dt) { seconds += dt; return true; }, recoverFrame(_, error) { throw error; },
   }, isCore ? 'ctx => frameLoop(1, ctx)' : 'ctx => requestAnimationFrame(t => tick(ctx, t))');
   fn(ctx);
   return { ctx, c, frame(ms) { clock = 100 + ms * 2; next(ms); }, counts: () => ({ seconds, draws, labels }) };
 }
+
+test('Core advances behind the editor and paints on the first visible frame', () => {
+  const f = sceneLoop('core');
+  f.c.ta = -.5;
+  f.frame(30);
+  f.c.ta = 1;
+  f.c.slide.classList.contains = name => name === 'dt-await';
+  f.frame(60);
+  assert.equal(f.counts().draws, 0);
+  f.c.slide.classList.contains = () => false;
+  f.frame(100);
+  assert.equal(f.counts().draws, 1);
+  assert.ok(Math.abs(f.counts().seconds - .2) < 1e-8);
+});
+
+test('Flowers keeps the release clock running while the last return pose is held', () => {
+  const f = sceneLoop('flowers');
+  f.c.back7 = {};
+  f.frame(25);
+  f.c.ta = 0;
+  f.frame(50);
+  f.frame(75);
+  assert.equal(f.counts().draws, 1);
+  assert.equal(f.counts().labels, 1);
+  assert.ok(Math.abs(f.counts().seconds - .15) < 1e-8);
+});
 
 for (const scene of ['core', 'flowers']) {
   test(scene + ' limits ambient painting to 30 Hz without losing time or slowing handoffs', () => {

@@ -9,7 +9,7 @@
 // merely wires its trigger events. Styles moved to hero.css +
 // journey/site.css. Zero behaviour change intended anywhere in this move.
 
-import { CAPTURE, NOINTRO, INTROAT, HL, LIT, BODY_SERIF } from './flags.js';
+import { CAPTURE, NOINTRO, INTROAT, HL, LIT, BODY_SERIF, NOWARM } from './flags.js';
 import { visibleViewport, visibleSize } from './visible-viewport.js';
 /* THREE.JS IS NO LONGER IN THIS FILE'S STATIC GRAPH (Lane B, 2B), and the
    three lines below are what used to put it there. Measured: the eager
@@ -51,6 +51,25 @@ import { visibleViewport, visibleSize } from './visible-viewport.js';
    The journey's film grade (journey/lens.js) is created at scene init
    rather than at journey boot — see THE GRADE IS ON FROM THE FIRST FRAME
    below. */
+// Start alongside the scene imports. By the time the entire journey graph
+// has loaded, a slow CPU can no longer finish a worker before Ownership is
+// constructed. Neither the imports nor the pixels gate the first frame.
+function startSilhouettes() {
+  if (NOWARM || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+  let open = true;
+  let take;
+  Promise.all([import('./journey/chapters/owned/portraits.js'), import('./content/content.js')])
+    .then(([portraits, content]) => {
+      if (open) take = portraits.prepareBusts(content.CONTENT.contributors);
+    }).catch(() => {}); // optional work, normal imports report any failures
+  return seeds => {
+    open = false;
+    const consume = take;
+    take = null;
+    return consume?.(seeds);
+  };
+}
+const takeBusts = startSilhouettes();
 const organismModuleP = import('./organism/organism.js');
 const lensModuleP = import('./journey/lens.js');
 const bakedModuleP = import('./journey/lib/baked.js');
@@ -244,6 +263,15 @@ const heroMode = createHeroMode();
 // if it moves before that subscription exists (visible-viewport.js `since`).
 const heroBuiltFor = visibleSize();
 const TRACKS = heroMode.tracks;
+const calloutGroup = document.querySelector('.callouts');
+function holdCalloutPositions() {
+  return calloutGroup && (calloutGroup.inert
+    || (calloutGroup.style.opacity !== '' && +calloutGroup.style.opacity < 0.999));
+}
+// Wait for one complete projection before the trackers can hold it.
+let calloutsPlaced = false;
+const holdTracker = () => calloutsPlaced && holdCalloutPositions();
+for (const track of Object.values(TRACKS)) track.holdPosition = holdTracker;
 
 // --- scene init ---
 // The entry choreography (see the ENTRY comment in hero.css) hangs off the
@@ -609,7 +637,6 @@ function railRefresh() {
   const cta = document.querySelector('.nav-cta');
   // the nav content inset is the CEILING for the rail, not its home — see
   // railApply: the rail itself derives from the plume node
-  _rail.navRight = cta ? cta.getBoundingClientRect().right : visibleSize().width - 54;
   /* MEASURE THE SETTLED TRUTH, NEVER THE ENTRANCE (2026-08-18 — Hannah: "a
      stutter and then they shift to the left a little bit"). The callout
      entrance animates letter-spacing (measured 4.224px -> 3.168px), so a
@@ -636,6 +663,7 @@ function railRefresh() {
   }
   document.body.appendChild(ghost);
   try {
+    _rail.navRight = cta ? cta.getBoundingClientRect().right : visibleSize().width - 54;
     _rail.tags = {};
     for (const key of ['inspire', 'equip', 'connect']) {
       const liveCo = TRACKS[key].el.querySelector('.co');
@@ -670,37 +698,22 @@ function railApply() {
      half-faded leaders across the frame. journey.js owns the callouts'
      opacity/inert during any jump (paintHeroFurniture) — while it does,
      hold the last hero-pose geometry and let the set fade as one. */
-  const co = document.querySelector('.callouts');
-  if (co && (co.inert || (co.style.opacity !== '' && +co.style.opacity < 0.999))) {
-    /* ...and holding the GEOMETRY is not enough (2026-08-16, Hannah: "the
-       glitch with the labels persisting seems to maybe have recurred"):
-       the trackers still translate each callout with its flying node, so
-       over heroExit's 0.35s fade the whole set visibly chased the world.
-       Re-assert the last hero-pose transforms — rail runs AFTER 'trackers'
-       in the frame order, so this wins the frame — and the set fades out
-       exactly where it stood. */
-    if (_rail.pin) for (const key of ['inspire', 'equip', 'connect']) {
-      TRACKS[key].el.style.transform = _rail.pin[key];
-    }
-    return;
-  }
+  if (holdCalloutPositions()) return;
+  // CSSOM serializes the transform. Compare those strings before
+  // parsing three pairs of coordinates for a stationary camera.
+  const inspire = TRACKS.inspire.el.style.transform;
+  const equip = TRACKS.equip.el.style.transform;
+  const connect = TRACKS.connect.el.style.transform;
+  const sig = `${inspire}|${equip}|${connect}`;
+  if (_rail.last === sig) return;
   const rises = RAIL[heroMode.current()];
-  const pos = {};
-  let sig = '';
+  const pos = { inspire, equip, connect };
   for (const key of ['inspire', 'equip', 'connect']) {
-    const tf = TRACKS[key].el.style.transform || '';
-    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(tf);
+    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(pos[key]);
     if (!m) return; // not projected yet
     pos[key] = [+m[1], +m[2]];
-    sig += tf + '|';
   }
-  // the last live hero pose — reasserted, not recomputed, while frozen
-  _rail.pin = {
-    inspire: TRACKS.inspire.el.style.transform,
-    equip: TRACKS.equip.el.style.transform,
-    connect: TRACKS.connect.el.style.transform,
-  };
-  if (_rail.last === sig) return; // nothing moved — nothing to write
+  calloutsPlaced = true;
   _rail.last = sig;
   /* LABELS SIT A SHORT RUN FROM THEIR OWN NODE (2026-08-16, Hannah: "the
      labels generally feel too far right... the label[s] become disconnected
@@ -941,7 +954,7 @@ if (sceneApi) {
      again on re-entry (belt-and-braces for a tab restored mid-journey); blur
      only while becoming inert, so real keyboard focus while the hero is live
      is untouched. QA's ?lit and ?hl states remain authoritative. */
-  const calloutsEl = document.querySelector('.callouts');
+  const calloutsEl = calloutGroup;
   const clearHeroCalloutActivation = ({ leaving = false } = {}) => {
     if (!LIT) {
       for (const co of calloutsEl.querySelectorAll('.co.force')) co.classList.remove('force');
@@ -1019,6 +1032,7 @@ if (sceneApi) {
     note,
     journeyModule: journeyModuleP,
     bakedGeomReady,
+    takeBusts,
     // already includes ?nointro, ?capture and reduced motion
     skipIntro,
     // ?introat — the choreography is pinned at a progress and must not run
@@ -1028,5 +1042,6 @@ if (sceneApi) {
     onRail: heroCues.railReady,
   });
 } else {
+  takeBusts?.();
   heroCues.unavailable();
 }

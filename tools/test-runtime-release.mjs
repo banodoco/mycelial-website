@@ -16,11 +16,20 @@ try {
   write('deploy/public-files.json', '{"compactStyles":["journey/site.css"]}');
   const css = '/*! legal */ /* remove */ .fixture { background-image: url("../sample.png"); }';
   write('journey/site.css', css);
-  write('main.js', "import './organism/hero-spores.js'; import {value} from './shared.js'; import {three} from 'three'; window.releaseValue=value; window.threeValue=three;");
+  write('main.js', `
+    import './organism/hero-spores.js';
+    import {value} from './shared.js';
+    import {three} from 'three';
+    window.releaseValue = value;
+    window.threeValue = three;
+    const portraits = new Worker(new URL('./journey/chapters/owned/portrait-worker.js', import.meta.url), {type: 'module'});
+    portraits.onmessage = event => { window.portraitValue = event.data; portraits.terminate(); };
+  `);
   write('shared.js', "/*! legal */ /* remove */ export const value = 'A';");
   write('hero-deco.js', '// Optional classic entry fixture.');
   write('organism/hero-spores.js', 'window.singletonCount=(window.singletonCount||0)+1;');
   write('organism/hero-spores-worker.js', "import {value} from '../shared.js'; self.postMessage(value);");
+  write('journey/chapters/owned/portrait-worker.js', "import {value} from '../../../shared.js'; self.postMessage(value);");
   write('vendor/three/three.module.js', "export const three='three';");
   write('assets/contributor-portraits/profile-sprite.jpg', 'fixture sprite');
   const geometry = Buffer.from('12345678'.repeat(1024));
@@ -145,7 +154,7 @@ try {
       const get = (path, headers) => fetch(new URL(path, `http://127.0.0.1:${port}/`), { headers });
       const fresh = 'no-store, must-revalidate';
       const policy = mode === 'release' ? 'public, max-age=31536000, immutable' : fresh;
-      for (const path of ['main.js', 'static/geom/manifest.json', 'assets/contributor-portraits/profile-sprite.jpg']) {
+      for (const path of ['main.js', 'journey/chapters/owned/portrait-worker.js', 'static/geom/manifest.json', 'assets/contributor-portraits/profile-sprite.jpg']) {
         const response = await get(b.base + path);
         assert.equal(response.status, 200);
         assert.equal(response.headers.get('cache-control'), policy, path);
@@ -218,11 +227,11 @@ try {
       const requests = [];
       page.on('request', request => requests.push(new URL(request.url()).pathname));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
-      await page.waitForFunction(() => window.workerValue === 'A');
-      assert.deepEqual(await page.evaluate(() => [window.releaseValue, window.workerValue, window.singletonCount, window.threeValue]), ['A', 'A', 1, 'three']);
+      await page.waitForFunction(() => window.workerValue && window.portraitValue);
+      assert.deepEqual(await page.evaluate(() => [window.releaseValue, window.workerValue, window.portraitValue, window.singletonCount, window.threeValue]), ['A', 'A', 'A', 1, 'three']);
       assert.ok(requests.filter(path => path.endsWith('.js') && path !== '/runtime-release.js').every(path => path.startsWith('/runtime/' + a.hash + '/')));
       await page.close();
-      console.log('PASS browser: cached A map after B deploy keeps main/Three/worker on A and hero singleton evaluates once');
+      console.log('PASS browser: cached A map after B deploy keeps main/Three/both workers on A and hero singleton evaluates once');
       for (const failed of ['/runtime-release.js', '/runtime/' + a.hash + '/main.js']) {
         const broken = await browser.newPage();
         await broken.route('**' + failed, route => route.abort('connectionreset'));

@@ -30,9 +30,10 @@ export function compileForFrame(sceneApi, object, options = {}) {
     return r[method](object, sceneApi.camera, sceneApi.scene, options);
   }
   const previous = r.getRenderTarget();
-  r.setRenderTarget(target);
-  try { return r[method](object, sceneApi.camera, sceneApi.scene, options); }
-  finally { r.setRenderTarget(previous); }
+  try {
+    r.setRenderTarget(target);
+    return r[method](object, sceneApi.camera, sceneApi.scene, options);
+  } finally { r.setRenderTarget(previous); }
 }
 
 /** The occluder shells' growth states, LINKED BY A REAL DRAW. compileAsync
@@ -166,7 +167,7 @@ async function warmOnce(sceneApi, renderVariants, timeoutMs) {
  * page's 2.5s recovery grace and at most one fresh-generation retry, all
  * within the same readiness deadline. Only a still-unusable scene fails. */
 export async function prepareGpuWarmup(sceneApi, {
-  timeoutMs = 8000, recoveryTimeoutMs = 2500, label = 'gpu', renderVariants = null,
+  timeoutMs = 8000, recoveryTimeoutMs = 2500, label = 'gpu', renderVariants = null, onCompiled = null,
 } = {}) {
   const r = sceneApi && sceneApi.renderer;
   if (!r) return false;
@@ -183,6 +184,7 @@ export async function prepareGpuWarmup(sceneApi, {
     recovered = true;
   }
   while (true) {
+    const properties = r.properties;
     const outcome = await warmOnce(sceneApi, renderVariants, deadline - performance.now());
     if (contextLost(r) || outcome.error?.name === 'WebGLContextInvalidatedError') {
       if (retries++ >= 1 || !await recover()) {
@@ -209,6 +211,11 @@ export async function prepareGpuWarmup(sceneApi, {
     }
     if (outcome.timeout) console.warn(`[${label}] shader warm-up timed out; continuing`);
     if (outcome.error) console.warn(`[${label}] shader warm-up failed; continuing`, outcome.error);
+    // Readiness also admits a timeout or a verified fallback draw. Only a
+    // completed link in the current renderer generation covers hidden groups.
+    if (outcome.done && properties && properties === r.properties && typeof r.compileAsync === 'function') {
+      onCompiled?.(properties);
+    }
     return true;
   }
 }

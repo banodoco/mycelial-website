@@ -3777,6 +3777,11 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    stacking context puts it behind every slot; `pointer-events` is forced,
    because the moon-era rule this pseudo-element inherits turns them on for
    a big invisible square whenever the rail is hot.) */
+/* Preboot and retained releases paint ::before. The live rail uses a box
+   with the same geometry so only the gradient receives its per-frame values. */
+:root { --j-rail-own-scrim: 1; }
+.j-rail .j-rail-list.j-rail-has-scrim::before { content: none !important; }
+.j-rail .j-rail-list > .j-rail-scrim,
 .j-rail .j-rail-list::before,
 .j-rail:not(.j-rail-column) .j-rail-list::before {
   content: "";
@@ -3870,6 +3875,40 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
              scale(calc(1 + (var(--nav-content-max) - 1) * var(--nav-content-u)));
   transform-origin: 50% 50%;
   height: var(--nav-major);
+}
+
+/* For scrims and connectors painted by pseudo-elements, keep ordinary
+   inheritance and stop it at the next child. WebKit can leave an explicitly
+   inherited, non-inheriting registered value stale on ::before and ::after. */
+.j-rail .j-rail-list > * {
+  --nav-content-u: initial;
+  --nav-scrim-extra: initial;
+  --nav-scrim-height: initial;
+  --purpose-scrim-u: initial;
+  --purpose-rail-lift: initial;
+}
+.j-rail .j-rail-purpose-tree > * {
+  --purpose-rail-lift: initial;
+}
+.j-rail .j-rail-purpose-children > * {
+  --purpose-fork-u: initial;
+  --purpose-branch-start: initial;
+  --purpose-manifesto-length: initial;
+  --purpose-manifesto-angle: initial;
+  --purpose-ownership-length: initial;
+  --purpose-ownership-angle: initial;
+}
+.j-rail .j-rail-slot > * {
+  --purpose-gather-open-u: initial;
+  --purpose-child-scale: initial;
+}
+.j-rail .j-rail-item > * {
+  --purpose-peer-open-u: initial;
+}
+.j-rail .j-rail-mark {
+  --purpose-label-fade: initial;
+  --purpose-child-label-u: initial;
+  --wrap-core-label-u: initial;
 }
 
 /* A blocked scroll attempt points to the actual controls. The five marks
@@ -4358,9 +4397,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
 /* Manifesto rides the existing canvas and frame loop. A soft local scrim sits
    behind the reading measure while the sides and upper scene stay open. */
 .j-manifesto[hidden] { display: none; }
-body.j-manifesto-open .ui > :not(#site-nav, .j-rail, .hero),
 body.j-manifesto-open:not(:has(.j-manifesto.is-returning)) .ui > .hero,
-body.j-manifesto-open #site-nav > :not(.logo),
 body.j-manifesto-open .j-copy,
 body.j-manifesto-open .j-hotspots,
 body.j-manifesto-open .callouts,
@@ -4390,8 +4427,6 @@ body.j-manifesto-open .j-copy {
    to that writer when the animation ends. (.spill is left out: it carries
    the intro's own fill-mode animation, which a second name would restart.) */
 @keyframes j-manifesto-reenter { from { opacity: 0; } }
-body.j-manifesto-closing .ui > :not(#site-nav, .j-rail, .hero),
-body.j-manifesto-closing #site-nav > :not(.logo),
 body.j-manifesto-closing .j-copy,
 body.j-manifesto-closing .j-hotspots,
 body.j-manifesto-closing .callouts,
@@ -4428,7 +4463,9 @@ body.j-manifesto-open .ui { z-index: 111; }
    reach is the rail's own geometry (journey/rail.js): the row's seat and
    Purpose's lift, the up-arm (0.95 of a major slot, OWN_REACH_Y), the
    seat above the mark (half a slot + 26px), then 24px of air. */
-body.j-manifesto-open .j-manifesto {
+/* The surrounding controls return before the reading layer is hidden.
+   Keep these inherited values stable until that layer actually closes. */
+body .j-manifesto.is-open {
   --manifesto-pad: clamp(1rem, 4vw, 4rem);
   --manifesto-reserve: max(var(--manifesto-pad),
     calc(var(--nav-centre-bottom) + var(--purpose-rail-lift-max)

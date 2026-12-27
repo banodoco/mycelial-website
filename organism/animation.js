@@ -11,6 +11,7 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
   const animators = new Map();
   let frozenT = null;
   let renderEnabled = true;
+  let needsFrame = false;
   /* THE SECOND GATE ON THE SAME RENDER, AND IT IS A SEPARATE BINDING ON
      PURPOSE. `renderEnabled` belongs to main.js's WebGL context-loss pair;
      this one belongs to the document's visibility and is owned here. Two
@@ -18,6 +19,9 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
      about the other — one shared flag would let a tab that came back into
      view resume rendering into a context that is still lost. */
   let pageVisible = true;
+  // Browsers can suspend rAF altogether. Even if no hidden frame runs,
+  // the interval ending on the first frame back is not a GPU sample.
+  let sampleInterrupted = false;
   /* THE THIRD GATE: A HELD FRAME (2026-10-04 — load lag). While the load
      prelude is drawn by its own worker (organism/hero-spores.js) the scene
      has nothing to show: the stream is still the worker's and the growth has
@@ -100,19 +104,12 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
           }
         }
       }
+      // The next delta includes this frame. Keep covered or held time out
+      // of the resolution governor, including the first delta on return.
+      sampleInterrupted = held;
 
-      /* THE COMPOSER IS GATED HERE; THE LOOP AND THE ANIMATORS ARE NOT, AND
-         THE ASYMMETRY IS THE POINT. A lost WebGL context still accepts
-         composer.render() and still costs the whole frame (measured: 181
-         composer renders across 3 s of forced loss), so the render is what
-         has to stop. Cancelling the rAF instead would stop the SHARED CLOCK
-         being observed, and the elapsed jump on resume lands past the
-         resolution governor's calibration window (organism/performance.js) —
-         which then calibrates off the 50 ms dt clamp floor and REMEMBERS the
-         lower pixel ratio for this display on every future visit. A GPU
-         hiccup lasting two seconds must not leave the site permanently
-         softer. Animators keep running for the same reason: they are what
-         keeps dt honest. */
+      // Keep observing the shared clock through a lost context. Skip the
+      // composer and exclude the interruption from resolution calibration.
       // a resize reallocates (and clears) the canvas: let a finished frame
       // through at the new size before holding again
       const view = viewSize();
@@ -126,31 +123,26 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
       let cadencePasses = true;
       if (cadenceSource) {
         const every = cadenceSource();
+        if (every === 0) sampleInterrupted = true;
         const resized = sized && (view.width !== cadenceW || view.height !== cadenceH);
         if (resized) { cadenceW = view.width; cadenceH = view.height; }
         cadencePasses = resized || every === 1 || (every > 1 && (++cadenceIx % every) === 0);
         if (every === 1) cadenceIx = 0;
       }
-      if (renderEnabled && pageVisible && holdPasses && cadencePasses) {
+      if (renderEnabled && pageVisible && (needsFrame || (holdPasses && cadencePasses))) {
         beforeRender();
         render();
+        needsFrame = false;
       }
     }
-    /* A HIDDEN TAB PAYS FOR NOTHING, and the gate is here rather than on the
-       rAF for the reason the comment above already gives at length: parking
-       the loop stops the shared clock being observed and the elapsed jump on
-       resume lands past the resolution governor's calibration window, which
-       then remembers a permanently softer page for this display. Every
-       current engine already suspends rAF for a hidden document, so on the
-       normal path this gate never fires. It exists for the paths where that
-       is not true — a window occluded but still scheduling, a bfcache entry
-       restored into a background tab, an engine that throttles to 1 Hz
-       instead of stopping — where the composer would otherwise charge a full
-       frame for a picture nobody is looking at. Registered inside start()
-       and taken back off by the stop handle below, so this file's attach and
-       detach counts move together. */
+    // Occluded windows and background tabs can still tick at a low rate.
+    // Use this same listener for render gating and calibration boundaries.
     const doc = typeof document === 'undefined' ? null : document;
-    const onVisibility = () => { pageVisible = !doc.hidden; };
+    const onVisibility = () => {
+      if (pageVisible === !doc.hidden) return;
+      pageVisible = !doc.hidden;
+      sampleInterrupted = true;
+    };
     if (doc && doc.addEventListener) {
       pageVisible = !doc.hidden;
       doc.addEventListener('visibilitychange', onVisibility);
@@ -175,13 +167,23 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
     addAnimator,
     start,
     isFrozen: () => frozenT !== null,
-    freezeTime(seconds = 0) { frozenT = seconds === null ? null : +seconds || 0; },
+    freezeTime(seconds = 0) {
+      if (frozenT !== null && seconds === null) sampleInterrupted = true;
+      frozenT = seconds === null ? null : +seconds || 0;
+    },
     /** Gate the per-frame `beforeRender()`/`render()` pair. `false` stops
      *  both while the rAF loop, the shared clock and every animator keep
      *  running — see the note at the gate for why the loop stays up. This is
      *  NOT freezeTime(): that one parks the clock for the capture tooling and
      *  leaves the composer rendering every frame. */
-    setRenderEnabled(on) { renderEnabled = !!on; },
+    setRenderEnabled(on) {
+      if (renderEnabled !== !!on) sampleInterrupted = true;
+      renderEnabled = !!on;
+    },
+    canSampleFrame: () => pageVisible && renderEnabled && !held && !sampleInterrupted && frozenT === null,
+    // The pixel ratio or a delayed resize can clear the canvas without
+    // changing the visible CSS dimensions on this frame.
+    invalidateFrame() { needsFrame = true; },
     /** Install (or clear, with null) the rest-cadence source: a function
      *  called once per frame returning 1 (draw), n > 1 (draw every nth
      *  frame) or 0 (hold the last frame). See the fourth gate above. */
@@ -189,6 +191,7 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
     /** Hold the last rendered frame on the canvas (after `settle` more
      *  renders), or release the hold. See the third gate above. */
     holdRender(on, settle = 3) {
+      if (held !== !!on) sampleInterrupted = true;
       held = !!on;
       heldFramesLeft = held ? Math.max(0, settle | 0) : 0;
       const view = viewSize();

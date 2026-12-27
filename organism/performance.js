@@ -205,44 +205,63 @@ export function createPixelRatioPolicy(pinPr) {
  *        the pre-2026-09-01 behaviour and is kept only so this parameter is a
  *        pure addition for any other caller.
  * @param {function} [deps.canStep] Returns false while a step would land in
- *        visible motion (a camera flight). A post-settle step decided then is
+ *        visible motion (a camera flight). A resolution change decided then is
  *        held and applied on the first frame it returns true. Omitted, a step
  *        applies when decided, as before.
  * @returns {function(number, number): void} `frame(t, dt)`
  */
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
-                                           bootSettled = null, canStep = null }) {
+                                           bootSettled = null, canStep = null, canSample = null }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
-  let stepHeld = false;
+  let heldRatio = null;
   /* The shared-clock reading at which sampling actually began — the first
      frame after bootSettled() went true, NOT t = 0. `calibrateAt` is measured
      from here, which is what restores its authored meaning (see
      CAL_SAMPLE_WINDOW). Null until that frame arrives. */
-  let calZero = null;
+  let calZero = null, elapsed = 0;
   // A remembered calibration (applied at renderer construction) IS the
   // calibration: skip the per-visit measurement entirely so no step can occur —
   // only the catastrophic backstop below stays armed, and its steps update the
   // memory.
   let calSum = 0, calN = 0, calDone = policy.stored !== null;
 
+  // The first calibration can finish after the visitor has already set
+  // off, especially when too few clean samples forced the extra 2.5 s wait.
+  // Keep the measured target, which can be several notches below the current
+  // ratio. Reallocating render targets also clears the temporal history.
+  function applyRatio(target) {
+    if (target < renderer.getPixelRatio()) {
+      if (canStep && !canStep()) { heldRatio = target; return; }
+      renderer.setPixelRatio(target);
+      syncSizes();
+    }
+    heldRatio = null;
+    policy.remember(renderer.getPixelRatio());
+  }
+
   return function frame(t, dt) {
-    if (!calDone) {
-      /* NOT ONE SAMPLE FROM THE BOOT WINDOW. While the prelude is still
-         carrying the page and the mushroom is still arriving, this loop's
-         frame times are the cost of BUILDING the page, not of drawing it, and
-         a verdict taken from them is both wrong and permanent. The caller
-         says when that window has closed; a caller that does not say is
-         trusted exactly as before, so this stays a pure addition. */
+    // Rebase the calibration window through suspension and its first
+    // returning frame. A long pause must never reach the starvation
+    // deadline or count as a clamped frame in the later backstop.
+    if (canSample && !canSample()) {
+      if (!calDone && calZero !== null) calZero = t - elapsed;
+      return;
+    }
+    if (calZero === null) {
+      // Startup can occupy several seconds without a single visible render.
+      // Gate the slow-frame counter on returning visits as well as calibration.
       if (bootSettled && !bootSettled()) return;
-      if (calZero === null) calZero = t;
-      const tc = t - calZero;
+      calZero = t;
+    }
+    if (!calDone) {
+      elapsed = t - calZero;
       if (dt > 0 && dt < 0.0499) { calSum += dt; calN++; }
       // A machine where nearly every frame hits the dt clamp (sustained <=20fps)
       // never fills the clean-sample quota — and is exactly the machine that
       // needs the drop most. Past a grace deadline, calibrate from the clamp
       // itself: 50 ms IS the measured floor of what we know.
-      const starved = tc >= calibrateAt + 2.5 && calN < 30;
-      if ((tc < calibrateAt || calN < 30) && !starved) return;
+      const starved = elapsed >= calibrateAt + 2.5 && calN < 30;
+      if ((elapsed < calibrateAt || calN < 30) && !starved) return;
       calDone = true;
       /* THE INTRO UNDERESTIMATES THE SETTLED PAGE (2026-08-17 — Hannah, on the
          stubborn residual: "it flashes a TINY bit lighter and stalls just
@@ -279,30 +298,12 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
       const pr = renderer.getPixelRatio();
       if (projected > CAL_BUDGET_MS && pr > 1) {
         const afford = pr * Math.sqrt(CAL_BUDGET_MS / projected);
-        const target = Math.max(1, Math.floor(afford / 0.25) * 0.25);
-        if (target < pr) {
-          renderer.setPixelRatio(target);
-          syncSizes();
-        }
-      }
-      // Remember the DECISION either way — a machine that cleared the budget
-      // remembers full ratio, one that stepped remembers its landing — so every
-      // later visit applies it at the first frame and never steps in view.
-      policy.remember(renderer.getPixelRatio());
+        applyRatio(Math.max(1, Math.floor(afford / 0.25) * 0.25));
+      } else policy.remember(pr);
       return;
     }
-    /* NEVER MID-FLIGHT. The step reallocates every target and flushes the
-       TAA history (a stall plus a one-frame flash); during a flight that is
-       the hitch itself. The decision stands; only its frame waits. */
-    if (stepHeld) {
-      if (canStep && !canStep()) return;
-      stepHeld = false;
-      const held = renderer.getPixelRatio();
-      if (held > 1) {
-        renderer.setPixelRatio(Math.max(1, held - 0.25));
-        syncSizes();
-        policy.remember(renderer.getPixelRatio());
-      }
+    if (heldRatio !== null) {
+      applyRatio(heldRatio);
       return;
     }
     perfTime += dt;
@@ -321,10 +322,7 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
     if (clampedShare > 0.5 && pr > 1) {
       if (++perfStrikes < 2) return;
       perfStrikes = 0;
-      if (canStep && !canStep()) { stepHeld = true; return; }
-      renderer.setPixelRatio(Math.max(1, pr - 0.25));
-      syncSizes();
-      policy.remember(renderer.getPixelRatio());   // the memory follows the machine
+      applyRatio(Math.max(1, pr - 0.25));
     } else {
       perfStrikes = 0;
     }

@@ -50,6 +50,9 @@ export function createPortraitTextureOwner({ uniforms, permanent }) {
       if (disposed) return;
       if (!texture || protectedTextures.has(texture) || isWired(texture)) return;
       texture.dispose();
+      // A worker sheet owns its transferred buffer. Drop the reference
+      // even when a previous approach or debug probe still holds the texture.
+      if (texture.isDataTexture) texture.image.data = null;
       releaseCanvas(texture.image);
     },
     /** Idempotent. Permanently seals the owner: every retire() call after

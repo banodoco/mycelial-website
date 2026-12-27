@@ -105,15 +105,25 @@
   // shape (a phone turned, a window made much wider or narrower) would flatten its threads, so there the network
   // keeps its shape: it is scaled evenly, the slide's node (from, to) or else the middle staying put in it, and
   // size() says so, for the ground it no longer reaches to be grown over.
-  const size = (from, to) => {
-    dpr = Math.min(2, devicePixelRatio || 1);
+  const size = (from, to, claim) => {
+    const density = Math.min(2, devicePixelRatio || 1);
     const box = netBox();
+    const width = Math.round(box.w * density), height = Math.round(box.h * density);
+    // Font completion and visual viewport changes can move the copy without
+    // changing either canvas. Keep the baked ink in that case. The caller
+    // still restores the tuft, measures the text masks and redraws the frame.
+    // A reset 2D context loses the round cap installed by rebake().
+    if ((claim?.reason === 'fonts' || claim?.reason === 'resize') &&
+        dpr === density && box.w === vw && box.h === vh &&
+        net.width === width && ground.width === width && net.height === height && ground.height === height &&
+        gg.lineCap === 'round' && !gg.isContextLost?.()) return false;
+    dpr = density;
     let sx = box.w / vw, sy = box.h / vh;
     const o = from || { x: vw / 2, y: vh / 2 };
     vw = box.w; vh = box.h;
     const n = to || { x: vw / 2, y: vh / 2 };
-    net.width = ground.width = Math.round(vw * dpr);
-    net.height = ground.height = Math.round(vh * dpr);
+    net.width = ground.width = width;
+    net.height = ground.height = height;
     const w = warp * sx / sy, even = w > 1.25 || w < 0.8;
     if (even) { const k = Math.sqrt(sx * sy); sx = k / Math.sqrt(warp); sy = k * Math.sqrt(warp); warp = 1; } else warp = w;
     if (sx !== 1 || sy !== 1 || even) {
@@ -164,15 +174,16 @@
     return pts;
   };
 
-  const hypha = (pts, o = {}) => {
-    const len = lengths(pts);
-    const full = baked.length > CAP && !o.keep;
+  // A planned thread already knows its cumulative distances. Keep
+  // that same table for the moving tip instead of measuring it twice.
+  const hypha = (pts, o = {}, len = lengths(pts)) => {
+    const full = baked.length >= CAP;
     const h = {
       pts, len, total: len[len.length - 1], grown: 0, age: -(o.delay || 0), after: 0, done: false,
       width: o.width || 0.8, alpha: o.alpha || 0.45, speed: o.speed || 300, duration: o.duration || 0, tip: o.tip ?? 1,
       keep: !!o.keep, rest: full ? 0 : o.rest ?? REST, glow: 1, smooth: !!o.smooth, fade: o.fade || 4.5, branches: o.branches || [], depth: o.depth || 0, onDone: o.onDone || null, owner: o.owner || null,
     };
-    if (h.keep || h.rest) note(pts);
+    if (!full && (h.keep || h.rest)) note(pts);
     hyphae.push(h);
     wake();
     return h;
@@ -185,12 +196,17 @@
     }
     return out;
   };
-  const pointAt = (h, d) => {
-    let i = 1;
-    while (i < h.len.length - 1 && h.len[i] < d) i++;
+  const pointAt = (h, d, heading = true) => {
+    // First point at or beyond d, preserving ties at repeated vertices.
+    let i = 1, end = h.len.length - 1;
+    while (i < end) {
+      const mid = (i + end) >>> 1;
+      if (h.len[mid] < d) i = mid + 1;
+      else end = mid;
+    }
     const t = clamp((d - h.len[i - 1]) / ((h.len[i] - h.len[i - 1]) || 1));
     const [x0, y0] = h.pts[i - 1], [x1, y1] = h.pts[i];
-    return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ang: Math.atan2(y1 - y0, x1 - x0), i };
+    return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ang: heading ? Math.atan2(y1 - y0, x1 - x0) : 0, i };
   };
   // A node blooms: a soft flash, and a tuft of short threads that stays.
   const bloom = (p, reach = 1) => {
@@ -235,12 +251,13 @@
       const p = pointAt(h, b.at);
       nodes.push({ x: p.x, y: p.y, age: 0, keep: h.keep, rest: h.rest, owner: h.owner });
       const pts = curl(p.x, p.y, p.ang + b.side * (0.5 + rnd() * 0.6), b.length);
+      const len = lengths(pts);
       hypha(pts, { width: h.width * 0.7, alpha: h.alpha * 0.8, speed: 140 + rnd() * 90, keep: h.keep, rest: h.rest, depth: h.depth + 1, tip: h.tip, owner: h.owner,
-        branches: h.depth < 1 && rnd() < 0.55 ? plan(lengths(pts).at(-1), h.depth + 1) : [] });
+        branches: h.depth < 1 && rnd() < 0.55 ? plan(len.at(-1), h.depth + 1) : [] }, len);
     }
   };
   // A lasting thread that has settled to its trace goes into the ground layer; so does a settled node.
-  const settled = (h) => h.done && !h.keep && h.rest > 0 && h.age >= 0 && h.after > 1 && Math.abs(h.glow - h.rest) < 0.02;
+  const settled = (h) => h.done && h.rest > 0 && h.age >= 0 && h.after > 1 && Math.abs(h.glow - h.rest) < 0.02;
   const bake = (h) => {
     const b = { pts: h.pts, w: h.width, a: h.alpha * h.rest };
     baked.push(b);
@@ -250,6 +267,26 @@
     const b = { x: n.x, y: n.y, a: n.rest * 0.6 };
     baked.push(b);
     bakeDot(b.x, b.y, b.a);
+  };
+  // Threads started together can finish after the ground fills. Check each
+  // arrival, including released tufts, in both animated and instant layouts.
+  const settleGrowth = (instant = false) => {
+    hyphae = hyphae.filter((h) => {
+      if (h.keep) return true;
+      if (h.rest && baked.length >= CAP) {
+        h.rest = 0;
+        // A held tuft can already be older than its fade. Let its glow dim.
+        h.fade = Math.max(h.fade, h.after + 2);
+      }
+      if (settled(h)) { bake(h); return false; }
+      return h.rest || (!instant && (h.age < 0 || !h.done || h.after < h.fade));
+    });
+    nodes = nodes.filter((n) => {
+      if (n.keep) return true;
+      if (baked.length >= CAP) n.rest = 0;
+      if (n.rest) { if (instant || n.age > 3) { bakeNode(n); return false; } return true; }
+      return !instant && n.age < 5;
+    });
   };
   // Grow everything still growing to its end at once and settle it (a resize, or reduced motion).
   const ripen = () => {
@@ -263,8 +300,7 @@
     }
     nodes.forEach((n) => { n.age = 99; });
     blooms = [];
-    hyphae = hyphae.filter((h) => { if (settled(h)) { bake(h); return false; } return h.keep || h.rest > 0; });
-    nodes = nodes.filter((n) => { if (n.keep) return true; if (n.rest) bakeNode(n); return false; });
+    settleGrowth(true);
   };
 
   const step = (dt) => {
@@ -283,7 +319,8 @@
         }
       } else h.after += dt;
     }
-    for (const h of hyphae) h.glow += (target(h) - h.glow) * (1 - Math.exp(-dt / 0.35));
+    const decay = 1 - Math.exp(-dt / 0.35);
+    for (const h of hyphae) h.glow += (target(h) - h.glow) * decay;
     for (const n of nodes) n.age += dt;
     for (const b of blooms) b.age += dt;
     // The mark rides the tip of its thread, shrinking, and sheds its nodes along the way.
@@ -307,16 +344,7 @@
         }
       }
     }
-    // Resting threads stay as a trace (in the ground layer once settled); passing ones (through the text) go entirely.
-    hyphae = hyphae.filter((h) => {
-      if (settled(h)) { bake(h); return false; }
-      return h.keep || h.rest || h.age < 0 || !h.done || h.after < h.fade;
-    });
-    nodes = nodes.filter((n) => {
-      if (n.keep) return true;
-      if (n.rest) { if (n.age > 3) { bakeNode(n); return false; } return true; }
-      return n.age < 5;
-    });
+    settleGrowth();
     blooms = blooms.filter((b) => b.age < 0.9);
     for (const z of zones) {
       if (z.wait > 0) { z.wait -= dt; continue; }
@@ -402,7 +430,8 @@
   const CUT = 0.72;
   let zones = [], chrome = null;
   const zoneCanvases = new Map(), discCanvases = new Map(), chromeKey = {};
-  const scratch = (cache, key, w, h) => {
+  const maskShapes = new WeakMap();
+  const scratch = (cache, key, w, h, shape) => {
     let cv = cache.get(key);
     if (cv && (cv.width !== w || cv.height !== h)) {
       // A fading zone may still hold the old surface on a rapid return.
@@ -415,12 +444,20 @@
       cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
       cache.set(key, cv);
+      cv.addEventListener('contextlost', () => maskShapes.delete(cv));
     } else {
       // A slide can be revisited before its preceding zone has faded out.
       zones = zones.filter((z) => z.cv !== cv);
     }
     const c = cv.getContext('2d');
     if (!c) return null;
+    // On a return visit the silhouette often only moves. Reuse its pixels
+    // only if all relative glyph rectangles and the render scale agree.
+    const last = maskShapes.get(cv);
+    if (last && last.length === shape.length && shape.every((n, i) => n === last[i]) && !c.isContextLost?.()) {
+      return { cv, c, ready: true };
+    }
+    maskShapes.delete(cv);
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, cv.width, cv.height);
     c.shadowColor = 'rgba(0,0,0,0)'; c.shadowBlur = 0; c.shadowOffsetX = 0; c.shadowOffsetY = 0;
@@ -439,9 +476,13 @@
     const P = 18;
     const x0 = Math.min(...rs.map((r) => r.left)) - 2 * P, y0 = Math.min(...rs.map((r) => r.top)) - 2 * P;
     const w = Math.max(...rs.map((r) => r.right)) + 2 * P - x0, h = Math.max(...rs.map((r) => r.bottom)) + 2 * P - y0;
-    const surface = scratch(zoneCanvases, key, Math.ceil(w * dpr), Math.ceil(h * dpr));
+    const shape = [dpr, w, h];
+    for (const r of rs) shape.push(r.left - x0, r.top - y0, r.width, r.height, r.trim);
+    const surface = scratch(zoneCanvases, key, Math.ceil(w * dpr), Math.ceil(h * dpr), shape);
     if (!surface) return null;
     const { cv, c } = surface;
+    const result = { cv, x: x0, y: y0, w, h, a: 0, to: 1 };
+    if (surface.ready) return result;
     c.scale(dpr, dpr);
     // Safari has no canvas filter: the same blur, as the shadow of the shapes drawn just off the canvas
     // (shadowBlur is twice the blur's deviation, and like the filter it ignores the scale).
@@ -456,21 +497,26 @@
       c.roundRect(r.left - x0 - P * 0.6 - off, r.top - y0 + py - P * 0.25, r.width + P * 1.2, r.height - 2 * py + P * 0.5, 10);
     }
     c.fill();
-    return { cv, x: x0, y: y0, w, h, a: 0, to: 1 };
+    if (!c.isContextLost?.()) maskShapes.set(cv, shape);
+    return result;
   };
   // A soft disc, under the crown, so the mark reads cleanly over a full network.
   const disc = (x, y, r, key) => {
     const R = r * 1.5, size = Math.ceil(2 * R * dpr);
-    const surface = scratch(discCanvases, key, size, size);
+    const shape = [dpr, R];
+    const surface = scratch(discCanvases, key, size, size, shape);
     if (!surface) return null;
     const { cv, c } = surface;
+    const result = { cv, x: x - R, y: y - R, w: 2 * R, h: 2 * R, a: 0, to: 1 };
+    if (surface.ready) return result;
     const grad = c.createRadialGradient(R * dpr, R * dpr, 0, R * dpr, R * dpr, R * dpr);
     grad.addColorStop(0, '#000');
     grad.addColorStop(0.6, '#000');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = grad;
     c.fillRect(0, 0, cv.width, cv.height);
-    return { cv, x: x - R, y: y - R, w: 2 * R, h: 2 * R, a: 0, to: 1 };
+    if (!c.isContextLost?.()) maskShapes.set(cv, shape);
+    return result;
   };
   // Decoration must never hold up copy or transition completion.
   const safeZone = (elements, key) => { try { return zone(elements(), key); } catch { return null; } };
@@ -521,22 +567,34 @@
       const glow = h.glow;
       if (glow <= 0.005 || h.grown <= 0) continue;
       const end = h.grown >= h.total;
-      const tip = end ? { x: h.pts.at(-1)[0], y: h.pts.at(-1)[1], i: h.pts.length - 1 } : pointAt(h, h.grown);
+      g.strokeStyle = window.deckCanvasInk(THREAD, h.alpha * glow);
+      g.lineWidth = h.width;
+      // Finished threads hold the same path for several seconds as their
+      // glow settles. The live tuft moves with the heading and stays dynamic.
+      if (end && h.done && !h.keep && typeof Path2D === 'function') {
+        if (!h.path) {
+          const path = new Path2D();
+          path.moveTo(h.pts[0][0], h.pts[0][1]);
+          for (let i = 1; i < h.pts.length; i++) path.lineTo(h.pts[i][0], h.pts[i][1]);
+          h.path = path;
+        }
+        g.stroke(h.path);
+        continue;
+      }
+      const tip = end ? { x: h.pts.at(-1)[0], y: h.pts.at(-1)[1], i: h.pts.length - 1 } : pointAt(h, h.grown, false);
       g.beginPath();
       g.moveTo(h.pts[0][0], h.pts[0][1]);
       for (let i = 1; i < tip.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
       g.lineTo(tip.x, tip.y);
-      g.strokeStyle = `rgba(${THREAD},${(h.alpha * glow).toFixed(3)})`;
-      g.lineWidth = h.width;
       g.stroke();
       if (!h.done) {
         // The lit stretch just behind a growing tip, and the tip itself.
-        const from = pointAt(h, Math.max(0, h.grown - 46));
+        const from = pointAt(h, Math.max(0, h.grown - 46), false);
         g.beginPath();
         g.moveTo(from.x, from.y);
         for (let i = from.i; i < tip.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
         g.lineTo(tip.x, tip.y);
-        g.strokeStyle = `rgba(${NODE},${Math.min(1, h.alpha * 1.7 * h.tip).toFixed(3)})`;
+        g.strokeStyle = window.deckCanvasInk(NODE, Math.min(1, h.alpha * 1.7 * h.tip));
         g.lineWidth = h.width + 0.5;
         g.stroke();
         stamp(tip.x, tip.y, h.depth ? 4 : 9, (h.depth ? 0.45 : 0.75) * h.tip);
@@ -548,7 +606,7 @@
       if (!!(n.keep || n.rest) !== lasting) continue;
       const a = (n.keep ? 0.35 + 0.35 * Math.exp(-n.age / 0.8)
         : n.rest ? n.rest * 0.6 + 0.4 * Math.exp(-n.age / 1.2) : 0.7 * clamp(1 - n.age / 5)) * clamp(n.age / 0.15);
-      g.fillStyle = `rgba(${NODE},${a.toFixed(3)})`;
+      g.fillStyle = window.deckCanvasInk(NODE, a);
       g.beginPath(); g.arc(n.x, n.y, 1.25, 0, 7); g.fill();
     }
   };
@@ -646,33 +704,48 @@
   const DEPTH = [0.7, 0.7, 0.75, 0.8, 0.85, 0.95, 1.05, 1.15, 1.25, 1.4, 1.5];
   const short = (lvl) => {
     let below = 0;
-    for (const c of cover) if (c < DEPTH[lvl]) below++;
+    for (let i = 0; i < cover.length; i++) if (cover[i] < DEPTH[lvl]) below++;
     return below - Math.floor((1 - FILL[lvl]) * GX * GY);
   };
   // Somewhere the network is thin: weighted towards the emptiest cells and, early on, the bottom-left.
+  const weights = new Float64Array(GX * GY);
   const pickCell = (lvl) => {
     let sum = 0;
-    const w = Array.from(cover, (c, i) => {
-      if (c >= DEPTH[lvl]) return 0;
+    for (let i = 0; i < cover.length; i++) {
+      const c = cover[i];
+      if (c >= DEPTH[lvl]) { weights[i] = 0; continue; }
       const x = (i % GX + 0.5) / GX, y = (Math.floor(i / GX) + 0.5) / GY;
       const v = Math.pow(1 - c / DEPTH[lvl], 2) * (lvl < 4 && x < 0.45 && y > 0.5 ? 3.5 : 1);
       sum += v;
-      return v;
-    });
+      weights[i] = v;
+    }
     let r = rnd() * sum;
-    for (let i = 0; i < w.length; i++) if ((r -= w[i]) <= 0 && w[i] > 0) return i;
+    for (let i = 0; i < weights.length; i++) if ((r -= weights[i]) <= 0 && weights[i] > 0) return i;
     return -1;
   };
   // Set off from the nearest part of the network (one of the closest few of a sample).
   const pickStart = (to) => {
     if (!junctions.length) return null;
-    const near = [];
+    // Keep the same 70 random draws, duplicates and tie order. Only three
+    // entries of the sorted sample can be picked, even on a large jump.
+    let first, second, third, d0 = Infinity, d1 = Infinity, d2 = Infinity;
     for (let k = 0; k < 70; k++) {
       const p = junctions[Math.floor(rnd() * junctions.length)];
-      near.push([Math.hypot(p[0] - to.x, p[1] - to.y), p]);
+      // Outside this square a point cannot displace the third pick.
+      const dx = p[0] - to.x, dy = p[1] - to.y;
+      if (Math.abs(dx) >= d2 || Math.abs(dy) >= d2) continue;
+      const d = Math.hypot(dx, dy);
+      if (d >= d2) continue;
+      if (d < d1) {
+        d2 = d1; third = second;
+        if (d < d0) {
+          d1 = d0; second = first;
+          d0 = d; first = p;
+        } else { d1 = d; second = p; }
+      } else { d2 = d; third = p; }
     }
-    near.sort((a, b) => a[0] - b[0]);
-    const p = near[Math.floor(rnd() * Math.min(3, near.length))][1];
+    const pick = Math.floor(rnd() * 3);
+    const p = pick === 0 ? first : pick === 1 ? second : third;
     return { x: p[0], y: p[1] };
   };
   const sprawl = (lvl, from, delay = 0) => {
@@ -689,11 +762,11 @@
       const start = (burst && from && rnd() < 0.15) ? from : pickStart(to) || from;
       if (!start) break;
       const pts = wander(start, to);
-      const total = lengths(pts).at(-1);
+      const len = lengths(pts), total = len.at(-1);
       if (total < 40) { cover[cell] += DEPTH[lvl]; continue; } // already there: count the cell as reached
       hypha(pts, burst
         ? { width: 0.75, alpha: 0.44, speed: 560 + rnd() * 320, delay: delay + rnd() * 0.55, branches: plan(total, 0), tip: 0.8 }
-        : { width: 0.75, alpha: 0.42, speed: 190 + rnd() * 110, delay: delay + 0.2 + rnd() * 1.1, branches: plan(total, 0), tip: 0.45 });
+        : { width: 0.75, alpha: 0.42, speed: 190 + rnd() * 110, delay: delay + 0.2 + rnd() * 1.1, branches: plan(total, 0), tip: 0.45 }, len);
       n++;
     }
   };
@@ -783,13 +856,24 @@
   // ring are measured, or a phone's bars settling the screen's height while the opening is still on (its resize is
   // held until then). Where the label has moved, the anchor, the node, the tuft and the opening's thread (its last
   // point) move with it, in the same frame, so it is never left standing above where the words went and never hops
-  // there later. Called every idle frame (idle) and on --text-shift; the label's own idle wander (the copy's
-  // translate) is taken out, so the node never chases the text that is following it.
+  // there later. The label's own idle wander (the copy's translate) is taken out, so the node never chases the
+  // text that is following it. Transforms do not trigger ResizeObserver.
+  let checkAnchor = false;
+  // The range includes the copy's own idle drift. A resize transaction
+  // may run well after ResizeObserver, then clear that translation without
+  // another box change. Keep the node and its tuft anchored to the layout.
+  const baseAnchor = (slide) => {
+    const at = anchorOf(slide), lead = textOf(slide)[0];
+    if (!at || !lead) return at;
+    // A zero vertical offset can serialize as translate(x) in the CSSOM.
+    const single = /^translate\(\s*([+-]?[\d.]+)px\s*\)$/.exec(lead.style.transform);
+    const offset = single ? { x: Number(single[1]), y: 0 } : copyOffset(lead);
+    return { x: at.x - offset.x, y: at.y - offset.y };
+  };
   const refollow = () => {
     if (!anchor || !current || !active() || turning) return;
-    const at = anchorOf(current), lead = textOf(current)[0];
-    if (!at) return;
-    const off = lead ? copyOffset(lead) : { x: 0, y: 0 }, now = { x: at.x - off.x, y: at.y - off.y };
+    const now = baseAnchor(current);
+    if (!now) return;
     const dx = now.x - anchor.x, dy = now.y - anchor.y;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
     anchor = now;
@@ -807,8 +891,22 @@
       shifted = v;
       if (current === slides[0]) refollow();
     }).observe(slides[0], { attributes: true, attributeFilter: ['style'] });
-    // And as the screen's box changes, before that frame is painted (a resize lands between frames, after idle ran).
-    if (window.ResizeObserver) new ResizeObserver(() => refollow()).observe(html);
+    // Measure after layout, before paint. Reading a Range on every idle tick used to
+    // flush unrelated scene writes (chat, counters, cards) for a stationary label.
+    if (window.ResizeObserver) {
+      const positions = new ResizeObserver((changes) => {
+        if (changes.some(({ target }) => target === html || current?.contains(target))) refollow();
+      });
+      positions.observe(html);
+      for (const slide of slides) {
+        const col = columnOf(slide);
+        for (const el of [slide, col?.parentElement, col, slide.querySelector('.num')]) {
+          if (el) positions.observe(el);
+        }
+        slide.addEventListener('scroll', () => { if (current === slide) refollow(); }, { passive: true });
+      }
+      document.fonts?.addEventListener?.('loadingdone', refollow);
+    }
   }
 
   // Text shows only inside a soft-edged circle around the node; growing the
@@ -851,32 +949,15 @@
     traceCopy('interrupt', slide, state.context);
   };
   // Keep the real copy in the layout and reserve masks for disposable paint layers.
-  const overlayFor = (el) => {
+  const overlayFor = (el, bounds) => {
     if (overlays.has(el)) return overlays.get(el);
-    const wasHidden = el.classList.contains('dt-copy-hidden');
-    el.classList.remove('dt-copy-hidden');
-    const b = el.getBoundingClientRect(), style = getComputedStyle(el);
+    // These columns contain text. Keep the clone in the same split so it
+    // shares the original typography and responsive rules, including the
+    // slide number's margin. Only its viewport box and alignment need to
+    // be frozen. Serializing every computed property of every descendant
+    // stalls the first frame of a turn, especially on slower CPUs.
+    const b = bounds || el.getBoundingClientRect(), textAlign = b.textAlign ?? getComputedStyle(el).textAlign;
     const overlay = el.cloneNode(true);
-    // Structural selectors such as :first-child differ on the sibling clone.
-    // Freeze each element's computed style so every line keeps its original layout.
-    const originals = [el, ...el.querySelectorAll('*')];
-    const clones = [overlay, ...overlay.querySelectorAll('*')];
-    originals.forEach((original, i) => {
-      const computed = getComputedStyle(original), clone = clones[i];
-      const declarations = [];
-      for (let j = 0; j < computed.length; j++) {
-        const property = computed[j];
-        // WebKit's resolved stroke-color enables an extra text stroke when
-        // written back onto HTML. Keep gradient glyphs identical to live copy.
-        if (property === 'stroke-color' && original.namespaceURI !== 'http://www.w3.org/2000/svg') continue;
-        const priority = computed.getPropertyPriority(property);
-        declarations.push(`${property}:${computed.getPropertyValue(property)}${priority ? ' !important' : ''};`);
-      }
-      // Apply the frozen style once per node. Thousands of individual CSSOM
-      // writes can block WebKit for the entire wheel transition.
-      clone.style.cssText += declarations.join('');
-    });
-    if (wasHidden) el.classList.add('dt-copy-hidden');
     overlay.setAttribute('aria-hidden', 'true');
     overlay.setAttribute('inert', '');
     overlay.classList.remove('dt-copy-hidden');
@@ -886,12 +967,16 @@
     [overlay, ...overlay.querySelectorAll('[id]')].forEach((node) => node.removeAttribute('id'));
     Object.assign(overlay.style, { position: 'fixed', left: `${b.left}px`, top: `${b.top}px`,
       width: `${b.width}px`, height: `${b.height}px`, boxSizing: 'border-box', margin: '0',
-      transform: 'none', translate: 'none', textAlign: style.textAlign });
+      transform: 'none', translate: 'none', textAlign });
     el.after(overlay);
-    // Fixed descendants of transformed ancestors use that ancestor's coordinates.
-    const placed = overlay.getBoundingClientRect();
-    overlay.style.left = `${b.left + b.left - placed.left}px`;
-    overlay.style.top = `${b.top + b.top - placed.top}px`;
+    // An unshifted layout coordinate in Blink and WebKit is an exact
+    // multiple of 1/64 CSS px. Fractional vw/vh padding commonly lands on
+    // that grid. Keep the correction for drift and other containing blocks.
+    if (!b.viewportAligned || el.style.transform || !Number.isInteger(b.left * 64) || !Number.isInteger(b.top * 64)) {
+      const placed = overlay.getBoundingClientRect();
+      overlay.style.left = `${b.left + b.left - placed.left}px`;
+      overlay.style.top = `${b.top + b.top - placed.top}px`;
+    }
     overlays.set(el, overlay);
     return overlay;
   };
@@ -900,12 +985,54 @@
   // A new reveal or gather takes fresh measurements. Resize retires the tween.
   const connectorBoxes = (content) => [...content.querySelectorAll('.story-brace, .story-bridge')]
     .map(svg => ({ svg, rect: svg.getBoundingClientRect() }));
+  // These five incoming text columns sit next to the artwork. Check the
+  // fixed-position containing block while layout is clean, before the
+  // handoff mounts the editor panels, flying tools or other scene layers.
+  const viewportCopy = (el) => {
+    if (!el.matches('html[data-ver="f"] > body > .deck > :is(.sf-host, .ac-host, .st-host, .pa-host, .fl-host) > .split > :first-child') ||
+        el.style.transform || window.visualViewport?.scale !== 1) return false;
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      const s = getComputedStyle(parent);
+      if (s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' ||
+          s.perspective !== 'none' || s.transformStyle !== 'flat' || s.offsetPath !== 'none' ||
+          s.filter !== 'none' || s.backdropFilter !== 'none' || s.willChange !== 'auto' ||
+          s.contain !== 'none' || s.containerType !== 'normal' || s.contentVisibility !== 'visible' || s.zoom !== '1') return false;
+    }
+    return true;
+  };
+  // Capture the paint-only inputs alongside the shared handoff geometry.
+  // Reading them during hide() would force layout after the new slide's
+  // scene has started. The geometry's live translation getters stay live.
+  const measureTurn = (from, to) => {
+    const layout = geometry(from, to), paint = new Map();
+    for (const slide of [slides[from], slides[to]].filter(Boolean)) {
+      for (const el of textOf(slide)) {
+        if (el.matches('.as-copy')) paint.set(el, { connectors: connectorBoxes(el) });
+        else if (!stableCopy(el)) paint.set(el, {
+          textAlign: getComputedStyle(el).textAlign,
+          viewportAligned: slide === slides[to] && viewportCopy(el),
+        });
+      }
+    }
+    return Object.freeze({
+      get anchor() { return layout.anchor; },
+      get rects() { return layout.rects; },
+      flowers: layout.flowers,
+      box(el) {
+        const bounds = layout.box(el);
+        return bounds && paint.has(el) ? Object.assign(bounds, paint.get(el)) : bounds;
+      },
+    });
+  };
   const tweenBox = (el, context) => {
     const box = context.geometry?.box(el) || el.getBoundingClientRect();
-    if (!el.matches('.as-copy')) return box;
+    if (box.connectors || !el.matches('.as-copy')) return box;
     const { left, right, top, bottom, width, height } = box;
     return { left, right, top, bottom, width, height, connectors: connectorBoxes(el) };
   };
+  // The editor's fixed text carries its two SVG bounds for the whole tween.
+  // Only moving columns need to apply their latest translation every frame.
+  const frameBox = (el, context, bounds) => bounds.connectors ? bounds : context.geometry?.box(el) || bounds;
   // All copy mask and visibility writes pass through this one function.
   const paintCopy = (el, at, r, hidden = false, bounds = null) => {
     if (stableCopy(el)) {
@@ -915,7 +1042,6 @@
       const connectors = kind === 'as' && at ? bounds?.connectors || connectorBoxes(content) : null;
       if (at) masks.set(el, { at: { ...at }, r });
       else masks.delete(el);
-      const alpha = at ? String(clamp(r / reach(el, at, bounds))) : hidden ? '0' : '1';
       // The same viewport origin, radius and soft edge as the clone mask. A
       // fixed background shares one circle across every wrapped fragment. The
       // opening and wheel have no per-colour alpha rules: their hidden endpoint
@@ -932,7 +1058,12 @@
       }
       // Boxes that are not glyphs (slide 5's mobile links, slide 11's question
       // pill) sit outside the ink: they follow the same visit's progress.
-      if (kind !== 'gap') el.closest('.slide')?.style.setProperty(`--${kind}-reveal-alpha`, alpha);
+      // Only their slides consume this inherited value. In particular the
+      // two independently spreading blocks on slide 9 mustn't keep changing
+      // it on their common ancestor and invalidating the whole slide.
+      const needsAlpha = kind === 'as' || (kind === 'fw' && el.matches('.fw-raise > .split'));
+      const alpha = at && needsAlpha ? String(clamp(r / reach(el, at, bounds))) : hidden ? '0' : '1';
+      if (needsAlpha) el.closest('.slide')?.style.setProperty(`--${kind}-reveal-alpha`, alpha);
       if (kind === 'as') {
         // SVG braces cannot clip text like glyphs: reveal them using the same
         // node-centred radial mask, in their own coordinate system.
@@ -958,9 +1089,9 @@
       const value = r <= 0 ? 'linear-gradient(transparent, transparent)'
         : `radial-gradient(circle at ${x.toFixed(1)}px ${y.toFixed(1)}px, #000 ${Math.max(0, r - SOFT).toFixed(1)}px, transparent ${r.toFixed(1)}px)`;
       // Only a disposable clone is ever masked; the real copy waits hidden beneath it.
-      const surface = overlayFor(el);
+      const surface = overlayFor(el, b);
       surface.style.webkitMaskImage = surface.style.maskImage = value;
-      copyContent(el).classList.add('dt-copy-hidden');
+      copyContent(el).classList.toggle('dt-copy-hidden', true);
     } else {
       removeOverlay(el);
       copyContent(el).classList.toggle('dt-copy-hidden', hidden);
@@ -1201,10 +1332,10 @@
       if (!still) {
         for (const p of spots(el, back ? 6 : 7, bounds)) {
           const pts = wander(at, p);
-          const d = lengths(pts).at(-1);
+          const len = lengths(pts), d = len.at(-1);
           // The gather's threads, running out from the node instead of into it.
-          if (back) hypha(pts, { width: 0.6, alpha: 0.3, depth: 1, fade: 0.7, rest: 0, duration: duration / 1000 * 0.95, owner: context, delay: delay / 1000 });
-          else hypha(pts, { width: 0.6, alpha: 0.3, depth: 1, fade: 1.1, rest: 0, smooth: true, owner: context, delay: delay / 1000, duration: ((duration + (timing ? 1000 : 0)) / 1000) * clamp(d / (far - SOFT), 0.3, 1) });
+          if (back) hypha(pts, { width: 0.6, alpha: 0.3, depth: 1, fade: 0.7, rest: 0, duration: duration / 1000 * 0.95, owner: context, delay: delay / 1000 }, len);
+          else hypha(pts, { width: 0.6, alpha: 0.3, depth: 1, fade: 1.1, rest: 0, smooth: true, owner: context, delay: delay / 1000, duration: ((duration + (timing ? 1000 : 0)) / 1000) * clamp(d / (far - SOFT), 0.3, 1) }, len);
         }
       }
       const motion = timing?.(duration);
@@ -1214,7 +1345,7 @@
       const run = tween(motion?.duration || duration, motion?.ease || (prompt ? easeUnwind : seep), (k) => {
         if (!s.classList.contains('on')) return;
         if (copyStates.get(s) !== state) return;
-        copy.paint(el, origin, k * far, context.geometry?.box(el) || bounds, state);
+        copy.paint(el, origin, k * far, frameBox(el, context, bounds), state);
       }, delay, context);
       tw.push(run);
     }
@@ -1240,7 +1371,7 @@
         hypha(wander(p, at), { width: 0.6, alpha: 0.3, depth: 1, fade: 0.7, rest: 0, duration: 0.38, owner: context });
       }
       const run = tween(GATHER, easeIn, (k) => {
-        if (copyStates.get(s) === state && !s.classList.contains('on')) copy.paint(el, centre, (1 - k) * far, context.geometry?.box(el) || bounds, state);
+        if (copyStates.get(s) === state && !s.classList.contains('on')) copy.paint(el, centre, (1 - k) * far, frameBox(el, context, bounds), state);
       }, 0, context);
       tw.push(run);
     }
@@ -1313,7 +1444,7 @@
     last = now;
     idleRaf = requestAnimationFrame(idle);
     if (turning || !anchor) return;
-    refollow();
+    if (checkAnchor || !window.ResizeObserver) { checkAnchor = false; refollow(); }
     t += dt;
     driftBlend = Math.min(1, driftBlend + dt / 1.7);
     const blend = driftBlend * driftBlend * (3 - 2 * driftBlend);
@@ -1343,7 +1474,12 @@
   });
   syncIdle();
 
-  const pulse = (k) => core.animate([{ transform: 'scale(1)' }, { transform: `scale(${k})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+  const playEffect = (el, frames, options) => {
+    const effect = el.animate(frames, options);
+    window.deckTrackAnimations?.([effect]);
+    return effect;
+  };
+  const pulse = (k) => playEffect(core, [{ transform: 'scale(1)' }, { transform: `scale(${k})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
 
   // ---- The name, the opening and the ending ----------------------------------
   // The site's wordmark. On first load it sits beneath the mark, then settles
@@ -1411,7 +1547,7 @@
     markCv.style.transform = markCv.style.opacity = markCv.style.transition = '';
     following = glow ? { glow, back: false } : null;
     if (glow) { markCv.style.transition = 'none'; followAt(0); } // it follows the wheel frame by frame, not its own fade
-    else if (!now) markCv.animate([{ opacity: 1, scale: '0.11' }, { opacity: 1, scale: '1' }], { duration: 850, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'backwards' });
+    else if (!now) playEffect(markCv, [{ opacity: 1, scale: '0.11' }, { opacity: 1, scale: '1' }], { duration: 850, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'backwards' });
     wake();
   };
   const followAt = (f) => {
@@ -1441,7 +1577,7 @@
     markCv.style.transform = markCv.style.opacity = markCv.style.transition = '';
     mark.folding = 0; // step() times it; the canvas folds into its middle as it fades
     const cs = getComputedStyle(markCv), from = { opacity: cs.opacity, scale: cs.scale === 'none' ? '1' : cs.scale };
-    markCv.animate([from, { opacity: 0, scale: '0.06' }], { duration: 500, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
+    playEffect(markCv, [from, { opacity: 0, scale: '0.06' }], { duration: 500, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
     wake();
   };
 
@@ -1526,23 +1662,23 @@
       if (!opening) return;
       if (gate) {
         html.classList.add('dt-gate-turn');
-        intro.gateFade = document.querySelector('.chrome').animate([{ opacity: 0 }, { opacity: 1 }],
+        intro.gateFade = playEffect(document.querySelector('.chrome'), [{ opacity: 0 }, { opacity: 1 }],
           { duration: 1400, easing: 'ease', fill: 'forwards' });
         intro.gateFade.finished.then(() => intro.clearGate()).catch(() => {});
       } else if (html.classList.contains('dt-chrome-wait')) {
-        intro.chromeFade = document.querySelector('.chrome').animate([{ opacity: 0 }, { opacity: 1 }],
+        intro.chromeFade = playEffect(document.querySelector('.chrome'), [{ opacity: 0 }, { opacity: 1 }],
           { duration: 1400, easing: 'ease', fill: 'forwards' });
         intro.chromeFade.finished.then(() => intro.showChrome()).catch(() => {});
       }
       name.style.transitionDelay = '';
       name.classList.add('is-resting');
-      const glide = name.animate([{ transform: name.style.transform }, { transform: nameCorner() }],
+      const glide = playEffect(name, [{ transform: name.style.transform }, { transform: nameCorner() }],
         { duration: 1400, easing: 'cubic-bezier(.6,0,.25,1)', fill: 'forwards' });
       glide.finished.then(() => { if (!opening || opening.trail?.done) nameRest(); }).catch(() => {});
       opening.seat = null; // from here it rides its thread
       const pts = wander({ x: mark.x, y: mark.y }, anchor);
-      const total = lengths(pts).at(-1);
-      opening.trail = mark.trail = hypha(pts, { width: 1.05, alpha: 0.55, duration: clamp(total / 700, 0.9, 1.5), smooth: true, branches: plan(total, 0), onDone: land });
+      const len = lengths(pts), total = len.at(-1);
+      opening.trail = mark.trail = hypha(pts, { width: 1.05, alpha: 0.55, duration: clamp(total / 700, 0.9, 1.5), smooth: true, branches: plan(total, 0), onDone: land }, len);
     }, gate ? 160 : 1700));
     return true;
   };
@@ -1576,8 +1712,9 @@
     chrome = ch && Object.assign(ch, { a: 1 });
     const z = on && safeZone(() => lines(targetSlide), targetSlide);
     zones = z ? [Object.assign(z, { a: 1 })] : [];
-    draw();
-    if (!on) return;
+    // Both arrival branches below draw synchronously. A provisional pass
+    // here would clear and redraw the same full-screen canvas twice.
+    if (!on) { draw(); return; }
     place(anchor);
     if (announce) {
       window.deckArrived(context);
@@ -1601,7 +1738,9 @@
     if (turning) turning.cancel();
     const tweens = [], timers = [], anims = [];
     let done = false, landed;
-    const finish = () => { if (!done) { done = true; turning = null; } };
+    // A turn holds its endpoints fixed. Catch any intervening reflow once
+    // when the label resumes its idle drift.
+    const finish = () => { if (!done) { done = true; turning = null; checkAnchor = true; } };
     const transition = {
       context,
       cancel() {
@@ -1697,8 +1836,8 @@
       // A step back runs back along the thread it came by, lighting it as it passes; no new thread grows.
       const way = window.deckNav?.back ? trailBack(prev, next, from, to) : null;
       const pts = way || wander(from, to);
-      const total = lengths(pts).at(-1);
-      hypha(pts, { width: 1.05, alpha: 0.55, duration: clamp(total / 950, 0.45, 1.05), onDone: arrive, owner: context, ...(way ? { rest: 0, fade: 2.4 } : { branches: plan(total, 0) }) });
+      const len = lengths(pts), total = len.at(-1);
+      hypha(pts, { width: 1.05, alpha: 0.55, duration: clamp(total / 950, 0.45, 1.05), onDone: arrive, owner: context, ...(way ? { rest: 0, fade: 2.4 } : { branches: plan(total, 0) }) }, len);
       if (!way && (window.deckNav?.dir || 0) > 0) trails.set(next, { prev, pts });
     };
     let travelDue = true, textDue = true;
@@ -1773,7 +1912,7 @@
 
   // A resize keeps the network (see size), growing it at once over ground a new shape of screen leaves bare;
   // the node, its tuft and the text's softening find their places.
-  const resize = (context) => {
+  const resize = (context, claim) => {
     const targetSlide = slides[context.to];
     if (targetSlide) current = targetSlide;
     const busy = turning || opening, tuft = busy ? [] : hyphae.filter((h) => h.keep);
@@ -1781,8 +1920,8 @@
     window.deckArrived(context);
     keepGround();
     const was = anchor;
-    anchor = targetSlide ? anchorOf(targetSlide) : null;
-    if (size(was, anchor) && anchor && active()) { sprawl(levelOf(targetSlide), anchor); ripen(); }
+    anchor = targetSlide ? baseAnchor(targetSlide) : null;
+    if (size(was, anchor, claim) && anchor && active()) { sprawl(levelOf(targetSlide), anchor); ripen(); }
     // A viewport change retires text work as well as node travel, including a
     // rest reveal that has no `turning` object. Completion belongs to this visit.
     if (busy || textTweens.size || overlays.size) {
@@ -1888,5 +2027,5 @@
     })),
   }) });
 
-  window.deckRegisterNetwork({ enter, resize, finish: finishText, copyRects, geometry });
+  window.deckRegisterNetwork({ enter, resize, finish: finishText, copyRects, geometry: measureTurn });
 })();

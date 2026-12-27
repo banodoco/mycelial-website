@@ -284,6 +284,7 @@ window.installDeckWorkflow = function (root) {
       if (pointed === i) {
         pointed = -1;
         explain();
+        wake();
       }
     };
     g.addEventListener('focusin', (e) => {
@@ -295,6 +296,7 @@ window.installDeckWorkflow = function (root) {
     g.addEventListener('focusout', () => {
       focused = -1;
       explain();
+      wake();
     });
     b.onclick = () => {
       pinned = i > end ? i : -1;
@@ -304,12 +306,17 @@ window.installDeckWorkflow = function (root) {
     };
   });
   function showCase(n) {
-    example = (n + stories.length) % stories.length;
+    const next = (n + stories.length) % stories.length;
+    const same = next === example && stageIndex >= 0;
+    example = next;
     const story = stories[example];
     end = story.success ? 3 : 2;
     caseTime = still() ? stops[end] : 0;
     stageIndex = -1;
     pointed = focused = pinned = -1;
+    // Re-entry and motion changes restart the clock, but the same example
+    // already has its text, diagram and accessible descriptions in place.
+    if (same) return updateStory();
     // Keep progress and the static guide on the very same arc.
     const path = story.success ? 'M184 184 A164 164 0 1 1 184 416' : 'M184 184 A164 164 0 0 1 416 416';
     $('#track').setAttribute('d', path);
@@ -336,24 +343,33 @@ window.installDeckWorkflow = function (root) {
     cycle = !still();
     showCase(example + by);
     if (!still()) {
-      summary.animate(
+      const effect = summary.animate(
         [
           { opacity: 0, transform: 'translateY(4px)' },
           { opacity: 1, transform: 'none' },
         ],
         { duration: 420, easing: 'ease-out' },
       );
-      box.classList.remove('wf-switch');
-      void box.offsetWidth;
+      // Keep the summary in step with the CSS labels while the overview is open.
+      window.deckTrackAnimations?.([effect]);
+      // Only a second click during an unfinished switch needs to restart
+      // its CSS animation. A normal cycle can just start a new one.
+      if (box.classList.contains('wf-switch')) {
+        box.classList.remove('wf-switch');
+        void box.offsetWidth;
+      }
       box.classList.add('wf-switch');
     }
     wake();
   }
+  const inside = $('.inside');
+  inside.addEventListener('animationend', (event) => {
+    if (event.target === inside && event.animationName === 'wf-enter') box.classList.remove('wf-switch');
+  });
   $('.wf-prev').onclick = () => change(-1);
   $('.wf-next').onclick = () => change(1);
   const gold = '#e0ab5e';
-  function geometry(count) {
-    const b = route.getBoundingClientRect();
+  function geometry(count, b) {
     const r = (b.width * 164) / 600;
     return Array.from({ length: count }, (_, i) => {
       const a = (2 * Math.PI * i) / count;
@@ -367,7 +383,8 @@ window.installDeckWorkflow = function (root) {
     });
   }
   function snapshot() {
-    return { named: geometry(60), dust: geometry(260) };
+    const b = route.getBoundingClientRect();
+    return { named: geometry(60, b), dust: geometry(260, b) };
   }
   root.snapshot = snapshot;
   function stop() {
@@ -407,6 +424,11 @@ window.installDeckWorkflow = function (root) {
   function visible() {
     return visit?.isCurrent?.() && !document.hidden && !document.querySelector('#overview.on') && !still();
   }
+  // Reading a checkpoint pauses the clock. Resume from a fresh timestamp
+  // on pointer leave or focus out without ticking through that whole hold.
+  function needsFrame() {
+    return mode === 'enter' || (cycle && pointed === -1 && focused === -1);
+  }
   function tick() {
     frame = 0;
     if (!visible()) return;
@@ -421,10 +443,10 @@ window.installDeckWorkflow = function (root) {
       if (caseTime >= stops[end] + hold) change(1);
       else updateStory();
     }
-    if (!frame && (mode === 'enter' || cycle)) frame = requestAnimationFrame(tick);
+    if (!frame && needsFrame()) frame = requestAnimationFrame(tick);
   }
   function wake() {
-    if (!frame && visible() && (mode === 'enter' || cycle)) {
+    if (!frame && visible() && needsFrame()) {
       last = now();
       frame = requestAnimationFrame(tick);
     }
@@ -444,7 +466,7 @@ window.installDeckWorkflow = function (root) {
       mode = 'enter';
       box.inert = true;
       const b = root.getBoundingClientRect();
-      targets = geometry(260).map((p) => ({ x: p.x - b.left, y: p.y - b.top }));
+      targets = geometry(260, route.getBoundingClientRect()).map((p) => ({ x: p.x - b.left, y: p.y - b.top }));
       const scale = Math.min(1.5, devicePixelRatio);
       canvas.width = Math.round(b.width * scale);
       canvas.height = Math.round(b.height * scale);

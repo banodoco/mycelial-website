@@ -1,4 +1,6 @@
 import { createManifestoFit } from './fit.js';
+import { copyFontListener } from '../layout/purpose-copy-fit.js';
+import { innerSize } from '../../visible-viewport.js';
 import { manifestoLinks } from '../../content/manifesto-links.js';
 import { attachManifestoLinkTooltip } from '../../manifesto-link-tooltip.js';
 import { createHeroBodyFogClaim } from '../chapters/hero-body-fog.js';
@@ -10,7 +12,7 @@ import { attachManifestoNote } from '../../manifesto-note.js';
 import { CONTENT } from '../../content/content.js';
 import { manifestoConcepts } from '../../content/manifesto-concepts.js';
 import { manifestoVerse } from '../../content/manifesto-verse.js';
-import { manifestoPose, mobileFieldCenter, isMobileManifesto, smoother, ascentAt, lineSecondsFor, mobileReadingSchedule, CAMERA_SECONDS, MANIFESTO_HOLDS, TITLE_SECONDS, WORD_STAGGER_SECONDS, WORD_REVEAL_SECONDS, WORD_VISIBLE_SECONDS } from './pose.js';
+import { manifestoPose, mobileFieldCenter, isMobileManifesto, smoother, ascentAt, lineSecondsFor, mobileReadingSchedule, CAMERA_SECONDS, MANIFESTO_HOLDS, WORD_STAGGER_SECONDS, WORD_REVEAL_SECONDS, WORD_VISIBLE_SECONDS } from './pose.js';
 
 // The opening beat the navigation rides when the camera starts on Purpose's
 // own rest, and the longer departure when it starts from another section.
@@ -52,12 +54,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     </div>`;
   const title = root.querySelector('#j-manifesto-title');
   const lines = root.querySelector('.j-manifesto-lines');
-  // The title is inscribed letter by letter and the body word by word (see
-  // "WRITTEN IN LIGHT" in journey/site.css): each piece is its own span,
-  // carrying its index as --w so the stylesheet staggers the reveal. The
-  // heading's accessible name stays the plain title.
+  // Start at the CSS fallback so the first desktop fit needn't propagate
+  // this inherited variable through the whole freshly measured manuscript.
+  lines.style.setProperty('--lift', '0px');
+  // The fixed signature supplies the visible title. The clipped heading
+  // labels the reading region, so it needs no animated layers per letter.
+  title.textContent = CONTENT.manifesto.title;
   title.setAttribute('aria-label', CONTENT.manifesto.title);
-  // A word (or title letter) enters as stacked layers whose OPACITY alone
+  // A word enters as stacked layers whose OPACITY alone
   // animates (see "THE WORDS ARRIVE AS LAYERS", mycelial.css): its real
   // content, wrapped in .j-manifesto-base, is the sharp layer, and an
   // aria-hidden .j-manifesto-fx draws blurred/gold copies from data-w as
@@ -78,14 +82,6 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     el.setAttribute('data-w', text);
     el.append(lead, fx, base);
     return true;
-  }
-  for (const [i, ch] of [...CONTENT.manifesto.title].entries()) {
-    const glyph = document.createElement('span');
-    glyph.className = 'j-manifesto-glyph';
-    glyph.setAttribute('aria-hidden', 'true');
-    glyph.setAttribute('style', `--w:${i}`);
-    if (!inkWord(glyph, '', [ch], /\S/.test(ch) ? ch : '')) glyph.textContent = ch;
-    title.appendChild(glyph);
   }
   // The approved body is six stanzas of verse, with its animated words
   // in the accessibility tree so the inline note is keyboard accessible.
@@ -271,7 +267,11 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   const panel = root.querySelector('.j-manifesto-panel');
   document.body.appendChild(root);
   const fitDesktop = createManifestoFit(root, panel, lines, lineEls);
-  const fitLoadedFont = () => { if (active && !root.hidden) fitDesktop(true); };
+  let fitWarmKey = '';
+  const fitLoadedFont = copyFontListener(() => {
+    fitWarmKey = '';
+    fitDesktop({ fontsChanged: true });
+  });
   document.fonts?.addEventListener('loadingdone', fitLoadedFont);
   let fontPendingTimer = null;
   // Warm both manuscript weights before the first ink, within a bounded wait,
@@ -279,11 +279,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   if (document.fonts?.load) {
     root.classList.add('is-font-pending');
     const releaseFontPending = () => {
+      if (fontPendingTimer === null) return;
       clearTimeout(fontPendingTimer);
       fontPendingTimer = null;
       if (!root.isConnected) return;
-      fitLoadedFont();
       root.classList.remove('is-font-pending');
+      // The pending flag is itself a fit input. Fit with its final value
+      // before paint so the resize observer can reuse the same result.
+      if (active && !root.hidden) fitDesktop({ force: true });
     };
     // A stalled download must still admit readable fallback ink. loadingdone
     // keeps the fit current if the requested font eventually becomes usable.
@@ -294,7 +297,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       return `${style.fontStyle} ${style.fontWeight} 17px ${style.fontFamily}`;
     }));
     Promise.allSettled([...fonts].map(font => document.fonts.load(font, lines.textContent)))
-      .then(releaseFontPending);
+      .then(() => {
+        if (fontPendingTimer !== null) releaseFontPending();
+        // After the fallback deadline the real weights can finish while
+        // other downloads still delay the document's loadingdone event.
+        else if (root.isConnected) fitLoadedFont();
+      });
   }
   // Stanzas are priced by their beats, verse-line breaths included (pose.js).
   // ...and held where the content says a stanza stands alone (pose.js).
@@ -324,6 +332,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   // glide began, so a new destination pressed mid-descent (a fresh glide
   // from the pose on screen) continues each of them without a step.
   let glide = null, glideT = 0;
+  let pricedGlide = null; // secondsTo's projection grid can serve the subsequent returnTo
   let glideFrom = null;     // { u, seat, presence, stay, fogNear, fogFar } at the glide's start
   let shown = null, shownBefore = null, shownSeconds = 0;   // the presented frames
   let fogBase = null;       // the fog range the last frame was composed from
@@ -491,17 +500,13 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
      the reveal and admission counts are enough. */
   let liftKey = '';
   function liftColumn() {
-    if (window.innerWidth > 720) {
+    const { width, height } = innerSize();
+    if (width > 720 || scrollReading) {
       lines.style.setProperty('--lift', '0px');
       lines.classList.remove('is-lifted');
       return;
     }
-    if (scrollReading) {
-      lines.style.setProperty('--lift', '0px');
-      lines.classList.remove('is-lifted');
-      return;
-    }
-    const key = `${shownLines}|${window.innerWidth}x${window.innerHeight}`;
+    const key = `${shownLines}|${width}x${height}`;
     if (key === liftKey) return;
     liftKey = key;
     const last = lineEls[shownLines - 1];
@@ -519,14 +524,15 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     if (lines.style && lines.style.setProperty) lines.style.setProperty('--lift', `${-lift}px`);
     lines.classList.toggle('is-lifted', lift > 0);
   }
-  let followEnabled = false;
-  let followFrom = 0, followTo = 0, followStart = 0, followEnd = 0;
+  let followEnabled = false, followPending = false;
+  let followFrom = 0, followTo = 0, followStart = 0, followEnd = 0, followHeight = 0;
   const FOLLOW_SECONDS = 2.8;
   const FOLLOW_IDLE_SECONDS = 3;
   let followResumeAt = Infinity;
   let readingHeld = false, readingTouchHeld = false;
   let readingInsetConsumed = 0, readingTopPadding = 0;
   let readingInsetRetired = false;
+  let readingFits = false, readingRoom = 0;
   // Plan the early reading move against the next paragraph, but keep its
   // invisible height out of the native scroll range until its ink starts.
   function withAdmittedLayout(read) {
@@ -536,17 +542,21 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     finally { pending.forEach(line => { line.hidden = true; }); }
   }
   function measureReadingPadding() {
-    if (!scrollReading || reduceMotion.matches || !(lines.clientHeight > 0)) return;
+    if (!scrollReading || reduceMotion.matches) return;
     if (admittedLines <= 0) {
+      // No paragraph to measure yet. Set the opening insets before the
+      // first layout instead of forcing a layout at the default padding.
       lines.style.setProperty('--reading-pad-top', '0px');
       lines.style.setProperty('--reading-pad-bottom', '0px');
       return;
     }
+    const height = lines.clientHeight;
+    if (!(height > 0)) return;
     // The opening paragraph is admitted and shown on the same beat.
     // Later paragraphs always get a fixed bottom inset. Leave the one
     // temporary layout of hidden text to followParagraph's target read.
     const inset = readingInsetRetired ? 0
-      : Math.max(24, (lines.clientHeight - lineEls[0].getBoundingClientRect().height) / 2);
+      : Math.max(24, (height - lineEls[0].getBoundingClientRect().height) / 2);
     readingTopPadding = Math.max(0, inset - readingInsetConsumed);
     lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
     lines.style.setProperty('--reading-pad-bottom', `${admittedLines === 1 ? inset : 12}px`);
@@ -555,29 +565,51 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   // scrollable content. Consume it as the reader moves past it, subtracting
   // the same amount from scroll and follow coordinates to hold visible ink
   // still. Returning to the top later then reaches the actual first line.
-  function consumeReadingInset(requestedTop = lines.scrollTop) {
-    if (!scrollReading || !followEnabled || readingHeld || admittedLines < 2 || readingTopPadding <= 0) return;
-    const consumed = Math.min(readingTopPadding, Math.max(0, requestedTop));
-    if (!(consumed > 0)) return;
-    const top = requestedTop;
-    readingInsetConsumed += consumed;
-    readingTopPadding -= consumed;
-    if (readingTopPadding <= 0) readingInsetRetired = true;
-    followFrom -= consumed;
-    followTo -= consumed;
-    lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
-    lines.scrollTop = top - consumed;
+  function moveReading(requestedTop) {
+    let position = requestedTop;
+    if (scrollReading && followEnabled && !readingHeld && admittedLines >= 2 && readingTopPadding > 0) {
+      const top = requestedTop ?? lines.scrollTop;
+      const consumed = Math.min(readingTopPadding, Math.max(0, top));
+      if (consumed > 0) {
+        readingInsetConsumed += consumed;
+        readingTopPadding -= consumed;
+        if (readingTopPadding <= 0) readingInsetRetired = true;
+        followFrom -= consumed;
+        followTo -= consumed;
+        lines.style.setProperty('--reading-pad-top', `${readingTopPadding}px`);
+        position = top - consumed;
+        // Removing padding from a column that already fits cannot create
+        // overflow. While the inset absorbs the whole move, writing zero
+        // or reading the edges would force layout for every camera tick.
+        // Scroll events, new text, fonts and resize remeasure the column.
+        if (requestedTop != null && !position) {
+          if (readingFits) return;
+          if (readingRoom > consumed) {
+            readingRoom -= consumed;
+            return;
+          }
+        }
+      }
+    }
+    if (position != null) lines.scrollTop = position;
+    updateReadingEdges();
   }
   function followParagraph(mode = 'reveal') {
     if (!followEnabled || admittedLines <= 0) return;
+    followPending = true;
     const box = lines.getBoundingClientRect();
     followFrom = lines.scrollTop;
     followTo = withAdmittedLayout(() => {
       const paragraph = lineEls[admittedLines - 1].getBoundingClientRect();
+      // The reading aperture has a fixed border box. Its ResizeObserver
+      // remeasures this target when the viewport or typography changes.
+      // Reading clientHeight before every inset write would make the
+      // animation styles and the scrollTop adjustment flush separately.
+      followHeight = lines.clientHeight;
       const target = admittedLines === 1
-        ? followFrom + paragraph.top - box.top + paragraph.height / 2 - lines.clientHeight / 2
-        : followFrom + paragraph.bottom - box.top - lines.clientHeight + 24;
-      return Math.max(0, Math.min(lines.scrollHeight - lines.clientHeight, target));
+        ? followFrom + paragraph.top - box.top + paragraph.height / 2 - followHeight / 2
+        : followFrom + paragraph.bottom - box.top - followHeight + 24;
+      return Math.max(0, Math.min(lines.scrollHeight - followHeight, target));
     });
     if (mode === 'reveal') {
       const index = admittedLines - 1;
@@ -601,14 +633,16 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       followEnabled = true;
       followResumeAt = Infinity;
       // Retire the inset only after native touch/momentum has yielded.
-      consumeReadingInset();
+      moveReading();
       followParagraph('catchup');
     }
-    if (!followEnabled || admittedLines <= 0 || !(lines.clientHeight > 0)) return;
+    // At rest (including between paragraphs), avoid flushing layout just
+    // to reapply an unchanged scrollTop. Resize, scroll and new targets
+    // each rearm the follower.
+    if (!followEnabled || !followPending || admittedLines <= 0 || !(followHeight > 0)) return;
     const requestedTop = followFrom + (followTo - followFrom) * smoother(followEnd > followStart ? (elapsed - followStart) / (followEnd - followStart) : 1);
-    lines.scrollTop = requestedTop;
-    consumeReadingInset(requestedTop);
-    updateReadingEdges();
+    moveReading(requestedTop);
+    followPending = elapsed < followEnd && followFrom !== followTo;
   }
   // Yield during a gesture and its momentum, then gently rejoin the current
   // reveal after three quiet seconds. Never take over while a finger is held.
@@ -634,22 +668,34 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   readingInputs.forEach(type => panel.addEventListener(type, stopReadingFollow, { passive: true }));
   function updateReadingEdges() {
     const top = scrollReading ? lines.scrollTop : 0;
-    const below = scrollReading && top + lines.clientHeight < lines.scrollHeight - 2;
+    const overflow = scrollReading ? lines.scrollHeight - lines.clientHeight : 0;
+    readingFits = scrollReading && top === 0 && overflow <= 0;
+    const below = scrollReading && top < overflow - 2;
+    // At scroll zero, moving the opening inset cannot change either edge
+    // while a whole part of the last paragraph still extends below the
+    // viewport. Use only its stable box, without padding or animated ink.
+    // Leave room for the 2px edge threshold and both rounded scroll sizes.
+    readingRoom = 0;
+    if (below && top === 0 && readingTopPadding > 0 && shownLines >= 2 && followEnabled) {
+      const bottom = lineEls[shownLines - 1].getBoundingClientRect().bottom;
+      readingRoom = Math.min(overflow, bottom - lines.getBoundingClientRect().bottom) - 4;
+    }
     root.classList.toggle('has-reading-above', top > 2);
     root.classList.toggle('has-reading-below', below);
   }
   function onReadingScroll() {
-    consumeReadingInset();
+    if (followEnabled) followPending = true;
+    moveReading();
     if (!followEnabled && Number.isFinite(followResumeAt)) followResumeAt = elapsed + FOLLOW_IDLE_SECONDS;
-    updateReadingEdges();
   }
   lines.addEventListener('scroll', onReadingScroll, { passive: true });
   // Font loading and flex reflow can change the reading box without changing
   // either the viewport or the number of revealed paragraphs.
   const refreshLayout = () => {
     liftKey = '';
-    if (active && !root.hidden && scrollReading !== (window.innerWidth <= 720)) {
-      scrollReading = window.innerWidth <= 720;
+    if (active && !root.hidden && scrollReading !== (innerSize().width <= 720)) {
+      scrollReading = innerSize().width <= 720;
+      if (scrollReading) fitWarmKey = '';
       root.classList.toggle('is-scroll-reading', scrollReading);
       followEnabled = scrollReading && !reduceMotion.matches;
       if (scrollReading) claimInput(panel, { modal: true }); else releaseInput(panel);
@@ -677,7 +723,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       if (!available) hint.close();
     }
   }
-  // The entrance layers exist only while a sentence (or the title) is
+  // The entrance layers exist only while a sentence is
   // arriving: ONE timer per sentence, not per word, drops them so the settled
   // page is plain text again (.is-settled, mycelial.css).
   const settleTimers = new Map();
@@ -696,6 +742,14 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
   const inkRuns = new Map();
   const inkTouched = new Set();
   let inkTimer = null;
+  function stopInk() {
+    clearTimeout(inkTimer);
+    inkTimer = null;
+    inkRuns.clear();
+    settleTimers.forEach(clearTimeout);
+    settleTimers.clear();
+    // Keep inkTouched so paintLines resets the previous visit on reopening.
+  }
   function inkTick() {
     clearTimeout(inkTimer);
     inkTimer = null;
@@ -733,14 +787,6 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     settleTimers.delete(el);
     el.classList.remove('is-settled');
   }
-  let titleOn = false;
-  function showTitle(on) {
-    if (titleOn === on) return;
-    titleOn = on;
-    root.classList.toggle('title-shown', on);
-    if (on) settleAfter(root, 2.6 + [...CONTENT.manifesto.title].length * 0.07);
-    else unsettle(root);
-  }
   function countDue(times) {
     let count = 0;
     for (const time of times) if (elapsed >= time) count++;
@@ -770,9 +816,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
         }
         settleAfter(line, lastWordBeats[i] * WORD_STAGGER_SECONDS + (lineHasName[i] ? 4.2 : WORD_REVEAL_SECONDS) - lateness);
       } else if (i >= shownLines) { unsettle(line); if (inkTouched.delete(i)) resetInk(i); }
-      line.hidden = scrollReading && i >= shownLines;
+      const hidden = scrollReading && i >= shownLines;
+      if (line.hidden !== hidden) line.hidden = hidden;
       line.classList.toggle('shown', i < shownLines);
     });
+    // begin() measures the open column after applying the desktop fit.
+    if (root.hidden) return;
     liftColumn();
     measureReadingPadding();
     if (layoutChanged) followParagraph();
@@ -789,14 +838,16 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     if (active) return;
     active = true;
     networkVisible = false;
-    scrollReading = window.innerWidth <= 720;
+    scrollReading = innerSize().width <= 720;
+    if (scrollReading) fitWarmKey = '';
     root.classList.toggle('is-scroll-reading', scrollReading);
     const timedMobile = scrollReading && !reduceMotion.matches;
     readingStarts = timedMobile ? mobileSchedule.reveal : lineSeconds;
     readingAdmissions = timedMobile ? mobileSchedule.admit : lineSeconds;
     cameraSeconds = timedMobile ? mobileSchedule.seconds : CAMERA_SECONDS;
-    followEnabled = window.innerWidth <= 720 && !reduceMotion.matches;
-    followFrom = followTo = followStart = followEnd = 0;
+    followEnabled = timedMobile;
+    followPending = false;
+    followFrom = followTo = followStart = followEnd = followHeight = 0;
     followResumeAt = Infinity;
     readingHeld = readingTouchHeld = false;
     readingInsetConsumed = readingTopPadding = 0;
@@ -836,8 +887,6 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     controls.enabled = false;
     onTravelLock(true);
     if (field) field.setManifesto(0, 0, from, camera.aspect, seatLight);
-    // the title is written on the press itself (TITLE_SECONDS)
-    showTitle(reduceMotion.matches || TITLE_SECONDS <= 0);
     shownLines = -1; liftKey = '';
     paintLines(reduceMotion.matches ? sentences.length : 0);
     clearTimeout(closingTimer);
@@ -847,7 +896,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     root.hidden = false;
     root.classList.add('is-open');
     // keyed on its box and fonts: a prewarmed or repeated press reads once
-    fitDesktop();
+    fitDesktop({ opening: true });
     liftKey = '';
     liftColumn();
     measureReadingPadding();
@@ -865,7 +914,8 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     const now = shown || presented(capture());
     const anchor = glideAnchor(now, landing, camera.aspect);
     const velocity = glideVelocity(shownBefore, now, shownSeconds, camera.aspect, anchor);
-    glide = createGlide(now, landing, camera.aspect, { velocity, anchor, min: minSeconds });
+    glide = createGlide(now, landing, camera.aspect, { velocity, anchor, min: minSeconds, prior: pricedGlide });
+    pricedGlide = null;
     glideT = 0;
     const fog = fogBase || { near: from.fogNear, far: from.fogFar };
     glideFrom = { u, seat: seatLight, presence: lastPresence, stay: lastStay, fogNear: fog.near, fogFar: fog.far };
@@ -893,6 +943,16 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     }
     return true;
   }
+  // The text finishes fading before the camera and shade finish their
+  // descent. Keep the letter motion and word clock through that fade.
+  function onPanelFade(event) {
+    if (event.target === panel && event.propertyName === 'opacity' && !event.pseudoElement
+        && active && direction < 0 && getComputedStyle(panel).opacity === '0') {
+      stopInk();
+      panel.classList.add('ink-retired');
+    }
+  }
+  panel.addEventListener('transitionend', onPanelFade);
   function returnTo(onFinish = null, { land = null } = {}) {
     note?.close();
     paintChapterLinks(false);
@@ -914,6 +974,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     root.style.setProperty('--manifesto-return-s', `${glide.seconds.toFixed(2)}s`);
   }
   function exit() {
+    stopInk(); // An immediate exit can beat the panel's transitionend.
     releaseInput(panel);
     note?.close();
     paintChapterLinks(false);
@@ -922,6 +983,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     u = 0;
     root.hidden = true;
     root.classList.remove('is-open', 'is-returning');
+    panel.classList.remove('ink-retired');
     releaseChrome();
     if (field) field.setManifesto(null);
     for (const { slot, base } of fogSlots) {
@@ -934,7 +996,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     controls.target.set(rest.target.x, rest.target.y, rest.target.z);
     camera.fov = rest.fov;
     landing = null; stayTo = 1; lastStay = 1; lastPresence = 1;
-    glide = null; glideT = 0; glideFrom = null; entryFlight = null;
+    glide = null; glideT = 0; glideFrom = null; entryFlight = null; pricedGlide = null;
     shown = null; shownBefore = null; shownSeconds = 0; fogBase = null;
     depart = null; departW = 0;
     camera.far = from.far;
@@ -1004,7 +1066,6 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
            retire its own ring under them. */
         seatLight = smoother(elapsed / SEAT_IN_SECONDS);
         u = Math.min(1, elapsed / cameraSeconds);
-        showTitle(elapsed >= TITLE_SECONDS);
         const count = countDue(readingStarts);
         paintLines(count, readingAdmissions === readingStarts ? count : countDue(readingAdmissions));
         updateReadingFollow();
@@ -1023,40 +1084,50 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     }
     apply(u, frameSeconds);
   }
-  /** Prepare the press ahead of it, while Purpose rests: the colony's
-   *  flight plan and GPU buffers for the pose on screen now, then the
+  /** Prepare the press ahead of it: the colony's flight plan and GPU
+   *  buffers for Purpose (its authored anchor if resting elsewhere), then the
    *  desktop text fit. Each call does about `budgetMs` of work; it returns
    *  true once nothing is left. Safe to call repeatedly and to abandon:
-   *  begin() finishes whatever is missing, exactly as without it. */
-  let fitWarmKey = '';
-  function prewarm({ budgetMs = 8 } = {}) {
+   *  the opening finishes what it needs before each part can appear. */
+  function prewarm({ budgetMs = 8, anchor = null, planOnly = false, getWarmTarget } = {}) {
     if (active || reduceMotion.matches) return true;
-    const from = capture();
+    const from = anchor ? { ...anchor } : capture();
     from.fieldCenter = mobileFieldCenter(field?.seats, from.target);
     // colony.js publishes itself under this registered symbol (AERIAL_COLONY)
     const colony = globalThis[Symbol.for('mycelial.manifesto.aerialColony')];
     if (colony) {
       const drawnBefore = colony.warm.report;
-      if (!colony.prewarm(from, camera.aspect, budgetMs)) return false;
+      if (!colony.prewarm(from, camera.aspect, budgetMs, planOnly, getWarmTarget)) return false;
       // its warm draw spent this slice; the text fit takes the next one
       if (colony.warm.report !== drawnBefore) return false;
     }
-    const fitKey = `${window.innerWidth}x${window.innerHeight}`;
-    if (window.innerWidth > 720 && fitWarmKey !== fitKey) {
-      fitWarmKey = fitKey;
+    // Outside Purpose only the CPU plan is useful. Leave the actual warm
+    // draw and measurement of the manuscript for the normal Purpose task.
+    if (planOnly) return true;
+    const { width, height } = innerSize();
+    const fitKey = `${width}x${height}`;
+    if (width > 720 && fitWarmKey !== fitKey) {
+      // An interrupted phone visit may have admitted only one paragraph.
+      // Fit the whole desktop manuscript before caching this viewport.
+      root.classList.remove('is-scroll-reading');
+      for (const line of lineEls) if (line.hidden) line.hidden = false;
       // measured with the open page's reserve but never painted: shown and
       // hidden again inside this one task (see .is-measuring, mycelial.css)
       root.classList.add('is-measuring');
       root.hidden = false;
-      try { fitDesktop(); } finally { root.hidden = true; root.classList.remove('is-measuring'); }
+      try {
+        fitDesktop({ opening: true });
+        fitWarmKey = fitKey;
+      } finally { root.hidden = true; root.classList.remove('is-measuring'); }
     }
     return true;
   }
   function secondsTo(land) {
     if (reduceMotion.matches) return 0.05;
     if (!active || !from) return 0;
-    return createGlide(shown || presented(capture()), landingOf(land), camera.aspect,
-      { min: direction < 0 ? RETARGET_SECONDS : undefined }).seconds;
+    pricedGlide = createGlide(shown || presented(capture()), landingOf(land), camera.aspect,
+      { min: direction < 0 ? RETARGET_SECONDS : undefined });
+    return pricedGlide.seconds;
   }
   function handleKey(event) {
     if (!active || event.key !== 'Escape') return;
@@ -1124,12 +1195,11 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       chapterLinks.forEach(({ hint }) => hint.destroy());
       releaseInput(panel);
       lines.removeEventListener('scroll', onReadingScroll);
+      panel.removeEventListener('transitionend', onPanelFade);
       readingEnds.forEach(type => window.removeEventListener(type, releaseReadingHold));
       readingInputs.forEach(type => panel.removeEventListener(type, stopReadingFollow));
       window.removeEventListener('keydown', handleKey);
       root.remove();
-      settleTimers.forEach(clearTimeout);
-      clearTimeout(inkTimer);
       if (active) exit();
       if (latestBranch === api) latestBranch = null;
     },
