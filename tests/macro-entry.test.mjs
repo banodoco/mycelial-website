@@ -455,7 +455,7 @@ function sideSpecks(page, times) {
     return times.map(ms => {
       for (const a of animations) { a.pause(); a.currentTime = ms; }
       const ground = window.__macroEntry.landingY * view.height;
-      const left = new Set(), right = new Set();
+      const left = new Set(), right = new Set(), topLeft = new Set(), topRight = new Set();
       for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
         const bounds = plane.getBoundingClientRect();
         const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
@@ -468,10 +468,12 @@ function sideSpecks(page, times) {
           // Only sky that can be seen: on screen and above the ground.
           if (x < 0 || x >= view.width || y < 0 || y >= ground) continue;
           const side = x < view.width * .35 ? left : x > view.width * .65 ? right : null;
-          side?.add(Math.floor(x / 10) + ',' + Math.floor(y / 10));
+          const cell = Math.floor(x / 10) + ',' + Math.floor(y / 10);
+          side?.add(cell);
+          if (y < view.height * .2) (x < view.width / 2 ? topLeft : topRight).add(cell);
         }
       }
-      return { ms, left: left.size, right: right.size };
+      return { ms, left: left.size, right: right.size, topLeft: topLeft.size, topRight: topRight.size };
     });
   }, times);
 }
@@ -490,8 +492,18 @@ test('the stalled phone sky is as alive on the left as on the right', async t =>
   const page = await stalledPhone(browser);
   await page.goto(base);
   await page.waitForSelector('body.hero-entry-ready');
-  const counts = await sideSpecks(page, [500, 2500, 6000, 10000]);
+  const counts = await sideSpecks(page, [0, 500, 1000, 2500, 6000, 10000]);
   assert.ok(counts.every(({ left, right }) => right > 0 && left >= .6 * right), JSON.stringify(counts));
+  assert.ok(counts.every(({ topLeft, topRight }) => Math.min(topLeft, topRight) >= 12), JSON.stringify(counts));
+  const settled = await page.evaluate(() => {
+    window.__macroEntry.dispose();
+    const dust = document.querySelector('.spill .hero-dust');
+    const pixels = dust.getContext('2d').getImageData(0, 0, dust.width, dust.height / 2).data;
+    let lit = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] >= 45) lit++;
+    return dust.getBoundingClientRect().top === 0 && dust.offsetHeight > 0 && lit > 50;
+  });
+  assert.ok(settled, 'the top of the phone sky still has dust after the entry retires');
 });
 
 test('the landed desktop sky keeps golden dust left of the spore, not over the headline', async t => {
@@ -676,6 +688,8 @@ test('the phone grows a stalk even while the optional film grade is pending', as
     recovery: !!document.querySelector('#runtime-load-failure'),
   }));
   assert.deepEqual(state, { starts: 1, visible: 1, recovery: false });
+  assert.equal(await page.evaluate(() => window.sceneApi.spores.sporePts.visible), false,
+    'skip uploads for the dark plume while the stalk grows');
   // The moving tip and thickening tissue use one clock across the
   // strands, lattice and motes. The root must never scale with the tip.
   const snapshot = () => page.evaluate(() => {
@@ -723,6 +737,8 @@ test('the phone grows a stalk even while the optional film grade is pending', as
   assert.ok(adult.tops.every(top => top >= adult.height && top < adult.height + .08),
     'the shoulder and its core end inside the first gills');
   assert.ok(adult.height >= sprout.height && adult.compiled);
+  await page.evaluate(() => window.sceneApi.intro.finish());
+  await page.waitForFunction(() => window.sceneApi.spores.sporePts.visible, null, { timeout: 5000 });
 });
 
 test('each root starts behind its parent tip and keeps growing past the crossover', async t => {

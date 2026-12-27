@@ -247,6 +247,12 @@
         const savedSeed = seed;
         const cy = .55 - .06 * smooth((viewH / viewW - 1.75) / .55);
         for (const [currentSeed, cx, sx, centre, spread, slope, lift, count] of [
+          // Frame the title at the start of the fall and again as the
+          // planes settle. Leave the centre quieter for the lettering.
+          [2671, .19, .14, .16, .085, -.28, 0,          depth ? 28 : 69],
+          [3673, .81, .14, .19, .089,  .28, 0,          depth ? 32 : 78],
+          [8719, .18, .16, .12, .085,  .24, rise / 100, depth ? 24 : 62],
+          [9721, .80, .15, .12, .073, -.27, rise / 100, depth ? 28 : 70],
           [7243, .45 + depth * .1, .134, cy,  .037, .32, 0,          depth ? 17 : 46],
           [9151, .45 + depth * .1, .17,  .53, .055, .12, rise / 100, depth ? 30 : 80],
           [5413, .15, .10, .57, .08, -.2, 0,          depth ? 22 : 64],
@@ -280,6 +286,26 @@
     dust(0, portrait ? 490 : 1020, dustRises[0], .88);
     dust(1, portrait ? 214 : 450, dustRises[1], .72);
     dust(2, portrait ? 35 : 74, dustRises[2], .45);
+
+    // The phone's tall crop looks above the 3D dust. Keep a distant
+    // scattering in the hero light so it stays as the moving planes
+    // dissolve, and leaves and returns with the Intro copy.
+    const spill = portrait && document.querySelector('.spill');
+    if (spill) {
+      const savedSeed = seed;
+      seed = 18841;
+      const stars = layer(spill, 'inset:0 auto auto 0;width:100%;height:34%', width, height * .34);
+      stars.className = 'hero-dust';
+      stars.setAttribute('aria-hidden', 'true');
+      const c = stars.getContext('2d');
+      for (let i = 0; i < 180; i++) {
+        const x = rand(), y = rand();
+        const edge = smooth(Math.abs(x - .5) * 3);
+        const alpha = (.21 + rand() * .58) * (.42 + .58 * edge) * smooth((1 - y) * 3);
+        glow(c, x * stars.width, y * stars.height, 2.2 + rand() ** 2 * 5.3, alpha);
+      }
+      seed = savedSeed;
+    }
 
     // Within this additive overlay black erases only our own atmosphere.
     // The soft edge rides with the ground, behind the roots and in front
