@@ -27,7 +27,7 @@
 //   docs/hybrid-search/phase0-inventory.json. (The task brief's "~4,000
 //   workflows" was a synthetic test fixture in that repo — corrected.)
 
-import { CARD_ASSETS, REDUCE } from './runtime.js';
+import { CARD_ASSETS, REDUCE, cardTimer } from './runtime.js';
 
 const QUERIES = [
   {
@@ -67,7 +67,7 @@ let qText, searchEl, hitEl, ansEl;
 let qIdx = 0;          // which of the three replays the next pass plays
 let running = false;   // activate/deactivate re-entrancy guard
 let token = 0;         // bumped on (de)activate to void a pending chain
-let timer = null;
+const timer = cardTimer();
 
 // The finished transcript, parked as a complete still (REDUCE and build()).
 function settle() {
@@ -123,7 +123,7 @@ function play(script, i = 0) {
   if (i >= script.length) { play(buildScript(), 0); return; }   // next query
   const t = token;
   const [ms, fn] = script[i];
-  timer = setTimeout(() => {
+  timer.start(() => {
     if (t !== token) return;
     fn();
     play(script, i + 1);
@@ -217,7 +217,7 @@ export default {
   deactivate() {
     running = false;
     token++;
-    if (timer) { clearTimeout(timer); timer = null; }
+    timer.cancel();
     if (!REDUCE.matches) clearAll();            // reset for the next reveal
   },
 };

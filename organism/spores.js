@@ -3,7 +3,8 @@
 // createScene closure at merge step M2 with zero behaviour change; all
 // formerly-closure state arrives through `ctx` (built in organism.js).
 import * as THREE from 'three';
-import { createCapFlow } from './spore-cap-flow.js';
+import { CAP_FLOW_RADIUS_SQ, createCapFlow } from './spore-cap-flow.js';
+import { createTubeIndex, tubeCell } from './spore-tubes.js';
 import { ignitionAge, ignitionLight, ignitionCrest } from './ignition.js';
 import { claimSpore } from './spore-territories.js';
 import { TKDBG } from '../flags.js';
@@ -33,8 +34,9 @@ export function* buildSpores(ctx) {
   // cap form language for the driven modes (the lit routes are authored
   // against the organism's own rim, not a mirror)
   const { rimRad, rimYoff } = ctx;
-  const capFlow = createCapFlow(capUnderPt, rimRad, capUnderY);
+  const capFlow = createCapFlow(capUnderPt, rimRad, capUnderY, rimYoff);
   const capInverse = new THREE.Matrix4(), capFrom = new THREE.Vector3(), capTo = new THREE.Vector3();
+  const capFrame = { dt: 0, worldToCap: capInverse };
   const emitter = new THREE.Vector3(), previousCapInverse = new THREE.Matrix4();
   ctx.mushroom.updateWorldMatrix(true, false);
   capInverse.copy(ctx.mushroom.matrixWorld).invert();
@@ -139,10 +141,13 @@ export function* buildSpores(ctx) {
   let filPX, filPY, filPZ, filSMax;        // built with the seed block below
   let dispDir;                             // D29 per-dot decoherence directions
   const filUX = BREEZE_DIR.x, filUY = BREEZE_DIR.y, filUZ = BREEZE_DIR.z;
-  let sporePts, sporeVel = [], sporeLocalOrigin, sporeAge, sporeFade;
+  let sporePts, sporeVel, sporeLocalOrigin, sporeAge, sporeFade;
   {
-    const pp = [], pc = [], ps = [], org = [];
+    const pp = [], pc = [], ps = [];
     const N = 4200;
+    sporeVel = new Float64Array(N * 3);
+    sporeLocalOrigin = new Float32Array(N * 3);
+    const originX = new Float64Array(N);
     // the cap's own transform, so gill points land in world space
     const capXf = new THREE.Euler(tiltX, 0, leanZ);
     const capOff = new THREE.Vector3(0, 0, -tiltX * 3.2);
@@ -221,6 +226,7 @@ export function* buildSpores(ctx) {
     // profOv >= 0 replaces the along-arc profile (the seed passes its own
     // PATH AVERAGE — see the D29 note in the seed block); -1 derives it
     // from the dot's current position, the live law exactly.
+    const filamentPoint = new THREE.Vector3();
     const filStep = (x, y, z, profOv, dt) => {
       let bd2 = FIL_R2, blx = 0, bly = 0, blz = 0, bs = 0;
       for (let e = 0; e < 3; e++) {
@@ -231,11 +237,11 @@ export function* buildSpores(ctx) {
         const d2 = lx * lx + ly * ly + lz * lz;
         if (d2 < bd2) { bd2 = d2; blx = lx; bly = ly; blz = lz; bs = s / filSMax[e]; }
       }
-      if (bd2 >= FIL_R2) return [x, y, z];
+      if (bd2 >= FIL_R2) return filamentPoint.set(x, y, z);
       const ramp = profOv >= 0 ? profOv : filProf(bs);
       let lam = FIL_LAM * Math.exp(-bd2 / FIL_SIG2) * ramp * dt;
       if (lam > 0.9) lam = 0.9;
-      return [x - blx * lam, y - bly * lam, z - blz * lam];
+      return filamentPoint.set(x - blx * lam, y - bly * lam, z - blz * lam);
     };
     // ---- THE RELEASE ARC (D27, 2026-08-09 — Hannah's chosen trade after
     // D26's stop-and-report). Under the lighting-only model the dots never
@@ -285,7 +291,7 @@ export function* buildSpores(ctx) {
       e.x += gauss() * 0.06;
       e.z += gauss() * 0.06;
       e.y -= 0.06 + Math.pow(rand(), 1.5) * 0.62; // they fall clear of the gills first
-      org.push(e.x, e.y, e.z);
+      originX[k] = e.x;
 
       // scatter the cloud along the wind path by age: dense at the gills,
       // thinning and spreading as it travels downwind
@@ -307,9 +313,11 @@ export function* buildSpores(ctx) {
       pushC(pc, 0.64 + Math.pow(rand(), 1.9) * 0.36);
       ps.push(Math.pow(rand(), 1.8) * 0.072 + 0.019);
       const sp = 0.028 + rand() * 0.055;
-      sporeVel.push(BREEZE_DIR.x * sp,
-                    BREEZE_DIR.y * sp + rand() * 0.012,
-                    BREEZE_DIR.z * sp + gauss() * 0.008);
+      // The per-dot velocity is constant. Keep the 60 Hz scaling in
+      // double precision and apply it before the per-frame carry as before.
+      sporeVel[k * 3]     = BREEZE_DIR.x * sp * .016;
+      sporeVel[k * 3 + 1] = (BREEZE_DIR.y * sp + rand() * .012) * .016;
+      sporeVel[k * 3 + 2] = (BREEZE_DIR.z * sp + gauss() * .008) * .016;
       // D27: iterate the filament contraction over this dot's own transit
       // time (travel / its integrated carry speed), so the seeded cloud IS
       // the reshaped wind's stationary distribution — no draws consumed,
@@ -333,25 +341,29 @@ export function* buildSpores(ctx) {
           const d2f = lx * lx + ly * ly + lz * lz;
           if (d2f < nd) { nd = d2f; ne = e2; nbs = sfr / filSMax[e2]; }
         }
-        // D29: the iteration holds the dot at its FINAL arc position, where
-        // the release window may already have let go even though most of
-        // its transit ran inside the catch — evaluating the profile there
-        // would zero the whole history. So the profile is averaged over the
-        // dot's own path 0..bs_final (numerically; filProf is smooth) and
-        // applied as one constant, which is the closed form of "the catch
-        // it actually flew through".
-        let profAvg = 0;
-        if (nbs > 1e-6) {
-          const S = 16;
-          for (let j = 0; j < S; j++) profAvg += filProf(nbs * (j + 0.5) / S);
-          profAvg /= S;
-        }
-        let t = travel / (sp * 0.826) * FIL_SEED_T[ne];
-        if (t > 120) t = 120;
-        const steps = 12, dt = t / steps;
-        for (let j = 0; j < steps; j++) {
-          const r = filStep(px, py, pz, profAvg, dt);
-          px = r[0]; py = r[1]; pz = r[2];
+        // With no filament in reach, all twelve steps would return
+        // the input unchanged. The path average consumes no randomness.
+        if (nd < FIL_R2) {
+          // D29: the iteration holds the dot at its FINAL arc position, where
+          // the release window may already have let go even though most of
+          // its transit ran inside the catch — evaluating the profile there
+          // would zero the whole history. So the profile is averaged over the
+          // dot's own path 0..bs_final (numerically; filProf is smooth) and
+          // applied as one constant, which is the closed form of "the catch
+          // it actually flew through".
+          let profAvg = 0;
+          if (nbs > 1e-6) {
+            const S = 16;
+            for (let j = 0; j < S; j++) profAvg += filProf(nbs * (j + 0.5) / S);
+            profAvg /= S;
+          }
+          let t = travel / (sp * 0.826) * FIL_SEED_T[ne];
+          if (t > 120) t = 120;
+          const steps = 12, dt = t / steps;
+          for (let j = 0; j < steps; j++) {
+            const r = filStep(px, py, pz, profAvg, dt);
+            px = r.x; py = r.y; pz = r.z;
+          }
         }
       }
       // D29: the decoherence, in closed form over this dot's own climb —
@@ -375,19 +387,16 @@ export function* buildSpores(ctx) {
       capFrom.copy(e).applyMatrix4(capInverse);
       const birthSurface = capFlow.surface(capFrom.x, capFrom.z);
       const birthClearance = birthSurface === null ? .16 : Math.max(.16, birthSurface - capFrom.y);
+      // Recycle to this point in the moving cap's local frame. Both the
+      // transform and the exact surface sample are already available.
+      capFlow.seed(capFrom, .16, birthSurface);
+      capFrom.toArray(sporeLocalOrigin, k * 3);
       if (capFlow.seed(capTo, birthClearance)) {
         capTo.applyMatrix4(ctx.mushroom.matrixWorld);
         px = capTo.x; py = capTo.y; pz = capTo.z;
       }
       pp.push(px, py, pz);
     }
-    sporeLocalOrigin = new Float32Array(org.length);
-    for (let i = 0; i < org.length; i += 3) {
-      if (!(i % 768)) yield;
-      emitter.fromArray(org, i).applyMatrix4(capInverse);
-      capFlow.seed(emitter);
-      emitter.toArray(sporeLocalOrigin, i);
-    } // each spore recycles to its own spot in the moving cap's full frame
     // release progress, 0 = just shed and still dropping, 1 = fully carried
     yield;
     sporeAge = new Float32Array(N).fill(1);
@@ -395,7 +404,7 @@ export function* buildSpores(ctx) {
     sporeFade = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       sporeFade[i] = sporeLifetimeOpacity(
-        sporeBoundaryDistance(pp[i * 3], pp[i * 3 + 1], org[i * 3]), 1);
+        sporeBoundaryDistance(pp[i * 3], pp[i * 3 + 1], originX[i]), 1);
     }
     sporePts.geometry.setAttribute('aSporeFade',
       new THREE.BufferAttribute(sporeFade, 1).setUsage(THREE.DynamicDrawUsage));
@@ -484,6 +493,9 @@ export function* buildSpores(ctx) {
     offPointerMove = () => removeEventListener('pointermove', onPointerMove);
     offMouseLeave = () => document.removeEventListener('mouseleave', onMouseLeave);
     const _mwDir = new THREE.Vector3(), _mwRight = new THREE.Vector3(), _mwUp = new THREE.Vector3();
+    const flankRadius = filUZ >= 0 ? Math.sqrt(FIL_R2) : Infinity;
+    const leftZ = filPZ[EXIT_SLOT.LEFT], rightZ = filPZ[EXIT_SLOT.RIGHT];
+    const maxRightDZ = filSMax[EXIT_SLOT.RIGHT] * filUZ;
 
     offDriftAnimator = addAnimator('spore-drift', (t, dt) => {
       // R03: post-dispose guard. The removal below (dispose() calling the
@@ -530,6 +542,7 @@ export function* buildSpores(ctx) {
         }
       }
       const dts = Math.min(dt, 0.033); // seconds, matching k's frame clamp
+      capFrame.dt = dts;
       const pos = sporePts.geometry.attributes.position;
       const arr = pos.array; // raw typed array: the getter/setter API costs real
                              // time at 4200 spores x 60fps in the hottest JS loop
@@ -545,12 +558,18 @@ export function* buildSpores(ctx) {
       // disabled: there is no second arrangement left to reconcile.
       ctx.mushroom.updateWorldMatrix(true, false);
       capInverse.copy(ctx.mushroom.matrixWorld).invert();
+      const m = ctx.mushroom.matrixWorld.elements;
+      // For the affine cap transform all points share applyMatrix4's
+      // w factor. Inversion can round p[15] slightly away from one.
+      const p = previousCapInverse.elements, pw = 1 / p[15];
       for (let i = 0; i < pos.count; i++) {
         const i3 = i * 3;
-        // the gills that release this spore are swaying, so its origin swings too
-        emitter.fromArray(sporeLocalOrigin, i3).applyMatrix4(ctx.mushroom.matrixWorld);
-        const gx = emitter.x, gy = emitter.y, gz = emitter.z;
-        let x = arr[i3], y = arr[i3 + 1], z = arr[i3 + 2];
+        // The lifetime boundary follows only the swaying origin's x.
+        // Use the x row of the affine world matrix, in applyMatrix4 order.
+        const gx = m[0] * sporeLocalOrigin[i3] + m[4] * sporeLocalOrigin[i3 + 1]
+          + m[8] * sporeLocalOrigin[i3 + 2] + m[12];
+        const ax = arr[i3], ay = arr[i3 + 1], az = arr[i3 + 2];
+        let x = ax, y = ay, z = az;
         // Age recruits the ambient weather gradually after release. Physical
         // cap clearance below independently redirects its upward component;
         // aging alone must never carry a spore back into its own gills.
@@ -574,9 +593,9 @@ export function* buildSpores(ctx) {
         }
         const carry = gust * (0.45 + 0.55 * w) * k * (1 - 0.6 * fall);
         // gentle turbulence layered over the drift
-        x += sporeVel[i3]     * 0.016 * carry + Math.sin(t * 0.7 + i * 0.37) * 0.0018 * k * w;
-        y += sporeVel[i3 + 1] * 0.016 * carry - 0.0026 * (1 - w) * k;
-        z += sporeVel[i3 + 2] * 0.016 * carry + Math.cos(t * 0.5 + i * 0.53) * 0.0013 * k * w;
+        x += sporeVel[i3]     * carry + Math.sin(t * 0.7 + i * 0.37) * 0.0018 * k * w;
+        y += sporeVel[i3 + 1] * carry - 0.0026 * (1 - w) * k;
+        z += sporeVel[i3 + 2] * carry + Math.cos(t * 0.5 + i * 0.53) * 0.0013 * k * w;
         // D27 LEE FILAMENTS (see the note at the top of this file): a
         // gentle, permanent lateral contraction toward the nearest of the
         // wind's three standing filaments — the same rule the seed block
@@ -584,22 +603,36 @@ export function* buildSpores(ctx) {
         // recycle drops clear of the gills before the weather takes it.
         // Frozen frames are untouched by construction (dts = 0).
         {
-          let bd2 = FIL_R2, blx = 0, bly = 0, blz = 0, bs = 0;
-          for (let e = 0; e < 3; e++) {
+          let bd2 = FIL_R2, blx = 0, bly = 0, blz = 0, bestS = 0, bestMax = 1;
+          // Slots are center, left, right. For 0 <= s <= filSMax and
+          // filUZ > 0, lz is at most wz and at least wz - filSMax*filUZ.
+          // Skip a flank only if even its nearest end misses the radius.
+          const wzLeft = z - leftZ, wzRight = z - rightZ;
+          const step = wzLeft <= -flankRadius ? 2 : 1;
+          const end = wzRight - maxRightDZ >= flankRadius ? 2 : 3;
+          for (let e = 0; e < end; e += step) {
             const wx = x - filPX[e], wy = y - filPY[e], wz = z - filPZ[e];
             const s = wx * filUX + wy * filUY + wz * filUZ;
             if (s < 0 || s > filSMax[e]) continue;
             const lx = wx - s * filUX, ly = wy - s * filUY, lz = wz - s * filUZ;
             const d2 = lx * lx + ly * ly + lz * lz;
-            if (d2 < bd2) { bd2 = d2; blx = lx; bly = ly; blz = lz; bs = s / filSMax[e]; }
+            if (d2 < bd2) {
+              bd2 = d2; blx = lx; bly = ly; blz = lz;
+              bestS = s; bestMax = filSMax[e];
+            }
           }
           if (bd2 < FIL_R2) {
-            let q = (bs - 0.10) / 0.40; q = q < 0 ? 0 : q > 1 ? 1 : q;
-            // D29 release window — same profile as the seed's filStep
-            let qd = (FIL_FADE1 - bs) / (FIL_FADE1 - FIL_FADE0);
-            qd = qd < 0 ? 0 : qd > 1 ? 1 : qd;
-            const lam = FIL_LAM * Math.exp(-bd2 / FIL_SIG2)
-              * (q * q * (3 - 2 * q)) * (qd * qd * (3 - 2 * qd)) * dts * w;
+            const bs = bestS / bestMax;
+            // Only the nearest filament counts, even when its ramp is
+            // closed. Keep the final subtraction, including signed zeros.
+            let lam = 0 * dts;
+            if (bs > .10 && bs < FIL_FADE1) {
+              const q = Math.min(1, (bs - 0.10) / 0.40);
+              // D29 release window — same profile as the seed's filStep
+              const qd = Math.min(1, (FIL_FADE1 - bs) / (FIL_FADE1 - FIL_FADE0));
+              lam = FIL_LAM * Math.exp(-bd2 / FIL_SIG2)
+                * (q * q * (3 - 2 * q)) * (qd * qd * (3 - 2 * qd)) * dts * w;
+            }
             x -= blx * lam; y -= bly * lam; z -= blz * lam;
           }
         }
@@ -623,16 +656,15 @@ export function* buildSpores(ctx) {
         if (dts > 0) {
           // Include the moving shell's own velocity: the old position is
           // measured in the previous cap frame, the proposal in this one.
-          // Reject on the PREVIOUS-local point first: the shell only steers
-          // shed inside its own footprint, so a dot already outside the local
-          // bounds (the bulk of the plume, high above the cap) can never be
-          // touched — and never pays for the candidate transform or the
-          // (deferred) candidate surface/top solves inside capFlow.advance.
-          capFrom.set(arr[i3], arr[i3 + 1], arr[i3 + 2]).applyMatrix4(previousCapInverse);
-          if (capFrom.y >= 2.2 && capFrom.y <= 4.5
-            && capFrom.x * capFrom.x + capFrom.z * capFrom.z <= 8.5) {
-            capTo.set(x, y, z).applyMatrix4(capInverse);
-            if (capFlow.advance(capFrom, capTo, dts)) {
+          const fx = (p[0] * ax + p[4] * ay + p[8] * az + p[12]) * pw;
+          const fz = (p[2] * ax + p[6] * ay + p[10] * az + p[14]) * pw;
+          // Same radial gate as advanceFrame. Outside it, skip the
+          // remaining row and both scratch-vector writes.
+          if (fx * fx + fz * fz <= CAP_FLOW_RADIUS_SQ) {
+            const fy = (p[1] * ax + p[5] * ay + p[9] * az + p[13]) * pw;
+            capFrom.set(fx, fy, fz);
+            capTo.set(x, y, z);
+            if (capFlow.advanceFrame(capFrom, capTo, capFrame)) {
               capTo.applyMatrix4(ctx.mushroom.matrixWorld);
               x = capTo.x; y = capTo.y; z = capTo.z;
             }
@@ -642,7 +674,8 @@ export function* buildSpores(ctx) {
         // every side so nothing can wander off and never come back.
         const remaining = sporeBoundaryDistance(x, y, gx);
         if (remaining < 0) {
-          x = gx; y = gy; z = gz; sporeAge[i] = 0;
+          emitter.fromArray(sporeLocalOrigin, i3).applyMatrix4(ctx.mushroom.matrixWorld);
+          x = gx; y = emitter.y; z = emitter.z; sporeAge[i] = 0;
           sporeFade[i] = 0;
         } else sporeFade[i] = sporeLifetimeOpacity(remaining, sporeAge[i]);
         arr[i3] = x; arr[i3 + 1] = y; arr[i3 + 2] = z;
@@ -894,7 +927,8 @@ export function* buildSpores(ctx) {
   //            migrants  src 0 -> 0.15, walk 0.15 -> 0.42, rise 0.42 -> 1
   // The migrant walk front completes at rev 0.55 and the rise draws on
   // across rev 0.55 -> 1 (the shipped delta choreography, now as light).
-  const MAXSEG = 3 * (2 + 3 * SEG);       // per-exit segment capacity
+  const tubeIndex = createTubeIndex();
+  const MAXSEG = 2 + 3 * SEG;       // per-exit segment capacity
   const seg = {
     // flat per-exit segment tables (world space, rebuilt each drive frame)
     axA: new Float32Array(3 * MAXSEG), ayA: new Float32Array(3 * MAXSEG),
@@ -990,12 +1024,15 @@ export function* buildSpores(ctx) {
     rtExits = activeExits;
   }
 
+  // Reuse the segment-axis triples and per-exit front parameters.
+  const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
+  const BA = [seg.bAx, seg.bAy, seg.bAz], BB = [seg.bBx, seg.bBy, seg.bBz];
+  const fronts = [0, 0, 0];
   function buildRoutes(tNow, leanScale, mEl, activeExits, eff, lit, reducedMotion) {
     let count = 0;
     if (rtExits !== activeExits) buildRouteStatics(activeExits);
     const { innerX, innerY, innerZ, srcLipX, srcY, srcLipZ } = rt;
-    const A = [seg.axA, seg.ayA, seg.azA], B = [seg.bxA, seg.byA, seg.bzA];
-    const BA = [seg.bAx, seg.bAy, seg.bAz], BB = [seg.bBx, seg.bBy, seg.bBz];
+    tubeIndex.clear();
     for (let e = 0; e < 3; e++) {
       const st = rt.ex[e];
       const { migF, sSrc1, sRise0, rimR, rimY, lipX, lipY, lipZ, r0: rr0, r1: rr1 } = st;
@@ -1058,6 +1095,7 @@ export function* buildSpores(ctx) {
         }
       }
       seg.n[e] = n;
+      if (eff[e] > 1e-4 && (lit?.[e] ?? 1) > 0) tubeIndex.addRoute(e, base, seg);
       // bounding capsules: src inner -> release lip, release lip -> top
       const topX = st.topRimX + leanScale * st.topRiseX;
       const topY = st.topYbase + st.topRiseY;
@@ -1166,7 +1204,6 @@ export function* buildSpores(ctx) {
     // migrants; the resident's source saturates by rev 0.2 and its rise
     // rides the rest). Fronts overshoot by FRONT_W so arc 1 is FULLY lit at
     // rev 1 (identity at the rest, exact by arithmetic).
-    const fronts = [0, 0, 0];
     for (let e = 0; e < 3; e++) {
       const rev = eff[e];
       let f;
@@ -1183,7 +1220,6 @@ export function* buildSpores(ctx) {
       }
       fronts[e] = f * (1 + FRONT_W);
     }
-    const knotG = activeExits.map((exit) => exit.knot);
 
     // How firmly the territories divide the light: 1 until the streams have
     // peaked, 0 once settled. Weighted by eff so a retiring exit, whose lit
@@ -1208,6 +1244,7 @@ export function* buildSpores(ctx) {
         owner = territories.owner;
       }
       keep[i] = 1 - valley * (1 - share);
+      const ix = tubeCell(px), iy = tubeCell(py), iz = tubeCell(pz);
       let em = 0, emArc = 0, emCore = 0, emKnot = 0, emExit = -1;
       for (let e = 0; e < 3; e++) {
         const hold = 1 - divide * (1 - (owner < 0 || e === owner ? share : 0));
@@ -1216,6 +1253,8 @@ export function* buildSpores(ctx) {
         if (rev <= 1e-4) continue;
         const x = lit?.[e] ?? 1;
         if (x <= 0) continue;
+        let candidates = tubeIndex.candidatesAt(e, ix, iy, iz);
+        if (!candidates) continue;
         // per-dot arrival gate (pure in (eff, hash) — the schedule share)
         const gate = ss(0, CONV_RAMP, rev - sw * CONV_STAG);
         if (gate <= 0) continue;
@@ -1237,9 +1276,12 @@ export function* buildSpores(ctx) {
         if (!inBound) continue;
         // fine scan: nearest tube of this exit's chain, normalized by each
         // stage's own radii
-        const base = e * MAXSEG, nSeg = seg.n[e];
+        const base = e * MAXSEG;
         let bq = 1e9, bArc = 0, bSt = 0, bD = 0;
-        for (let j = 0; j < nSeg; j++) {
+        while (candidates) {
+          // Walk set bits in source order so distance ties stay stable.
+          const j = 31 - Math.clz32(candidates & -candidates);
+          candidates &= candidates - 1;
           const o = base + j;
           const ox = px - seg.axA[o], oy = py - seg.ayA[o], oz = pz - seg.azA[o];
           let t = (ox * seg.dxA[o] + oy * seg.dyA[o] + oz * seg.dzA[o]) * seg.il2A[o];
@@ -1293,7 +1335,7 @@ export function* buildSpores(ctx) {
         }
         const emE = wR * g * tip * gate * stW * light * hold;
         if (emE > em) {
-          em = emE; emArc = bArc; emKnot = knotG[e]; emExit = e;
+          em = emE; emArc = bArc; emKnot = activeExits[e].knot; emExit = e;
           emCore = bSt === 2 ? 1 - ss(0, stSpec.rCore, bD) : 0;
         }
       }

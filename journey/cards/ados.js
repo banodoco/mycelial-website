@@ -41,7 +41,7 @@ const EVENTS = [
 // kept crossfading to the next poster).
 const CROSSFADE_MS = 500;    // their event-media preview crossfade
 
-let idx = 0, pending = null;
+let idx = 0, pending = null, active = false;
 let posterEl, previewEl, lineEl, tagEl;
 
 function caption(i, animate = false) {
@@ -52,8 +52,10 @@ function caption(i, animate = false) {
   if (animate && !REDUCE.matches) {
     // re-arm the caption's rise so it lands with the media crossfade
     const center = lineEl.parentElement;
-    center.classList.remove('ad-swap');
-    void center.offsetWidth;
+    if (center.classList.contains('ad-swap')) {
+      center.classList.remove('ad-swap');
+      void center.offsetWidth;
+    }
     center.classList.add('ad-swap');
   }
 }
@@ -61,9 +63,29 @@ function caption(i, animate = false) {
 /** Point the preview at the current event and crossfade it in (500ms)
     once frames are actually rendering — the poster holds until then. */
 function setPreview() {
+  // An earlier event may have played. Leave THIS event's poster visible
+  // throughout a slow decode or an autoplay veto.
+  posterEl.style.visibility = '';
   previewEl.classList.remove('on');
   previewEl.src = `${CARD_ASSETS}/ados/${EVENTS[idx].preview}`;
   previewEl.play().catch(() => {});   // autoplay veto -> the poster stays
+}
+
+function parkPreview() {
+  if (pending) {
+    clearTimeout(pending);
+    pending = null;
+    // a fade-out was in flight: finish the poster swap so the poster always
+    // matches idx (posters survive deactivate; the preview is dropped below)
+    posterEl.src = `${CARD_ASSETS}/ados/${EVENTS[idx].thumb}`;
+  }
+  if (previewEl.hasAttribute('src')) {
+    previewEl.pause();
+    previewEl.removeAttribute('src');   // free the decoder; keep posters
+    previewEl.load();
+  }
+  previewEl.classList.remove('on');
+  posterEl.style.visibility = '';     // next reveal starts on the poster again
 }
 
 function render(i) {
@@ -71,6 +93,7 @@ function render(i) {
   caption(i, true);
   const ev = EVENTS[idx];
   if (REDUCE.matches) {
+    parkPreview();
     // poster-only still; previews are never loaded under reduced motion
     posterEl.src = `${CARD_ASSETS}/ados/${ev.thumb}`;
     return;
@@ -87,7 +110,7 @@ function render(i) {
 }
 
 function manualStep(delta) {
-  render((idx + delta + EVENTS.length) % EVENTS.length);
+  if (active) render((idx + delta + EVENTS.length) % EVENTS.length);
 }
 
 export default {
@@ -130,7 +153,13 @@ export default {
     // single full fetch removes that failure mode entirely
     previewEl.preload = 'auto';
     previewEl.setAttribute('aria-hidden', 'true');
+    REDUCE.addEventListener?.('change', () => {
+      if (!active) return;
+      if (REDUCE.matches) parkPreview();
+      else setPreview();
+    });
     previewEl.addEventListener('playing', () => {
+      if (!active || pending || previewEl.paused || REDUCE.matches) return;
       previewEl.classList.add('on');
       // once real frames are rendering the poster is DONE for this reveal —
       // it must never come back over the video (a decoder hiccup or surface
@@ -242,6 +271,7 @@ export default {
   },
 
   activate() {
+    active = true;
     // every fresh reveal opens on the MOST RECENT event (Hannah,
     // 2026-08-17); the ‹ › walker moves on from there
     if (idx !== 0) {
@@ -254,17 +284,7 @@ export default {
   },
 
   deactivate() {
-    if (pending) {
-      clearTimeout(pending);
-      pending = null;
-      // a fade-out was in flight: finish the poster swap so the poster always
-      // matches idx (posters survive deactivate; the preview is dropped below)
-      posterEl.src = `${CARD_ASSETS}/ados/${EVENTS[idx].thumb}`;
-    }
-    previewEl.pause();
-    previewEl.classList.remove('on');
-    previewEl.removeAttribute('src');   // free the decoder; keep posters
-    previewEl.load();
-    posterEl.style.visibility = '';     // next reveal starts on the poster again
+    active = false;
+    parkPreview();
   },
 };

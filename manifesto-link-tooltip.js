@@ -15,7 +15,10 @@ export function attachManifestoLinkTooltip(link, text) {
     target.addEventListener(event, fn, options);
     listeners.push(() => target.removeEventListener(event, fn, options));
   };
-  const close = () => { tip.hidden = true; if (closeActive === close) closeActive = null; };
+  const close = () => {
+    if (!tip.hidden) tip.hidden = true;
+    if (closeActive === close) closeActive = null;
+  };
   const position = event => {
     // An inline link can occupy the end of one line and start of the next.
     // Its bounding box includes the empty space between; anchor to the
@@ -29,7 +32,8 @@ export function attachManifestoLinkTooltip(link, text) {
       : rects[0];
     if (!r) return;
     tip.style.left = `${Math.max(12, Math.min(r.left, innerWidth - tip.offsetWidth - 12))}px`;
-    tip.style.top = `${r.top > tip.offsetHeight + 20 ? r.top - tip.offsetHeight - 10 : r.bottom + 10}px`;
+    const height = tip.offsetHeight;
+    tip.style.top = `${r.top > height + 20 ? r.top - height - 10 : r.bottom + 10}px`;
   };
   const show = event => {
     if (link.getAttribute('aria-disabled') === 'true') return;

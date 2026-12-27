@@ -13,7 +13,7 @@
 //
 // The publishable key ships in banodoco.ai's public bundle (public by design).
 
-import { CARD_ASSETS, REDUCE } from './runtime.js';
+import { CARD_ASSETS, REDUCE, cardTimer } from './runtime.js';
 
 const KEY = 'sb_publishable_O38oPBafrBoFrpi_rlWJvA_UJrulFsx';
 const BASE = 'https://ujlwuvkrxlvoswwkerdf.supabase.co/rest/v1/daily_summaries';
@@ -38,7 +38,7 @@ let stage, topicEl, titleEl, textEl, metaEl, dotsEl, thumbEl;
 let dots = [];
 let topics = [];        // normalized { title, text, channel, date }
 let index = 0;
-let timer = null;
+const timer = cardTimer();
 let active = false;     // activate/deactivate re-entrancy guard
 let fallbackData = null;
 let fallbackSnapshot = null;
@@ -294,19 +294,23 @@ function cycleTo(i) {
 }
 
 function buildDots() {
+  // Dot labels and event listeners are indexed. The snapshot can change
+  // without having to discard the controls or their keyboard order.
+  if (dots.length === topics.length && (!dots.length || dots[0].parentNode === dotsEl)) return;
+  const tabIndex = stage.querySelector('.dc-door').tabIndex;
   dots = [];
   dotsEl.replaceChildren();
   topics.forEach((_, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'dc-dot';
-    b.tabIndex = -1;
+    // The host may have pinned this stage before the data arrived.
+    b.tabIndex = tabIndex;
     b.setAttribute('aria-label', `Show topic ${i + 1}`);
     b.addEventListener('click', () => jumpTo(i));
     dotsEl.appendChild(b);
     dots.push(b);
   });
-  renderDots();
 }
 
 function renderDots() {
@@ -314,9 +318,12 @@ function renderDots() {
     const on = i === index;
     d.classList.toggle('is-on', on);
     if (on) {
-      // restart the pill's fill so its 7s always tracks this item's window
-      d.classList.remove('dc-filling');
-      void d.offsetWidth;
+      // Only a second click on the running dot needs to restart its fill.
+      // A new dot has no prior animation to flush.
+      if (d.classList.contains('dc-filling') && stage.classList.contains('dc-live') && !REDUCE.matches) {
+        d.classList.remove('dc-filling');
+        void d.offsetWidth;
+      }
       d.classList.add('dc-filling');
     } else {
       d.classList.remove('dc-filling');
@@ -331,7 +338,7 @@ function jumpTo(i) {
 }
 
 function restartTimer(firstMs = CYCLE_MS) {
-  if (timer) { clearTimeout(timer); timer = null; }
+  timer.cancel();
   // `dc-live` arms the active pill's fill (the load state for the NEXT
   // item, Hannah 2026-08-17) — the fill's duration rides --dc-cycle so the
   // pill tells the truth about THIS window, including the shorter opener
@@ -342,9 +349,9 @@ function restartTimer(firstMs = CYCLE_MS) {
   const tick = () => {
     stage.style.setProperty('--dc-cycle', `${CYCLE_MS}ms`);
     cycleTo((index + 1) % topics.length);
-    timer = setTimeout(tick, CYCLE_MS);
+    timer.start(tick, CYCLE_MS);
   };
-  timer = setTimeout(tick, firstMs);
+  timer.start(tick, firstMs);
 }
 
 function present() {
@@ -453,7 +460,8 @@ export default {
 
   deactivate() {
     active = false;
-    if (timer) { clearInterval(timer); timer = null; }
+    timer.cancel();
+    stage.classList.remove('dc-live');
     if (pendingSwap) {
       // never park mid-shuffle: land the swap so the card re-opens settled
       clearTimeout(pendingSwap);

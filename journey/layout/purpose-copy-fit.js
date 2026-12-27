@@ -1,15 +1,38 @@
 import { settledPurposeRowMarks } from './rail-geometry.js';
+import { innerSize } from '../../visible-viewport.js';
+
+// These faces are exclusive to the preview cards (cards/cards.css). Their
+// rest-time loads can finish mid-flight without changing either reading box.
+const CARD_FACES = new Set(['eubergine', 'geosans light', 'pilowlava', 'monoton', 'sixtyfour', 'rubik glitch']);
+
+function cardFace(face) {
+  const family = face?.family;
+  return typeof family === 'string'
+    && CARD_FACES.has(family.trim().replace(/^(['"])(.*)\1$/, '$2').toLowerCase());
+}
+
+/** Skip only a positively identified, nonempty card-only batch. Unknown,
+ * synthetic and mixed loadingdone events still invalidate the copy. */
+export function copyFontListener(refit) {
+  return event => {
+    const faces = event?.fontfaces;
+    if (Array.isArray(faces) && faces.length && faces.every(cardFace)) return;
+    refit();
+  };
+}
 
 /** Preserve Purpose's type and bottom-left seat, lifting only the ink that
  * would meet the settled navigator. No animation-frame geometry is read. */
 export function createPurposeCopyFit(block) {
-  let key = '';
+  let lastWidth = -1, lastHeight = -1;
   return function fit(force = false) {
     if (!block) return;
-    const w = window.innerWidth, h = window.innerHeight;
-    const next = `${w}|${h}|${document.fonts?.status}`;
-    if (!force && next === key) return;
-    key = next;
+    const { width: w, height: h } = innerSize();
+    // Relevant faces force a fit via ui.js. A document-wide loading status
+    // change alone says nothing about the metrics of these lines.
+    if (!force && w === lastWidth && h === lastHeight) return;
+    lastWidth = w;
+    lastHeight = h;
     block.style.removeProperty('--purpose-copy-lift');
     block.style.removeProperty('--purpose-copy-measure');
     if (w <= 620 && h > w) {

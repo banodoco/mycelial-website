@@ -36,6 +36,14 @@ async function verifyFlags(click = true) {
 }
 try {
   await page.goto(`${base}#6`); await settled(6);
+  const pinned = await flags().nth(2).evaluate(flag => {
+    // Read before the next animation frame. A busy tour must not delay
+    // the selected card or its accessible expanded state.
+    flag.click();
+    const card = document.getElementById(flag.getAttribute('aria-controls'));
+    return flag.getAttribute('aria-expanded') === 'true' && card.classList.contains('is-open');
+  });
+  assert.ok(pinned, 'pinning a visible flag must select its card in the same input task');
   const direct = await verifyFlags();
   await page.goto(`${base}#5`); await settled(5);
   await page.keyboard.press('ArrowRight');

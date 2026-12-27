@@ -36,6 +36,7 @@ import { FINAL_ROT_Y, rotXZ } from '../../lib/rot-y.js';
 import { buildSubstrate, makeFadePulseMat } from './substrate.js';
 import { preparePortraitField } from './portraits.js';
 import { NOWARM, PHOTOS } from '../../../flags.js';
+import { contributorLabel } from '../../contributor-updates.js';
 import { railDock } from '../../layout/rail-geometry.js';
 import * as H from '../../lib/helpers.js';
 import { isBaked, geometry, registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
@@ -74,7 +75,7 @@ const CROWN_ZONE_R = 0.25;
 
 const smooth01 = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
 
-export function* createOwned(sceneApi, content) {
+export function* createOwned(sceneApi, content, takeBusts = null) {
   const group = new THREE.Group();
   group.name = 'journey-owned';
   group.visible = false;
@@ -111,7 +112,7 @@ export function* createOwned(sceneApi, content) {
   // for. See portraits.js REST_SITES for the authored arc.
   let castListener = null;
   const portraits = yield* preparePortraitField({
-    leg, contributors, substrate, palette: PAL,
+    leg, contributors, substrate, palette: PAL, takeBusts,
     nodeCount: contributors.length, exposure: EXPOSURE_PLANES,
     // The opt-out is also a startup/perf contract: do not fetch or bake photo
     // atlases that this field is explicitly required never to display.
@@ -554,8 +555,11 @@ export function* createOwned(sceneApi, content) {
   // Fetch and prepare the deeper field alongside the article, off the
   // startup path. A close or a fast scroll can overtake the module load.
   let readerDepth, readerLoading = false, readerDistance = 0;
-  let leavingReader = false;
+  let readerRequested = false, leavingReader = false;
   function setReaderDepth(distance, departing = false) {
+    // Zero is the top of an open article. A close or reduced motion cancels
+    // pending geometry even while existing roots would still be rising.
+    readerRequested = distance != null;
     // When navigation closes the article, leave the visible roots in place.
     // Back and Escape, in contrast, return directly to the chapter rest.
     leavingReader = departing && readerDistance > 0;
@@ -563,9 +567,10 @@ export function* createOwned(sceneApi, content) {
     readerDistance = distance ?? 0;
     if (readerDepth) {
       readerDepth.setDepth(readerDistance);
-    } else if (distance != null && !readerLoading) {
+    } else if (readerRequested && !readerLoading) {
       readerLoading = true;
       import('./reader-depth.js').then(({ createReaderDepth }) => {
+        if (!readerRequested) return;
         readerDepth = createReaderDepth(sceneApi.scene, group, portraits, PAL.gold);
         readerDepth.setDepth(readerDistance);
       }).catch(error => {
@@ -574,7 +579,7 @@ export function* createOwned(sceneApi, content) {
     }
   }
 
-  let recomposeIn = 0;
+  let recomposeIn = null;
 
   sceneApi.addAnimator('journey-owned', (t, dt) => {
     // The remix swap advances AHEAD of the visibility gate below (see
@@ -591,8 +596,11 @@ export function* createOwned(sceneApi, content) {
       if (dockRevision >= 0) recomposeIn = RECOMPOSE_SETTLE_S;
       dockRevision = dock.revision;
     }
-    if (recomposeIn > 0 && (recomposeIn -= dt) <= 0) {
-      recomposeIn = 0;
+    // A mobile toolbar settling during an unrelated flight can invalidate
+    // the whole portrait layout. Wait while there is no colony to place.
+    if (recomposeIn !== null && (recomposeIn -= dt) <= 0
+        && !(blending && !group.visible && amount === 0 && amountTarget === 0)) {
+      recomposeIn = null;
       const v = dock.viewport;
       if (portraits.recompose(v.w / Math.max(1, v.h))) {
         readerDepth?.recompose();
@@ -656,11 +664,17 @@ export function* createOwned(sceneApi, content) {
     if (approach && dt > 0) {
       if (depth >= FACE_D0) approach = null;
       else if ((approach.wait -= dt) <= 0) {
-        const texture = approach.sheets.shift();
-        approach.wait = 0.18;
-        if (!approach.sheets.length) approach = null;
-        try { sceneApi.renderer.initTexture(texture); }
-        catch { approach = null; } // the renderer will retry on first draw
+        const texture = portraits.nextApproachTexture(approach.seen);
+        if (texture) {
+          approach.seen.add(texture);
+          const renderer = sceneApi.renderer;
+          try {
+            if (renderer.properties?.get(texture).__version !== texture.version) {
+              renderer.initTexture(texture);
+              approach.wait = 0.18;
+            }
+          } catch { approach = null; } // the renderer will retry on first draw
+        }
       }
     }
     const sink = smooth01(depth / SINK_D);
@@ -727,6 +741,7 @@ export function* createOwned(sceneApi, content) {
       substrate.setLid(0, 0);
       substrate.setPassage(0);
       portraits.setFade(0);
+      portraits.setRemixWarming(false);
       frontMat.uniforms.uFade.value = 0;
       frontMat.uniforms.uGrow.value = 0;
       risePulseArmed = false;
@@ -788,6 +803,7 @@ export function* createOwned(sceneApi, content) {
     // faces here would also upload all their geometry on the crossing frame.
     portraits.group.visible = faceVis > 0 && readerDepth?.surfaceVisible !== false;
     portraits.setFade(eff * faceVis);
+    portraits.setRemixWarming(!NOWARM && !blending && dt > 0 && eff * faceVis > .99 && portraits.group.visible);
     substrate.update(dt, t);
     portraits.update(dt, t);
     readerDepth?.tick(t, eff);
@@ -920,9 +936,8 @@ export function* createOwned(sceneApi, content) {
 
          The return value is the trigger contract journey/ui.js reads:
          `announce` for the polite live region (nothing moves focus, so this
-         is the only way the change is not silent) and `busyMs` to hold the
-         button lit and unpressable for exactly as long as the field is
-         actually turning over. */
+         is the only way the change is not silent). The live swap clock
+         can fall behind wall time when the animator caps a slow frame. */
       const r = portraits.remix();
       if (!r) return null;               // a swap is already running
       // amp 0.62. THIS IS NOW THE ONLY WAVE the crown produces — the
@@ -941,6 +956,7 @@ export function* createOwned(sceneApi, content) {
       return {
         announce: `Contributor portraits remixed — arrangement ${r.arrangement}.`,
         busyMs: r.ms,
+        busyWhile: () => portraits.swapping,
       };
     }
     return null;
@@ -976,7 +992,6 @@ export function* createOwned(sceneApi, content) {
   function labelPolicy(id) {
     const c = contributors.find(x => x.id === id);
     if (!c) return null;                 // anything else: default
-    const text = [c.name, c.role].filter(Boolean).join(' · ');
     /* `chip: 'none'` — 2026-08-14, Hannah: "there are now two things that
        show on the orbs upon hover, can you please delete the smaller ones,
        we should only keep the black one above."
@@ -994,24 +1009,26 @@ export function* createOwned(sceneApi, content) {
        label — because the collision dodge and the arrival stagger both read
        it, and a chip that paints nothing at all is the strongest possible
        case of "nothing to stage". */
-    return { labelOnHover: true, chip: 'none', label: text || id };
+    return { labelOnHover: true, chip: 'none', label: contributorLabel(c) };
   }
 
   /* `portraits.worldOf` and `leg.CROWN` are group-LOCAL (the group is
      identity in the shipped build, so local IS world there). With the trial
      rotation in place the group turns, so the published world point turns
      with it — see the TRIAL ROTATION note at the top of this function's
-     chapter. Returns a fresh vector either way, so callers still cannot
-     mutate live state. */
+     chapter. The result uses the caller's scratch vector or a fresh vector,
+     so callers cannot mutate live state. */
+  const nodeXZ = [0, 0];
   function toWorld(local, out) {
-    const [x, z] = rotXZ(local.x, local.z, CONNECT_ROT_Y);
+    if (!local) return null;
+    const [x, z] = rotXZ(local.x, local.z, CONNECT_ROT_Y, nodeXZ);
     if (out) return out.set(x, local.y, z);
     return new THREE.Vector3(x, local.y, z);
   }
 
-  function nodeWorld(id) {
-    if (id === CROWN_ZONE_ID) return toWorld(leg.CROWN);
-    return toWorld(portraits.worldOf(id));
+  function nodeWorld(id, out) {
+    if (id === CROWN_ZONE_ID) return toWorld(leg.CROWN, out);
+    return toWorld(portraits.worldOf(id, out), out);
   }
 
   /** HIT RADIUS (core/ui.js hotspot contract, 2026-08-06 — report A).
@@ -1032,7 +1049,18 @@ export function* createOwned(sceneApi, content) {
    *
    *  A chapter that does not implement this keeps the pill-only hit model
    *  exactly as it was. */
-  function nodeRadius(id) {
+  function nodeRadius(id, forMask = false) {
+    // The mask runs before the chapter animator. Only omit a disc if the
+    // animator's eased AND blending paths must both produce zero this frame.
+    // Keep the normal radius available to anchors and cards at all times.
+    if (forMask) {
+      if (amountTarget === 0 && amount === 0 && !group.visible) return 0;
+      // The colony stays armed under Purpose, but above the face window
+      // even a fully armed colony cannot draw a portrait.
+      const cp = sceneApi.camera.position;
+      const [x, z] = rotXZ(cp.x, cp.z, -CONNECT_ROT_Y, ownedXZ);
+      if (leg.groundY(x, z) - cp.y <= FACE_D0) return 0;
+    }
     if (id === CROWN_ZONE_ID) return CROWN_ZONE_R;
     return portraits.radiusOf(id);
   }
@@ -1129,6 +1157,7 @@ export function* createOwned(sceneApi, content) {
       blending = !!on;
       cutaway = on ? final : null;
       headingToFinal = on && destination === 'final';
+      if (blending) portraits.setRemixWarming(false);
       approach = null;
       // Connect sits inside the old cutaway's XZ window. An underground
       // departure or a hidden colony must never open the cutaway there.
@@ -1144,7 +1173,7 @@ export function* createOwned(sceneApi, content) {
           && (crossingSurface || !group.visible || lastEyeY <= 0);
       }
       if (on && destination === 'owned' && !NOWARM && sceneApi.renderer?.initTexture) {
-        approach = { sheets: portraits.approachTextures(), wait: 0.12 };
+        approach = { seen: new Set(), wait: 0.12 };
       }
     },
 

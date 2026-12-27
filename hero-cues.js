@@ -81,18 +81,22 @@ export function attachHeroCues(root) {
      on the rail's entrance or chapter transforms. */
   const arrow = explore?.querySelector('.hero-cue-arrow');
   if (arrow) {
+    // mycelial.css makes the mobile arrow vertical. A pointer change
+    // can restore the desktop bearing without resizing the hero.
+    const vertical = window.matchMedia?.('(pointer: coarse), (max-width: 720px), (max-width: 900px) and (orientation: portrait)');
     const aim = () => {
+      if (vertical?.matches && vertical.addEventListener) return;
       const probe = document.createElement('span');
       probe.style.cssText = 'position:fixed;visibility:hidden;left:50%;height:0;'
         + 'bottom:calc(var(--nav-centre-bottom) + var(--nav-hero-lift));';
       document.body.append(probe);
       const seat = probe.getBoundingClientRect();
-      probe.remove();
       // An SVG has no offset chain: take the button's, then the arrow's place
       // inside it (both paint under the same translate, so it cancels).
       const from = layoutCentre(explore);
       const a = arrow.getBoundingClientRect();
       const b = explore.getBoundingClientRect();
+      probe.remove();
       from.x += a.left + a.width / 2 - (b.left + b.width / 2);
       from.y += a.top + a.height / 2 - (b.top + b.height / 2);
       const deg = Math.atan2(seat.top - from.y, seat.left - from.x) * 180 / Math.PI;
@@ -101,6 +105,7 @@ export function attachHeroCues(root) {
       // "down there".
       explore.style.setProperty('--cue-aim', `${Math.min(135, Math.max(45, deg)).toFixed(1)}deg`);
     };
+    vertical?.addEventListener?.('change', aim);
     aim();
     // The hero box changes with every viewport change and every reflow of the
     // copy, which are exactly the moments the bearing can change.

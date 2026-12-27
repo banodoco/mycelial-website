@@ -114,7 +114,7 @@ import { heroSpores } from '../../organism/hero-spores.js';
  */
 export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
   bakedGeomReady, skipIntro, frozen, introSeconds, onNavigate = null,
-  onRail = null }) {
+  onRail = null, takeBusts = null }) {
   // Read the specimen's clock rather than running a second CSS duration.
   // This is a one-shot entrance: navigation back to Mission cannot restart it.
   const heroCopy = document.querySelector('.ui .hero');
@@ -406,6 +406,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
     takeBootInput();
     // Cleanup must never replace the original diagnosis.
     const cleanup = (action) => { try { action(); } catch (err) { console.error('[journey-v6] fallback cleanup failed', err); } };
+    cleanup(() => takeBusts?.());
     cleanup(() => failedState?.failStartup?.());
     /* THE NAVIGATION'S OWN FAILURE STATE (2026-12-21). `setReady(false)` used
        to stand here and it said the wrong thing: readiness is a PAINT, and
@@ -666,7 +667,7 @@ export function createJourneyHandoff({ scene, entryQueue, note, journeyModule,
         const prepareNext = () => {
           const urgent = skipIntro || frozen || wantsFastEntry();
           const budgetMs = urgent ? 18 : introReleased ? 6 : 12;
-          return m.prepareChapter ? m.prepareChapter(scene, budgetMs) : 0;
+          return m.prepareChapter ? m.prepareChapter(scene, budgetMs, takeBusts) : 0;
         };
         let remaining = prepareNext();
         while (remaining > 0) {

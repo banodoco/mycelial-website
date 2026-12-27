@@ -26,7 +26,8 @@
   const lerp = (a, b, f) => a + (b - a) * f;
   const THREAD = '240,200,119', NODE = '255,217,145', CORE = '255,241,214';
   const TAU = Math.PI * 2, RAD = Math.PI / 180;
-  const communityCount = hosts[0].querySelector('.fw-stat b span');
+  const countFormat = new Intl.NumberFormat('en-US');
+  const communityCount = hosts[0].querySelector('.fw-stat b span')?.firstChild;
   // Slide 9 visual legend choreography:
   // Stage A starts as soon as the picture is on screen and still: on a direct jump
   // that is the settle, and on the 8 -> 9 handoff it is once the morph is done,
@@ -61,8 +62,8 @@
   };
   const setCommunityCount = (value) => {
     s9.countVal = clamp(value, COUNT_FROM, COUNT_TO);
-    const text = Math.round(s9.countVal).toLocaleString('en-US');
-    if (communityCount && communityCount.textContent !== text) communityCount.textContent = text;
+    const text = countFormat.format(Math.round(s9.countVal));
+    if (communityCount && communityCount.data !== text) communityCount.data = text;
   };
   // Keep the live em (including its radial ink) intact. Only measure at the
   // start of a sweep or on reflow; the existing progress drives all the bars.
@@ -309,7 +310,7 @@
       media: '<img data-src="../assets/cards/ados/la-2025-thumb.jpg" alt="">', face: '<span class="fw-face fw-face-ados"><b>ADOS</b></span>',
       full: { name: 'ADOS', line: 'ADOS events bring the community together in the real world. We gather our community with people from the extended creative world to look at art, eat nice food, and create things.',
         door: 'See events →', href: 'https://ados.events/',
-        stage: '<span class="fw-ad"><img data-src="../assets/cards/ados/la-2025-thumb.jpg" alt=""><span><b>ADOS</b></span></span>' } },
+        stage: '<span class="fw-ad"><img width="560" height="420" data-src="../assets/cards/ados/la-2025-thumb.jpg" alt=""><span><b>ADOS</b></span></span>' } },
     // ArtCompute: its own terminal readout, the GPU hours granted (artcompute.org's figure, verified 2026-08-17), and three grantees; its
     // icon is the picture artcompute.org shows for itself (its share image, a frame of its background reel).
     { short: 'Micro-grants for open AI', name: 'ArtCompute', line: 'ArtCompute gives micro-grants to those pushing open AI models, approved by AI.', href: 'https://artcompute.org/', crop: [0.5, 0.3, 0.6],
@@ -322,7 +323,7 @@
     { short: 'Art and tech social media app', name: '2RP', line: '2RP is a social media app that gives the art and knowledge coming out of the ecosystem a home.', soon: 'Coming soon', crop: [0.5, 0.45, 1],
       media: '<img data-src="../assets/cards/tworp/cover.jpg" alt="">',
       full: { name: '2RP', line: '2RP is a social media app focused on giving the art and knowledge that come from the ecosystem a home. It aims to inspire, motivate and educate people, all at once.',
-        soon: 'Coming soon', stage: '<span class="fw-rp"><img data-src="../assets/cards/tworp/cover.jpg" alt=""><b>2RP</b></span>' } },
+        soon: 'Coming soon', stage: '<span class="fw-rp"><img width="520" height="290" data-src="../assets/cards/tworp/cover.jpg" alt=""><b>2RP</b></span>' } },
   ];
   const chips = CARDS.map((c) => {
     const el = document.createElement('div');
@@ -353,17 +354,31 @@
     });
     fullSeat = fulls[1].querySelector('.fw-seat');
     fullW = 0;
-    paintSeat();
+    // layout() paints both seats at the current pixel density.
     showPictures();
   };
   // The wheel's pictures (data-src, data-bg, and the ArtCompute face's CSS background) wait for one of the three wheel
   // slides to be the current or the next one (index.html loadPictures), then load, and decode now so no one waits on a hover.
+  const pictureRequests = new WeakMap();
   const showPictures = () => {
     const host = hosts.find((h) => h.dataset.pictures === 'on');
     if (!host) return;
-    cardsRoot.classList.add('pics');
+    if (!cardsRoot.classList.contains('pics')) cardsRoot.classList.add('pics');
     window.deckLoadPictures(cardsRoot, host);
-    fulls.forEach((el) => el.querySelectorAll('img[src]').forEach((im) => { im.decoding = 'async'; im.decode?.().catch(() => {}); }));
+    // The current and next slide request the same shared cards in one turn.
+    // A new visit, a changed source or a failed decode can always retry.
+    const generation = window.deckNav?.generation;
+    fulls.forEach((el) => el.querySelectorAll('img[src]').forEach((im) => {
+      if (im.decoding !== 'async') im.decoding = 'async';
+      if (!im.decode) return;
+      const previous = pictureRequests.get(im), src = im.src;
+      if (generation != null && previous?.generation === generation && previous.src === src) return;
+      const request = { generation, src };
+      pictureRequests.set(im, request);
+      im.decode().catch(() => {
+        if (pictureRequests.get(im) === request) pictureRequests.delete(im);
+      });
+    }));
   };
   hosts.forEach((h) => h.addEventListener('deck-pictures', showPictures));
   showPictures();
@@ -422,7 +437,7 @@
     }
   }
   const halo = (x, y, r, a) => { if (a <= 0.003 || r <= 0) return; g.globalAlpha = Math.min(1, a); g.drawImage(glow, x - r, y - r, r * 2, r * 2); g.globalAlpha = 1; };
-  const dot = (x, y, r, color, a) => { if (a <= 0.003 || r <= 0) return; g.fillStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
+  const dot = (x, y, r, color, a) => { if (a <= 0.003 || r <= 0) return; g.fillStyle = window.deckCanvasInk(color, Math.min(1, a)); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
   let k = 1, LW = 1;
   const node = (x, y, size, a) => { if (a <= 0.003) return; const r = 2.6 * size * Math.max(0.6, k); halo(x, y, r * 4.4, 0.45 * a); dot(x, y, r, NODE, 0.95 * a); dot(x - r * 0.15, y - r * 0.2, r * 0.62, CORE, 0.9 * a); };
 
@@ -443,7 +458,7 @@
   const stroke = (h, d0, d1, w, color, a) => {
     if (a <= 0.003 || d1 <= d0 || !h.total) return;
     const p = at(h, d0), q = at(h, d1);
-    g.lineWidth = w; g.strokeStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`;
+    g.lineWidth = w; g.strokeStyle = window.deckCanvasInk(color, Math.min(1, a));
     g.beginPath(); g.moveTo(p.x, p.y);
     for (let i = p.i; i < q.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
     g.lineTo(q.x, q.y); g.stroke();
@@ -612,13 +627,21 @@
     if (Scope) {
       const compact = ['Artists', 'Models', 'Workflows', 'Tools', 'Knowledge'];
       Scope.ROLES.forEach((name, i) => {
-        labels['role' + i].textContent = short ? compact[i] : name;
+        const label = labels['role' + i], text = short ? compact[i] : name;
+        if (label.textContent !== text) label.textContent = text;
       });
     }
     // Type first (it sets the labels' widths), from the room there is; then the picture round it.
     const kBase = tall ? Math.min((W - 24) / 400, (H * 0.6) / 640) : Math.min((W / 2 - 64) / 795, (H * 0.64) / 600);
     root.style.fontSize = `${clamp(22 * (tall ? kBase * 0.55 : kBase), tall ? 10.5 : 12.5, 22).toFixed(1)}px`;
     for (const key of ['g0', 'g1', 'g2']) labels[key].classList.toggle('fw-c', tall);
+    // Lay out the portrait preview cards and the labels in the same pass.
+    const previewW = (W - 2 * TALL_TEN.gx - 2 * TALL_TEN.gap) / 3;
+    if (tall) for (const el of chips) {
+      el.style.width = `${previewW.toFixed(1)}px`;
+      el.style.fontSize = `${cardFont(previewW).toFixed(2)}px`;
+      el.classList.remove('is-compact');
+    }
     for (const key in labels) lsz.set(labels[key], [labels[key].offsetWidth, labels[key].offsetHeight]);
     dirty.fill(true); fullW = 0; // the cards are measured again, at the new size
     wordsBottom = colOf(hosts[1]).getBoundingClientRect().bottom;
@@ -666,7 +689,7 @@
       const t = c[2] * RAD, [cx, cy, rx, ry] = st.ring;
       c[0] = cx + rx * Math.cos(t); c[1] = cy + ry * Math.sin(t);
     }));
-    if (tall) tallTen(stages[1]);
+    if (tall) tallTen(stages[1], previewW);
     const [,, rx, ry] = stages[1].ring;
     nb = Math.round(Math.PI * (rx + ry) / (14 * Math.max(0.6, stages[1].k)));
     paintSeat();
@@ -677,10 +700,9 @@
   // Upright on a phone, slide 10's six stand as preview cards as on a wide screen (picture, name and a line), three
   // above the ring and three below in the desktop's order, and the ring takes the room between the rows. Placed here,
   // in viewport pixels, from the cards' own heights measured at that width (place() then keeps that width).
-  const TALL_TEN = { rows: [[0, 1, 4], [2, 5, 3]], th: [[232, 270, 308], [128, 90, 52]] };
-  const tallTen = (st) => {
-    const top = wordsBottom + 18, bottom = H - 70, gx = 12, gap = 8, w = (W - 2 * gx - 2 * gap) / 3;
-    chips.forEach((el) => { el.style.width = `${w.toFixed(1)}px`; el.style.fontSize = `${cardFont(w).toFixed(2)}px`; el.classList.remove('is-compact'); });
+  const TALL_TEN = { gx: 12, gap: 8, rows: [[0, 1, 4], [2, 5, 3]], th: [[232, 270, 308], [128, 90, 52]] };
+  const tallTen = (st, w) => {
+    const top = wordsBottom + 18, bottom = H - 70, { gx, gap } = TALL_TEN;
     const hs = chips.map((el) => el.offsetHeight), rowH = TALL_TEN.rows.map((row) => Math.max(...row.map((i) => hs[i])));
     // The ring stays as flat as the desktop's; on a taller screen the rows close round it, the whole centred in the room.
     const rx = W * 0.34, spare = Math.max(0, (bottom - top - rowH[0] - rowH[1] - 2 * (rx * 0.5 + 16)) / 2);
@@ -760,6 +782,25 @@
   const upright = () => (tall ? 1 - smooth(clamp(m - 1)) : 0); // a phone stands the wheel up on 9 and 10: artists on top
   const turn = () => upright() * 90 * RAD;
   const lane = () => (tall ? 9 : 15) * k; // the inner strand: equip's lane
+  let lastRing = null;
+  const ringPaths = (a0, qr) => {
+    const [cx, cy, rx, ry] = cur.ring, gap = lane();
+    const p = lastRing;
+    if (p && p.cx === cx && p.cy === cy && p.rx === rx && p.ry === ry
+        && p.a0 === a0 && p.qr === qr && p.gap === gap) return p.paths;
+    // Both lanes follow the same angular samples. Cache only the most
+    // recent shape. Beads, widths and the moving light retain their clocks.
+    const arcs = [1, -1].map(dir => arc(a0, a0 + dir * Math.PI * qr, 0));
+    const paths = [];
+    for (const [off, w, al] of [[0, 1.1, 0.62], [-gap, 0.7, 0.34]]) {
+      for (const pts of arcs) {
+        const h = line(pts.map(([x, y]) => [cx + (x - cx) * (rx + off) / rx, cy + (y - cy) * (ry + off) / ry]));
+        paths.push({ h, w, al });
+      }
+    }
+    lastRing = { cx, cy, rx, ry, a0, qr, gap, paths };
+    return paths;
+  };
   const entryTh = (i) => ENTRY[i] * RAD + turn();
   const exitTh = (j) => EXIT[j] * RAD + turn();
   // Threads leave sideways on a wide screen and downwards on an upright phone; between, they blend.
@@ -858,18 +899,7 @@
     const P2 = M.POSES.profile, w = P2[0].length * u, h = P2.length * u;
     const x0 = Math.round((x - w / 2) * dpr) / dpr, y0 = Math.round((y - h / 2) * dpr) / dpr;
     g.globalAlpha = a;
-    for (let j = 0; j < P2.length; j++) {
-      const py0 = Math.round((y0 + j * u) * dpr) / dpr;
-      const py1 = Math.round((y0 + (j + 1) * u) * dpr) / dpr;
-      for (let i = 0; i < P2[0].length; i++) {
-        const ch = P2[j][i];
-        if (ch === '.') continue;
-        const px0 = Math.round((x0 + i * u) * dpr) / dpr;
-        const px1 = Math.round((x0 + (i + 1) * u) * dpr) / dpr;
-        g.fillStyle = M.COLORS[ch];
-        g.fillRect(px0, py0, px1 - px0, py1 - py0);
-      }
-    }
+    M.paintCells(g, P2, x0, y0, u, dpr);
     g.globalAlpha = 1;
   };
   const glyph = (i, x, y, r, a) => { // the artist's own small line drawing
@@ -927,7 +957,7 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     if (!cur || !begun) return;
-    k = cur.k; LW = Math.max(0.75, Math.min(1.15, k * 1.2));
+    LW = Math.max(0.75, Math.min(1.15, k * 1.2));
     g.lineCap = 'round'; g.lineJoin = 'round';
     const bright = 1 + 0.35 * boost;
     const [cx, cy, rx, ry] = cur.ring;
@@ -947,13 +977,10 @@
       const a0 = Math.PI + turn();
       const solidOuter = Scope ? 1 - pa : 1;
       const solidInner = Scope ? 1 - 0.58 * pa : 1;
-      [[0, 1.1, 0.62 * solidOuter], [-lane(), 0.7, 0.34 * solidInner]].forEach(([off, w, al]) => {
-        if (al <= 0.003) return;
-        for (const dir of [1, -1]) {
-          const h = line(arc(a0, a0 + dir * Math.PI * qr, 0).map(([x, y]) => [cx + (x - cx) * (rx + off) / rx, cy + (y - cy) * (ry + off) / ry]));
-          stroke(h, 0, h.total, w * LW, THREAD, al * (0.85 + 0.25 * boost));
-        }
-      });
+      for (const { h, w, al } of ringPaths(a0, qr)) {
+        const opacity = al * (w === 1.1 ? solidOuter : solidInner);
+        if (opacity > 0.003) stroke(h, 0, h.total, w * LW, THREAD, opacity * (0.85 + 0.25 * boost));
+      }
       if (Scope && pa > 0.003) {
         const ringP = unhanding ? s9.ringDraw * qr : s9.ringDraw;
         if (ringP > 0) {
@@ -1086,21 +1113,21 @@
     }
   };
 
-  // DOM: the labels and the chips follow the picture.
   // DOM: the labels and the chips follow the picture. Each frame writes every card's sizing first, then reads what it
   // needs back (only for a card whose width, type or layout changed), then sets every transform, clip and opacity:
   // at most one layout a frame, and none while the picture holds still. The labels' sizes are measured in layout().
   const lsz = new Map();
   const put = (el, x, y, alignX, alignY) => { const [w, h] = lsz.get(el) || [0, 0]; el.style.transform = `translate(${(x - w * alignX).toFixed(1)}px, ${(y - h * alignY).toFixed(1)}px)`; };
-  const setOp = (el, v) => { const s = v.toFixed(2); if (el.style.opacity !== s) el.style.opacity = s; };
+  const setOp = (el, v) => { const s = String(+v.toFixed(2)); if (el.style.opacity !== s) el.style.opacity = s; };
   const mediaH = chips.map(() => 0), dirty = chips.map(() => true);
   let layW = 0; // the width the cards are laid out at
   let seatIn = null, seatAt = null; // the mink's seat: its middle in her card (unscaled), and on screen this frame
   // A face that arrives late changes the type's size: measure again then.
   document.fonts?.addEventListener?.('loadingdone', () => {
+    dirty.fill(true); fullW = 0; lastPlaceKey = null; prepared = false;
+    if (activeStage < 0 && !running) return; // layout() remeasures on the next visit
     if (activeStage === 0 && s9.underline > 0) measureCommunityUnderline();
     for (const key in labels) lsz.set(labels[key], [labels[key].offsetWidth, labels[key].offsetHeight]);
-    dirty.fill(true); fullW = 0; lastPlaceKey = null; prepared = false;
     if (!running && begun && cur && activeStage >= 0 && entryCtx?.isCurrent()) frame();
   });
   const inCard = (el, card) => { // an element's middle in its card's own coordinates (borders included, transforms not)
@@ -1109,11 +1136,27 @@
     return [x, y];
   };
   const measureCards = (w) => {
-    const ws = `${w.toFixed(1)}px`, fs = `${cardFont(w).toFixed(2)}px`, compact = !tall && w < 176;
+    // CSSOM serializes "200.0px" as "200px". Compare with that same
+    // spelling or a whole-pixel width dirties all six cards every frame.
+    const ws = `${+w.toFixed(1)}px`, fs = `${+cardFont(w).toFixed(2)}px`, compact = !tall && w < 176;
     chips.forEach((el, i) => { // 1. sizing
-      if (el.style.width !== ws) { el.style.width = ws; el.style.fontSize = fs; dirty[i] = true; }
+      if (el.style.width !== ws) { el.style.width = ws; dirty[i] = true; }
+      // Rotating a phone can change the font floor at the same card width.
+      if (el.style.fontSize !== fs) { el.style.fontSize = fs; dirty[i] = true; }
       if (el.classList.contains('is-compact') !== compact) { el.classList.toggle('is-compact', compact); dirty[i] = true; }
     });
+    // Size the detail cards in the same pass, so measuring them doesn't
+    // force another layout after positioning all six preview cards.
+    const fw = tall ? Math.min(W - 24, 340) : short ? Math.min(W - 48, 540) : clamp(stages[1].cw * 1.6, 290, 360);
+    if (fulls.length && Math.abs(fw - fullW) > 0.5) {
+      fullW = fw;
+      fulls.forEach((el) => {
+        el.style.width = `${fw.toFixed(1)}px`;
+        el.style.fontSize = `${((short ? fw / 1.7 : fw) / 320 * 15).toFixed(2)}px`;
+        el.classList.toggle('is-wide', short);
+      });
+      fulls.forEach((el, i) => { fullH[i] = el.offsetHeight; fullSH[i] = el.firstChild.offsetHeight; });
+    }
     chips.forEach((el, i) => { // 2. measuring, where the sizing changed
       if (!dirty[i]) return;
       dirty[i] = false;
@@ -1251,17 +1294,6 @@
   let wordsBottom = 0;
   const placeFulls = () => {
     if (!fulls.length) return;
-    const wide = short; // a phone on its side: the fuller card lies on its side too
-    const fw = tall ? Math.min(W - 24, 340) : wide ? Math.min(W - 48, 540) : clamp(stages[1].cw * 1.6, 290, 360);
-    if (Math.abs(fw - fullW) > 0.5) {
-      fullW = fw;
-      fulls.forEach((el) => {
-        el.style.width = `${fw.toFixed(1)}px`;
-        el.style.fontSize = `${((wide ? fw / 1.7 : fw) / 320 * 15).toFixed(2)}px`;
-        el.classList.toggle('is-wide', wide);
-      });
-      fulls.forEach((el, i) => { fullH[i] = el.offsetHeight; fullSH[i] = el.firstChild.offsetHeight; });
-    }
     // Whole, it fits the screen above the deck's chrome, and below slide 10's words where there's room for it there.
     const bottom = H - 72, m_ = 10, words = wordsBottom + 14;
     fulls.forEach((el, i) => {
@@ -1410,6 +1442,7 @@
     cur = f < 1e-4 ? stages[a] : mixed(stages[a], stages[b], f);
     // The lens waits for the artists and the groups to go into the circle, then folds into the core.
     if (m > 0 && m < 1) { const q = smooth(clamp((m - 0.3) / 0.7)); cur = { ...cur, lens: stages[0].lens.map((v, i) => lerp(v, stages[1].lens[i], q)) }; }
+    k = cur.k;
     cell = minkCell(cur.k);
   };
   // Test the ring's outline, not its bounding box: on 11 the text sits inside
@@ -1491,8 +1524,10 @@
       ta = Math.max(ta, T.chips + (chips.length - 1) * 0.15 + 0.6);
     }
     if (m !== lastM || !cur) { settleCur(); lastM = m; }
-    draw();
+    // The spokes and icon outlines use the visible boxes computed by place().
+    // Even one frame of lag can separate them from a card after a slow paint.
     place();
+    draw();
     if (m >= 1) window.AstridMark?.follow(Math.min(1, m - 1)); // the deck's mark grows with the halo on the way to 11 (and back)
     if (textClear) {
       const blocked = textClear.hand ? (textClear.reverse ? ta >= textClear.clearAt : ta <= textClear.clearAt) : copyBlocked(textClear.target);
@@ -1547,13 +1582,16 @@
     for (const key in labels) labels[key].style.opacity = '0';
     chips.forEach((c) => { c.style.opacity = '0'; });
   };
-  const begin = (ctx, target) => {
+  const begin = (ctx, target, laidOut = false) => {
     entryCtx = ctx;
-    if (!layout()) { finishOperation(ctx, 'failed'); return; }
+    if (!laidOut && !layout()) { finishOperation(ctx, 'failed'); return; }
     begun = true;
     m = target;
     lastM = -1;
     if (motionOff() || ctx?.direct || ctx?.rest) {
+      // Landing can release the text hold and cancel its deadline. Retire
+      // the old clock here so resuming cannot replay that unfinished move.
+      morph = null;
       ta = 30; attach = m >= 1 ? { dir: 1, t0: 0 } : { dir: 0, t0: 0 }; boost = m >= 1 ? 1 : 0; relay = m >= 1 ? { start: ta, arrivals: 6, next: 0, launch: ta + 1, attacks: chips.map(() => 0) } : null;
       motes = [];
       if (m >= 1) motes.push({ kind: 'relay', c: 1, next: 4, t0: 29.5, dur: 1 });
@@ -1568,20 +1606,37 @@
     start(ctx);
   };
 
-  let prepared = false;
-  // Prepare the next picture while slide 7 is settled, before reaching Flowers.
-  const prepare = () => {
-    if (prepared || activeStage >= 0 || running) return;
-    buildFulls(); prepared = layout();
-    if (prepared) { layW = stages[0].cw; measureCards(layW); placeFulls(); }
-  };
+  let prepared = false, preparationQueued = false;
   const flHost = document.querySelector('[data-astrid-flowers]'), flSlide = flHost && flHost.closest('.slide');
   const paysSlide = document.querySelector('[data-astrid-pays]')?.closest('.slide');
-  const warmWheel = new MutationObserver(() => {
-    if (paysSlide?.hasAttribute('data-settled') || flSlide.hasAttribute('data-settled')) prepare();
-  });
+  // Don't build and measure six hidden detail cards in the very microtask
+  // that publishes settlement. Let the endpoint paint first and recheck
+  // ownership between building the cards and reading their geometry.
+  const canPrepare = () => !prepared && activeStage < 0 && !running &&
+    !document.hidden && !document.getElementById('overview')?.classList.contains('on') &&
+    (paysSlide?.hasAttribute('data-settled') || flSlide?.hasAttribute('data-settled'));
+  const prepare = () => {
+    if (preparationQueued || !canPrepare()) return;
+    preparationQueued = true;
+    const warm = () => {
+      preparationQueued = false;
+      if (!canPrepare()) return;
+      if (!fulls.length) { buildFulls(); prepare(); return; }
+      prepared = layout();
+      // Cards first appear on the way to slide 10. Measure the same width
+      // the morph will actually use, not slide 9's invisible placeholders.
+      if (prepared) { layW = stages[1].cw; measureCards(layW); placeFulls(); }
+    };
+    // Busy devices may have no idle frames. Bound both phases so a short
+    // pause on slide 7 or 8 still gives the next slide time to prepare.
+    if (window.requestIdleCallback) window.requestIdleCallback(warm, { timeout: 120 });
+    else setTimeout(warm, 50);
+  };
+  const warmWheel = new MutationObserver(prepare);
   [paysSlide, flSlide].filter(Boolean).forEach((slide) => warmWheel.observe(slide, { attributes: true, attributeFilter: ['data-settled'] }));
-  window.deckOnResize(() => { prepared = false; if (paysSlide?.hasAttribute('data-settled') || flSlide.hasAttribute('data-settled')) prepare(); });
+  document.addEventListener('visibilitychange', prepare);
+  window.addEventListener('deck-overview', prepare);
+  window.deckOnResize(() => { prepared = false; prepare(); });
 
   // Slide 8 hands its core and communities on after its layout has settled.
   const minkIn = (snap) => (snap.mink ? { x: snap.mink.x - snap.core.x, y: snap.mink.y - snap.core.y } : { x: 3 * snap.k, y: 6 * snap.k });
@@ -1683,8 +1738,10 @@
     if (previous < 0 || !begun || ctx.direct) {
       reset();
       activeStage = target;
-      if (!prepared && !layout()) { finishOperation(ctx, 'failed'); return done; }
-      prepared = false; m = target; settleCur();
+      const ready = prepared && W === innerWidth && H === innerHeight && dpr === Math.min(2, devicePixelRatio || 1);
+      prepared = false;
+      if (!ready && !layout()) { finishOperation(ctx, 'failed'); return done; }
+      m = target; settleCur();
       const snap = !ctx.direct && target === 0 && ctx.from === 7 && !motionOff() && window.AstridFlowers?.snapshot?.(ctx);
       if (snap) {
         handoff(snap, ctx);
@@ -1695,11 +1752,12 @@
           textClear = { ctx, target, release, hand: true, clearAt: crossings.last };
         }
       }
-      else { setVisible(true); draw(); begin(ctx, target); }
+      else { setVisible(true); draw(); begin(ctx, target, true); }
       return done;
     }
     setVisible(true);
     if (motionOff()) {
+      morph = null;
       m = target; attach = target >= 1 ? { dir: 1, t0: ta - 9 } : { dir: 0, t0: 0 }; boost = target >= 1 ? 1 : 0; lastM = -1; frame();
       finishOperation(ctx);
       return done;
@@ -1789,16 +1847,17 @@
     begun = true; morph = null; hand = null; m = activeStage; ta = Math.max(ta, T.chips + 1);
     if (m >= 1) { attach = { dir: 1, t0: ta - T.chips - 1 }; boost = 1; relay = { start: ta, arrivals: 6, next: 0, launch: ta + 1, attacks: chips.map(() => 0) }; }
     lastM = -1; minkAt = null; flyCell = 0;
-    frame();
     setVisible(true, target !== 0);
+    frame();
     releaseText(ctx);
     finishOperation(ctx);
     start(ctx);
     return 'completed';
   };
-  const restore = (ctx) => {
+  const restore = (ctx, claim) => {
     cancelHandoffFrame?.();
     if (ctx.to < 8 || ctx.to > 10) { cancelSlide9Legend(); if (unhanding) endUnhand(); return true; }
+    if (claim?.pairedLayout) return true;
     activeStage = ctx.to - 8; entryCtx = ctx;
     if (activeStage === 0) snapSlide9Legend();
     if (!layout()) { releaseText(ctx); finishOperation(ctx, 'failed'); return false; }
@@ -1811,7 +1870,8 @@
   };
   window.deckRegisterScene([8, 9, 10], { enter, exit, restore, resize, supersede: true });
 
-  const syncMotion = () => {
+  const syncMotion = (event) => {
+    if (event && event.type !== 'deck-motion' && motionOff() && window.deckNav?.terminal) return;
     if (motionOff() && activeStage >= 0) {
       if (activeStage === 0) snapSlide9Legend();
       if (unhanding) endUnhand();
@@ -1876,6 +1936,7 @@
     };
     const close = () => {
       clearTimers();
+      cardsRoot.classList.remove('behind-ask');
       items.forEach((item) => {
         item.classList.remove('is-open');
         item.querySelector('button').setAttribute('aria-expanded', 'false');
@@ -1925,6 +1986,7 @@
       place(item); // still hidden, but laid out: its own size decides which side has room
       opened = item;
       item.classList.add('is-open');
+      cardsRoot.classList.add('behind-ask');
       item.querySelector('button').setAttribute('aria-expanded', 'true');
       item.querySelector('.fw-ask-card').inert = false;
       window.addEventListener('pointerdown', rememberPointer, true);

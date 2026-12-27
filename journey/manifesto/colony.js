@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { innerSize } from '../../visible-viewport.js';
 import { connectedLineIndex } from './connected-lines.js';
 import { COLONY_RETIREMENT_GLSL, COLONY_SEAT_RETIREMENT_GLSL, COLONY_SEAT_ARRIVAL_GLSL } from './retirement.js';
 import { BODY_DISSOLVE_GLSL } from '../lib/body-dissolve.js';
-import { aerialPlacements, aerialRevealJob, isAerialSeat, manifestoPose, CAMERA_SECONDS } from './pose.js';
+import { aerialPlacements, aerialRevealJob, isAerialSeat, isMobileManifesto, manifestoPose, CAMERA_SECONDS } from './pose.js';
 import { groundY, makeRng } from '../chapters/final/world.js';
 
 // Prepared once with Final. Every instance shares the hero's actual buffers;
@@ -139,7 +140,7 @@ export function* buildAerialColony(sceneApi, seats, time = { value: 0 }) {
   const seatGain = { value: 1 }, seatStagger = { value: 0 };
   // Per-body arrival windows in BODY order (the links read them that way);
   // the instanced attributes below are written in ARRIVAL order instead.
-  const plan = new Float32Array(bodies.length * 2);
+  let plan = null, purpose = null, culledSchedule = false;
   const fogNear = { value: 30 }, fogFar = { value: 150 };
   const poseBase = new Float32Array(bodies.flatMap(b => [b.x, b.gy, b.z, b.s]));
   const toneBase = new Float32Array(bodies.flatMap(b => [b.yaw, b.tone]));
@@ -224,7 +225,6 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     } else {
       geometry.setIndex(stride > 1 ? stridedIndex(source.geometry, unit, stride) : source.geometry.index);
     }
-    tier.layers.push(geometry);
     geometry.setAttribute('aColonyPose', tier.poses); geometry.setAttribute('aColonyTone', tier.tones);
     geometry.setAttribute('aColonyReveal', tier.arrivals);
     geometry.instanceCount = 0;   // set() draws each tier's arrived prefix
@@ -288,6 +288,7 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     const object = source.isPoints ? new THREE.Points(geometry, material)
       : source.isMesh ? new THREE.Mesh(geometry, material) : new THREE.LineSegments(geometry, material);
     object.frustumCulled = false;
+    tier.layers.push(object);
     group.add(object);
   }
   function* walk(root, parent) {
@@ -320,7 +321,13 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     tier.tones.array[dst*2] = toneBase[src*2]; tier.tones.array[dst*2+1] = toneBase[src*2+1];
   }
 
-  function updateViewFrustum() {
+  // The field and its conservative bounds are static. Only the two matrices,
+  // arrival clock and gates below can change which instances/ranges we draw
+  // for a given schedule. Camera changes at the same time (including resize
+  // and a turn on the spot) must still invalidate the previous cull.
+  const lastView = new THREE.Matrix4(), lastWorld = new THREE.Matrix4();
+  let lastSeconds = null, lastGateOpen = false, lastBatches = false;
+  function updateViewFrustum(seconds, batches) {
     const camera = sceneApi.camera;
     camera.updateMatrixWorld();
     group.updateWorldMatrix(true, false);
@@ -329,7 +336,14 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     viewProjection.elements[0] /= 1.12;
     viewProjection.elements[5] /= 1.12;
     viewMatrix.multiplyMatrices(viewProjection, camera.matrixWorldInverse);
+    const gateOpen = gate.value > .001;
+    if (seconds === lastSeconds && gateOpen === lastGateOpen && batches === lastBatches
+      && viewMatrix.equals(lastView) && group.matrixWorld.equals(lastWorld)) return false;
+    lastView.copy(viewMatrix);
+    lastWorld.copy(group.matrixWorld);
+    lastSeconds = seconds; lastGateOpen = gateOpen; lastBatches = batches;
     viewFrustum.setFromProjectionMatrix(viewMatrix);
+    return true;
   }
 
   // A whole-attribute rewrite (prepare) must not inherit a partial range a
@@ -337,6 +351,16 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
   function uploadWhole(attribute) {
     attribute.clearUpdateRanges();
     attribute.needsUpdate = true;
+  }
+  function drawBodies(tier, count) {
+    if (tier.drawn === count) return;
+    tier.drawn = count;
+    for (const layer of tier.layers) {
+      layer.geometry.instanceCount = count;
+      // Three sets up every program and its uniforms even for zero instances.
+      // The explicit GPU warm draw temporarily shows all layers.
+      layer.visible = count > 0;
+    }
   }
   function cullBodies(seconds) {
     for (const tier of tiers) {
@@ -363,10 +387,7 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
           attribute.needsUpdate = true;
         }
       }
-      if (tier.drawn !== count) {
-        tier.drawn = count;
-        for (const geometry of tier.layers) geometry.instanceCount = count;
-      }
+      drawBodies(tier, count);
     }
   }
 
@@ -379,9 +400,8 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
   // contiguous run of that order that spans its arrived, in-view batches.
   function indexedBatches(geometry, batches) {
     const count = geometry.attributes.position.count;
-    const identity = new Uint32Array(count);
-    for (let i = 0; i < count; i++) identity[i] = i;
-    const index = new THREE.BufferAttribute(identity, 1);
+    const index = new THREE.BufferAttribute(new Uint32Array(count), 1);
+    for (let i = 0; i < count; i++) index.array[i] = i;
     geometry.setIndex(index);
     return { geometry, batches, index, order: Int32Array.from(batches, (_, i) => i),
       ends: new Uint32Array(batches.length), arrived: 0 };
@@ -398,21 +418,28 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     }
     return { order, ends };
   }
+  function batchInView(state, k) {
+    worldBody.copy(state.batches[state.order[k]].bounds).applyMatrix4(group.matrixWorld);
+    return viewFrustum.intersectsSphere(worldBody);
+  }
   function cullBatches(state, seconds, enabled) {
+    if (!enabled) {
+      state.geometry.setDrawRange(0, 0);
+      state.object.visible = false;
+      return;
+    }
     // arrivals only ever advance through the flight; a Return replays it
     let arrived = state.arrived;
-    while (arrived > 0 && seconds <= state.batches[state.order[arrived - 1]].start) arrived--;
-    while (arrived < state.order.length && seconds > state.batches[state.order[arrived]].start) arrived++;
+    while (arrived > 0 && seconds <= state.starts[state.order[arrived - 1]]) arrived--;
+    while (arrived < state.order.length && seconds > state.starts[state.order[arrived]]) arrived++;
     state.arrived = arrived;
-    let first = -1, last = -1;
-    if (enabled) for (let k = 0; k < arrived; k++) {
-      worldBody.copy(state.batches[state.order[k]].bounds).applyMatrix4(group.matrixWorld);
-      if (!viewFrustum.intersectsSphere(worldBody)) continue;
-      if (first < 0) first = k;
-      last = k;
-    }
-    const start = first > 0 ? state.ends[first - 1] : 0;
-    const count = first < 0 ? 0 : state.ends[last] - start;
+    // The draw is contiguous. Once both ends have been found, nothing in
+    // the interior can change either endpoint.
+    let first = 0, last = arrived - 1;
+    while (first <= last && !batchInView(state, first)) first++;
+    while (last > first && !batchInView(state, last)) last--;
+    const start = first > 0 && first <= last ? state.ends[first - 1] : 0;
+    const count = first > last ? 0 : state.ends[last] - start;
     state.geometry.setDrawRange(start, count);
     state.object.visible = count > 0;
   }
@@ -429,40 +456,20 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
      arrived first TO the one that arrives later: its tip travels across the
      ground, hot, and leaves a glow that settles to the mat's resting light
      — so a new body is reached by a running light that then dims. */
-  const points = [], colors = [], owners = [], paths = [];
-  const groundBatches = [];
-  const batchBox = new THREE.Box3(), batchPoint = new THREE.Vector3();
+  // Choose the seeded strands first. Their lengths and endpoints are fixed
+  // per strand, so they need not be recomputed at each of its 40 vertices.
+  const strands = [];
   const bodyIndex = new Map(bodies.map((body,i) => [body,i]));
   const nodes = [{ x: 0, z: 0 }, ...seats, ...bodies.filter(b => b.tier === undefined).toSorted((a,b) => Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z))];
   const firstNew = seats.length + 1;
   const seenPatch = new Set();
-  function strand(a, b, strands, bendScale) {
+  function strand(a, b, count, bendScale) {
     const length = Math.hypot(b.x-a.x, b.z-a.z);
     // a strand meanders in proportion to the ground it crosses
     const bendK = Math.max(0.12, length / 6) * 0.55 * bendScale;
-    for (let k = 0; k < strands; k++) {
+    for (let k = 0; k < count; k++) {
       const phase = random() * Math.PI * 2, bend = (0.35 + random() * 0.7) * bendK;
-      let previous = null, previousT = 0;
-      // Each strand is one draw batch. Bound its 21 unique points here,
-      // inside the sliced build, before conversion to float32 positions.
-      const first = points.length / 3;
-      batchBox.makeEmpty();
-      for (let j = 0; j <= 20; j++) {
-        const t = j / 20, wave = Math.sin(t*Math.PI) * Math.sin(t*7+phase) * bend;
-        const x = a.x + (b.x-a.x)*t + wave, z = a.z+(b.z-a.z)*t + wave*0.7;
-        const p = [x, groundY(x,z)+0.035, z];
-        batchBox.expandByPoint(batchPoint.fromArray(p));
-        if (previous) {
-          points.push(...previous,...p); colors.push(0.32,0.22,0.10,0.32,0.22,0.10);
-          const ia = bodyIndex.get(a) ?? -1, ib = bodyIndex.get(b) ?? -1;
-          owners.push(ia,ib,ia,ib);
-          paths.push(previousT, length, t, length);
-        }
-        previous = p; previousT = t;
-      }
-      const bounds = batchBox.getBoundingSphere(new THREE.Sphere());
-      bounds.radius += .5;
-      groundBatches.push({ first, count: points.length / 3 - first, bounds, start: 0 });
+      strands.push({ a, b, phase, bend, length });
     }
   }
   for (let i = firstNew; i < nodes.length; i++) {
@@ -470,9 +477,14 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     const b = nodes[i];
     let near = null, dNear = Infinity, n0 = null, n1 = null, d0 = Infinity, d1 = Infinity;
     for (let j = 0; j < i; j++) {
-      const q = nodes[j], d = Math.hypot(q.x-b.x,q.z-b.z);
+      const q = nodes[j], dx = q.x-b.x, dz = q.z-b.z;
+      const sibling = b.patch >= 0 && q.patch === b.patch;
+      // An axis distance alone can rule out a runner. Keep the original
+      // hypot and strict comparisons for all possible winners and ties.
+      if (!sibling && (Math.abs(dx) > d1 || Math.abs(dz) > d1)) continue;
+      const d = Math.hypot(dx, dz);
       if (d <= 0.1) continue;
-      if (b.patch >= 0 && q.patch === b.patch && d < dNear) { near = q; dNear = d; }
+      if (sibling && d < dNear) { near = q; dNear = d; }
       if (d < d0) { n1 = n0; d1 = d0; n0 = q; d0 = d; }
       else if (d < d1) { n1 = q; d1 = d; }
     }
@@ -486,25 +498,47 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     }
     if (b.patch >= 0) seenPatch.add(b.patch);
   }
-  yield;
-  const ground = new THREE.BufferGeometry();
-  ground.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  yield;
-  const links = new THREE.BufferAttribute(new Float32Array(owners.length * 2), 4);
-  ground.setAttribute('aColonyLink', links);
-  // Two endpoint coordinates per vertex. A negative owner is the origin.
-  const feet = new Float32Array(owners.length * 2);
-  for (let i = 0; i < owners.length; i++) {
-    if (i && i % 32768 === 0) yield;
-    const owner = owners[i];
-    if (owner < 0) continue;
-    feet[i*2] = bodies[owner].x;
-    feet[i*2+1] = bodies[owner].z;
+  // Write into the final buffers directly. Sample each bend once, including
+  // its unrounded bound, and reuse each interior point for both segments.
+  const STEPS = 20, strandVertices = STEPS * 2, vertexCount = strands.length * strandVertices;
+  const points = new Float32Array(vertexCount * 3), colors = new Float32Array(vertexCount * 3);
+  const paths = new Float32Array(vertexCount * 2), feet = new Float32Array(vertexCount * 4);
+  const batchBox = new THREE.Box3(), batchPoint = new THREE.Vector3();
+  const groundBatches = [];
+  for (let i = 0; i < strands.length; i++) {
+    if ((i & 31) === 0) yield;
+    const { a, b, phase, bend, length } = strands[i];
+    const first = i * strandVertices;
+    const ia = bodyIndex.get(a) ?? -1, ib = bodyIndex.get(b) ?? -1;
+    // A negative owner is the origin, even for links to existing seats.
+    const ax = bodies[ia]?.x ?? 0, az = bodies[ia]?.z ?? 0;
+    const bx = bodies[ib]?.x ?? 0, bz = bodies[ib]?.z ?? 0;
+    batchBox.makeEmpty();
+    let v = first;
+    for (let j = 0; j <= STEPS; j++) {
+      const t = j / STEPS, wave = Math.sin(t*Math.PI) * Math.sin(t*7+phase) * bend;
+      const x = a.x + (b.x-a.x)*t + wave, z = a.z+(b.z-a.z)*t + wave*0.7;
+      const y = groundY(x,z)+0.035;
+      batchBox.expandByPoint(batchPoint.set(x, y, z));
+      const copies = j === 0 || j === STEPS ? 1 : 2;
+      for (let k = 0; k < copies; k++, v++) {
+        points[v*3] = x; points[v*3+1] = y; points[v*3+2] = z;
+        colors[v*3] = .32; colors[v*3+1] = .22; colors[v*3+2] = .10;
+        paths[v*2] = t; paths[v*2+1] = length;
+        feet[v*4] = ax; feet[v*4+1] = az; feet[v*4+2] = bx; feet[v*4+3] = bz;
+      }
+    }
+    const bounds = batchBox.getBoundingSphere(new THREE.Sphere());
+    bounds.radius += .5;
+    groundBatches.push({ first, count: strandVertices, bounds, ia, ib, length });
   }
+  const ground = new THREE.BufferGeometry();
+  const links = new THREE.BufferAttribute(new Float32Array(vertexCount * 4), 4);
+  ground.setAttribute('position', new THREE.BufferAttribute(points, 3));
+  ground.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  ground.setAttribute('aColonyLink', links);
   ground.setAttribute('aColonyOwners', new THREE.BufferAttribute(feet, 4));
-  yield;
-  ground.setAttribute('aColonyPath', new THREE.Float32BufferAttribute(paths, 2));
+  ground.setAttribute('aColonyPath', new THREE.BufferAttribute(paths, 2));
   const groundDraw = indexedBatches(ground, groundBatches);
   yield;
   const groundMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,
@@ -558,7 +592,6 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
   const sporeCount = shedders.length * (SPORE_FALL + SPORE_LOFT);
   const sporePos = new Float32Array(sporeCount * 3), sporeData = new Float32Array(sporeCount * 4);
   const sporeBody = new Float32Array(sporeCount * 2);
-  const sporeOwner = new Int32Array(sporeCount);
   const sporeGate = new THREE.BufferAttribute(new Float32Array(sporeCount * 2), 2);
   let si = 0;
   for (const i of shedders) {
@@ -572,7 +605,6 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
       sporeData[si*4+2] = random();                                        // phase
       sporeData[si*4+3] = loft ? 1 : 0;                                    // cohort
       sporeBody[si*2] = b.s; sporeBody[si*2+1] = b.yaw;
-      sporeOwner[si] = i;
     }
   }
   const sporeGeo = new THREE.BufferGeometry();
@@ -587,7 +619,7 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     batchBox.min.set(b.x-radius-1.5, b.gy-.1, b.z-radius-1.5);
     batchBox.max.set(b.x+26+radius+1.5, b.gy+6.12*b.s+3.8, b.z+4.5+radius+1.5);
     return { first: i*(SPORE_FALL+SPORE_LOFT), count: SPORE_FALL+SPORE_LOFT,
-      bounds: batchBox.getBoundingSphere(new THREE.Sphere()), owner, start: 0 };
+      bounds: batchBox.getBoundingSphere(new THREE.Sphere()), owner };
   });
   const sporeDraw = indexedBatches(sporeGeo, sporeBatches);
   const sporeMat = new THREE.ShaderMaterial({
@@ -672,32 +704,39 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
    *  The camera path is sampled every quarter second; a body counts only
    *  from its arrival (the ring's own seats from the start) and only while
    *  it is inside the frame. Body-by-body, so the job below can slice it. */
-  function nearFrames(from, aspect) {
+  const NEAR_SAMPLE = .25;
+  function nearFrames(from, aspect, phone) {
     const frames = [];
-    for (let t = 0; t <= CAMERA_SECONDS; t += 0.25) {
-      const pose = manifestoPose(from, t, aspect);
+    for (let t = 0; t <= CAMERA_SECONDS; t += NEAR_SAMPLE) {
+      const pose = manifestoPose(from, t, aspect, phone);
       const { position: p, target: q } = pose;
       const n = Math.hypot(q.x-p.x, q.y-p.y, q.z-p.z);
       const fx = (q.x-p.x)/n, fy = (q.y-p.y)/n, fz = (q.z-p.z)/n;
       const h = Math.hypot(fx, fz), rx = -fz/h, rz = fx/h;
-      frames.push({ t, p, fx, fy, fz, rx, rz, ux: -fy*rz, uy: fx*rz-fz*rx, uz: fy*rx,
+      frames.push({ p, fx, fy, fz, rx, rz, ux: -fy*rz, uy: fx*rz-fz*rx, uz: fy*rx,
         tangent: Math.tan(pose.fov * Math.PI / 360) });
     }
     return frames;
   }
   function isNearBody(b, arrival, frames, aspect, halfH) {
+    // Phone plans exclude every body outside the sampled view union.
+    // The final tier list excludes these same IDs.
+    if (arrival > CAMERA_SECONDS) return false;
     const height = b.s * BODY_HEIGHT;
-    const arrives = arrival < 0 ? 0 : arrival;
-    for (const f of frames) {
-      if (f.t + 0.25 < arrives) continue;
+    // The first sample with t + .25 >= arrival in the quarter-second grid.
+    for (let i = Math.max(0, Math.ceil(arrival / NEAR_SAMPLE) - 1); i < frames.length; i++) {
+      const f = frames[i];
       const x = b.x-f.p.x, y = b.gy+height/2-f.p.y, z = b.z-f.p.z;
       const depth = x*f.fx + y*f.fy + z*f.fz;
       // a body the camera is inside or right beside is as near as it gets
       if (depth <= height) return true;
-      const nx = (x*f.rx + z*f.rz) / (depth*f.tangent*aspect);
-      const ny = (x*f.ux + y*f.uy + z*f.uz) / (depth*f.tangent);
+      // Distant bodies cannot qualify even if they project into the frame.
+      const scale = depth*f.tangent;
+      if (!(height / scale * halfH >= NEAR_PX)) continue;
+      const nx = (x*f.rx + z*f.rz) / (scale*aspect);
+      const ny = (x*f.ux + y*f.uy + z*f.uz) / scale;
       if (Math.abs(nx) > 1.1 || Math.abs(ny) > 1.1) continue;
-      if (height / (depth*f.tangent) * halfH >= NEAR_PX) return true;
+      return true;
     }
     return false;
   }
@@ -708,21 +747,23 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
      used to run in full on the press itself (26-49 ms on a server CPU, a
      multiple of that on a phone), then re-upload ~0.85 MB of unchanged
      links and gates on every open. It is now a resumable job, keyed by
-     those inputs: prewarm() advances it in budgeted slices while Purpose is
-     at rest; prepare() finishes whatever is left (all of it, if nothing
-     was warmed — exactly the old cost) and, when the key is unchanged,
-     reinstates the stored result without touching the shared buffers.
+     those inputs: prewarm() advances it in budgeted slices at rest. A
+     cold opening needs only the existing seats at first. The rest can be
+     prepared in slices until the field lights (see openingSeats).
      The job works in scratch arrays and commits them in one step, because
      a phone's Purpose draws through the same plan and tiers meanwhile. */
   const keyOf = (from, aspect) => [from.position.x, from.position.y, from.position.z,
     from.target.x, from.target.y, from.target.z, from.fov, from.roll || 0,
-    from.fieldCenter?.x ?? 0, from.fieldCenter?.z ?? 0, aspect]
-    .map(v => (+v).toFixed(4)).join(',') + `|${typeof window !== 'undefined' ? window.innerHeight : 900}`;
-  let job = null, prepared = null;
+    from.fieldCenter?.x ?? 0, from.fieldCenter?.z ?? 0, aspect, isMobileManifesto(aspect)]
+    .map(v => (+v).toFixed(4)).join(',') + `|${innerSize().height ?? 900}`;
+  let job = null, prepared = null, opening = null;
+  const OPENING_BUDGET_MS = 2;
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   function newJob(from, aspect, key) {
-    return { key, from, aspect, stage: 0, i: 0, reveal: null, plan: new Float32Array(bodies.length * 2),
-      near: null, frames: null, halfH: (typeof window !== 'undefined' ? window.innerHeight : 900) / 2,
+    // Keep an opening's camera path fixed if a resize lands between slices.
+    return { key, from, aspect, phone: isMobileManifesto(aspect), stage: 0, i: 0,
+      reveal: null, plan: new Float32Array(bodies.length * 2),
+      near: null, frames: null, halfH: (innerSize().height ?? 900) / 2,
       links: null, gates: null, groundIndex: null, sporeIndex: null, result: null };
   }
   // Each stage does a bounded unit and returns true when it is complete.
@@ -731,44 +772,47 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     // indivisible call, ~15 ms cold and 5-14 ms warm on a phone, over any
     // slice budget; now it stops between body runs once the slice is spent.
     (j, until) => {
-      j.reveal ||= aerialRevealJob(bodies, j.from, j.aspect, j.plan);
+      j.reveal ||= aerialRevealJob(bodies, j.from, j.aspect, j.plan, j.phone);
       return j.reveal.step(() => now() > until);
     },
     (j, until) => {
       j.links ||= new Float32Array(links.array.length);
-      for (; j.i < owners.length; j.i++) {
-        const owner = owners[j.i];
-        j.links[j.i*2] = owner < 0 ? -1 : j.plan[owner*2];
-        j.links[j.i*2+1] = owner < 0 ? 1 : j.plan[owner*2+1];
-        if ((j.i & 4095) === 4095 && now() > until) { j.i++; return false; }
+      j.groundStarts ||= new Float64Array(groundBatches.length);
+      for (; j.i < groundBatches.length; j.i++) {
+        const { first, count, ia, ib, length } = groundBatches[j.i];
+        const a = ia < 0 ? -1 : j.plan[ia*2], da = ia < 0 ? 1 : j.plan[ia*2+1];
+        const b = ib < 0 ? -1 : j.plan[ib*2], db = ib < 0 ? 1 : j.plan[ib*2+1];
+        const sa = a < 0 ? -1e3 : a, sb = b < 0 ? -1e3 : b;
+        const travel = .9 + length * .07;
+        j.groundStarts[j.i] = Math.max(Math.min(sa, sb), Math.max(sa, sb) - travel);
+        for (let k = first * 4; k < (first + count) * 4; k += 4) {
+          j.links[k] = a; j.links[k+1] = da; j.links[k+2] = b; j.links[k+3] = db;
+        }
+        if ((j.i & 31) === 31 && now() > until) { j.i++; return false; }
       }
       j.i = 0;
       return true;
     },
     (j) => {
-      j.gates = new Float32Array(sporeGate.array.length);
-      for (let k = 0; k < sporeCount; k++) {
-        const owner = sporeOwner[k];
-        j.gates[k*2] = j.plan[owner*2]; j.gates[k*2+1] = j.plan[owner*2+1];
-      }
-      j.groundStarts = groundBatches.map(batch => {
-        const first = batch.first, ia = owners[first*2], ib = owners[first*2+1];
-        const sa = ia < 0 || j.plan[ia*2] < 0 ? -1e3 : j.plan[ia*2];
-        const sb = ib < 0 || j.plan[ib*2] < 0 ? -1e3 : j.plan[ib*2];
-        const travel = .9 + paths[first*2+1] * .07;
-        return Math.max(Math.min(sa, sb), Math.max(sa, sb) - travel);
+      j.gates ||= new Float32Array(sporeGate.array.length);
+      j.sporeStarts = sporeBatches.map(({ first, count, owner }) => {
+        const start = j.plan[owner*2], duration = j.plan[owner*2+1];
+        for (let k = first; k < first + count; k++) {
+          j.gates[k*2] = start; j.gates[k*2+1] = duration;
+        }
+        return start + .6 * duration;
       });
-      j.sporeStarts = sporeBatches.map(batch => j.plan[batch.owner*2] + .6*j.plan[batch.owner*2+1]);
-      j.groundIndex = new Uint32Array(groundDraw.index.array.length);
-      j.sporeIndex = new Uint32Array(sporeDraw.index.array.length);
+      j.groundIndex ||= new Uint32Array(groundDraw.index.array.length);
+      j.sporeIndex ||= new Uint32Array(sporeDraw.index.array.length);
       j.groundOrder = orderBatches(groundDraw, j.groundStarts, j.groundIndex);
       j.sporeOrder = orderBatches(sporeDraw, j.sporeStarts, j.sporeIndex);
       return true;
     },
     (j, until) => {
-      j.frames ||= nearFrames(j.from, j.aspect);
+      j.frames ||= nearFrames(j.from, j.aspect, j.phone);
       j.near ||= new Uint8Array(bodies.length);
       for (; j.i < bodies.length; j.i++) {
+        if (j.seats && isAerialSeat(bodies[j.i])) continue;
         j.near[j.i] = isNearBody(bodies[j.i], j.plan[j.i*2], j.frames, j.aspect, j.halfH) ? 1 : 0;
         if ((j.i & 15) === 15 && now() > until) { j.i++; return false; }
       }
@@ -779,21 +823,32 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
       const order = bodies.map((_, i) => i).filter(i => j.plan[i*2] <= CAMERA_SECONDS)
         .sort((a, b) => j.plan[a*2] - j.plan[b*2]);
       // each body's tier, from the tallest it gets on screen on this flight
-      j.tiers = tiers.map(tier => Int32Array.from(order.filter(i => !!j.near[i] === (tier.name === 'near'))));
+      j.tiers = tierSchedules(j, order);
       return true;
     },
     // commit: the shared draw data, in one step
     (j) => {
-      links.array.set(j.links); uploadWhole(links);
-      sporeGate.array.set(j.gates); uploadWhole(sporeGate);
-      groundDraw.index.array.set(j.groundIndex); uploadWhole(groundDraw.index);
-      sporeDraw.index.array.set(j.sporeIndex); uploadWhole(sporeDraw.index);
-      prepared = { key: j.key, plan: j.plan, tiers: j.tiers,
+      if (j.links !== links.array) links.array.set(j.links);
+      if (j.gates !== sporeGate.array) sporeGate.array.set(j.gates);
+      if (j.groundIndex !== groundDraw.index.array) groundDraw.index.array.set(j.groundIndex);
+      if (j.sporeIndex !== sporeDraw.index.array) sporeDraw.index.array.set(j.sporeIndex);
+      uploadWhole(links); uploadWhole(sporeGate);
+      uploadWhole(groundDraw.index); uploadWhole(sporeDraw.index);
+      prepared = { key: j.key, plan: j.plan, tiers: j.tiers, warmTried: false,
         ground: { starts: j.groundStarts, ...j.groundOrder }, spores: { starts: j.sporeStarts, ...j.sporeOrder } };
       return true;
     },
   ];
   function runJob(j, until) {
+    // A seek or a direct prepare() finishes synchronously. Unstarted
+    // stages can write into the final arrays without another scratch copy.
+    // A sliced job must leave the previous complete flight intact.
+    if (until === Infinity) {
+      j.links ||= links.array;
+      j.gates ||= sporeGate.array;
+      j.groundIndex ||= groundDraw.index.array;
+      j.sporeIndex ||= sporeDraw.index.array;
+    }
     while (j.stage < STAGES.length) {
       if (!STAGES[j.stage](j, until)) return false;
       j.stage++;
@@ -802,23 +857,99 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
     return true;
   }
   function applyBatches(state, stored) {
-    stored.starts.forEach((start, i) => { state.batches[i].start = start; });
+    state.starts = stored.starts;
     state.order = stored.order; state.ends = stored.ends; state.arrived = 0;
+  }
+  function schedule(ids, arrivals) {
+    return { bodyIds: Int32Array.from(ids), starts: Float32Array.from(ids, src => arrivals[src*2]) };
+  }
+  function tierSchedules(j, order) {
+    return tiers.map(tier => schedule(order.filter(i => !!j.near[i] === (tier.name === 'near')), j.plan));
+  }
+  // With the field gate at zero, only the original seats can draw. They
+  // are the stable prefix of the full plan (all start at -1, in source
+  // order). Use their actual flight tiers from frame one, including when
+  // entering from another chapter. Share the samples with the full job.
+  function openingSeats(j) {
+    if (!j.seats) {
+      j.frames ||= nearFrames(j.from, j.aspect, j.phone);
+      j.near ||= new Uint8Array(bodies.length);
+      const ids = [];
+      bodies.forEach((b, i) => {
+        if (!isAerialSeat(b)) return;
+        j.plan[i*2] = -1; j.plan[i*2+1] = 1;
+        j.near[i] = isNearBody(b, -1, j.frames, j.aspect, j.halfH) ? 1 : 0;
+        ids.push(i);
+      });
+      j.seats = { plan: j.plan, tiers: tierSchedules(j, ids) };
+    }
+    return j.seats;
+  }
+  function useSchedule(source, culling) {
+    lastSeconds = null;
+    // Reopening the same flight can retain the compacted prefix. A
+    // phone's Purpose schedule or an unculled draw changes those slots.
+    const samePlan = plan === source.plan && culledSchedule === culling;
+    plan = source.plan;
+    culledSchedule = culling;
+    tiers.forEach((tier, t) => {
+      const { bodyIds, starts } = source.tiers[t];
+      tier.bodyIds = bodyIds; tier.starts = starts;
+      if (samePlan) return;
+      tier.activeIds.fill(-1); tier.drawn = -1;
+      // With a real camera, cullBodies writes the visible prefix on the
+      // very next set(). Writing every instance here only to overwrite it
+      // again on that same frame needlessly dirties all three buffers.
+      if (!culling) {
+        bodyIds.forEach((src, dst) => writeBody(tier, src, dst));
+        uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
+      }
+    });
+  }
+  function usePrepared() {
+    opening = null;
+    // The flight's own frames upload whatever changes from here on.
+    syncWarmContext();
+    warmed = true;
+    useSchedule(prepared, cullView);
+    applyBatches(groundDraw, prepared.ground);
+    applyBatches(sporeDraw, prepared.spores);
+  }
+  function purposeSchedule() {
+    const arrivals = new Float32Array(bodies.length * 2), ids = [];
+    bodies.forEach((b, i) => {
+      if (!isAerialSeat(b)) return;
+      arrivals[i*2] = b.reveal; arrivals[i*2+1] = .14;
+      ids.push(i);
+    });
+    ids.sort((a, b) => arrivals[a*2] - arrivals[b*2]);
+    // Background caps share the far shells and full light layers.
+    return { plan: arrivals, tiers: tiers.map(tier => schedule(tier.name === 'far' ? ids : [], arrivals)) };
   }
   /** The colony's buffers, first-sight uploads included, sent to the GPU
    *  ahead of the flight: one draw of the real scene (so every program
    *  variant matches the frame's) through a camera that sees only the
-   *  colony's layer, into the scene's own buffer (overwritten by the
-   *  next frame), scissored to one pixel, with every instance count and
+   *  colony's layer, into the queue's one-pixel target, with every instance count and
    *  draw range at zero — the bindings upload, nothing is drawn. */
   const WARM_LAYER = 31;
-  let warmCamera = null, warmed = false, warmReport = null, warmTriedKey = null;
+  let warmCamera = null, warmed = false, warmReport = null;
+  // Three replaces its property map on context restoration. The CPU
+  // plan and geometry survive, but the cached uploads and attempts do not.
+  let warmProperties;
+  function syncWarmContext() {
+    const properties = sceneApi.renderer?.properties;
+    if (properties === warmProperties) return;
+    warmProperties = properties;
+    warmed = false;
+    warmReport = null;
+    if (prepared) prepared.warmTried = false;
+  }
   group.traverse(o => { if (o !== group) o.layers.enable(WARM_LAYER); });
-  function warmDraw() {
+  function warmDraw(target) {
     const r = sceneApi.renderer, scene = sceneApi.scene, camera = sceneApi.camera;
     if (!r || typeof r.render !== 'function' || !scene || !camera) return false;
-    warmCamera ||= camera.clone();
-    warmCamera.copy(camera);
+    warmCamera ||= camera.clone(false);
+    warmCamera.copy(camera, false);
     warmCamera.layers.set(WARM_LAYER);
     const objects = group.children;
     const saved = objects.map(o => [o.visible, o.geometry.instanceCount, o.geometry.drawRange.start, o.geometry.drawRange.count, o.frustumCulled]);
@@ -838,7 +969,7 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
         if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = 0;
         else o.geometry.setDrawRange(0, 0);
       }
-      r.setRenderTarget(sceneApi.sceneTarget);
+      r.setRenderTarget(target);
       r.autoClear = false;
       r.setScissorTest(true);
       r.setScissor(0, 0, 1, 1);
@@ -854,8 +985,7 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
       // warmed only when every buffer is there; otherwise asked again
       return after === objects.length;
     } finally {
-      r.setScissor(scissor); r.setScissorTest(scissorTest); r.autoClear = autoClear;
-      r.setRenderTarget(previous);
+      // Restore scene state even if the driver fails during the rebind.
       group.visible = groupVisible;
       for (const a of hiddenAbove) a.visible = false;
       objects.forEach((o, i) => {
@@ -864,25 +994,15 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
         if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = instances;
         else o.geometry.setDrawRange(start, count);
       });
+      r.autoClear = autoClear;
+      try { r.setScissor(scissor); r.setScissorTest(scissorTest); }
+      finally { r.setRenderTarget(previous); }
     }
   }
 
   let pendingPrepare = null;
   function applyPrepared(aspect) {
-    // the flight's own frames upload whatever changed from here on
-    warmed = true;
-    plan.set(prepared.plan);
-    applyBatches(groundDraw, prepared.ground);
-    applyBatches(sporeDraw, prepared.spores);
-    tiers.forEach((tier, t) => {
-      const mine = prepared.tiers[t];
-      tier.starts = Float32Array.from(mine, src => plan[src*2]);
-      tier.bodyIds = mine;
-      tier.activeIds.fill(-1);
-      mine.forEach((src, dst) => writeBody(tier, src, dst));
-      uploadWhole(tier.arrivals); uploadWhole(tier.poses); uploadWhole(tier.tones);
-      tier.drawn = -1;
-    });
+    usePrepared();
     portrait.value = aspect < 0.9 ? 1 : 0;
   }
 
@@ -894,23 +1014,35 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
      *  `budgetMs`, then (in a later call) upload its buffers. Idempotent and
      *  abandonable: a different pose restarts it, and prepare() completes
      *  whatever is left. Returns true once nothing is left to do. */
-    prewarm(from, aspect, budgetMs = 8) {
+    prewarm(from, aspect, budgetMs = 8, planOnly = false, getWarmTarget) {
       const key = keyOf(from, aspect);
       if (prepared?.key === key) {
-        // one warm draw per prepared pose: a draw that leaves something off
-        // the GPU reports it (warm.report) rather than retrying every slice
-        if (!warmed && warmTriedKey !== key) { warmTriedKey = key; warmed = warmDraw(); }
+        if (planOnly) return true;
+        syncWarmContext();
+        // Try once per buffer publication. A round trip through another
+        // aspect can rebuild the same pose with new GPU data.
+        if (!warmed && !prepared.warmTried) {
+          prepared.warmTried = true;
+          // A software renderer skips speculative draws, but keeps the
+          // CPU plan and text preparation. Explicit QA calls can still
+          // request a warm draw without the page's rest queue.
+          const target = getWarmTarget ? getWarmTarget() : sceneApi.composer?.readBuffer || null;
+          if (!getWarmTarget || target) warmed = warmDraw(target);
+        }
         return true;
       }
       if (!job || job.key !== key) job = newJob(from, aspect, key);
-      if (runJob(job, now() + budgetMs)) { job = null; warmed = false; }
+      if (runJob(job, now() + budgetMs)) {
+        job = null; warmed = false;
+        return planOnly;
+      }
       return false;
     },
     /** Prepare for a live flight. When `budgetMs` is finite and the flight is
      *  not yet prewarmed, advance in bounded slices across frames without
      *  running a second slice in the same frame or mutating the prior view
      *  before atomic publication. */
-    prepare(from, aspect, { budgetMs = Infinity } = {}) {
+    prepare(from, aspect, { budgetMs = Infinity, openingOnly = false } = {}) {
       const key = keyOf(from, aspect);
       if (prepared?.key !== key) {
         if (pendingPrepare?.key === key) {
@@ -918,6 +1050,14 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
         }
         pendingPrepare = null;
         if (!job || job.key !== key) job = newJob(from, aspect, key);
+        if (openingOnly && sceneApi.camera) {
+          purposeMode = false;
+          cullView = true;
+          portrait.value = aspect < 0.9 ? 1 : 0;
+          opening = job;
+          useSchedule(openingSeats(job), true);
+          return true;
+        }
         const deadline = Number.isFinite(budgetMs) ? now() + Math.max(0, budgetMs) : Infinity;
         if (!runJob(job, deadline)) {
           const sliceBudget = Number.isFinite(budgetMs) ? Math.max(4, budgetMs) : 8;
@@ -971,37 +1111,29 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
      * Manifesto field. Same hero buffers, same materials, visible instances
      * only. prepare() restores the full branch schedule on Manifesto entry. */
     setPurpose(amount, pull, near, far) {
+      opening = null;
       retiring.value = 0; seatRetiring.value = 0;
       if (amount <= .001 && !purposeMode) return;
       if (!purposeMode) {
         purposeMode = true;
-        const ids = [];
-        bodies.forEach((b, i) => {
-          if (!isAerialSeat(b)) return;
-          plan[i*2] = b.reveal; plan[i*2+1] = .14;
-          ids.push(i);
-        });
-        ids.sort((a, b) => plan[a*2] - plan[b*2]);
-        for (const tier of tiers) {
-          // Background caps share the far shells and full light layers.
-          const mine = tier.name === 'far' ? ids : [];
-          tier.bodyIds = Int32Array.from(mine);
-          tier.starts = Float32Array.from(mine.map(i => plan[i*2]));
-          tier.activeIds.fill(-1); tier.drawn = -1;
-        }
+        purpose ||= purposeSchedule();
+        useSchedule(purpose, true);
       }
       group.visible = amount > .001;
       gate.value = amount; seatLight.value = 0; seatStagger.value = 0;
       clock.value = pull; portrait.value = 1;
       fogNear.value = near; fogFar.value = far;
-      updateViewFrustum(); cullBodies(pull);
+      if (updateViewFrustum(pull, false)) cullBodies(pull);
       groundDraw.object.visible = false; sporeDraw.object.visible = false;
     },
     /** QA: how many bodies each tier holds on the prepared flight. */
     get lod() { return { near: tiers[0].starts.length, far: tiers[1].starts.length }; },
     get drawn() { return { near: tiers[0].drawn, far: tiers[1].drawn }; },
     /** QA: the last warm draw (the colony's objects on the GPU after it). */
-    get warm() { return { prepared: prepared?.key || null, warmed, report: warmReport }; },
+    get warm() {
+      const current = warmProperties === sceneApi.renderer?.properties;
+      return { prepared: prepared?.key || null, warmed: current && warmed, report: current ? warmReport : null };
+    },
     setSeatLight(v, retreat = false, originalLight = 0, stagger = false) {
       const next = Math.max(0, Math.min(1, v));
       if (retreat && !seatRetiring.value) seatRetirementStart.value = Math.max(next, seatLight.value);
@@ -1017,6 +1149,15 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
       if (pendingPrepare && !api.advancePrepare()) {
         return false;
       }
+      // Do no extra work on the press, frozen frames or an early Return.
+      // A seek or reduced-motion jump must have the complete plan on its
+      // first lit frame, even when it skipped every opening slice.
+      if (opening && (progress > 0 || (!retreat && seconds > 0 && seconds !== lastSeconds))) {
+        if (runJob(opening, progress > 0 ? Infinity : now() + OPENING_BUDGET_MS)) {
+          if (job === opening) job = null;
+          usePrepared();
+        }
+      }
       if (retreat && !retiring.value) retirementStart.value = Math.max(progress, gate.value);
       retiring.value = retreat ? 1 : 0;
       /* The ring's own seats stand in for Final's ring from the branch's
@@ -1030,18 +1171,16 @@ ${COLONY_SEAT_ARRIVAL_GLSL}
       gate.value = progress;
       clock.value = seconds;
       if (cullView) {
-        updateViewFrustum();
-        cullBodies(seconds);
-        cullBatches(groundDraw, seconds, progress > 0);
-        cullBatches(sporeDraw, seconds, progress > 0);
+        if (updateViewFrustum(seconds, progress > 0)) {
+          cullBodies(seconds);
+          cullBatches(groundDraw, seconds, progress > 0);
+          cullBatches(sporeDraw, seconds, progress > 0);
+        }
       }
       else for (const tier of tiers) {
         let count = 0;
         while (count < tier.starts.length && tier.starts[count] <= seconds) count++;
-        if (count !== tier.drawn) {
-          tier.drawn = count;
-          for (const geometry of tier.layers) geometry.instanceCount = count;
-        }
+        drawBodies(tier, count);
       }
       groundMat.opacity = 0.07;
       fogNear.value = near; fogFar.value = far;

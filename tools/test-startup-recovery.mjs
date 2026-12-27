@@ -95,25 +95,27 @@ const journey = readFileSync(new URL('../journey/journey.js', import.meta.url), 
 const activateStart = journey.indexOf('    activate({ entry: activationEntry = null } = {}) {');
 const activateEnd = journey.indexOf('    /** A blocked scroll gesture', activateStart);
 assert.ok(activateStart > 0 && activateEnd > activateStart);
-const makeState = new Function('scroll', 'window', 'warmHiddenChapters', 'navigateFromControl', 'sceneApi', 'reveal',
+const makeState = new Function('scroll', 'window', 'warmHiddenChapters', 'navigateFromControl', 'sceneApi', 'reveal', 'cancelPendingDetail',
   'let activated = false, startupFailed = false, queuedEntry = null;\nconst state = { revealRail: reveal,\n' + journey.slice(activateStart, activateEnd) + '}; return state;');
-let warmed = 0, retired = 0;
+let warmed = 0, retired = 0, cancelled = 0;
 const scroll = { enabled: false }, compatibility = {};
 const state = makeState(scroll, compatibility, () => { warmed++; }, () => { throw new Error('destination failed'); },
-  { addAnimator(name) { assert.equal(name, 'journey'); retired++; } }, () => {});
+  { addAnimator(name) { assert.equal(name, 'journey'); retired++; } }, () => {}, () => { cancelled++; });
 assert.throws(() => state.activate({ entry: 'connect' }), /destination failed/);
 assert.equal(scroll.enabled, false);
 assert.equal(compatibility.journey, undefined, 'failed activation never publishes a public journey');
 state.failStartup(); state.activate({ entry: 'connect' });
 assert.equal(warmed, 1, 'failed state cannot be reactivated');
 assert.equal(retired, 1);
+assert.equal(cancelled, 1, 'failed state cancels its pending deep link');
 let destinations = 0;
-const normal = makeState(scroll, compatibility, () => { warmed++; }, () => { destinations++; }, { addAnimator() {} }, () => {});
+const normal = makeState(scroll, compatibility, () => { warmed++; }, () => { destinations++; }, { addAnimator() {} }, () => {}, () => { cancelled++; });
 normal.activate({ entry: 'connect' }); normal.activate({ entry: 'equip' });
 assert.equal(scroll.enabled, true);
 assert.equal(compatibility.journey, normal);
 assert.equal(destinations, 1, 'successful activation remains idempotent');
 normal.failStartup();
+assert.equal(cancelled, 2, 'retiring the published handle also cancels a pending detail');
 assert.equal(scroll.enabled, false);
 assert.equal(compatibility.journey, undefined, 'a later startup fault retires even a partially published handle');
 console.log('startup recovery: note ownership, original diagnostics, reload, context-loss grace and transactional journey publication passed');

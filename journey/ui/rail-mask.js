@@ -53,16 +53,31 @@ export function createRailMask({ hotspots, railGeom, chapters, chapterIds }) {
   /** QA: exact screen-space classifier inputs from the most recent frame. */
   let debug = null;
 
-  function refresh({ geom }) {
+  function measureRail() {
+    return railBox(railGeom.refresh(), PROFILE_RAIL_CLEARANCE_PX, true);
+  }
+
+  function refresh({ geom, cardOpen, copyEase }) {
     const { project, viewDepth, tanHalf } = geom;
     /* WRITE -> MEASURE -> PUBLISH, once. `rail.update()` has just docked the
        navigator for this very frame; this is the instant its painted geometry
        is settled and the only instant it is read. Both consumers — this mask
        and the card's placement — take their box off this one snapshot. */
-    const box = railBox(railGeom.refresh(), PROFILE_RAIL_CLEARANCE_PX, true);
+    // With neither a card nor any discs to protect, skip the rail snapshot
+    // and avoid projecting every hidden hotspot.
+    // The copy gate and fading controls are independent of the scene gate.
+    const needed = cardOpen || hotspots.some(h => h.radius &&
+      (h.a > 0 || h.reveal || copyEase?.(h.chapter) > 0 || h.radius(true) > 0));
+    // On a jump we briefly pose the camera at the destination before the
+    // blend. A fading control can still be active while every disc projects
+    // behind that camera. Wait for the first eligible point to compute the box.
+    // An open card always needs this frame's snapshot, even with no points.
+    // undefined means pending, null means no box for this frame.
+    let box = cardOpen ? measureRail() : undefined;
+    if (!needed) box = railGeom.refresh(false);
     const excluded = new Set();
     const nodes = [];
-    if (box) {
+    if (box !== null) {
       for (const h of hotspots) {
         /* CAPABILITY-DRIVEN, NOT CHAPTER-NAMED (C05 slice D, design.md §5.5).
            The test used to read `h.chapter !== 'owned' || !h.radius`. The
@@ -73,15 +88,23 @@ export function createRailMask({ hotspots, railGeom, chapters, chapterIds }) {
            chapter that grows a hit-radius model joins the collision pass,
            which is what the pass is for. */
         if (!h.radius || typeof h.world !== 'function') continue;
-        const ow = h.world();
+        const ow = h.world(h.maskPoint);
         if (!ow) continue;
-        const ov = project(ow.clone());
+        // The projector mutates its argument. Only the optional output
+        // vector belongs to this pass, so clone a borrowed point first.
+        if (ow !== h.maskPoint) h.maskPoint = ow.clone();
+        const depth = viewDepth(ow);
+        const ov = project(h.maskPoint);
         if (ov.z > 1) continue;
+        if (box === undefined) {
+          box = measureRail();
+          if (!box) break;
+        }
         const ox = ndcToClientX(ov.x);
         const oy = ndcToClientY(ov.y);
         const wr = h.radius() || 0;
         const rr = wr > 0
-          ? wr * (visibleSize().height * 0.5) / (Math.max(0.05, viewDepth(ow)) * tanHalf)
+          ? wr * (visibleSize().height * 0.5) / (Math.max(0.05, depth) * tanHalf)
           : 0;
         const cx = Math.max(box.left, Math.min(ox, box.right));
         const cy = Math.max(box.top, Math.min(oy, box.bottom));
@@ -90,6 +113,7 @@ export function createRailMask({ hotspots, railGeom, chapters, chapterIds }) {
         nodes.push({ id: h.id, x: ox, y: oy, r: rr, distance });
       }
     }
+    if (box === undefined) railGeom.refresh(false); // discard a prior card's snapshot
     debug = {
       box: box ? { ...box } : null,
       colliding: [...excluded],
@@ -108,7 +132,7 @@ export function createRailMask({ hotspots, railGeom, chapters, chapterIds }) {
        so every member of `excluded` is owned's and `mine` has exactly the
        membership the old call passed. `setExcludedNodes` is unconditional per
        frame, as the old call was, and portraits.js keys its upload off the
-       mask CONTENT (`railMaskKey`), so a fresh Set of the same ids no-ops
+       mask content, so a fresh Set of the same ids no-ops
        exactly as the retained one did. */
     for (const id of chapterIds) {
       const vis = chapters[id] && chapters[id].visibility;

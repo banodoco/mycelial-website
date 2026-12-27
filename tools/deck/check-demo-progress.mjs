@@ -25,6 +25,18 @@ async function run(name, browser, { phone = false, policy, legacy = false, resiz
   const context = await browser.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 800 } });
   const page = await context.newPage(), errors = [], milestones = [];
   page.on('pageerror', e => errors.push(e.message));
+  // The generation state lasts 650 ms. Observe the actual class change
+  // even when a busy browser publishes settlement after that interval.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    const clip = document.querySelector('[data-astrid-demo] .as-scene-clip');
+    const observer = new MutationObserver(records => {
+      if (clip.classList.contains('is-generating') || records.some(r => r.oldValue?.includes('is-generating'))) {
+        window.__sawGeneration = true;
+        observer.disconnect();
+      }
+    });
+    observer.observe(clip, { attributeFilter: ['class'], attributeOldValue: true });
+  }));
   if (policy) await page.addInitScript(policy => {
     const proto = HTMLMediaElement.prototype, original = proto.play;
     const ready = Object.getOwnPropertyDescriptor(proto, 'readyState').get;
@@ -74,8 +86,13 @@ async function run(name, browser, { phone = false, policy, legacy = false, resiz
   try {
     await page.goto(`${base}#${boundary ? 4 : 5}`); await settled(page, boundary ? 4 : 5);
     if (boundary) { await page.locator('#nextBtn').click(); await settled(page, 5); }
-    await page.waitForFunction(() => document.querySelector('.as-scene-clip.is-generating'), null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__sawGeneration, null, { timeout: 15000 });
     milestones.push(['pictured first gate', await read(page)]);
+    const decoder = await page.locator('.as-media').evaluate(el => ({
+      laidOut: [...el.querySelectorAll('video')].every(video => video.offsetWidth > 0 && video.offsetHeight > 0),
+      opacity: getComputedStyle(el).opacity, input: getComputedStyle(el).pointerEvents,
+    }));
+    assert.deepEqual(decoder, { laidOut: true, opacity: '0', input: 'none' });
     if (legacy) {
       await page.waitForTimeout(10000);
       const stuck = await read(page);
@@ -94,14 +111,36 @@ async function run(name, browser, { phone = false, policy, legacy = false, resiz
     }
     await page.waitForFunction(() => document.querySelectorAll('.as-frame-clip.is-ready').length === 4, null, { timeout: 30000 });
     milestones.push(['four frames produced', await read(page)]);
-    await page.waitForFunction(() => document.querySelector('.as-result-clip.is-ready') && document.querySelectorAll('.as-step.is-done').length === 3, null, { timeout: 25000 });
+    // Completion starts a 30s hold on the final frame. Observe playback
+    // and a changing clock while the clip is live, before that hold.
+    await page.waitForFunction(() => document.querySelector('.as-result-clip.is-ready'), null, { timeout: 25000 });
+    const playing = await read(page);
+    await page.waitForFunction(before => document.querySelector('.as-time').textContent !== before, playing.clock, { timeout: 12000 });
+    if (!policy || policy === 'metadata') {
+      const live = await read(page);
+      assert(live.media[1].ended, 'healthy guide reached its real media end');
+      assert(live.media[0].time > 0 && !live.media[0].paused, 'healthy final is actual playing video');
+      const parked = await page.evaluate(async () => {
+        const video = document.querySelector('.as-media video');
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        const time = video.currentTime;
+        try {
+          await new Promise(resolve => setTimeout(resolve, 450));
+          return video.paused && Math.abs(video.currentTime - time) < 0.1;
+        } finally {
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      });
+      assert.ok(parked, 'hidden tabs must pause the live film with the editor clock');
+      await page.waitForFunction(() => !document.querySelector('.as-media video').paused, null, { timeout: 5000 });
+    }
+    await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 3, null, { timeout: 25000 });
     const done = await read(page); milestones.push(['final completed', done]);
     assert(done.hasFrame && done.frames === 4 && done.result && done.done === 3, JSON.stringify(done));
-    await page.waitForFunction(before => document.querySelector('.as-time').textContent !== before, done.clock, { timeout: 12000 });
-    if (!policy || policy === 'metadata') {
-      assert(done.media[1].ended, 'healthy guide reached its real media end');
-      assert(done.media[0].time > 0 && !done.media[0].paused, 'healthy final is actual playing video');
-    } else {
+    assert.ok(done.media[0].paused, 'the completed film must stop during the reading hold');
+    if (policy && policy !== 'metadata') {
       await page.waitForFunction(() => {
         const pic = document.querySelector('.as-pic'), poster = document.querySelector('.as-final-poster');
         if (!poster.complete || !poster.naturalWidth) return false;
@@ -118,7 +157,7 @@ async function run(name, browser, { phone = false, policy, legacy = false, resiz
       const returned = await read(page); assert(returned.result && returned.done === 3 && returned.hasFrame, JSON.stringify(returned));
       milestones.push(['return from stack preserved result', returned]);
     } else {
-      await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 0, null, { timeout: 15000 });
+      await page.waitForFunction(() => document.querySelectorAll('.as-step.is-done').length === 0, null, { timeout: 40000 });
       milestones.push(['loop reset', await read(page)]);
     }
     assert.deepEqual(errors, []);
@@ -128,13 +167,14 @@ async function run(name, browser, { phone = false, policy, legacy = false, resiz
 try {
   if (proveFailure) console.log(JSON.stringify(await run('legacy metadata-only gate', chrome, { phone: true, policy: 'metadata', legacy: true }), null, 2));
   else {
-    const results = await Promise.all([
-      run('Chromium desktop resize', chrome, { resize: true }),
-      run('Chromium phone metadata-only until play', chrome, { phone: true, policy: 'metadata', resize: true }),
-      run('WebKit iPhone emulation overview and return', safari, { phone: true, pause: true, boundary: true }),
-      run('WebKit iPhone emulation autoplay denied', safari, { phone: true, policy: 'denied' }),
-      run('Chromium phone playback promise never settles', chrome, { phone: true, policy: 'pending' }),
-    ]);
+    // Keep decode and pause timing independent of the other fixture tabs.
+    const results = [
+      await run('Chromium desktop resize', chrome, { resize: true }),
+      await run('Chromium phone metadata-only until play', chrome, { phone: true, policy: 'metadata', resize: true }),
+      await run('WebKit iPhone emulation overview and return', safari, { phone: true, pause: true, boundary: true }),
+      await run('WebKit iPhone emulation autoplay denied', safari, { phone: true, policy: 'denied' }),
+      await run('Chromium phone playback promise never settles', chrome, { phone: true, policy: 'pending' }),
+    ];
     console.log(JSON.stringify(results, null, 2));
   }
 } finally { await chrome.close(); await safari.close(); }

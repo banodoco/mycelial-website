@@ -7,12 +7,9 @@
 // clusters interleaved between them; here they are the module's whole surface.
 // See docs/code-health/evidence/2026-08-21-elegance-run-01/a01/decision.md.
 //
-// THIS IS A MOVE. Every line below is the pre-move text of portraits.js at
-// 04921ba4f565ccf993eaf8322581a57763c06619667d69aaa8c284f8c425c452, with the
-// closure's implicit reads turned into explicit constructor arguments
-// (`portraitMat.uniforms` -> `uniforms`, `NODE_COUNT/COLS/CELL` ->
-// `nodeCount/cols/cell`) and the four api members turned into function
-// declarations. No guard was added, none was removed, and no ordering changed.
+// The original extraction retained synchronous painting. The initial photo
+// sheet and speculative remixes can now be prepared off the main thread.
+// The scene still owns the swap clock and all changes to visible identities.
 //
 // DELIBERATELY NOT FIXED — DEF-C04-02, carried across unchanged.
 // Four of the six mutators guard `disposed`; `promoteSwap` and `tickSwap` do
@@ -34,7 +31,8 @@
 // here — the texture owner's own seal is deliberately left uncalled, because
 // calling it would silence the retire() calls that today's unguarded
 // post-dispose path still makes, which is an observable behaviour change.
-import { makePortraitAtlas } from './portrait-atlas.js';
+import { createAtlasPainter, createHoverPainter } from './portrait-atlas.js';
+import { canWarmOffThread, queueCell, warmFirstSheet, warmOffThread } from './portrait-warm.js';
 import { loadPortraitSprite } from './portrait-photo-loader.js';
 import { HOVER_GRADE, drawPhotoCell, drawBust } from './portrait-paint.js';
 import { NOWARM } from '../../../flags.js';
@@ -72,9 +70,9 @@ export function bustSeedsFor(nodes, v) {
  *  Disjointness survives it — everything else reads only `.length`, `.id` and
  *  position — but it is stated here rather than discovered.
  *
- *  `atlasA` and `atlasB` are the build-time atlases: passed in because
- *  dispose() frees them and bakeBusts(0) returns atlasA rather than re-baking
- *  it. `swapEpicentre`/`swapMaxR` are placement-derived and pass straight
+ *  `atlasB` is the permanent glyph sheet. The initial busts, like every
+ *  other arrangement, live only as long as their uniforms. The values
+ *  `swapEpicentre`/`swapMaxR` are placement-derived and pass straight
  *  through remix()'s return value.
  *
  *  `swapMaxR` IS A GETTER, not a number (2026-08-25). It is the world radius
@@ -85,7 +83,7 @@ export function bustSeedsFor(nodes, v) {
  *  that no longer exists. `nodes` was already read live for exactly this
  *  reason; this closes the one placement-derived value that was not. */
 export function createPortraitRemix({
-  uniforms, nodes, atlasA, atlasB, textureOwner, dealer,
+  uniforms, nodes, atlasB, textureOwner, dealer,
   nodeCount, cols, cell, photosEnabled, swapEpicentre, swapMaxR,
   onCastCommit = null,
 }) {
@@ -142,71 +140,107 @@ export function createPortraitRemix({
   function photoSpecs(v, grade) {
     return dealer.photoSpecs(v, photoSet.sheet, grade);
   }
-  function bakeBusts(v) {
-    return v === 0 ? atlasA : makePortraitAtlas(nodeCount, cols, cell, drawBust, bustSeedsFor(nodes, v));
-  }
-  function bakePhotos(v) {
-    return photoSet ? makePortraitAtlas(nodeCount, cols, cell, drawPhotoCell, photoSpecs(v)) : null;
+  function photoPainter(v, source = photoSet.sheet) {
+    return createAtlasPainter(nodeCount, cols, cell, drawPhotoCell, dealer.photoSpecs(v, source));
   }
   // The hover grade needs 512px cells for crisp near faces, but at most
   // two faces can use it at once. Three uploads every sampler it binds,
   // even when the shader mixes it out. Keep the 4096x1024 sheet off the
-  // approach entirely and reuse a two-row canvas for hover and selection.
-  const HOVER_CELL = cell * 2;
+  // approach entirely and reuse two rows for hover and selection.
+  const hoverPainter = createHoverPainter(cell * 2, drawPhotoCell);
+  let hoverCache = null;
+  let parkedHover = null;
+  let hoverFailed = false;
+  let missedPair = null;
   const painted = new WeakMap();
-  const pickCells = (specs, hover, selected) => [specs[hover], specs[selected]];
   function paintActive(slot, v, hover, selected) {
     const last = painted.get(slot.value);
-    if (last && last.v === v && last.hover === hover && last.selected === selected) return;
-    slot.value = makePortraitAtlas(2, 1, HOVER_CELL,
-      drawPhotoCell, pickCells(photoSpecs(v, HOVER_GRADE), hover, selected),
-      last ? slot.value : null);
+    if (last && last.v === v && last.hover === hover && last.selected === selected) return true;
+    // A pin changes the selection row but leaves the hover row intact.
+    // Reuse the immutable specs for this deal so neither row needs to be
+    // graded again just because its neighbour changed.
+    const specs = last?.v === v ? last.specs : photoSpecs(v, HOVER_GRADE);
+    const pair = [specs[hover], specs[selected]];
+    const existing = last ? slot.value : null;
+    const cache = hoverCache?.v === v ? hoverCache.faces : null;
+    const texture = hoverPainter.paint(pair, existing, last?.pair, cache && [cache[hover], cache[selected]]);
+    if (!hoverPainter.canCache) hoverCache = null;
+    if (!texture) {
+      if (last) last.v = -1; // a partial paint must be redone on retry
+      return false;
+    }
+    slot.value = texture;
+    if (existing && existing !== slot.value) retire(existing);
     slot.value.anisotropy = 8;
-    painted.set(slot.value, { v, hover, selected });
+    painted.set(slot.value, { v, hover, selected, specs, pair });
+    return true;
   }
   function syncActive(hover, selected) {
-    if (disposed || !photosAvailable || (hover < 0 && selected < 0)) return;
-    paintActive(uniforms.uMapH, swap ? swap.fromV : variant, hover, selected);
-    if (swap) paintActive(uniforms.uMapH2, swap.toV, hover, selected);
+    if (disposed || !photosAvailable || uniforms.uMapP.value === uniforms.uMapA.value) return;
+    if (missedPair) {
+      if (missedPair.hover === hover && missedPair.selected === selected
+        && missedPair.variant === variant && missedPair.swap === swap) return;
+      uniforms.uDeSepia.value = missedPair.mix;
+      missedPair = null;
+    }
+    if (hover < 0 && selected < 0) return;
+    if (!paintActive(uniforms.uMapH, swap ? swap.fromV : variant, hover, selected)
+      || (swap && !paintActive(uniforms.uMapH2, swap.toV, hover, selected))) {
+      // Avoid showing a stale face or retrying a refused allocation every
+      // frame. The next hover, pin or change of deal can try again.
+      missedPair = { hover, selected, variant, swap, mix: uniforms.uDeSepia.value };
+      uniforms.uDeSepia.value = 0;
+    }
   }
 
   let disposed = false;
-  const photosReady = (photosEnabled ? loadPortraitSprite() : Promise.resolve(null)).then((photos) => {
-    if (!photos) return false;
+  let useWorker = canWarmOffThread();
+  let cancelInitial = null;
+  const photosReady = (photosEnabled ? loadPortraitSprite(undefined, useWorker) : Promise.resolve(null)).then(async (photos) => {
+    if (!photos || disposed) return false;
+    // Image decoding can complete during any camera flight. Paint this
+    // first sheet independently of speculative work for the next remix.
+    // Until publication, a press can still use the procedural field.
+    let texture;
+    while (!disposed) {
+      const current = variant;
+      texture = await new Promise((resolve, reject) => {
+        if (!useWorker) {
+          cancelInitial = warmFirstSheet(photoPainter(current, photos.sheet), resolve, reject);
+          return;
+        }
+        try {
+          const stop = warmOffThread({
+            columns: cols, cell, photos: dealer.photoSpecs(current, null), source: photos.blob || photos.sheet,
+          }, (_, atlas) => resolve(atlas), () => resolve(null));
+          cancelInitial = () => { stop(); resolve(null); };
+        } catch {
+          resolve(null); // blocked worker constructor
+        }
+      });
+      cancelInitial = null;
+      if (!texture) { useWorker = false; continue; }
+      if (!disposed && variant === current) break;
+      // A procedural remix overtook the loader. Never caption stale faces.
+      retire(texture);
+      texture = null;
+    }
     if (disposed) return false;
     photoSet = photos;
-    // Prepare off-to-the-side before publishing so names and maps cannot tear
-    // if baking fails or a procedural remix already advanced `variant`.
-    const restV = swap ? swap.fromV : variant;
-    const restPeople = dealFor(restV);
-    const restPhoto = bakePhotos(restV);
-    const nextPhoto = swap ? bakePhotos(swap.toV) : null;
-    if (disposed) {
-      retire(restPhoto);
-      retire(nextPhoto);
-      return false;
-    }
-    const oldRestPhoto = uniforms.uMapP.value;
-    const oldNextPhoto = swap ? uniforms.uMapP2.value : null;
-    // Seat the resting arrangement's people atomically with its photo atlas.
-    // While a swap is in flight, keep the resting cast seated until promoteSwap().
-    seatPeople(restPeople);
-    uniforms.uMapP.value = restPhoto;
+    // During a wave the incoming names still belong to promoteSwap.
     if (swap) {
-      uniforms.uMapP2.value = nextPhoto;
-      swap.photo = nextPhoto;
+      swap.photo = texture;
+      uniforms.uMapP2.value = texture;
+    } else {
+      seatPeople(dealFor(variant));
+      uniforms.uMapP.value = texture;
     }
     photosAvailable = true;
-    if (onCastCommit) onCastCommit(nodes.map((nd) => nd.id));
-    if (oldRestPhoto !== uniforms.uMapP.value) retire(oldRestPhoto);
-    if (swap && oldNextPhoto !== uniforms.uMapP2.value) retire(oldNextPhoto);
-    if (pending && !pending.photo) {
-      const stale = pending;
-      pending = null;
-      retire(stale.bust);
-    }
+    if (!swap && onCastCommit) onCastCommit(nodes.map((nd) => nd.id));
+    schedulePrepare();
     return true;
   }).catch((e) => {
+    cancelInitial = null;
     console.warn('[owned] test photos unavailable — staying procedural:', e.message);
     return false;
   });
@@ -225,36 +259,125 @@ export function createPortraitRemix({
     : { matches: false };
   let variant = 0;
   let pending = null;              // { v, people, bust, photo } — warmed ahead of the press
-  let prepareTimer = null;
+  let cancelCell = null;
   let swap = null;                 // { t, dur, fromV, toV, people, bust, photo }
 
-  /** Bake the arrangement after the current one. Called on an idle beat after
-   *  the photos land and again after every completed swap, so a press is never
-   *  waiting on two canvas atlases; called inline from remix() only if the
-   *  visitor got there first. */
-  function prepareNext() {
-    if (disposed) return;
-    const v = variant + 1;
-    if (pending && pending.v === v && (!photoSet || pending.photo)) return;
-    // Prepare off-to-the-side and atomically replace `pending` so the previous
-    // bundle is never retired before the new variant, cast and maps are ready.
-    const next = { v, people: dealFor(v), bust: bakeBusts(v), photo: bakePhotos(v) };
-    const prev = pending;
-    pending = next;
-    if (prev) { retire(prev.bust); retire(prev.photo); }
+  // Only a completed sheet is ever eligible for display. Prefer off-thread
+  // painting. A missing or blocked worker falls back to one cell per idle slot.
+  let warming = false;
+  let cancelWorker = null;
+  let painter = null;
+  function prepared() {
+    return !!pending?.bust && (!photoSet || !!pending.photo);
+  }
+  function prepareNext(immediate = false) {
+    if (disposed) return false;
+    if (prepared()) return true;
+    if (!pending) pending = { v: variant + 1, people: dealFor(variant + 1), bust: null, photo: null };
+    try {
+      do {
+        const photo = !!pending.bust;
+        if (!painter) {
+          painter = photo ? photoPainter(pending.v)
+            : createAtlasPainter(nodeCount, cols, cell, drawBust, bustSeedsFor(nodes, pending.v));
+        }
+        if (immediate || painter.step()) {
+          pending[photo ? 'photo' : 'bust'] = painter.finish();
+          painter = null;
+        }
+      } while (immediate && !prepared());
+      return true;
+    } catch (error) {
+      // Drawing can fail mid-cell with a partial clip or a lost canvas.
+      // Keep any completed sheet. Retry only from a new canvas on the next
+      // explicit request, without publishing an incomplete arrangement.
+      painter?.cancel();
+      painter = null;
+      console.warn('[owned] remix preparation interrupted:', error.message);
+      return false;
+    }
+  }
+  function cancelPrepare() {
+    cancelWorker?.();
+    cancelWorker = null;
+    cancelCell?.();
+    cancelCell = null;
   }
   function schedulePrepare() {
-    if (disposed || NOWARM || prepareTimer) return;
-    const run = () => { prepareTimer = null; prepareNext(); };
-    prepareTimer = typeof requestIdleCallback === 'function'
-      ? requestIdleCallback(run, { timeout: 1500 })
-      : setTimeout(run, 400);
+    if (!warming || NOWARM || disposed || swap || cancelWorker || cancelCell) return;
+    if (prepared()) {
+      if (!photoSet || !useWorker || hoverCache || hoverFailed || !hoverPainter.canCache) return;
+      const v = variant;
+      const fail = () => { hoverFailed = true; cancelWorker = null; };
+      try {
+        cancelWorker = warmOffThread({
+          cell: cell * 2, hover: dealer.photoSpecs(v, null, HOVER_GRADE), source: photoSet.blob || photoSet.sheet,
+        }, (_, faces) => {
+          cancelWorker = null;
+          if (warming && !disposed && v === variant && hoverPainter.canCache) {
+            hoverCache = { v, faces };
+            hoverPainter.release();
+          }
+        }, fail);
+      } catch {
+        fail(); // synchronous hover remains available
+      }
+      return;
+    }
+    if (useWorker) {
+      if (!pending) pending = { v: variant + 1, people: dealFor(variant + 1), bust: null, photo: null };
+      try {
+        cancelWorker = warmOffThread({
+          columns: cols, cell,
+          busts: pending.bust ? null : bustSeedsFor(nodes, pending.v),
+          photos: photoSet ? dealer.photoSpecs(pending.v, null) : null,
+          source: photoSet?.blob || photoSet?.sheet,
+        }, (key, texture, done) => {
+          pending[key] = texture;
+          if (!done) return;
+          cancelWorker = null;
+          schedulePrepare(); // photos may have arrived while painting busts
+        }, () => {
+          useWorker = false;
+          cancelWorker = null;
+          schedulePrepare();
+        });
+        return;
+      } catch {
+        // A content policy can reject the constructor synchronously.
+        useWorker = false;
+      }
+    }
+    cancelCell = queueCell(() => {
+      cancelCell = null;
+      if (!warming || disposed || swap) return;
+      if (document.hidden) {
+        warming = false; // the next visible chapter frame can resume
+        return;
+      }
+      if (prepareNext()) schedulePrepare();
+    }, 250);
+  }
+  function setWarming(on) {
+    if (warming === on) return;
+    warming = on;
+    if (on) {
+      const cached = parkedHover?.deref();
+      parkedHover = null;
+      if (cached?.v === variant && hoverPainter.canCache) hoverCache = cached;
+      schedulePrepare();
+    } else {
+      cancelPrepare();
+      // Reusing a completed deal on a quick return avoids decoding the same
+      // sheet and reading all 16 cells again. Nothing keeps those pixels
+      // alive off-screen. A collected or unavailable cache is a normal miss.
+      parkedHover = hoverCache && typeof WeakRef === 'function' ? new WeakRef(hoverCache) : null;
+      hoverCache = null;
+      hoverPainter.release();
+    }
   }
 
-  /** Release a canvas texture, unless it is still wired to something. The two
-   *  build-time atlases are never released: atlasA is arrangement 0's busts and
-   *  is also uMapP's stand-in until the photos land, and atlasB is the
-   *  anonymous glyph sheet, which a remix has no business touching. */
+  /** Release retired sheets only after their last uniform has moved on. */
   function retire(tex) {
     textureOwner.retire(tex);
   }
@@ -279,21 +402,26 @@ export function createPortraitRemix({
     u.uMapP.value = nextPhoto;
     // Retain both small canvases. The incoming pair is now the current one.
     [u.uMapH.value, u.uMapH2.value] = [u.uMapH2.value, u.uMapH.value];
+    // Unused hover samplers share the busts. Leaving the original sheet
+    // wired here would keep its pixels and GPU mip chain for the whole page.
+    if (u.uMapH.value === oldBust) u.uMapH.value = u.uMapA.value;
+    if (u.uMapH2.value === oldBust) u.uMapH2.value = u.uMapA.value;
     u.uSwap.value = 0;
     u.uSwapFlare.value = 0;    // back to an exactly-unlit resting field
     swap = null;
     if (onCastCommit) onCastCommit(nodes.map((nd) => nd.id));
+    hoverCache = null;
+    parkedHover = null;
     if (oldBust !== u.uMapA.value) retire(oldBust);
-    if (oldPhoto !== u.uMapP.value) retire(oldPhoto);
+    if (oldPhoto !== oldBust && oldPhoto !== u.uMapP.value) retire(oldPhoto);
     schedulePrepare();
   }
 
-  /** Build and submit the first remix set while startup is still on the
-   *  empty scene. This used to arm on the visitor's first input, which put
-   *  two large Canvas2D atlas bakes back into visible motion. */
+  /** Explicit synchronous preparation for callers that also pre-upload. */
   function prepareRemix(renderer) {
     if (disposed) return;
-    prepareNext();
+    cancelPrepare();
+    if (!prepareNext(true)) return;
     if (renderer && renderer.initTexture && pending) {
       for (const tex of [pending.bust, pending.photo]) {
         if (tex) renderer.initTexture(tex);
@@ -316,14 +444,8 @@ export function createPortraitRemix({
   function remix() {
     if (disposed || swap) return null;
     const reduced = !!reduceMotion.matches;
-    if (!pending || pending.v !== variant + 1 || (photoSet && !pending.photo)) {
-      if (prepareTimer) {
-        if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prepareTimer);
-        else clearTimeout(prepareTimer);
-        prepareTimer = null;
-      }
-      prepareNext();
-    }
+    cancelPrepare();
+    if (!prepareNext(true)) return null;
     const next = pending;
     const prevVariant = variant;
     const incomingPhoto = next.photo || next.bust;
@@ -377,14 +499,16 @@ export function createPortraitRemix({
     if (disposed) return;
     disposed = true;
     photosAvailable = false;
-    if (prepareTimer) {
-      if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prepareTimer);
-      else clearTimeout(prepareTimer);
-      prepareTimer = null;
-    }
+    cancelInitial?.();
+    cancelPrepare();
+    hoverCache = null;
+    parkedHover = null;
+    hoverPainter.release();
+    painter?.cancel();
+    painter = null;
     const u = uniforms;
     const textures = new Set([
-      atlasA, atlasB,
+      atlasB,
       u.uMapA.value, u.uMapP.value, u.uMapA2.value,
       u.uMapP2.value, u.uMapH.value, u.uMapH2.value,
       pending && pending.bust, pending && pending.photo,
@@ -396,7 +520,7 @@ export function createPortraitRemix({
   return {
     photosReady,
     syncActive,
-    prepareRemix,
+    prepareRemix, setWarming,
     get photosAvailable() { return photosAvailable; },
     dispose,
     remix,

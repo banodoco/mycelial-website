@@ -304,6 +304,29 @@ row('V12', 'the browser read: a fine pointer measures the probe only when a chea
   const coarse = make(true);
   for (let i = 0; i < 10; i++) coarse.frame();
   assert.equal(coarse.rects, 11, 'coarse: every read measures, as before');
+
+  // The raw pair is what the camera publication and the CSS breakpoints
+  // need. Reading it should neither flush layout nor mistake the available
+  // height above the browser controls for the window's height.
+  let samples = 0;
+  const win = coarse.win;
+  win.visualViewport = { width: 390, height: 738, offsetTop: 0, offsetLeft: 0, scale: 1 };
+  Object.defineProperty(win, 'innerWidth', { configurable: true, get() { samples++; return 390; } });
+  win.innerHeight = 844;
+  for (const fn of coarse.listeners.resize) fn();
+  assert.equal(samples, 0, 'raw size invalidation is also read-free');
+  const before = coarse.vp.innerSize();
+  assert.deepEqual(before, { width: 390, height: 844 });
+  assert.ok(Object.isFrozen(before));
+  for (let i = 0; i < 100; i++) assert.equal(coarse.vp.innerSize(), before);
+  assert.equal(samples, 1, 'one window read even before the scheduled viewport refresh');
+  coarse.frame();
+  assert.equal(coarse.vp.get().height, 738);
+  assert.equal(coarse.vp.innerSize().height, 844);
+  win.innerHeight = 815;
+  coarse.frame();
+  assert.equal(coarse.vp.innerSize().height, 815, 'silent change found during settle');
+  assert.equal(before.height, 844, 'older snapshots retain their value');
 });
 
 row('V13', 'large desktop UI and navigation grow together within both axes', () => {

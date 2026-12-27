@@ -21,7 +21,7 @@
   const FILM = 16 / 9; // every film here is 16:9
   const CARD = 1; // every card is square (its width over its height)
   const cropOf = (t) => t.dataset.square || '50% 50%';
-  let open = null;
+  let open = null, closingPlayer = null;
   const resting = new Map(); // tile → the timers that bring its still back
   const clearResting = (tile) => { (resting.get(tile) || []).forEach(clearTimeout); resting.delete(tile); };
   const overviewOpen = () => document.getElementById('overview')?.classList.contains('on');
@@ -88,7 +88,12 @@
     }
     return { m, depth: f.z };
   };
-  const apply = (m, u, v) => { const w = m[3] * u + m[7] * v + m[15]; return [(m[0] * u + m[4] * v + m[12]) / w, (m[1] * u + m[5] * v + m[13]) / w]; };
+  const apply = (m, u, v, out = [0, 0]) => {
+    const w = m[3] * u + m[7] * v + m[15];
+    out[0] = (m[0] * u + m[4] * v + m[12]) / w;
+    out[1] = (m[1] * u + m[5] * v + m[13]) / w;
+    return out;
+  };
 
   // The whole ring's reach on screen over a turn (unscaled), so it is fitted once and never spills.
   const FLOOR = 1.1; // the floor's line runs just outside the cards' feet
@@ -145,9 +150,16 @@
   const through = (x, y) => {
     let dark = 0;
     for (const b of holes) {
-      const dx = Math.max(b.x0 - x, 0, x - b.x1), dy = Math.max(b.y0 - y, 0, y - b.y1), d = Math.hypot(dx, dy);
-      const inside = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y);
-      const e = inside > 0 ? 0.5 + 0.5 * clamp(inside / b.f) : 0.5 - 0.5 * clamp(d / b.f);
+      // Outside the feather a box contributes zero. Most samples are
+      // nowhere near a line, and a fully covered sample is already final.
+      const dx = Math.max(b.x0 - x, x - b.x1);
+      if (dx >= b.f) continue;
+      const dy = Math.max(b.y0 - y, y - b.y1);
+      if (dy >= b.f) continue;
+      const inside = -Math.max(dx, dy);
+      if (inside >= b.f) return 1 - SHADE;
+      const e = inside > 0 ? 0.5 + 0.5 * (inside / b.f)
+        : 0.5 - 0.5 * clamp(Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) / b.f);
       dark = Math.max(dark, e);
     }
     return 1 - SHADE * dark;
@@ -170,13 +182,14 @@
     if (Math.abs(size - fitted.size) < 0.006 && Math.abs(lh - fitted.lh) < 0.006) ({ lh, size } = fitted);
     fitted = { lh, size };
     if (!lh && size === 1) return;
-    slide.style.setProperty('--sub-lh', (1.55 + lh).toFixed(3));
-    slide.style.setProperty('--sub-size', size.toFixed(3));
+    sub.style.setProperty('--sub-lh', (1.55 + lh).toFixed(3));
+    sub.style.setProperty('--sub-size', size.toFixed(3));
   };
   const layout = () => {
     const cs = getComputedStyle(vis);
     const pad = ['Top', 'Right', 'Bottom', 'Left'].map((s) => parseFloat(cs[`padding${s}`]) || 0);
-    const W = vis.clientWidth - pad[1] - pad[3], H = vis.clientHeight - pad[0] - pad[2];
+    const width = vis.clientWidth, height = vis.clientHeight;
+    const W = width - pad[1] - pad[3], H = height - pad[0] - pad[2];
     if (W <= 0 || H <= 0) return false;
     // Seen well enough from above that the cards at the back show over the front one. The ring keeps its size
     // however many films stand on it: more of them simply stand closer together.
@@ -195,7 +208,7 @@
     // The words as they stand unfitted, where the slide's padding alone puts them (the last layout may have let them
     // down and fitted the subtitle: see below).
     const vb = vis.getBoundingClientRect(), shift = parseFloat(slide.style.getPropertyValue('--text-shift')) || 0;
-    FIT.forEach((k) => slide.style.removeProperty(k));
+    FIT.forEach((k) => sub?.style.removeProperty(k));
     const tr = text.getBoundingClientRect(), sr = sub?.getBoundingClientRect();
     const fs = sub ? parseFloat(getComputedStyle(sub).fontSize) : 16;
     const base = { h: tr.height, fs, lines: sub ? Math.max(1, Math.round(sub.offsetHeight / (fs * 1.55))) : 0, subLeft: sr ? sr.left - vb.left : 0, subW: sub ? sub.offsetWidth : 0 };
@@ -208,7 +221,7 @@
     const words = { right: tb.right - vb.left, bottom: tb.bottom - vb.top + 10 };
     // Fit the ring between the copy and the right edge. Even the receding
     // cards need to clear the headline on a short, wide screen.
-    const edge = vis.clientWidth - 20;
+    const edge = width - 20;
     const restRight = () => Math.max(...tiles.map((_, i) => Math.max(...[0, 1].map((u) => see(...corner(stand(wrap(i * STEP)), u, 1))[0]))));
     const reachOf = (q) => restRight() - q.x0; // from the ring's left edge to that card's
     const kOf = (q) => Math.min((edge - words.right) / reachOf(q), (foot - pad[0]) / (q.y1 - q.y0), (0.78 * (footer - t0)) / (q.y1 - q.y0));
@@ -223,7 +236,7 @@
     const heart = (crown + G.H * G.front) / 2;
     const kBeside = kOf(r), span = reachOf(r);
     const below = Math.max(pad[0], tb.bottom - vb.top + 20);
-    const kUnder = Math.min((vis.clientWidth - 2 * pad[1]) / (innerWidth > 760 ? 0.92 : cover) / rw, (foot - below) / rh);
+    const kUnder = Math.min((width - 2 * pad[1]) / (innerWidth > 760 ? 0.92 : cover) / rw, (foot - below) / rh);
     const under2 = cssUnder || kUnder > kBeside * 1.15;
     root.classList.toggle('is-under', under2);
     const floorY = under2 ? below : pad[0];
@@ -239,7 +252,7 @@
     const place = () => {
       G.cx = -G.k * r.x0; G.cy = -G.k * r.y0;
       const wide = G.k * rw;
-      left = under2 ? (vis.clientWidth - wide) / 2 : words.right + Math.max(0, edge - words.right - G.k * span) / 2;
+      left = under2 ? (width - wide) / 2 : words.right + Math.max(0, edge - words.right - G.k * span) / 2;
       top = under2 ? floorY + Math.max(0, foot - floorY - G.k * rh) * 0.55 : tb.top - vb.top + wordsH() / 2 - G.cy - G.k * heart;
     };
     place();
@@ -292,15 +305,15 @@
     root.style.setProperty('--card', `${cw.toFixed(1)}px`); // the names are set to the cards' size
     root.classList.toggle('is-small', cw < 200); // a narrow card names its film on two short lines
     // The label: centred under the ring, as wide as the room either side of its middle allows.
-    const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, vis.clientWidth - mid - 8, 300);
+    const mid = left + box.width / 2, half = Math.min(mid - (under2 ? 0 : pad[3]) + 16, width - mid - 8, 300);
     // Center the combined (sphere + gap + caption) lockup against the full
     // viewport height on desktop so top and bottom margins match visually,
     // while sizing to 0.83 of room above the bottom chrome so Cultural stacks
     // (R_CULT * 1.36) stay clear of the ceiling and captions clear the chrome.
     const worldLeft = under2 ? 0 : words.right;
     const worldTop = under2 ? Math.max(0, tb.bottom - vb.top) : 0;
-    const worldWidth = vis.clientWidth - worldLeft;
-    const worldBottom = Math.min(vis.clientHeight, footer - vb.top);
+    const worldWidth = width - worldLeft;
+    const worldBottom = Math.min(height, footer - vb.top);
     const compact = innerHeight <= 490 || innerWidth <= 375;
     const forecast = compact ? 50 : under2 ? 48 : 58;
     const limit = worldBottom - forecast;
@@ -308,7 +321,7 @@
     const size = Math.min(worldWidth * 0.84, avail * 0.83);
     const y = under2
       ? (worldTop + worldBottom - forecast) / 2
-      : Math.min((worldTop + vis.clientHeight - forecast) / 2, limit - size / 2);
+      : Math.min((worldTop + height - forecast) / 2, limit - size / 2);
     vis.style.setProperty('--world-x', `${worldLeft + worldWidth / 2}px`);
     vis.style.setProperty('--world-y', `${y}px`);
     vis.style.setProperty('--world-width', `${worldWidth}px`);
@@ -365,12 +378,23 @@
   root.faces = () => {
     if (stale) { stale = false; if (layout()) pose(); laid = sizes(); }
     if (!posed.length) return [];
-    const r = root.getBoundingClientRect(), s = root.offsetWidth ? r.width / root.offsetWidth : 1;
-    return posed.map((p) => ({
-      tile: p.t, shade: p.shade * (arrival ? +root.style.opacity || 0 : 1), sat: p.sat, far: (1 - Math.cos(p.a)) / 2, depth: p.depth, aspect: CARD,
-      at: (u, v) => { const [x, y] = apply(p.m, u * p.t.offsetWidth, v * p.t.offsetHeight); return [r.left + x * s, r.top + y * s]; },
-      through: (x, y) => through((x - r.left) / s, (y - r.top) / s),
-    }));
+    const r = root.getBoundingClientRect(), width = root.offsetWidth, s = width ? r.width / width : 1;
+    const { left, top } = r;
+    return posed.map((p) => {
+      // Capture layout once. The dissolve can project into its own scratch
+      // pairs. A two-argument call still returns a separate point.
+      const w = p.t.offsetWidth, h = p.t.offsetHeight;
+      return {
+        tile: p.t, shade: p.shade * (arrival ? +root.style.opacity || 0 : 1), sat: p.sat, far: (1 - Math.cos(p.a)) / 2, depth: p.depth, aspect: CARD,
+        at: (u, v, out) => {
+          const point = apply(p.m, u * w, v * h, out);
+          point[0] = left + point[0] * s;
+          point[1] = top + point[1] * s;
+          return point;
+        },
+        through: (x, y) => through((x - left) / s, (y - top) / s),
+      };
+    });
   };
 
   // ---- The front film plays --------------------------------------------------------------------------------------
@@ -597,10 +621,15 @@
     pose();
     if (active()) rest(waitForPreview(playing?.querySelector('video')));
   };
+  // Keep poster readbacks out of the film's entrance, playback and closing fade.
+  root.ringMoving = () => !!(arrival || turn || drag || pressing || wheelEnd || open || closingPlayer);
+  const notifyRest = () => { if (!root.ringMoving()) root.dispatchEvent(new Event('vc-rest')); };
   // Settled: hold the front, then turn on by one, unless something holds it.
   const rest = (ms = DWELL) => {
     cancelRest();
-    if (still || frameFaults > 1 || !active() || held() || turn) return;
+    if (still || frameFaults > 1 || !active() || turn) return;
+    notifyRest();
+    if (held()) return;
     const generation = restGeneration, front = frontOf(angle);
     timer = setTimeout(() => {
       if (generation !== restGeneration) return;
@@ -624,7 +653,7 @@
     if (e.button !== 0 || open || arrival) return;
     const tile = tileAt(e);
     cancelRest();
-    clearTimeout(wheelEnd);
+    clearTimeout(wheelEnd); wheelEnd = 0;
     pressing = true;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, tile, front: !!tile && tile === tiles[frontOf(goal())] && !turn };
   });
@@ -916,7 +945,15 @@
     const gone = player;
     player = null;
     gone?.pause?.(); // a film's sound stops with the frame, not with the fade
-    setTimeout(() => gone?.remove(), 550);
+    closingPlayer = gone;
+    setTimeout(() => {
+      gone?.remove();
+      if (closingPlayer !== gone) return;
+      closingPlayer = null;
+      if (open) return;
+      // Focus can hold the carousel still without ever restarting its timer.
+      if (!still && active()) notifyRest();
+    }, 550);
     leaver?.focus({ preventScroll: true }); // the card or the halo pin it was opened from
     syncPause();
   };
@@ -978,6 +1015,9 @@
   // The words change size as their fonts land and as the deck moves the slide's label into them; a change of a
   // pixel or two (a rounding) is left alone.
   const watch = new ResizeObserver(() => {
+    // faces() or sceneEnter() already owes this hidden ring a fresh
+    // layout. Reading the old sizes here can flush another slide's writes.
+    if (stale && !slide.classList.contains('on')) return;
     const now = sizes();
     if (laid && now.every((n, i) => Math.abs(n - laid[i]) <= 2)) return;
     relayout();

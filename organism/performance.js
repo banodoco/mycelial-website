@@ -268,7 +268,7 @@ export function createCpuReliefPolicy() {
  */
 export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrateAt,
                                            bootSettled = null, introComplete = null, canStep = null, saveCalibrationOnly = false,
-                                           cpuPolicy = null, onCpuBound = null }) {
+                                           cpuPolicy = null, onCpuBound = null, canSample = null }) {
   let perfTime = 0, perfFrames = 0, perfClamped = 0, perfStrikes = 0;
   let perfWork = 0, perfJs = 0, watchBad = 0;
   // Keep the actual target. The first calibration can request a larger
@@ -287,7 +287,7 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
      frame after bootSettled() went true, NOT t = 0. `calibrateAt` is measured
      from here, which is what restores its authored meaning (see
      CAL_SAMPLE_WINDOW). Null until that frame arrives. */
-  let calZero = null;
+  let calZero = null, previousTime = null;
   let calDeadline = calibrateAt + 2.5;
   // A remembered calibration (applied at renderer construction) IS the
   // calibration: skip the per-visit measurement entirely so no step can occur —
@@ -306,7 +306,17 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
   }
 
   return function frame(t, dt, jsMs = 0, rawDt = dt, workDt = rawDt) {
+    if (canSample) {
+      const elapsed = previousTime === null ? 0 : t - previousTime;
+      previousTime = t;
+      if (!canSample()) {
+        // Preserve the time we still need to collect actual drawing samples.
+        if (calZero !== null && !calDone) calZero += elapsed;
+        return;
+      }
+    }
     if (rawDt <= 0) return;
+    if (bootSettled && !bootSettled()) return;
     if (!calDone) {
       /* NOT ONE SAMPLE FROM THE BOOT WINDOW. While the prelude is still
          carrying the page and the mushroom is still arriving, this loop's
@@ -314,7 +324,6 @@ export function createAdaptiveResolution({ renderer, policy, syncSizes, calibrat
          a verdict taken from them is both wrong and permanent. The caller
          says when that window has closed; a caller that does not say is
          trusted exactly as before, so this stays a pure addition. */
-      if (bootSettled && !bootSettled()) return;
       if (calZero === null) calZero = t;
       const tc = t - calZero;
       // Keep isolated stalls out of the clean sample, but don't discard

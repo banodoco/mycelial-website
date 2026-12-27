@@ -8,13 +8,28 @@ async function run(browser, engine) {
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 390, height: 669 } });
   const page = await context.newPage(), errors = [], entries = [];
   page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.__lateFlights = [];
+    addEventListener('deck-transaction', e => {
+      if (e.detail.success && window.deckNav?.terminal && document.querySelector('.as-core-flight')) {
+        window.__lateFlights.push(window.deckNav.generation);
+      }
+    });
+  });
   try {
     await page.goto(`${base}#4`); await settled(page, 4);
     const canonical = await page.locator('[data-astrid-demo]').elementHandle();
     for (let visit = 0; visit < 3; visit++) {
       await page.keyboard.press('ArrowRight'); await settled(page, 5);
+      assert.deepEqual(await page.evaluate(() => window.__lateFlights), [], 'retire the flight before publishing the landing');
+      // The editor's decorative fade may outlive logical settlement.
+      // Check the final pixels after the live arrival, including on re-entry.
+      await page.waitForFunction(() => {
+        const editor = document.querySelector('.as-host .as-edit');
+        return getComputedStyle(editor).opacity === '1' && !editor.getAnimations().some(a => a.playState === 'running');
+      }, null, { timeout: 5000 });
       const entry = await canonical.evaluate(root => ({ connected: root.isConnected, classes: root.className,
-        flightLayers: document.querySelectorAll('.as-flight, .as-flight-flier').length,
+        flightLayers: document.querySelectorAll('.as-core-flight, .as-flight, .as-flight-flier').length,
         snapshotAPI: !!window.AstridCore,
         nodes: [root, ...root.querySelectorAll('.as-panel, .as-panel > *, .as-avatar')].map(el => { const s = getComputedStyle(el); return { opacity: s.opacity, visibility: s.visibility }; }) }));
       assert(entry.connected && !/morph|minkless/.test(entry.classes));

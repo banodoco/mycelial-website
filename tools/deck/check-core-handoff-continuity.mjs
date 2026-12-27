@@ -6,14 +6,23 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
   const browser = await engine.launch(engine === chromium ? { headless: true, executablePath: process.env.CHROMIUM_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' } : { headless: true });
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 390, height: 669 } });
   const page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
+  // Record the clock of the actual opacity write. A test rAF can run before
+  // the app's rAF, especially when compositor work delays a busy frame.
+  await page.addInitScript(() => {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.classList.contains('as-core-flight')) window.__paintAt = performance.now();
+      return clear.apply(this, args);
+    };
+  });
   const settled = n => page.waitForFunction(n => document.querySelectorAll('.slide')[n - 1].matches('.on[data-settled]'), n, { timeout: 30000 });
   await page.goto(`${base}#5`); await settled(5);
   const results = [];
   for (let visit = 0; visit < 3; visit++) {
-    await page.evaluate(() => { const rows = window.__coreFrames = []; let begun = false;
+    await page.evaluate(() => { const rows = window.__coreFrames = []; let begun = false; window.__paintAt = 0;
       function frame(t) { const core = document.querySelector('[data-astrid-core]'), editor = document.querySelector('[data-astrid-demo]');
         const flight = !!document.querySelector('.as-core-flight'); if (flight) begun = true;
-        if (begun) rows.push({ t, flight, core: +getComputedStyle(core).opacity, coreY: +core.getBoundingClientRect().top.toFixed(2),
+        if (begun) rows.push({ t: window.__paintAt || t, flight, core: +getComputedStyle(core).opacity, coreY: +core.getBoundingClientRect().top.toFixed(2),
           editor: +getComputedStyle(editor).opacity, editorVisibility: getComputedStyle(editor).visibility });
         if (!begun || flight) requestAnimationFrame(frame);
       } requestAnimationFrame(frame);

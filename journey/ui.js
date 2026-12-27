@@ -11,10 +11,11 @@
 
 import { visibleSize } from '../visible-viewport.js';
 import { CONTENT } from '../content/content.js';
+import { contributorUpdates } from './contributor-updates.js';
 import { CARD_ICONS, warmCard } from './cards/index.js';
 import { createRail } from './rail.js';
 import { createRailExclusion, railBox } from './layout/rail-geometry.js';
-import { createPurposeCopyFit } from './layout/purpose-copy-fit.js';
+import { createPurposeCopyFit, copyFontListener } from './layout/purpose-copy-fit.js';
 import { createFrameProjection } from './ui/frame-projection.js';
 import { createHotspotFrame } from './ui/hotspot-frame.js';
 import { createHoverZones } from './ui/hover-zone.js';
@@ -283,7 +284,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
     host: copyHost, link: learn, owner, rail, onReaderDepth,
   });
   const fitPurposeCopy = createPurposeCopyFit(blocks.final);
-  if (document.fonts) owner.listen(document.fonts, 'loadingdone', () => fitPurposeCopy(true));
+  if (document.fonts) owner.listen(document.fonts, 'loadingdone', copyFontListener(() => fitPurposeCopy(true)));
   const heroBlock = document.querySelector('.ui .hero');
 
   /* ==========================================================================
@@ -658,9 +659,9 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
      A zone may now declare an `action`. When it does it is a real control and
      gets three things it did not have: a <button> element, an accessible
      name, and the trigger contract the retired copy-level button used —
-     `{ announce?, busyMs? }`, where `announce` goes to the polite live region
-     (a scene change with no focus move is otherwise silent) and `busyMs`
-     refuses a second commit for exactly as long as the field is turning over.
+     `{ announce?, busyMs?, busyWhile? }`. The polite live region speaks
+     `announce`. A live `busyWhile` predicate takes precedence over the
+     nominal duration when the animation clock falls behind.
 
      THE LIGHT AND THE COMMIT ARE NOT THE SAME EVENT, and that is the one real
      judgement in here. The literal reading — re-deal on `pointerenter` — was
@@ -693,9 +694,9 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
          real <button>. Focus lights the colony exactly as hover does, so the
          keyboard's feedback is the pointer's feedback.
 
-     ONE COMMIT PER VISIT. After a re-deal the zone will not fire again until
-     the pointer leaves and returns (or the visitor presses). A pointer parked
-     on the crown watching the wave land must not be handed a second wave.
+     ONE COMMIT PER HOVER VISIT. A mouse press after a successful dwell
+     belongs to that same visit. Each tap or keyboard activation is a new
+     gesture, subject to the same busy check.
 
      ---- stacking ----
 
@@ -839,6 +840,10 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
     invalidatePlacement: () => { cardBox = null; },
     onClose, isDetailOpen,
   });
+  owner.listen(contributorUpdates(CONTENT.contributors), 'change', () => {
+    policies.refreshContributors(CONTENT.contributors);
+    cardTier.refreshContributor();
+  });
 
   /* ---------------- the frame's projection ----------------
      The one thing the placement solve cannot work out for itself: the
@@ -925,7 +930,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
     }
     const p = readCardBox(cardAnchor);
     const placed = resolveCardPlacement(a, p, view,
-      railBox(railGeom.snapshot(), RAIL_EXCLUSION_PAD));
+      railBox(railGeom.snapshot() ?? railGeom.refresh(), RAIL_EXCLUSION_PAD));
     const { fx, fy } = filamentOffset(a, placed, p);
     if (card.dataset.side !== placed.side) card.dataset.side = placed.side;
     const tr = `translate(${Math.round(placed.x)}px, ${Math.round(placed.y)}px)`;
@@ -1038,22 +1043,14 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
         no detail open, `popover.isPinned()` is never called.
      3. RAIL, which PAINTS the navigator for this frame. Everything that
         measures the rail must come after it, and nothing that writes may come
-        between it and the measurement in step 6.
+        between it and the measurement in step 5.
      4. COPY, which owns the eased opacities every gate below reads.
 
      Then the frame's DOM work, and the read/write barrier that governs it:
 
-     5. MEASURE — every DOM read, one pass. Interleaving a read with the
-        writes in step 8 would force a reflow per chip.
-     6. PROJECT and MASK — pure arithmetic, then the ONE rail measurement, at
-        the one instant the navigator's painted geometry is settled. Still on
-        the read side of the barrier.
-     7. PLACE, DODGE, PAD — every DOM write.
-     8. ZONES, then the two disclosure vessels.
-
-     Steps 5 and 6 are separated for that barrier alone: `hotspots.measure()`
-     and `hotspots.place()` are one owner's two phases, and the rail's read
-     sits between them because it, too, is a read. */
+     5. MEASURE chips and visible copy, then project and compute the rail mask.
+     6. PLACE chips, dodge labels and size hit pads.
+     7. ZONES, then the two disclosure vessels. */
   function update(p, chapterId, camera, dt = 0,
     {
       cameraStateDisagree = false,
@@ -1113,7 +1110,7 @@ export function createUI({ onNav, onIntent = null, onOpen, onClose, isDetailOpen
 
     chips.measure();
     const geom = projection.publish(camera);
-    const excluded = railMask.refresh({ geom });
+    const excluded = railMask.refresh({ geom, cardOpen: detailNow, copyEase: copy.ease });
 
     chips.place({
       p, dt, detail, chapterId, railFlight, entryChapterId,

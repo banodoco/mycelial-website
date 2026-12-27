@@ -747,8 +747,11 @@ export function createInspire(sceneApi) {
     let x = e / 0.55; x = x < 0 ? 0 : x > 1 ? 1 : x;
     return x * x * (3 - 2 * x);
   }
-  function linkFades() {
-    return [migOf(eff[1]) * lit[1], migOf(eff[2]) * lit[2]];
+  function updateLinkFades() {
+    const fA = migOf(eff[1]) * lit[1], fB = migOf(eff[2]) * lit[2];
+    rimLinks[0].mat.uniforms.uFade.value = fA;
+    rimLinks[1].mat.uniforms.uFade.value = fB;
+    return fA > 0 || fB > 0;
   }
 
   /* ================================================================
@@ -1119,6 +1122,8 @@ export function createInspire(sceneApi) {
   if (sporeSeat.prime) sporeSeat.prime();
   // scratch for the history-dissolve gradient (ride-through #5)
   const _capC = new THREE.Vector3();
+  const desktopDim = { 0: 0.42, 5: 0.38 };
+  const phoneDim = { 0: 0.54, 1: 0.25, 2: 0.24, 3: 0.22 };
   const _grad = { sx: 0, sy: 0, sz: 0, d0: 1, d1: 3, k: 0 };
   const shedRegions = (() => {
     const list = [];
@@ -1512,7 +1517,7 @@ export function createInspire(sceneApi) {
     // to exits whose visibility has opened.
     computeEff();
     updateIgnition();
-    let anyVisible = false;
+    let anyVisible = updateLinkFades();
     effActive = resolveActive();
     const desktopMode = !isPhonePortrait();
     // On desktop overhead view, retire legacy under-cap gill-filament bundles
@@ -1522,10 +1527,6 @@ export function createInspire(sceneApi) {
     // rim delta currents: guide strands extend with the walking spore front
     // and persist (fade 1) at rest
     {
-      const [fA, fB] = linkFades();
-      if (fA > 0 || fB > 0) anyVisible = true;
-      rimLinks[0].mat.uniforms.uFade.value = fA;
-      rimLinks[1].mat.uniforms.uFade.value = fB;
       for (const l of rimLinks) {
         l.mat.uniforms.uTime.value = t;
         // taste dial: brightness x T; uFade keeps the walking-front draw-on
@@ -1566,18 +1567,18 @@ export function createInspire(sceneApi) {
     // Hush only the corridors on approach. The outer flanks, rim walks
     // and the distant shed keep their late gate and wait for actual light.
     const mw = sceneApi.groups.mushroom.matrixWorld;
-    const DIM_ROLE = desktopMode
-      ? { 0: 0.42, 5: 0.38 }
-      : { 0: 0.54, 1: 0.25, 2: 0.24, 3: 0.22 }; // rise/wedge/downwind/walk
+    const DIM_ROLE = desktopMode ? desktopDim : phoneDim; // rise/wedge/downwind/walk
     const activeRegions = desktopMode ? desktopShedRegions : shedRegions;
     for (const rg of activeRegions) {
-      rg.a.copy(rg.la).applyMatrix4(mw);
-      rg.b.copy(rg.lb).applyMatrix4(mw);
       const ee = eff[rg.exit];
       const x = lit[rg.exit];
       rg.k = rg.role === 0
         ? (DIM_ROLE[0] + 0.23 * (1 - x)) * smooth01(ee) * T
         : DIM_ROLE[rg.role] * smooth01((ee - 0.55) / 0.45) * ee * T * x;
+      if (rg.k > 0) {
+        rg.a.copy(rg.la).applyMatrix4(mw);
+        rg.b.copy(rg.lb).applyMatrix4(mw);
+      }
     }
     const anyFocus = active >= 0 || selected >= 0;
     for (let i = 0; i < 3; i++) {
@@ -1753,9 +1754,7 @@ export function createInspire(sceneApi) {
           }
         }
       }
-      const [fA, fB] = linkFades();
-      rimLinks[0].mat.uniforms.uFade.value = fA;
-      rimLinks[1].mat.uniforms.uFade.value = fB;
+      updateLinkFades();
       for (const l of rimLinks) l.mat.uniforms.uOpacity.value = l.mat.userData.baseOpacity * T * furnGain;
       // takeover positions are pure in (eff, time): the next pumped frame's
       // animator applies them with no temporal easing, so a ?p= capture sees

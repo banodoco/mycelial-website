@@ -20,6 +20,7 @@ export function attachManifestoNote(button, text) {
   function close() {
     clearTimeout(closeTimer);
     pinned = false;
+    if (tooltip.hidden) return;
     tooltip.hidden = true;
     button.setAttribute('aria-expanded', 'false');
   }

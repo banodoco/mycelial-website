@@ -436,7 +436,7 @@
   .dt-dot i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%;
     background: radial-gradient(circle at 40% 35%, #fff1cf, #f0c877 55%, #c98f3e); box-shadow: 0 0 10px #ffd99177; transition: opacity .25s ease; }
   .dt-dot.is-moving i { opacity: 0; }
-  html[data-ver="f"]:has(.fw-raise.on) .dt-dot i { opacity: 0; } /* the closing mark takes the node’s place */
+  html[data-ver="f"].fw-raise-on .dt-dot i { opacity: 0; } /* the closing mark takes the node’s place */
   .fw-raise .num { min-height: 54px; visibility: hidden; } /* reserve the label’s place for the mark */
   .dt-copy-hidden { visibility: hidden !important; opacity: 0 !important; }
   .dt-copy-overlay { visibility: visible !important; opacity: 1 !important; pointer-events: none !important; transition: none !important; }
@@ -458,7 +458,7 @@
   .slide.dt-return > :not(.num):not(.split), .slide.dt-return > .split > :not(:first-child) { transition: opacity .6s ease; }
   .slide.dt-await > :not(.num):not(.split), .slide.dt-await > .split > :not(:first-child) { opacity: 0; transition: none; }
   /* In F the label moves into the text column, directly above the headline. */
-  html[data-ver="f"] .split > :first-child > .num, html[data-ver="f"] .gap-copy-content > .num { margin-bottom: 1.1rem; }
+  html[data-ver="f"] .split > :is(:first-child, .dt-copy-overlay) > .num, html[data-ver="f"] .gap-copy-content > .num { margin-bottom: 1.1rem; }
   /* F's slide 2: text wide and centred on top, the field full width beneath. */
   html[data-ver="f"] .sf-host { justify-content: flex-start; padding-top: max(72px, 12vh); text-align: center; }
   html[data-ver="f"] .sf-host > .split { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -635,6 +635,8 @@
   html[data-ver="f"] .as-host .body { display: none; }
   /* One semantic heading throughout the timed reveal; keep its paint surface
      opaque and stationary while the ink itself fades, as on slide 3. */
+  /* Only the mobile links and roadmap outside the editor use the reveal alpha. */
+  .as-host > .as, .as-host > .split { --as-reveal-alpha: initial; }
   .as-copy { --as-copy-alpha: 1; position: relative; z-index: 2; opacity: 1 !important; transform: none !important;
     mask-image: none !important; -webkit-mask-image: none !important; }
   .as-copy h1 { color: rgb(239 230 214 / var(--as-copy-alpha)); }
@@ -715,7 +717,12 @@
   .as-pic { position: absolute; inset: 0; width: 100%; height: 100%; }
   .as-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; color: var(--as-muted); font-size: 11px; text-align: center; }
   .as.has-frame .as-empty { display: none; }
-  .as-media { display: none; }
+  /* The canvas presents the live movies. WebKit can resolve play() for
+     display:none video and then deliver no frames. Give the decoders a
+     layout box outside grid flow, with no second image or hit target. */
+  .as-media { position: absolute; inset: 0; opacity: 0; pointer-events: none; contain: strict; }
+  .as-media img { display: none; }
+  .as-media video { position: absolute; inset: 0; width: 100%; height: 100%; }
   .as-transport { position: absolute; left: var(--as-pad); right: var(--as-pad); bottom: var(--as-pad); z-index: 1; display: flex; align-items: center; gap: 5px; padding: 18px 8px 6px; border-radius: 0 0 6px 6px; background: linear-gradient(to top, rgb(10 9 8 / .72), rgb(10 9 8 / 0)); font-size: 10.5px; color: var(--as-ink); pointer-events: none; }
   .as-transport > * { pointer-events: auto; }
   .as-btn { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--as-ink); }
@@ -741,9 +748,13 @@
   .as-clip.is-ready .as-still { opacity: .9; }
   .as-clip .as-name { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); padding: 1px 5px; border-radius: 4px; background: rgb(18 16 13 / .72); font-size: 10px; color: var(--as-ink); white-space: nowrap; }
   .as-clip .as-kind { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 1px 5px; border-radius: 4px; background: rgb(18 16 13 / .72); font-size: 9px; color: var(--as-muted); }
-  .as-host.has-demo-notes .as-result-clip .as-kind, .as-host.has-demo-notes .as-scene-clip .as-kind { right: 32px; }
+  .as-host.has-demo-notes .as-result-clip .as-kind, .as-host.has-demo-notes .as-scene-clip .as-kind,
+  .st-ghost .has-demo-notes :is(.as-result-clip, .as-scene-clip) .as-kind { right: 32px; }
   .as-clip.is-generating { border-color: rgb(56 189 248 / .45); background: linear-gradient(100deg, rgb(44 40 34) 30%, rgb(70 64 54) 50%, rgb(44 40 34) 70%) 0 0 / 300% 100%; animation: as-shimmer 1.1s linear infinite; }
   @keyframes as-shimmer { to { background-position: -150% 0; } }
+  /* The editor retains the exact frame for the stack handoff. Once hidden,
+     its caret and generation shimmer no longer need to run. */
+  .as-host:not(.on):not([data-deck-present]) :is(.as-clip.is-generating, .as-caret) { animation-play-state: paused; }
   .as-clip.is-touched { border-color: var(--as-sky); box-shadow: 0 0 0 1px rgb(56 189 248 / .35), 0 0 16px rgb(56 189 248 / .25); }
   .as-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; will-change: transform; background: var(--as-sky); box-shadow: 0 0 6px rgb(56 189 248 / .5); pointer-events: none; z-index: 2; }
   .as-playhead::before { content: ""; position: absolute; top: 0; left: -4px; width: 10px; height: 8px; border-radius: 2px 2px 5px 5px; background: var(--as-sky); }
@@ -908,6 +919,13 @@
   .st { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none;
     --as-card: #2c2822; --as-line: #4a4337; --as-field: rgb(27 25 21 / .9); --as-ink: #f3eee4; --as-muted: #aca395; --as-orange: #ed6b23; --as-sky: #38bdf8;
     font-family: Inter, "DM Sans", ui-sans-serif, system-ui, sans-serif; text-align: left; }
+  /* Only the card backing on .st::before uses its slot and gather progress.
+     Stop those properties at the direct children, above the panel trees. */
+  .st > * {
+    --st-gather: initial;
+    --st-card-top: initial; --st-card-height: initial;
+    --st-card-left: initial; --st-card-width: initial;
+  }
   .st-world { position: absolute; left: 0; top: 0; width: 1672px; height: 941px; transform-origin: 0 0; perspective: 2600px; perspective-origin: 1900px 420px; }
   /* A plane is two boxes (stack.js): the slab is the compositing layer, the plane's box at its size on screen, turned
      under the perspective; the plane inside it keeps its scene size and is scaled down in the flat, so it is painted
@@ -1417,6 +1435,10 @@
   /* Text endpoints are owned by deckCopy, not inferred from data-settled.
      Keep the independent question-card emphasis rules below. */
   .slide.fw-raise.on .fw-asks { opacity: var(--fw-reveal-alpha, 1); visibility: visible; transition: none; } /* revealed with the complete text block */
+  /* The question buttons fade as a unit. The per-frame glyph ink and
+     container opacity have no consumers inside the popovers. */
+  .fw-raise .fw-asks { --fw-inner: initial; --fw-outer: initial; }
+  .fw-raise .fw-asks > * { --fw-reveal-alpha: initial; }
   .fw-ask { position: relative; }
   .fw-ask + .fw-ask { border-left: 1px solid #f0c87726; }
   .fw-ask-q { all: unset; position: relative; display: flex; align-items: center; gap: .9em; padding: 1.15em 1.35em 1.1em 1.45em; cursor: pointer;
@@ -1445,7 +1467,7 @@
   /* Off, the layer is also hidden (not merely clear) once its fade has played; it shows at once as the fade starts. */
   html[data-ver="f"] .fw-cards { transition: opacity .5s ease, z-index 0s linear .2s, visibility 0s linear .5s; }
   html[data-ver="f"] .fw-cards.is-on { transition: opacity .5s ease, z-index 0s linear .2s, visibility 0s; }
-  html[data-ver="f"]:has(.fw-raise.on .fw-ask.is-open) .fw-cards.is-on { z-index: -1; transition: opacity .5s ease, z-index 0s, visibility 0s; }
+  html[data-ver="f"].fw-raise-on .fw-cards.is-on.behind-ask { z-index: -1; transition: opacity .5s ease, z-index 0s, visibility 0s; }
   .fw-ask-card { position: absolute; left: 50%; bottom: calc(100% + 14px); box-sizing: border-box; width: 22rem; padding: 1rem 1.1rem 1.05rem;
     translate: calc(-50% + var(--shift, 0px)) 0; text-align: left; white-space: normal;
     background: #14100c; border: 1px solid #f0c8772e; border-radius: 7px; box-shadow: 0 0 34px #e0ab5e14, 0 14px 40px #000c;
@@ -1917,7 +1939,7 @@
     .chrome { gap: 0.5rem; padding: 0.35rem max(12px, env(safe-area-inset-right)) max(0.35rem, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); font-size: 0.75rem; }
     .chrome .navb { width: 44px; height: 44px; margin: 0 -0.5rem; } /* a 44 px touch target round a smaller ring */
     .chrome .navb i { width: 30px; height: 30px; }
-    html[data-ver="f"] .split > :first-child > .num, html[data-ver="f"] .gap-copy-content > .num { margin-bottom: .55rem; }
+    html[data-ver="f"] .split > :is(:first-child, .dt-copy-overlay) > .num, html[data-ver="f"] .gap-copy-content > .num { margin-bottom: .55rem; }
     .split h1 { font-size: clamp(1.25rem, 6.2svh, 1.75rem); }
     .body { margin-top: .9rem; font-size: .95rem; line-height: 1.45; }
     html[data-ver="f"] .sf-host { padding-top: 34px; }
@@ -2388,9 +2410,9 @@
             <div class="as-transport"><b class="as-btn"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></b><b class="as-btn as-play"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path class="as-i-play" d="M7 4.5v15L19.5 12z"/><path class="as-i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg></b><span class="as-time">0:00 / 0:14</span><span class="as-pill">1280×720 · 30 fps</span></div>
           </div>
           <div class="as-surface as-timeline"><div class="as-tl"></div></div>
-          <div class="as-media"><img class="as-guide-poster" data-src="../assets/astrid/lantern-valley/motion-guide.webp" alt=""><img class="as-final-poster" data-src="../assets/astrid/lantern-valley/final-poster.webp" alt=""><video data-src="../assets/astrid/lantern-valley/final.mp4" data-type='video/mp4; codecs="avc1.64001e"' data-fallback="../assets/astrid/lantern-valley/final-vp9.webm" muted playsinline preload="none"></video><video class="as-guide-media" data-src="../assets/astrid/lantern-valley/guide.mp4" data-type='video/mp4; codecs="avc1.64001e"' data-fallback="../assets/astrid/lantern-valley/guide.webm" muted playsinline preload="none"></video><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/start-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/mountains-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/descent-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/town-preview.webp" alt=""></div>
         </section>
       </div>
+      <div class="as-media" aria-hidden="true"><img class="as-guide-poster" data-src="../assets/astrid/lantern-valley/motion-guide.webp" alt=""><img class="as-final-poster" data-src="../assets/astrid/lantern-valley/final-poster.webp" alt=""><video data-src="../assets/astrid/lantern-valley/final.mp4" data-type='video/mp4; codecs="avc1.64001e"' data-fallback="../assets/astrid/lantern-valley/final-vp9.webm" muted playsinline preload="none"></video><video class="as-guide-media" data-src="../assets/astrid/lantern-valley/guide.mp4" data-type='video/mp4; codecs="avc1.64001e"' data-fallback="../assets/astrid/lantern-valley/guide.webm" muted playsinline preload="none"></video><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/start-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/mountains-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/descent-preview.webp" alt=""><img class="as-frame-media" data-src="../assets/astrid/lantern-valley/town-preview.webp" alt=""></div>
     </div>
   </section>
 
@@ -2593,6 +2615,21 @@
 
 <script src="progress.js"></script>
 <script>
+  // The drawing loops share a handful of colours and 1,001 distinct
+  // opacities. Keep the exact CSS strings between frames. Don't cache
+  // other colours or values outside this range.
+  const deckInks = new Map(['240,200,119', '255,217,145', '255,241,214'].map(c => [c, []]));
+  window.deckCanvasInk = (rgb, alpha) => {
+    const row = deckInks.get(rgb), scaled = alpha * 1000;
+    const i = Math.round(scaled);
+    // Multiplication can round a number just below a half-step up to
+    // the tie. Let toFixed use the original number in that case.
+    if (!row || !(alpha >= 0 && alpha <= 1) || scaled === i - .5) {
+      return `rgba(${rgb},${alpha.toFixed(3)})`;
+    }
+    return row[i] ??= `rgba(${rgb},${alpha.toFixed(3)})`;
+  };
+
   const all = [...document.querySelectorAll('.slide')];
   const ver = 'f'; // the deck is Version F; F-scoped styles and scripts key off html[data-ver="f"]
   let slides = [];
@@ -2612,6 +2649,7 @@
   // that burst direct too, so every other press doesn't start a full scene.
   const BURST_MS = 450;
   let burstTimer = 0;
+  const inBurst = () => !!burstTimer;
   // Animations off: the viewer's switch (remembered), or the system's reduced motion. Every turn then lands at rest.
   let motionOff = reduced;
   try { motionOff = reduced || localStorage.getItem('deck-motion') === 'off'; } catch {}
@@ -2644,41 +2682,102 @@
     timelinePaused = paused();
     return timeline;
   };
-  // A paused deck clock cannot reach a deadline. Park waiting callbacks
-  // until the tab and the slide are both visible again.
-  const pausedTimers = new Map();
+  // Use one wake-up per deadline while the pace is steady. Changes of pace,
+  // visibility and overview state rebase the remaining timers on the deck
+  // clock. A paused deck has no armed timers.
+  const deadlines = new Map();
+  const armDeadline = (handle, tick, now, minimum = 0) => {
+    if (handle.id) clearTimeout(handle.id);
+    handle.left = handle.deadline - now;
+    // The story overlay also speeds up the arrivals at slides 7 and 8.
+    // Its clock wraps deckNow without changing CSS animation playbackRate.
+    const speed = pace * (window.deckStoryPacing?.rate() || 1);
+    handle.id = timelinePaused ? 0 : setTimeout(tick, Math.max(minimum, Math.ceil(handle.left / speed)));
+  };
+  const retimeDeadlines = (now) => {
+    for (const [handle, tick] of deadlines) armDeadline(handle, tick, now);
+  };
+  window.deckRetime = () => {
+    if (deadlines.size) retimeDeadlines(window.deckNow());
+  };
+  // Handoffs can outlive the source slide. Their clocks stop behind the
+  // overview, so park their next frame too. The normal path stays native.
+  const pausedFrames = new Set();
+  window.deckFrame = (fn) => {
+    if (!paused()) return requestAnimationFrame(fn);
+    const handle = { fn, id: 0 };
+    pausedFrames.add(handle);
+    return handle;
+  };
+  window.deckCancelFrame = (handle) => {
+    if (typeof handle === 'number') cancelAnimationFrame(handle);
+    else if (handle && !pausedFrames.delete(handle)) cancelAnimationFrame(handle.id);
+  };
+  // CSS animation-play-state doesn't pause Element.animate() effects.
+  // Track the actual handoff handles, including the layers on body, so
+  // opening the overview doesn't need to query layout or scan the page.
+  const handoffEffects = new Map();
+  const syncHandoff = (parked, effect) => {
+    if (timelinePaused) {
+      if (!parked && effect.playState === 'running') {
+        effect.pause();
+        handoffEffects.set(effect, true);
+      }
+    } else if (parked) {
+      handoffEffects.set(effect, false);
+      if (effect.playState === 'paused') effect.play();
+    }
+  };
+  window.deckTrackAnimations = effects => {
+    for (const effect of effects) {
+      if (handoffEffects.has(effect)) continue;
+      handoffEffects.set(effect, false);
+      const release = () => handoffEffects.delete(effect);
+      effect.finished.then(release, release);
+      if (timelinePaused) syncHandoff(false, effect);
+    }
+  };
   const syncTimeline = () => {
-    window.deckNow();
+    retimeDeadlines(window.deckNow());
+    handoffEffects.forEach(syncHandoff);
     if (paused()) return;
-    for (const [handle, tick] of pausedTimers) handle.id = setTimeout(tick, 0);
-    pausedTimers.clear();
+    for (const handle of pausedFrames) handle.id = requestAnimationFrame(handle.fn);
+    pausedFrames.clear();
   };
   document.addEventListener('visibilitychange', syncTimeline);
   window.addEventListener('deck-overview', syncTimeline);
+  window.addEventListener('deck-motion', window.deckRetime);
   window.deckPace = () => pace;
   window.deckCancelLater = (handle) => {
     if (typeof handle === 'number') { clearTimeout(handle); return; }
     if (!handle) return;
     handle.cancelled = true;
-    pausedTimers.delete(handle);
+    deadlines.delete(handle);
     clearTimeout(handle.id);
     handle.signal?.removeEventListener('abort', handle.abort);
   };
   window.deckLater = (fn, ms, context = window.deckNav) => {
     const signal = context?.signal;
-    const handle = { left: ms, deadline: window.deckNow() + ms, id: 0, cancelled: false, signal };
+    const now = window.deckNow();
+    const handle = { left: ms, deadline: now + ms, id: 0, cancelled: false, signal };
     handle.abort = () => window.deckCancelLater(handle);
     const tick = () => {
       if (handle.cancelled || signal?.aborted || (context && !context.isCurrent())) { window.deckCancelLater(handle); return; }
-      if (paused()) { pausedTimers.set(handle, tick); return; }
-      handle.left = handle.deadline - window.deckNow();
-      if (handle.left <= 0) { window.deckCancelLater(handle); fn(); }
-      else handle.id = setTimeout(tick, Math.min(32, Math.max(4, handle.left / pace)));
+      handle.id = 0;
+      const current = window.deckNow();
+      if (timelinePaused || current < handle.deadline) {
+        armDeadline(handle, tick, current, 4);
+        return;
+      }
+      window.deckCancelLater(handle);
+      fn();
     };
     signal?.addEventListener('abort', handle.abort, { once: true });
     if (signal?.aborted) handle.abort();
-    else if (paused()) pausedTimers.set(handle, tick);
-    else handle.id = setTimeout(tick, Math.min(32, Math.max(4, ms / pace)));
+    else {
+      deadlines.set(handle, tick);
+      armDeadline(handle, tick, now, 4);
+    }
     return handle;
   };
   const pacedAnimations = new Map();
@@ -2691,26 +2790,35 @@
       return;
     }
     for (const animation of document.getAnimations()) {
+      // The chart can keep hundreds of delayed effects alive across the
+      // turn. Classify each once, while still picking up new effects or
+      // a change of speed on the next frame.
+      const saved = pacedAnimations.get(animation);
+      if (saved !== undefined && animation.playbackRate === saved * pace) continue;
       const target = animation.effect?.target;
       if (!(target instanceof Element) || !target.closest('.slide, .dt-dot, .dt-net, .dt-mark, .dt-name, .ac-seed, .gp-run')) continue;
-      if (!pacedAnimations.has(animation)) pacedAnimations.set(animation, animation.playbackRate);
-      const rate = pacedAnimations.get(animation) * pace;
+      const original = saved ?? animation.playbackRate;
+      if (saved === undefined) pacedAnimations.set(animation, original);
+      const rate = original * pace;
       if (animation.playbackRate !== rate) animation.playbackRate = rate;
     }
-    if (!animationRaf) animationRaf = requestAnimationFrame(syncAnimations);
+    if (!animationRaf) animationRaf = window.deckFrame(syncAnimations);
   };
   const setPace = (value) => {
-    if (pace === value) return;
-    window.deckNow();
+    // Entry can end at unchanged navigation pace. Timers which outlive
+    // the entry now run on the ordinary story clock.
+    if (pace === value) { window.deckRetime(); return; }
+    const now = window.deckNow();
     pace = value;
-    if (value === 1) { if (animationRaf) cancelAnimationFrame(animationRaf); syncAnimations(); }
-    else if (!animationRaf) animationRaf = requestAnimationFrame(syncAnimations);
+    retimeDeadlines(now);
+    if (value === 1) { if (animationRaf) window.deckCancelFrame(animationRaf); syncAnimations(); }
+    else if (!animationRaf) animationRaf = window.deckFrame(syncAnimations);
   };
   // Keep the motion switch available on touch screens during repeated steps.
   const motionBtn = document.getElementById('motion'), motionTip = motionBtn.querySelector('span');
   const pointerWord = matchMedia('(hover: hover)').matches ? 'click' : 'tap';
   const showMotion = () => {
-    const hurrying = !motionOff && !!burstTimer;
+    const hurrying = !motionOff && inBurst();
     const frost = motionOff ? 1 : hurrying ? .5 : 0;
     // Fading out after a hurry it keeps its fill; switched back on (or merely hovered) it is an empty ring.
     if (motionOff || hurrying || !motionBtn.classList.contains('is-shown')) motionBtn.style.setProperty('--frost', frost.toFixed(3));
@@ -2884,6 +2992,9 @@
     const endpoint = ++endpointGeneration;
     const layout = layoutGeneration;
     const claim = Object.freeze({ reason, generation: layout, size,
+      // These transactions synchronously run both restore and resize.
+      // A scene can retire interrupted work now and paint once in resize.
+      pairedLayout: reason === 'resize' || reason === 'recover',
       isCurrent: () => context.isCurrent() && endpoint === endpointGeneration && layout === layoutGeneration });
     const errors = [];
     const run = (label, fn) => {
@@ -2991,8 +3102,7 @@
     return !errors.length;
   };
   const recoverExpiredTurn = (context) => {
-    if (!context.isTransitionCurrent() || turn?.context !== context) return;
-    if (paused()) { turn.watchdog = watchTurn(context, 1000); return; }
+    if (!context.isTransitionCurrent() || turn?.context !== context || paused()) return;
     dispatchEvent(new CustomEvent('deck-watchdog', { detail: { generation: context.generation } }));
     console.warn('Deck navigation recovery', context.generation);
     window.deckTransaction('recover', context);
@@ -3003,9 +3113,29 @@
   document.addEventListener('visibilitychange', checkWatchdog);
   window.addEventListener('pageshow', checkWatchdog);
   const watchTurn = (context, delay) => {
-    if (turn) turn.watchdogDeadline = Date.now() + delay;
+    if (ov.classList.contains('on')) {
+      turn.watchdogRemaining = delay;
+      return null;
+    }
+    turn.watchdogRemaining = null;
+    turn.watchdogDeadline = Date.now() + delay;
     return setTimeout(() => recoverExpiredTurn(context), delay);
   };
+  // Time spent reading the overview is intentional. Preserve the active
+  // budget across that pause. A suspended page outside the overview still
+  // gets the wall-clock expiry check on visibility return or pageshow.
+  window.addEventListener('deck-overview', () => {
+    if (!turn || turn.finishing) return;
+    if (ov.classList.contains('on')) {
+      if (!turn.watchdogDeadline) return;
+      clearTimeout(turn.watchdog);
+      turn.watchdogRemaining = Math.max(0, turn.watchdogDeadline - Date.now());
+      turn.watchdogDeadline = 0;
+      turn.watchdog = null;
+    } else if (turn.watchdogRemaining != null) {
+      turn.watchdog = watchTurn(turn.context, turn.watchdogRemaining);
+    }
+  });
   /* resize-guard:begin. A pinch zoom changes only the visual viewport: the page below it has not moved, and the
      layout viewport (innerWidth/innerHeight) is what a relayout is about, so a pinch-only event is not a layout
      change. tests/visible-view.test.mjs runs this block. */
@@ -3065,7 +3195,7 @@
         rewinding: turn ? turn.reverseExitPending : null, recovering: turn?.recovering ?? null,
         wallMs: turn ? Date.now() - turn.debugWallStarted : null,
         deckMs: turn ? window.deckNow() - turn.started : null,
-        watchdogMs: turn?.watchdogDeadline ? Math.max(0, turn.watchdogDeadline - Date.now()) : null } : null };
+        watchdogMs: turn?.watchdogRemaining ?? (turn?.watchdogDeadline ? Math.max(0, turn.watchdogDeadline - Date.now()) : null) } : null };
   } });
   // Input cadence is independent of the paced, pausable animation clock.
   let lastSelectionAt = -Infinity, hurryUntil = 0;
@@ -3092,9 +3222,14 @@
     const dir = from === null ? 0 : Math.sign(to - from);
     // A slide is entered from its top (a short screen scrolls it), reset before it comes on and before anything
     // measures it. The slide being left keeps its scroll: its hand-off reads it where it is.
-    if (slides[to].scrollTop) slides[to].scrollTop = 0;
-    // Read handoff geometry before changing slide classes or scene styles.
-    const handoffGeometry = stepped && ((from === 7 && to === 8) || (from === 8 && to === 7))
+    const scrolled = slides[to].scrollTop !== 0;
+    if (scrolled) slides[to].scrollTop = 0;
+    // At rest the next slide is still laid out. Read both text blocks before
+    // class changes and scene hooks invalidate their geometry. Returning to
+    // the opening can refit the subtitle, 10→9 resets the live count, and
+    // a scrolled entry must be measured after returning it to the top.
+    const handoffGeometry = stepped && to !== 0 && !(from === 9 && to === 8)
+      && !scrolled
       ? networkScene.geometry(from, to) : null;
     // A turn still in flight from the slide now chosen is being taken back.
     const reversal = turn?.context?.from === to;
@@ -3219,7 +3354,7 @@
     window.deckNav = context;
     turn = { context, arrive, network: false, entry: false, textReady: false,
       entryRequested: reduced && !scenes.has(to), scenePending: 0, reverseExitPending: false,
-      watchdog: null, watchdogDeadline: 0, recovering: false, started: window.deckNow() };
+      watchdog: null, watchdogDeadline: 0, watchdogRemaining: null, recovering: false, started: window.deckNow() };
     if (window.__deckDebug) turn.debugWallStarted = Date.now();
     textReady.then((result) => {
       if (result !== 'completed' || turn?.context !== context || !context.isTransitionCurrent()) return;
@@ -3240,8 +3375,16 @@
     document.documentElement.dataset.dir = String(dir);
     i = to;
     initialized = true;
+    // The dot and the halo are outside the slide tree. A root :has() on
+    // .on invalidates every slide on every turn, even far from the raise.
+    document.documentElement.classList.toggle('fw-raise-on', slides[i].classList.contains('fw-raise'));
     // Only the slide on screen can be tabbed into or read out; the others are inert until they come on.
-    slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.inert = k !== i; s.removeAttribute('data-settled'); s.removeAttribute('data-deck-failed'); });
+    slides.forEach((s, k) => {
+      const inactive = k !== i;
+      s.classList.toggle('on', !inactive);
+      if (s.inert !== inactive) s.inert = inactive;
+      s.removeAttribute('data-settled'); s.removeAttribute('data-deck-failed');
+    });
     // The slide being left stays opaque for its hand-off, granted with the class flip so that no style read by a
     // scene in between can start its fade.
     if (!context.direct && !superseded && !motionOff && from !== null && from !== to) context.present(slides[from], 'dt-leaving');
@@ -3554,12 +3697,12 @@
     const pending = dependencies;
     slide.querySelectorAll('video[data-src], video[src]').forEach((video) => {
       if (video.hasAttribute('data-stack-preview') && stackPosterOnly.matches) return;
+      if (video.dataset.warmed === 'true') return;
       const source = video.dataset.fallback && video.dataset.type && !video.canPlayType(video.dataset.type)
         ? video.dataset.fallback : video.dataset.src || video.getAttribute('src');
       if (!source) return;
       const url = new URL(source, document.baseURI).href;
       video.preload = 'auto';
-      if (video.dataset.warmed === 'true') return;
       video.dataset.warmed = 'true';
       if (!warmedMedia.has(url)) {
         const request = fetch(url).then((response) => {

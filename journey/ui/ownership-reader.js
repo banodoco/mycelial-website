@@ -102,20 +102,35 @@ export function attachOwnership({ host, link, owner, rail, onReaderDepth }) {
   function warmUp() {
     if (warm) return warm;
     const cssHref = new URL('ownership.css', link.href).href;
-    const html = fetch(link.href, { mode: 'same-origin' }).then(response => {
+    const controller = new AbortController();
+    const read = async url => {
+      const response = await fetch(url, { mode: 'same-origin', signal: controller.signal });
       if (!response.ok) throw new Error('Ownership unavailable');
       return response.text();
+    };
+    // Share one deadline across hover, click, and a close and quick reopen.
+    // Install only the winning stylesheet, even if a stale fetch resolves late.
+    let deadline;
+    const timeout = new Promise((_, reject) => {
+      deadline = owner.timer(() => reject(new Error('Ownership request timed out')), 15000);
     });
-    const styled = fetch(cssHref, { mode: 'same-origin' }).then(response => {
-      if (!response.ok) throw new Error('Ownership styles unavailable');
-      return response.text();
-    }).then(installSheet);
-    warm = Promise.all([html, import('../../ownership/ledger.js'), styled]);
+    const data = Promise.all([read(link.href), import('../../ownership/ledger.js'), read(cssHref)]);
+    warm = Promise.race([data, timeout]).then(([html, ledger, css]) => {
+      installSheet(css);
+      return [html, ledger];
+    }).catch(error => {
+      controller.abort();
+      warm = null;
+      throw error;
+    }).finally(() => clearTimeout(deadline));
     return warm;
   }
 
-  owner.listen(link, 'pointerenter', warmUp);
-  owner.listen(link, 'focusin', warmUp);
+  // A speculative failure may be retried on click. Only an explicit open
+  // has a status element on screen in which to report a failure.
+  const prefetch = () => { warmUp().catch(() => {}); };
+  owner.listen(link, 'pointerenter', prefetch);
+  owner.listen(link, 'focusin', prefetch);
 
   let loading = false;
   let statusTimer = null;
@@ -130,6 +145,7 @@ export function attachOwnership({ host, link, owner, rail, onReaderDepth }) {
       // Idempotent: a pre-warmed open awaits the same promise, and only the
       // first caller paid for it.
       const [html, { initLedger }] = await warmUp();
+      if (panel.hidden || !panel.isConnected) return;
       const page = new DOMParser().parseFromString(html, 'text/html');
       const main = page.querySelector('main');
       const footer = page.querySelector('footer');
@@ -144,13 +160,15 @@ export function attachOwnership({ host, link, owner, rail, onReaderDepth }) {
       // revealed already styled — no unstyled frame is ever painted.
       article.hidden = false;
     } catch {
+      warm = null;
+      if (panel.hidden || !panel.isConnected) return;
       status.hidden = false;
       const fallback = el('a', '', 'Open the Ownership page');
       fallback.href = link.href;
       status.replaceChildren('The article couldn’t load. ', fallback);
     } finally {
       if (statusTimer !== null) { clearTimeout(statusTimer); statusTimer = null; }
-      status.hidden = article.hidden ? false : true;
+      status.hidden = panel.hidden || !article.hidden;
       loading = false;
     }
   }

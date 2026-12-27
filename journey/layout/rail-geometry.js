@@ -327,7 +327,8 @@ export function createRailExclusion({ root }) {
    *  Derived arithmetically from rowLayout() and the root's inline custom
    *  properties (--nav-content-u, --purpose-rail-lift, --active-x) so
    *  refreshing right after rail.update() never forces a layout flush. */
-  function refresh() {
+  function refresh(needed = true) {
+    if (!needed) return latest = null;
     revision += 1;
     const vp = visibleSize();
     const w = vp.width;

@@ -18,6 +18,9 @@
   const g = canvas.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
+  // An open copy of the previous controller uses the browser clock.
+  const scheduleFrame = window.deckFrame || requestAnimationFrame;
+  const cancelFrame = window.deckCancelFrame || cancelAnimationFrame;
   const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
   const ease = (k) => 1 - Math.pow(1 - k, 3);
   const easeIO = (q) => (q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2);
@@ -50,7 +53,7 @@
     }
   }
   const halo = (x, y, r, a) => { if (a <= 0.003 || r <= 0) return; g.globalAlpha = Math.min(1, a); g.drawImage(glow, x - r, y - r, r * 2, r * 2); g.globalAlpha = 1; };
-  const dot = (x, y, r, color, a) => { if (a <= 0.003 || r <= 0) return; g.fillStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
+  const dot = (x, y, r, color, a) => { if (a <= 0.003 || r <= 0) return; g.fillStyle = window.deckCanvasInk(color, Math.min(1, a)); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
   const node = (x, y, size, a) => { if (a <= 0.003) return; const r = 2.6 * size * Math.max(0.7, k); halo(x, y, r * 4.4, 0.45 * a); dot(x, y, r, NODE, 0.95 * a); dot(x - r * 0.15, y - r * 0.2, r * 0.62, CORE, 0.9 * a); };
 
   // ---- Paths ------------------------------------------------------------------------
@@ -70,7 +73,7 @@
   const stroke = (h, d0, d1, w, color, a) => {
     if (a <= 0.003 || d1 <= d0) return;
     const p = at(h, d0), q = at(h, d1);
-    g.lineWidth = w; g.strokeStyle = `rgba(${color},${Math.min(1, a).toFixed(3)})`;
+    g.lineWidth = w; g.strokeStyle = window.deckCanvasInk(color, Math.min(1, a));
     g.beginPath(); g.moveTo(p.x, p.y);
     for (let i = p.i; i < q.i; i++) g.lineTo(h.pts[i][0], h.pts[i][1]);
     g.lineTo(q.x, q.y); g.stroke();
@@ -102,24 +105,25 @@
   const put = (el, x, y, alignX, alignY) => {
     el.style.transform = `translate(calc(${x.toFixed(1)}px - ${alignX * 100}%), calc(${y.toFixed(1)}px - ${alignY * 100}%))`;
   };
+  const sizeCanvas = (width, height) => {
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+  };
   const layout = () => {
     const b = root.getBoundingClientRect();
     if (!b.width || !b.height) return false;
     W = b.width; H = b.height;
     dpr = Math.min(2, Math.round(devicePixelRatio || 1) || 1);
-    if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-    if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
     small = W <= 760 && (H >= W || H > 500); // a phone held upright (one on its side takes the wide layout)
     portraitFlow = small && H >= W;
     const num = slide.querySelector('.num'), top = num.getBoundingClientRect().top - b.top;
     const low = !small && H <= 500; // a phone on its side: less air round the picture, and the footer to clear
-    // The side labels: larger and centred on their groups when upright; as styled otherwise.
-    labels.local.style.fontSize = labels.hosted.style.fontSize = portraitFlow ? '14.5px' : '';
-    labels.local.style.textAlign = labels.hosted.style.textAlign = portraitFlow ? 'center' : '';
     if (portraitFlow) {
       // Upright, the story runs up the screen: the builders' devices at the foot, Astrid above them, everyone else
       // fanning out above her. Reference x is turned upward (ky above the lens, kyLow below it) and reference y runs
       // across (kx). The hosted label crowns the fan; the local label sits under the devices, clear of the words.
+      labels.local.style.fontSize = labels.hosted.style.fontSize = '14.5px';
+      labels.local.style.textAlign = labels.hosted.style.textAlign = 'center';
       const capH = labels.hosted.offsetHeight, locH = labels.local.offsetHeight;
       // Share the squeeze on short phones between the margins and icon
       // sizes so the lens still clears the middle device.
@@ -155,6 +159,9 @@
       for (let n = column; n && n !== slide; n = n.offsetParent) mid += n.offsetTop;
       oy = low ? (H - 64) / 2 : clamp(mid, 40 + 330 * ky, H - 100 - 330 * ky);
     }
+    // The canvas and labels are absolutely positioned. Finish reading the
+    // slide before changing the backing store or sizing the landscape labels.
+    sizeCanvas(Math.round(W * dpr), Math.round(H * dpr));
     LW = Math.max(0.75, Math.min(1.15, k * 1.1));
     seed = 20261015;
     // The builders' machines, and their threads into the core's left side.
@@ -213,7 +220,10 @@
       return Object.assign(line([[start.x, start.y], [end.x, end.y]]), { mark, i });
     });
     // Labels.
-    if (!portraitFlow) labels.local.style.fontSize = labels.hosted.style.fontSize = `${Math.max(small ? 10.5 : 13, 23 * k).toFixed(1)}px`;
+    if (!portraitFlow) {
+      labels.local.style.textAlign = labels.hosted.style.textAlign = '';
+      labels.local.style.fontSize = labels.hosted.style.fontSize = `${Math.max(small ? 10.5 : 13, 23 * k).toFixed(1)}px`;
+    }
     labels.core.style.fontSize = portraitFlow ? '14px' : `${Math.max(small ? 11 : 14, 25 * k).toFixed(1)}px`;
     if (portraitFlow) { // the hosted label crowns the fan, the local one sits under the devices; Astrid beside her lens (rays leave its top)
       put(labels.hosted, W / 2, Y(415, 1580) - 14, 0.5, 1);
@@ -230,7 +240,7 @@
       }
       put(labels.core, lens.c.x + M.LENS.x * cell, lens.c.y - lens.h / 2 - Math.max(12, 28 * k), 0.5, 0.5);
     }
-    return true;
+    return b;
   };
 
   // ---- Time ----------------------------------------------------------------------------
@@ -328,7 +338,9 @@
   });
   // Sample the remaining quadratic flight, including the mink and its trailing glow.
   const flightCrossesCopy = (ctx, f, q0, q1) => {
-    const b = root.getBoundingClientRect(), end = inLens(), u = Math.max(f.c, cell);
+    // Only the synchronous preflight carries the box measured by layout().
+    // In-flight checks keep following the actual viewport.
+    const b = f.origin || root.getBoundingClientRect(), end = inLens(), u = Math.max(f.c, cell);
     const start = { x: f.x + 11.5 * f.c, y: f.y + 10 * f.c };
     const cp = control(f, start, end);
     const rects = ctx.copyRects(), pad = Math.max(12 * u, 17 * u);
@@ -342,9 +354,8 @@
   };
   const flightGeometry = () => {
     const r = window.deckStackFlight?.source(window.deckNav);
-    if (!r?.width || !layout()) return null;
-    const b = root.getBoundingClientRect();
-    return { x: r.left - b.left, y: r.top - b.top, c: r.c };
+    const b = r?.width && layout();
+    return b ? { x: r.left - b.left, y: r.top - b.top, c: r.c, origin: b } : null;
   };
   const checkFlightText = (ctx) => {
     if (!flightTextRelease || !fly) return;
@@ -354,16 +365,12 @@
     if (clear) releaseFlightText();
   };
   const paintMink = (x, y, a, glint = 0) => { // the real pixel mink, crisp, centred on (x, y), her eye lit by glint
-    if (a <= 0 || (fly && ta < fly.landed)) return;
+    // drawFly owns the sprite through landing, including its flare.
+    if (a <= 0 || fly) return;
     const P2 = M.POSES.profile, G2 = M.POSES.glint, u = cell, w = P2[0].length * u, h = P2.length * u;
     const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
     g.globalAlpha = a;
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      g.fillStyle = M.COLORS[ch];
-      g.fillRect(x0 + i * u, y0 + j * u, u, u);
-    }
+    M.paintCells(g, P2, x0, y0, u, dpr);
     if (glint > 0.01) {
       g.globalAlpha = a * glint;
       for (let j = 0; j < G2.length; j++) for (let i = 0; i < G2[0].length; i++) {
@@ -523,7 +530,7 @@
       // Keep the stack collapse and the reverse route at their existing pace.
       const stretch = ctx.from === 5 && ctx.to === 6 && !ctx.direct && !ctx.rest && ta < END ? STACK_ARRIVAL_STRETCH : 1;
       advance(dt / stretch, ctx);
-      draw();
+      if (!coreHeld || coreOwner !== ctx || !slide.classList.contains('dt-await')) draw();
       checkFlightText(ctx);
     } catch (error) { recoverFrame(ctx, error); return; }
     raf = requestAnimationFrame((t) => tick(ctx, t));
@@ -556,8 +563,15 @@
     entryFinish?.(ctx, landed ? 'completed' : 'failed');
     if (landed && frameFaults < 2) start(ctx);
   };
-  const start = (ctx = entryCtx) => { if (running || still || document.getElementById('overview')?.classList.contains('on') || window.deckStill?.()) return; entryCtx = ctx; running = true; last = window.deckNow?.() ?? performance.now(); raf = requestAnimationFrame((t) => tick(ctx, t)); };
-  const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
+  let pausedEntry = null;
+  const start = (ctx = entryCtx) => {
+    if (running || motionOff() || !ctx?.isCurrent?.()) return;
+    if (document.getElementById('overview')?.classList.contains('on')) { pausedEntry = ctx; return; }
+    pausedEntry = null;
+    entryCtx = ctx; running = true; last = window.deckNow?.() ?? performance.now();
+    raf = requestAnimationFrame((t) => tick(ctx, t));
+  };
+  const stop = () => { pausedEntry = null; running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
   const reset = () => {
     timers.forEach(window.deckCancelLater); timers = [];
     pulses = []; waves = []; ta = 0; fly = null; arrivedVisit = null; growthLead = 0; glintAt = -9; coreHeld = false; coreOwner = null;
@@ -566,20 +580,20 @@
     // The departure fade has finished. The next entry restores the buffer
     // in layout() before drawing, keeping the canvas element in place.
     if (!slide.classList.contains('on')) {
-      canvas.width = canvas.height = 1;
+      sizeCanvas(1, 1);
     } else if (g) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
     }
   };
-  const begin = (ctx = entryCtx) => {
+  const begin = (ctx = entryCtx, laidOut = false) => {
     entryCtx = ctx;
     // Flowers may already own the returning core when source.exit runs before
     // this target's enter. Reset the old visit without releasing that claim.
     const returningCore = coreOwner === ctx && coreHeld;
     reset();
     if (returningCore) { coreOwner = ctx; coreHeld = true; }
-    if (!layout()) { entryFinish?.(ctx, 'failed'); return; }
+    if (!laidOut && !layout()) { entryFinish?.(ctx, 'failed'); return; }
     if (motionOff() || ctx?.rest || ctx?.direct) { ta = 9; arrivedVisit = ctx; nextPulse = ta + 0.3; root.classList.add('is-labelled'); draw(); entryFinish?.(ctx, 'completed'); if (!motionOff()) { document.documentElement.classList.add('pa-quiet'); start(ctx); } return; }
     ta = -0.2; nextPulse = FIRST;
     timers.push(window.deckLater(() => { if (ctx?.isCurrent?.() && slide.classList.contains('on')) document.documentElement.classList.add('pa-quiet'); }, 150, ctx));
@@ -593,11 +607,14 @@
     const r = window.deckStackFlight?.source(ctx), u0 = r?.c;
     if (motionOff() || !r?.width || !u0) return false;
     reset();
-    if (!layout()) return false;
-    const b = root.getBoundingClientRect(), x = r.left - b.left, y = r.top - b.top;
+    // The stack has finished collapsing. Measure again in case the viewport
+    // or type changed during the collapse, then use that same origin.
+    const b = layout();
+    if (!b) return false;
+    const x = r.left - b.left, y = r.top - b.top;
     ta = FLIGHT_START; // the lens finishes tracing as she reaches it
     growthLead = 0.5 / STACK_ARRIVAL_STRETCH;
-    fly = { t0: ta - FLY.charge, x, y, c: u0, landed: ta + FLY.travel };
+    fly = { t0: ta - FLY.charge, x, y, c: u0 };
     // The stack scene owns source visibility for this forward transfer.
     draw(); // Paint the travelling mink before releasing the source-owned copy.
     slide.classList.add('pa-arrive');
@@ -624,7 +641,7 @@
     pulses = []; waves = []; glintAt = -9;
     const b = root.getBoundingClientRect(), x = r.left - b.left, y = r.top - b.top;
     const t0 = FLIGHT_START - (gather() - FLY.charge); // the arrival's own clock, as flyIn set it, with the unfold in place of the charge
-    fly = { t0, x, y, c: u0, landed: t0 + gather() + FLY.travel, back: true };
+    fly = { t0, x, y, c: u0, back: true };
     ta = Math.min(ta, END);
     fly.flight = window.deckStackFlight?.hold(ctx, r);
     if (!fly.flight) { fly = null; return false; }
@@ -643,7 +660,7 @@
       fly.y -= offset;
       fly.ceil = bottom - offset + 17 * Math.max(u0, cell) + 1;
     }
-    u.raf = requestAnimationFrame((now) => unstep(u, now));
+    u.raf = scheduleFrame((now) => unstep(u, now));
     return true;
   };
   const unstep = (u, now) => {
@@ -664,20 +681,28 @@
     // The picture ungrows a little quicker than it grew (as a second visit would); her flight keeps its own time.
     ta -= h > lead(fly) + FLY.travel + FLY.land ? dt / 0.7 : dt;
     const hn = ta - fly.t0;
-    if (hn < lead(fly) + FLY.travel + 0.4) root.classList.remove('is-labelled');
-    if (hn < 0.4) document.documentElement.classList.remove('pa-quiet');
+    if (hn < lead(fly) + FLY.travel + 0.4) root.classList.toggle('is-labelled', false);
+    if (hn < 0.4) document.documentElement.classList.toggle('pa-quiet', false);
     if (hn <= 0) { endUnfly(); return; }
     // A frame that throws ends the step back at its endpoint; it must not leave the stack held, small and unseen,
     // behind a loop that has stopped.
-    try { draw(); if (!clearance || clearance.progress === 1) checkFlightText(reverseCtx); }
+    try {
+      // The stack keeps unfolding after the last lens stroke is gone.
+      // Clear once, then update only the copy it is carrying.
+      const blank = hn < lead(fly) && k01(0.05, 1) === 0;
+      if (blank && u.blank) drawFly();
+      else draw();
+      u.blank = blank;
+      if (!clearance || clearance.progress === 1) checkFlightText(reverseCtx);
+    }
     catch (error) { window.deckReportSceneFault?.('pays', 'unfly', error, u.ctx); endUnfly(); return; }
-    u.raf = requestAnimationFrame((now) => unstep(u, now));
+    u.raf = scheduleFrame((now) => unstep(u, now));
   };
   const endUnfly = (owner = unflying?.ctx) => {
     const u = unflying;
     if (!u || u.ctx !== owner) return;
     unflying = null;
-    if (u.raf) cancelAnimationFrame(u.raf);
+    if (u.raf) cancelFrame(u.raf);
     if (u.clearance) root.style.transform = root.style.maskImage = '';
     fly = null;
     u.flight?.release();
@@ -703,7 +728,12 @@
   const sceneEnter = (ctx) => {
     const promise = completion(ctx, (fn) => { entryFinish = fn; }, () => { stop(); fly = null; });
     entryCtx = ctx;
-    if (ctx.rest || ctx.direct) { begin(ctx); return promise; }
+    if (ctx.rest || ctx.direct) {
+      // On 8→7 Flowers just measured this destination via snapshot({rest:true})
+      // and claimed its core in the same dispatch. Later restarts always refit.
+      begin(ctx, ctx.back && ctx.from === 7 && coreHeld && coreOwner === ctx);
+      return promise;
+    }
     if (ctx.from === 5) {
       // This visit starts from nothing now, not when the stack has collapsed: a quick return cancels the last
       // departure's delayed reset and would otherwise inherit its arrived picture.
@@ -730,6 +760,10 @@
     return promise;
   };
   const sceneExit = (ctx) => {
+    // A second turn can abort the visit before its fade timer fires.
+    ctx.defer(() => {
+      if (!slide.classList.contains('on')) sizeCanvas(1, 1);
+    });
     const arrived = arrivedVisit === entryCtx;
     arrivedVisit = null;
     if (ctx.to === 5 && ctx.back && !motionOff() && arrived && !fly && lens && ta >= END) {
@@ -750,33 +784,47 @@
     timers.push(window.deckLater(() => { if (!slide.classList.contains('on')) reset(); }, 700, ctx));
     return undefined;
   };
-  const sceneRestore = (ctx) => {
+  const sceneRestore = (ctx, claim) => {
     endUnfly(ctx);
     if (ctx.to === 6) {
       coreOwner = null; coreHeld = false;
       canvas.style.transition = ''; canvas.style.opacity = '';
       labels.local.style.opacity = labels.hosted.style.opacity = labels.core.style.opacity = '';
-      if (lens) draw();
-    }
-    if (ctx.to === 6 && (fly || ta < END)) {
-      if (!landAtRest(ctx)) return false;
-      entryFinish?.(ctx, 'completed');
-      if (!motionOff()) start(ctx);
+      if (fly || ta < END) {
+        entryCtx = ctx; fly = null; window.deckStackFlight?.ready(ctx);
+        timers.forEach(window.deckCancelLater); timers = [];
+        slide.classList.remove('pa-arrive');
+        ta = END + 0.2; arrivedVisit = ctx; root.classList.add('is-labelled');
+        document.documentElement.classList.add('pa-quiet');
+        if (!claim?.pairedLayout && !paintLayout(ctx, true)) return false;
+      } else if (lens && !claim?.pairedLayout) draw();
     }
     releaseFlightText();
     return true;
   };
-  const sceneResize = (ctx) => {
-    if (ctx.to !== 6) return true;
+  const paintLayout = (ctx, completeEntry) => {
     if (!layout()) return false;
     draw();
+    // A fonts-only refresh must leave any flight and entry clock running.
+    // Commit a forced landing only after its new geometry has painted.
+    if (completeEntry && entryFinish && entryCtx === ctx) {
+      entryFinish(ctx, 'completed');
+      if (!motionOff()) start(ctx);
+    }
     return true;
   };
+  const sceneResize = (ctx, claim) => ctx.to !== 6 || paintLayout(ctx, claim?.pairedLayout);
   window.deckRegisterScene?.([6], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
-  const syncMotion = () => {
+  const syncMotion = (event) => {
+    if (event?.type === 'deck-overview' && motionOff() && window.deckNav?.terminal) return;
     if (motionOff() && slide.classList.contains('on')) { endUnfly(); stop(); begin(); }
-    else if (document.getElementById('overview')?.classList.contains('on')) { endUnfly(); stop(); }
-    else if (slide.classList.contains('on') && ta > 0) start();
+    else if (document.getElementById('overview')?.classList.contains('on')) {
+      endUnfly();
+      // The stack handoff starts at negative time. Resume the actual
+      // suspended visit even when the clock hasn't reached zero yet.
+      if (running) { stop(); pausedEntry = entryCtx; }
+    }
+    else if (slide.classList.contains('on') && (pausedEntry === entryCtx || ta > 0)) start();
   };
   window.addEventListener('deck-overview', syncMotion);
   window.addEventListener('deck-motion', syncMotion);
@@ -786,17 +834,17 @@
   window.AstridPays = {
     CORE_REF,
     core() {
-      if (!lens) layout();
-      const b = root.getBoundingClientRect();
+      const b = lens ? root.getBoundingClientRect() : layout();
       return lens && { x: b.left + lens.c.x, y: b.top + lens.c.y, w: lens.w, h: lens.h, cell };
     },
     // Going on to the foundation, this picture carries on: its core, its builders and everyone else, in viewport pixels.
     snapshot({ rest = false } = {}) {
       // A reverse handoff needs this slide's destination even when a prior
       // visit has retired, or the viewer loaded Flowers directly.
-      if (rest && !layout()) return null;
-      if (!lens || (!rest && ta < END)) return null;
-      const b = root.getBoundingClientRect(), v = (p) => ({ x: b.left + p.x, y: b.top + p.y });
+      if (!rest && (!lens || ta < END)) return null;
+      const b = rest ? layout() : root.getBoundingClientRect();
+      if (!b) return null;
+      const v = (p) => ({ x: b.left + p.x, y: b.top + p.y });
       return {
         core: { ...v(lens.c), w: lens.w, h: lens.h, cell },
         mink: { ...v(inLens()), cell }, // her centre, as paintMink draws her

@@ -1,4 +1,4 @@
-import { ndcToClientX, ndcToClientY, visibleSize } from '../../../visible-viewport.js';
+import { isPortraitWindow, ndcToClientX, ndcToClientY, visibleSize } from '../../../visible-viewport.js';
 import { createHeroBodyFogClaim } from '../hero-body-fog.js';
 // journey-v6 — CONNECT chapter, GROUND RESTAGE (16-connect-ground-restage.md).
 //
@@ -48,7 +48,7 @@ import { connectLightProfile, connectHubWelcome } from './phone-light.js';
 import * as THREE from 'three';
 import { makeRng } from '../../anatomy.js';
 import { startOf, endOf, restProgress } from '../../route.js';
-import { buildTendrils, HUB_IDS, FRONT_SOFT, FRONT_TIP } from './tendrils.js';
+import { buildTendrils, HUB_IDS, FRONT_TIP } from './tendrils.js';
 import { registerGeometry, registerPayload, bakeDumpDone } from '../../lib/baked.js';
 import { createHeroGroundDimClaim } from '../hero-ground-dim.js';
 import { applyPortrait } from '../../portrait.js';
@@ -838,7 +838,7 @@ export function createConnect(sceneApi) {
     let tx = Math.max(ADOS_GLOW_RADIUS + RAIL_AIR, _screen0.x - ADOS_SCREEN_LEFT);
     // On phones ADOS needs more air below the cap. Move its whole grounded
     // hub (including the feathered route and label), not just the DOM chip.
-    const phoneDrop = innerWidth <= 620 && innerWidth < innerHeight ? 32 : 0;
+    const phoneDrop = isPortraitWindow() ? 32 : 0;
     let ty = _screen0.y - ADOS_SCREEN_UP_MIN + phoneDrop;
     const r = dock.rect;
     const left = r.left - RAIL_AIR, right = r.right + RAIL_AIR;
@@ -1168,6 +1168,7 @@ export function createConnect(sceneApi) {
    *  the drawn amount is the ordinary amount * resolve * entryReveal. */
   function dissolveOf() {
     if (!blendGoverned || dissolveFrom === null || !(blendDurS > 0)) return null;
+    if (dissolveFrom === 0) return 0;
     const fr = sceneApi.frame && sceneApi.frame();
     // No phase yet is the click tick (placeAt publishes before the blend
     // exists): the flight is at its start, so the network holds.
@@ -1230,10 +1231,6 @@ export function createConnect(sceneApi) {
        keeps performing, so scrubbing away and back cannot bank a stale
        half-arrival against the pure schedule — and the tick after a blend
        ends, an unfinished floored retreat settles here the same way. */
-    const phone = !!phoneMedia?.matches;
-    const light = connectLightProfile(phone);
-    net.strandMat.uniforms.uFar.value = light.far;
-    net.strandMat.uniforms.uTipW.value = light.tip;
     const tgtT = litTargetT();
     // Navigation is already paced in seconds. Applying the scroll speed
     // limit as well would let the second front drift behind its beat.
@@ -1242,7 +1239,6 @@ export function createConnect(sceneApi) {
     else if (blendGoverned) litShownT = Math.max(tgtT, litShownT - dt * LIGHT_RETREAT_RATE);
     else litShownT = tgtT;
     if (!replaying) stepAdos(litShownT, dt);
-    applyFronts(litShownT);
 
     const k = Math.min(1, dt * 3.0);
     amount += (amountTarget - amount) * k;
@@ -1266,6 +1262,14 @@ export function createConnect(sceneApi) {
       heroBodyFog.clear();                 // preserves any sibling claim
       return;
     }
+
+    // The clocks above keep running offscreen. Only resolve their light
+    // levels and read the responsive profile when there is a network to draw.
+    const phone = !!phoneMedia?.matches;
+    const light = connectLightProfile(phone);
+    net.strandMat.uniforms.uFar.value = light.far;
+    net.strandMat.uniforms.uTipW.value = light.tip;
+    applyFronts(litShownT, light.head);
 
     // undercoat dim rides the resolve (camera-pure) and deepens as the light
     // lands — so the two webs never sum to double-exposure mush — and hands
@@ -1357,7 +1361,10 @@ export function createConnect(sceneApi) {
 
     /* ---- particle field: sparse slow drift, gated on full extent ---- */
     U.uPartAmp.value = sm(0.9, 1.0, litMin);
-    net.updateParticles(t);
+    // The glints always draw. After Three has taken its first sort bounds,
+    // skip the invisible particles' CPU work and three buffer uploads. Drift
+    // samples absolute time, so the first nonzero frame resumes exactly.
+    if (U.uPartAmp.value > 0 || !net.geometries.points.boundingSphere) net.updateParticles(t);
 
     // On navigation driveEntry has already sampled each hub and its label.
     // Scrubs keep the spatial ignition ramp as the front reaches the hub.
@@ -1487,8 +1494,7 @@ export function createConnect(sceneApi) {
     return Math.max(0, Math.min(1, age / ADOS_MIN_S));
   }
 
-  function applyFronts(legT) {
-    const peak = connectLightProfile(!!phoneMedia?.matches).head;
+  function applyFronts(legT, peak) {
     litMin = 1; litAvg = 0;
     for (let i = 0; i < 3; i++) {
       const L = frontAt(i, legT, adosU);

@@ -135,43 +135,45 @@ export function glideAnchor(from, to, aspect) {
 export const GLIDE_MIN_SECONDS = 2.6;
 export const GLIDE_MAX_SECONDS = 6;
 export const GLIDE_SECONDS_PER_TRAVEL = 1.8;
-function screenGround(pose, aspect) {
+function screenFrame(pose) {
   const { f, U } = viewOf(pose);
   const R = { x: f.y * U.z - f.z * U.y, y: f.z * U.x - f.x * U.z, z: f.x * U.y - f.y * U.x };
-  const T = Math.tan(pose.fov * Math.PI / 360), out = [];
+  return { f, U, R, T: Math.tan(pose.fov * Math.PI / 360), position: pose.position };
+}
+// Price the original 9x7 grid in place. A Return (or redirect) runs this
+// synchronously on the press, so share each camera basis across the grid
+// and project each point immediately instead of building arrays of rays.
+function screenTravel({ f, U, R, T, position }, next, aspect) {
+  let sum = 0, count = 0;
+  const d = { x: 0, y: 0, z: 0 };
   for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) {
     const nx = -0.9 + 1.8 * i / 8, ny = -0.9 + 1.8 * j / 6;
-    const d = { x: f.x + R.x * nx * T * aspect + U.x * ny * T, y: f.y + R.y * nx * T * aspect + U.y * ny * T,
-      z: f.z + R.z * nx * T * aspect + U.z * ny * T };
-    const n = Math.hypot(d.x, d.y, d.z);
+    const dx = f.x + R.x * nx * T * aspect + U.x * ny * T;
+    const dy = f.y + R.y * nx * T * aspect + U.y * ny * T;
+    const dz = f.z + R.z * nx * T * aspect + U.z * ny * T;
+    const n = Math.hypot(dx, dy, dz);
     let t = 300 / n;
-    if (d.y < 0) t = Math.min(t, -pose.position.y / d.y);
+    if (dy < 0) t = Math.min(t, -position.y / dy);
     if (!(t > 0)) t = 300 / n;
-    out.push({ p: { x: pose.position.x + d.x * t, y: pose.position.y + d.y * t, z: pose.position.z + d.z * t }, nx, ny });
+    d.x = position.x + dx * t - next.position.x;
+    d.y = position.y + dy * t - next.position.y;
+    d.z = position.z + dz * t - next.position.z;
+    const z = dot(d, next.f);
+    if (!(z > 1e-6)) continue;
+    const qx = dot(d, next.R) / (z * next.T * aspect), qy = dot(d, next.U) / (z * next.T);
+    sum += Math.hypot(qx - nx, (qy - ny) / aspect);
+    count++;
   }
-  return out;
-}
-function projected(pose, aspect, p) {
-  const { f, U } = viewOf(pose);
-  const R = { x: f.y * U.z - f.z * U.y, y: f.z * U.x - f.x * U.z, z: f.x * U.y - f.y * U.x };
-  const d = { x: p.x - pose.position.x, y: p.y - pose.position.y, z: p.z - pose.position.z };
-  const z = dot(d, f), T = Math.tan(pose.fov * Math.PI / 360);
-  return z > 1e-6 ? { nx: dot(d, R) / (z * T * aspect), ny: dot(d, U) / (z * T) } : null;
+  return count ? sum / count : 0;
 }
 export function glideTravel(a, b, aspect, anchor, steps = 24) {
-  let travel = 0, previous = glidePose(a, aspect, anchor);
+  let travel = 0, previous = screenFrame(glidePose(a, aspect, anchor));
   for (let i = 1; i <= steps; i++) {
     const w = i / steps, c = {};
     for (const k of GLIDE_KEYS) c[k] = a[k] + (b[k] - a[k]) * w;
-    const pose = glidePose(c, aspect, anchor);
-    let sum = 0, n = 0;
-    for (const g of screenGround(previous, aspect)) {
-      const q = projected(pose, aspect, g.p);
-      if (!q) continue;
-      sum += Math.hypot(q.nx - g.nx, (q.ny - g.ny) / aspect); n++;
-    }
-    travel += n ? sum / n : 0;
-    previous = pose;
+    const next = screenFrame(glidePose(c, aspect, anchor));
+    travel += screenTravel(previous, next, aspect);
+    previous = next;
   }
   // ...and never less than the anchor's own straight line on screen
   return Math.max(travel, Math.hypot(b.sx - a.sx, (b.sy - a.sy) / aspect));
@@ -186,9 +188,21 @@ export function glideSeconds(travel, turn = 0, min = GLIDE_MIN_SECONDS) {
     Math.max(GLIDE_SECONDS_PER_TRAVEL * travel, 1.875 * turn / GLIDE_MAX_TURN)));
 }
 
+// Navigation asks for a duration before placing the destination. Reuse
+// the 24 × 9 × 7 projections only when the inputs to glideTravel still
+// match after placement. Velocity and timing belong to the new glide.
+function sameTravel(prior, a, b, aspect, anchor) {
+  if (!prior || prior.emerging || !Object.is(prior.aspect, aspect)
+    || !Object.is(prior.anchor.x, anchor.x) || !Object.is(prior.anchor.y, anchor.y)
+    || !Object.is(prior.anchor.z, anchor.z)) return false;
+  return GLIDE_KEYS.every(k => Object.is(a[k], prior.a[k]) && Object.is(b[k], prior.b[k]));
+}
+
 /** One glide from the pose on screen (`from`, with its per-second channel
  *  `velocity`, or none) to the landing rest `to`. */
-export function createGlide(from, to, aspect, { velocity = null, seconds = null, min = GLIDE_MIN_SECONDS, anchor = null } = {}) {
+export function createGlide(from, to, aspect, {
+  velocity = null, seconds = null, min = GLIDE_MIN_SECONDS, anchor = null, prior = null,
+} = {}) {
   anchor ||= glideAnchor(from, to, aspect);
   const a = glideChannels(from, aspect, anchor), b = glideChannels(to, aspect, anchor);
   for (const k of ANGLES) b[k] = a[k] + wrapAngle(b[k] - a[k]);
@@ -196,7 +210,8 @@ export function createGlide(from, to, aspect, { velocity = null, seconds = null,
   // plane. Use the ordinary hop duration and turn limit for a reversal here.
   const startY = from.position.y;
   const emerging = startY < 1 && to.position.y > 1;
-  const travel = emerging ? 0 : glideTravel(a, b, aspect, anchor);
+  const travel = emerging ? 0 : sameTravel(prior, a, b, aspect, anchor)
+    ? prior.travel : glideTravel(a, b, aspect, anchor);
   const turn = glideTurn(a, b);
   return { a, b, aspect, anchor, to, startY, emerging, travel, turn, velocity, seconds: seconds ?? glideSeconds(travel, turn, min) };
 }

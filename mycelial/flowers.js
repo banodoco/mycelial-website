@@ -14,23 +14,27 @@
   const slide = root.closest('.slide');
   const canvas = root.querySelector('.fl-canvas');
   const g = canvas.getContext('2d');
+  const sizeCanvas = (width, height) => {
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+  };
   // Retain the scene model across 8↔9, not an off-screen full-resolution bitmap.
   let surfaceOwner = null, surfaceParked = false, surfaceLost = false;
-  const claimSurface = (ctx) => {
+  const claimSurface = (ctx, restoreSize = true) => {
     if (!ctx?.isCurrent?.()) return false;
     surfaceOwner = ctx; surfaceParked = false;
     canvas.style.transition = ''; canvas.style.opacity = '1';
-    if (W > 0 && H > 0) {
-      if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-      if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
-    }
+    if (restoreSize && W > 0 && H > 0) sizeCanvas(Math.round(W * dpr), Math.round(H * dpr));
     return true;
   };
-  const parkSurface = (ctx) => {
-    if (surfaceOwner !== ctx || !ctx?.isCurrent?.() || slide.classList.contains('on')) return false;
-    surfaceParked = true; canvas.width = canvas.height = 1;
+  const releaseSurface = (ctx) => {
+    if (surfaceOwner !== ctx || surfaceParked || slide.classList.contains('on')) return false;
+    surfaceParked = true; sizeCanvas(1, 1);
+    for (const b of [...lvDim, ...lvLit]) b.length = b.values.length = 0;
     return true;
   };
+  // Only the visit disposer may release its own bitmap after abort.
+  const parkSurface = (ctx) => !!ctx?.isCurrent?.() && releaseSurface(ctx);
   const html = document.documentElement;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motionOff = () => still || window.deckStill?.();
@@ -94,6 +98,7 @@
   const measure = document.createElement('span');
   measure.className = 'fl-ax fl-measure';
   measure.setAttribute('aria-hidden', 'true');
+  measure.textContent = 'Ag';
   root.appendChild(measure);
   const coreLabel = document.createElement('span');
   coreLabel.className = 'fl-ax fl-core';
@@ -152,9 +157,8 @@
   let core = null, field = null, apps = [], appBase = 0, dots = [], countBox = null, textBox = null, coreBox = null, lim = null, S = null, labelH = 20;
   let grid = new Map(), sp = 6, labelFont = '', widths = new Map(); // widths: each name's measured width at the current size
 
-  const put = (el, x, y, ax, ay, size) => {
-    if (size) el.style.fontSize = `${size.toFixed(1)}px`;
-    const w = el.offsetWidth, h = el.offsetHeight, l = x - w * ax, t = y - h * ay;
+  const put = (el, x, y, ax, ay, w, h) => {
+    const l = x - w * ax, t = y - h * ay;
     el.style.transform = `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px)`;
     return { l, t, r: l + w, b: t + h, w, h };
   };
@@ -171,23 +175,49 @@
   };
 
   // ---- The crowd: one flat list of people, with a spatial grid for spacing and for lighting neighbourhoods ----
-  const key = (x, y) => `${Math.floor(x / sp)},${Math.floor(y / sp)}`;
+  // Direct arrivals generate many overlapping neighbourhoods in one task.
+  // Use numeric cells so each probe doesn't allocate a coordinate string.
   const near = (x, y, d) => {
-    const n = Math.ceil(d / sp), cx = Math.floor(x / sp), cy = Math.floor(y / sp);
-    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-      const cl = grid.get(`${cx + i},${cy + j}`);
-      if (cl) for (const o of cl) if (Math.hypot(o.x - x, o.y - y) < d) return true;
+    const x0 = Math.floor((x - d) / sp), x1 = Math.floor((x + d) / sp);
+    const y0 = Math.floor((y - d) / sp), y1 = Math.floor((y + d) / sp);
+    for (let i = x0; i <= x1; i++) {
+      const column = grid.get(i);
+      if (!column) continue;
+      for (let j = y0; j <= y1; j++) {
+        const cl = column.get(j);
+        if (cl) for (const o of cl) {
+          const dx = o.x - x, dy = o.y - y;
+          if (Math.abs(dx) < d && Math.abs(dy) < d && Math.hypot(dx, dy) < d) return true;
+        }
+      }
     }
     return false;
   };
   const around = (x, y, rx, ry, fn) => {
     const x0 = Math.floor((x - rx) / sp), x1 = Math.floor((x + rx) / sp), y0 = Math.floor((y - ry) / sp), y1 = Math.floor((y + ry) / sp);
-    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const cl = grid.get(`${i},${j}`); if (cl) for (const o of cl) fn(o); }
+    for (let i = x0; i <= x1; i++) {
+      const column = grid.get(i);
+      if (!column) continue;
+      for (let j = y0; j <= y1; j++) {
+        const cl = column.get(j);
+        if (cl) for (const o of cl) fn(o);
+      }
+    }
   };
-  const add = (d) => { dots.push(d); const kk = key(d.x, d.y); (grid.get(kk) || grid.set(kk, []).get(kk)).push(d); return d; };
+  const add = (d) => {
+    dots.push(d);
+    const x = Math.floor(d.x / sp), y = Math.floor(d.y / sp);
+    let column = grid.get(x);
+    if (!column) { column = new Map(); grid.set(x, column); }
+    const cell = column.get(y);
+    if (cell) cell.push(d);
+    else column.set(y, [d]);
+    return d;
+  };
   const person = (x, y, extra) => ({
     x, y, r: (small ? 0.9 : 1.0) * Math.max(0.8, k) * (0.85 + rnd() * 0.55), a0: 0.27 + rnd() * 0.2, lights: [], firstLit: extra.lights?.[0]?.t ?? Infinity,
-    ph: rnd() * TAU, f: 0.35 + rnd() * 0.6, w: (1 + rnd() * 2.2) * k, bright: rnd() < 0.14, ...extra,
+    ph: rnd() * TAU, f: 0.35 + rnd() * 0.6, w: (1 + rnd() * 2.2) * k, bright: rnd() < 0.14,
+    src: null, handed: false, ...extra,
   });
   // How far the crowd reaches by app n: at first the open ground right of Astrid; then, from about the twentieth app,
   // up to Astrid's side and down towards the footer, until the picture is full.
@@ -199,7 +229,10 @@
       : { x0: lerp(field.x0 - 90 * k, core.x + core.w / 2 + 34 * k, s), x1: lim.r, y0: lim.t, y1: lerp(lim.b, H - 122 * k, s), s };
   };
   const edge = (x, y, reg) => smooth(clamp((reg.x1 - x) / (70 * k))) * smooth(clamp((y - reg.y0) / (60 * k))) * smooth(clamp((reg.y1 - y) / (60 * k)));
-  const density = (x, y, reg) => smooth(clamp((x - reg.x0) / (220 * k))) * edge(x, y, reg) * lerp(0.18 + 0.82 * noise(x, y), 0.22 + 0.78 * noise(x, y), reg.s);
+  const density = (x, y, reg) => {
+    const n = noise(x, y);
+    return smooth(clamp((x - reg.x0) / (220 * k))) * edge(x, y, reg) * lerp(0.18 + 0.82 * n, 0.22 + 0.78 * n, reg.s);
+  };
   const clear = (x, y, reg) => x > reg.x0 && x < reg.x1 && y > reg.y0 && y < reg.y1
     && !hit(textBox, x, y, 22 * k) && !hit(countBox, x, y, 14 * k) && !hit(coreBox, x, y, 26 * k);
   const scatter = (n, minD, t0, reg, avoid, far = 1) => {
@@ -236,7 +269,9 @@
         let dmin = Infinity;
         for (let j = Math.max(appBase, n - 24); j < n; j++) {
           const prior = apps[j - appBase];
-          if (prior) dmin = Math.min(dmin, Math.hypot((px - prior.x) / 1.2, py - prior.y));
+          if (!prior) continue;
+          const dx = (px - prior.x) / 1.2, dy = py - prior.y;
+          if (Math.abs(dx) < dmin && Math.abs(dy) < dmin) dmin = Math.min(dmin, Math.hypot(dx, dy));
         }
         const score = dmin + rnd() * 20 * k;
         if (score > best) { best = score; x = px; y = py; }
@@ -272,7 +307,9 @@
     // new people join while there is room.
     const light = (d) => app.T + 0.12 + 0.9 * clamp(d / R);
     around(x, y, R * 1.4, R, (d) => {
-      const dd = Math.hypot((d.x - x) / 1.25, (d.y - y) / 0.9);
+      const rx = (d.x - x) / 1.25, ry = (d.y - y) / 0.9;
+      if (Math.abs(rx) >= R * 1.08 || Math.abs(ry) >= R * 1.08) return;
+      const dd = Math.hypot(rx, ry);
       if (dd >= R * 1.08) return;
       const t = Math.max(light(dd), d.t0 + 0.4), last = d.lights[d.lights.length - 1];
       if (!last || t - last.t > 10) {
@@ -317,8 +354,6 @@
     if (!b.width || !b.height) return false;
     W = b.width; H = b.height; surfaceParked = false;
     dpr = Math.min(2, devicePixelRatio || 1);
-    if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
-    if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
     small = W <= 760 && (H >= W || H > 500); // a phone held upright (one on its side takes the wide layout)
     k = small ? clamp(W / 430, 0.72, 1) : clamp(Math.min(W / 1440, H / 900), 0.6, 1.3);
     LW = Math.max(0.75, Math.min(1.15, k * 1.1));
@@ -343,8 +378,7 @@
     count.style.fontSize = `${(small ? 13 : 16 * k).toFixed(1)}px`;
     coreLabel.style.fontSize = `${Math.max(small ? 13 : 14, 21 * k).toFixed(1)}px`;
     measure.style.fontSize = `${(small ? 12.5 : Math.max(13, 16.5 * k)).toFixed(1)}px`;
-    measure.textContent = 'Ag';
-    const ch = count.offsetHeight, lh = coreLabel.offsetHeight;
+    const cw = count.offsetWidth, ch = count.offsetHeight, lw = coreLabel.offsetWidth, lh = coreLabel.offsetHeight;
     labelH = measure.offsetHeight;
     const type = getComputedStyle(measure);
     labelFont = `${type.fontStyle} ${type.fontWeight} ${type.fontSize} ${type.fontFamily}`;
@@ -358,16 +392,19 @@
       if (slack < 0) h = Math.max(100 * k, h + slack);
       const y0 = top + Math.max(0, slack) * 0.5 + lh + 10 * k;
       core = { x: textBox.l + Math.max(side ? 0 : countL.offsetWidth / 2, 62 * k), y: y0 + h / 2, w: h * 0.62, h };
-      countBox = side ? put(count, W - 48 * k, H - 54, 1, 1) : put(count, core.x, core.y + h / 2 + 26 * k, 0.5, 0);
+      countBox = side ? put(count, W - 48 * k, H - 54, 1, 1, cw, ch) : put(count, core.x, core.y + h / 2 + 26 * k, 0.5, 0, cw, ch);
       field = { x0: core.x + core.w / 2 + 120 * k, x1: W - 140 * k, y0: 92 * k, y1: H - 232 * k };
     } else {
       const bottom = H - 100; // clear of the deck's footer (name, progress, titles)
       const h = clamp((H - textBox.b) * 0.2, 86, 120);
       core = { x: 16 + h * 0.31 + 4, y: Math.max(textBox.b + lh + 18 + h / 2, textBox.b + (bottom - ch - 30 - textBox.b) * 0.45), w: h * 0.62, h };
-      countBox = put(count, W / 2, bottom - ch, 0.5, 0);
+      countBox = put(count, W / 2, bottom - ch, 0.5, 0, cw, ch);
       field = { x0: core.x + core.w / 2 + 40, x1: W - 44, y0: textBox.b + 50, y1: countBox.t - 50 };
     }
-    put(coreLabel, core.x, core.y - core.h / 2 - 10 * k, 0.5, 1);
+    put(coreLabel, core.x, core.y - core.h / 2 - 10 * k, 0.5, 1, lw, lh);
+    // The canvas fills its CSS box. Reset its backing store only after all
+    // layout reads, including on the first frame back from a parked surface.
+    sizeCanvas(Math.round(W * dpr), Math.round(H * dpr));
     // Margins: nothing of the crowd within ~48 px of the right edge, and it stays well above the deck's footer.
     lim = small ? { r: W - 14, t: textBox.b + 18, b: countBox.t - 18 } : { r: W - 48 * k, t: 34 * k, b: H - 158 * k };
     coreBox = { l: core.x - core.w / 2, r: core.x + core.w / 2, t: core.y - core.h / 2 - lh - 12 * k, b: core.y + core.h / 2 };
@@ -378,7 +415,7 @@
     apps = []; appBase = 0; dots = []; grid = new Map(); sp = small ? 5 : 6 * k;
     const reg0 = regionOf(0), span = W - field.x0;
     scatter(small ? 200 : 520, (small ? 9 : 10) * k, (x) => 0.1 + clamp((x - field.x0) / span) * 0.9 + rnd() * 0.3, reg0);
-    return true;
+    return b;
   };
 
   // ---- Drawing -------------------------------------------------------------------------------------------------
@@ -387,27 +424,31 @@
     return Array.from({ length: n + 1 }, (_, i) => { const y = -hh + (2 * hh * i) / n; return [c.x + side * (cc + Math.sqrt(Math.max(0, R * R - y * y))), c.y + y]; });
   };
   const inLens = (u) => ({ x: M.LENS.x * u, y: M.LENS.y * u }); // her centre from the lens's, optically centred (mink.js)
+  let outline = null;
+  const outlines = (c, w, h) => {
+    // Keep only the most recent lens. Handoffs can change the centre and
+    // dimensions every frame, while all seated frames share the same six arcs.
+    if (outline && outline.x === c.x && outline.y === c.y && outline.w === w && outline.h === h) return outline.arcs;
+    const kk = h / 176, arcs = [];
+    for (const [inset, lw, al] of [[0, 1.2, 0.95], [6 * kk, 0.9, 0.55], [-4 * kk, 0.8, 0.35]]) {
+      for (const side of [-1, 1]) arcs.push({ ln: line(lensPts(c, w, h, side, 40, inset)), lw, al });
+    }
+    outline = { x: c.x, y: c.y, w, h, arcs };
+    return arcs;
+  };
   const drawCore = (c, w, h, q, cellNow, a = 1, pose = 'profile', mo = inLens(cellNow)) => {
     if (q <= 0) return;
-    const kk = h / 176;
     halo(c.x, c.y, h * 0.6, 0.14 * q * a);
-    [[0, 1.2, 0.95], [6 * kk, 0.9, 0.55], [-4 * kk, 0.8, 0.35]].forEach(([inset, lw, al]) => {
-      for (const side of [-1, 1]) {
-        const ln = line(lensPts(c, w, h, side, 40, inset)), mid = ln.total / 2, half = mid * q;
-        stroke(ln, mid - half, mid + half, lw * LW, THREAD, al * a);
-      }
-    });
+    for (const { ln, lw, al } of outlines(c, w, h)) {
+      const mid = ln.total / 2, half = mid * q;
+      stroke(ln, mid - half, mid + half, lw * LW, THREAD, al * a);
+    }
     node(c.x, c.y - h / 2, 1, q * a); node(c.x, c.y + h / 2, 1, q * a);
     // The mink, crisp, at a whole number of pixels per art pixel.
     const P2 = M.POSES[pose] || M.POSES.profile, u = cellNow, mw = P2[0].length * u, mh = P2.length * u;
     const x0 = Math.round(c.x + mo.x - mw / 2), y0 = Math.round(c.y + mo.y - mh / 2);
     g.globalAlpha = smooth(clamp(q * 1.6 - 0.4)) * a;
-    for (let j = 0; j < P2.length; j++) for (let i = 0; i < P2[0].length; i++) {
-      const ch = P2[j][i];
-      if (ch === '.') continue;
-      g.fillStyle = M.COLORS[ch];
-      g.fillRect(x0 + i * u, y0 + j * u, u, u);
-    }
+    M.paintCells(g, P2, x0, y0, u, dpr);
     g.globalAlpha = 1;
   };
   // Through-the-middle arc helper: from angle a0 to a1 round the side that passes through angle mid.
@@ -488,19 +529,30 @@
   // The apps and the crowd run on their own clock, which starts a little later when slide 7's picture is carried on.
   let tc = 0;
   const c01 = (t0, d) => clamp((tc - t0) / d);
-  const LEV = 24, lvDim = Array.from({ length: LEV + 1 }, () => []), lvLit = Array.from({ length: LEV + 1 }, () => []);
+  const LEV = 24;
+  // Up to 6,720 people can contribute to two alpha levels each frame.
+  // Keep the numeric storage between paints, then drop it with the canvas.
+  const levels = () => Array.from({ length: LEV + 1 }, () => ({ values: [], length: 0 }));
+  const lvDim = levels(), lvLit = levels();
+  const addDot = (bucket, x, y, r) => {
+    const i = bucket.length, b = bucket.values;
+    b[i] = x; b[i + 1] = y; b[i + 2] = r;
+    bucket.length = i + 3;
+  };
   const flush = (lv, color) => {
     for (let l = 1; l <= LEV; l++) {
-      const b = lv[l];
-      if (!b.length) continue;
+      const bucket = lv[l], b = bucket.values, n = bucket.length;
+      if (!n) continue;
       g.fillStyle = `rgba(${color},${(l / LEV).toFixed(3)})`;
       g.beginPath();
-      for (let j = 0; j < b.length; j += 3) { g.moveTo(b[j] + b[j + 2], b[j + 1]); g.arc(b[j], b[j + 1], b[j + 2], 0, TAU); }
+      for (let j = 0; j < n; j += 3) { g.moveTo(b[j] + b[j + 2], b[j + 1]); g.arc(b[j], b[j + 1], b[j + 2], 0, TAU); }
       g.fill();
-      b.length = 0;
+      bucket.length = 0;
     }
   };
-  const pos = (d, time = ta) => [d.x + Math.sin(time * d.f * 0.6 + d.ph) * d.w, d.y + Math.cos(time * d.f * 0.5 + d.ph) * d.w * 0.6];
+  const posX = (d, time) => d.x + Math.sin(time * d.f * 0.6 + d.ph) * d.w;
+  const posY = (d, time) => d.y + Math.cos(time * d.f * 0.5 + d.ph) * d.w * 0.6;
+  const pos = (d, time = ta) => [posX(d, time), posY(d, time)];
   // The count so far: each app's reach rolls in as it lands.
   const reach = () => {
     let n = apps.length - 1;
@@ -514,16 +566,19 @@
     return v + reachOf(i >= 0 ? apps[i].i : appBase - 1);
   };
   const sig2 = (x) => { if (x <= 0) return 0; const p = Math.pow(10, Math.floor(Math.log10(x)) - 1); return Math.round(x / p) * p; };
+  let countFormat;
   const fmt = (v) => { // two significant figures, then the unit: 720,000 · 7.5 million · 140 million · 1.5 billion
     const r = sig2(v), one = (x) => x.toFixed(1).replace(/\.0$/, '');
-    if (r < 1e6) return [Math.round(r).toLocaleString('en-US'), ''];
+    if (r < 1e6) return [(countFormat ??= new Intl.NumberFormat('en-US')).format(Math.round(r)), ''];
     if (r < 1e9) return [r < 1e7 ? one(r / 1e6) : String(Math.round(r / 1e6)), 'million'];
     return [one(r / 1e9), 'billion'];
   };
   const showCount = () => {
     const [n, u] = fmt(reach()), s = `${n} ${u}`;
     if (s === counted) return;
-    counted = s; countV.textContent = n; countU.textContent = u;
+    counted = s;
+    if (countV.firstChild.data !== n) countV.firstChild.data = n;
+    if (countU.textContent !== u) countU.textContent = u;
   };
   // A name shows as its app lands (fading in over the last of the flight) and fades a moment later.
   const labelAt = (a) => {
@@ -560,15 +615,16 @@
     // The crowd: grey where not yet reached, cream where reached, brightest just after an app lands.
     const hk = Math.max(0.7, k);
     for (const d of dots) {
+      if (fc === 0 && !d.src) continue;
       if (handed && d.handed) continue; // handed on to slide 9, which draws these itself
       let x, y, qa, srcLit = 0;
       if (d.src) {
-        const q = easeIO(clamp((ta - d.src.d) / 1.4)), [hx, hy] = pos(d);
-        x = lerp(d.src.x, hx, q); y = lerp(d.src.y, hy, q); qa = 1; srcLit = 1 - q;
+        const q = easeIO(clamp((ta - d.src.d) / 1.4));
+        x = lerp(d.src.x, posX(d, ta), q); y = lerp(d.src.y, posY(d, ta), q); qa = 1; srcLit = 1 - q;
       } else {
         qa = smooth(c01(d.t0, 0.6));
         if (qa <= 0) continue;
-        [x, y] = pos(d);
+        x = posX(d, ta); y = posY(d, ta);
       }
       if (d.lights.length > 8) {
         let lastPast = -1;
@@ -585,8 +641,10 @@
       const aDim = qa * d.a0 * tw * (1 - lit) * (1 - srcLit) * own;
       const aLit = qa * Math.max(lit * warm * (0.86 + 0.14 * tw) + 0.35 * fl, srcLit * (d.bright ? 0.9 : 0.62)) * own;
       const r = d.r * (1 + 0.45 * Math.max(lit, srcLit) + 0.7 * fl);
-      if (aDim > 0.02) lvDim[Math.min(LEV, Math.round(aDim * LEV))].push(x, y, r);
-      if (aLit > 0.02) lvLit[Math.min(LEV, Math.round(Math.min(1, aLit) * LEV))].push(x, y, r);
+      // flush() never draws or drains bucket zero. Skip alpha values
+      // that round there instead of retaining invisible dots.
+      if (aDim >= .5 / LEV) addDot(lvDim[Math.min(LEV, Math.round(aDim * LEV))], x, y, r);
+      if (aLit >= .5 / LEV) addDot(lvLit[Math.min(LEV, Math.round(aLit * LEV))], x, y, r);
       if (fl > 0.05) halo(x, y, 7 * hk * (1 + fl), 0.45 * fl * qa * own);
       else if (d.bright && since < 6) halo(x, y, 5 * hk, 0.22 * aLit * (1 - since / 6));
     }
@@ -664,7 +722,7 @@
       if (!(Math.abs(p.o - o) <= 0.004)) { p.el.style.opacity = o.toFixed(3); p.o = o; }
     });
     showCount();
-    if (apps.length && tc >= apps[0].T + 0.05) root.classList.add('is-counting'); // fades in as the first reach rolls up
+    if (apps.length && tc >= apps[0].T + 0.05) root.classList.toggle('is-counting', true); // fades in as the first reach rolls up
   };
 
   let entryCtx = null, reverseCtx = null, entryDone = null, reverseDone = null;
@@ -692,12 +750,13 @@
     const dt = Math.max(0, (clock - (last || clock)) / 1000);
     last = clock;
     try {
+      const held = back7 && ta === 0;
       if (back7) { if (!step7(dt)) return; } else {
         const stretch = ctx.from === 6 && ctx.to === 7 && !ctx.direct && !ctx.rest && from && ta - off < END ? PAYS_HANDOFF_STRETCH : 1;
         advance(dt / stretch, ctx);
         if (crossing && ta >= CROSSED) { const release = crossing; crossing = null; release(); }
       }
-      draw(); labels();
+      if (!held) { draw(); labels(); }
     } catch (error) { recoverFrame(ctx, error); return; }
     if (running && entryCtx === ctx && ctx.isCurrent()) raf = requestAnimationFrame((t) => tick(ctx, t));
   };
@@ -728,7 +787,7 @@
     ta = 0; off = 0; from = null; handed = false; counted = ''; coreHeld = false; coreOwner = null;
     root.classList.remove('is-labelled', 'is-counting');
     slide.classList.remove('fl-arrive');
-    dots.forEach((d) => { delete d.src; delete d.handed; });
+    dots.forEach((d) => { d.src = null; d.handed = false; });
     canvas.style.transition = ''; canvas.style.opacity = '';
     pool.forEach((p) => { p.el.style.transition = ''; p.el.style.opacity = '0'; p.o = 0; });
     coreLabel.style.transition = count.style.transition = '';
@@ -738,7 +797,7 @@
     // in layout() before drawing, keeping the canvas element in place.
     if (!slide.classList.contains('on')) {
       surfaceParked = true;
-      canvas.width = canvas.height = 1;
+      sizeCanvas(1, 1);
     } else if (g) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
@@ -785,22 +844,51 @@
     quiet(ctx);
     start(ctx);
   };
+  // Preserve greedy source order, including equal-distance ties. Start at
+  // the closest column (row on phones) and stop as soon as the distance
+  // on that axis alone rules out the rest of that half of the crowd.
+  const matchPeople = (people, eligible) => {
+    const free = [];
+    for (let i = 0; i < dots.length; i++) if (eligible(dots[i])) free.push(i);
+    const upright = small && H >= W;
+    const axis = (p) => upright ? p.y : p.x;
+    free.sort((a, b) => axis(dots[a]) - axis(dots[b]));
+    people.forEach((p, i) => {
+      const centre = axis(p);
+      let lo = 0, hi = free.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (axis(dots[free[mid]]) < centre) lo = mid + 1;
+        else hi = mid;
+      }
+      let at = -1, bd = Infinity;
+      for (let dir = -1; dir <= 1; dir += 2) {
+        for (let j = dir < 0 ? lo - 1 : lo; j >= 0 && j < free.length; j += dir) {
+          const d = dots[free[j]], along = (axis(d) - centre) ** 2;
+          if (along > bd) break;
+          const dd = along + (upright ? d.x - p.x : d.y - p.y) ** 2;
+          if (dd < bd || (dd === bd && free[j] < free[at])) { at = j; bd = dd; }
+        }
+      }
+      if (at < 0) { from.rest.push(p); return; }
+      dots[free[at]].src = { x: p.x, y: p.y, d: 0.2 + (i % 17) * 0.035 };
+      free.splice(at, 1);
+    });
+  };
+
   // From slide 7: carry its picture on.
   const handoff = (snap, ctx = entryCtx) => {
     entryCtx = ctx;
-    if (!layout()) { finishEntry(ctx, 'failed'); return; }
-    const b = root.getBoundingClientRect(), v = (p) => ({ ...p, x: p.x - b.left, y: p.y - b.top });
+    // The absolute canvas and label writes leave this box unchanged.
+    const b = layout();
+    if (!b) { finishEntry(ctx, 'failed'); return; }
+    const v = (p) => ({ ...p, x: p.x - b.left, y: p.y - b.top });
     off = 0.9;
     // Slide 7 gives its mink's centre (else paints her at its lens centre + (4, 8) × its k); she eases to her place here.
     const sk = snap.k || k, mink = snap.mink ? { x: snap.mink.x - snap.core.x, y: snap.mink.y - snap.core.y } : { x: 4 * sk, y: 8 * sk };
     from = { core: v(snap.core), machines: (snap.machines || []).map(v), mink, rest: [] };
     // Its people drift out to the nearest places in the crowd, the rest fade; the crowd's own people come in after.
-    const free = new Set(dots.filter((d) => d.t0 < 1.4));
-    (snap.people || []).map(v).forEach((p, i) => {
-      let best = null, bd = Infinity;
-      for (const d of free) { const dd = (d.x - p.x) ** 2 + (d.y - p.y) ** 2; if (dd < bd) { bd = dd; best = d; } }
-      if (best) { free.delete(best); best.src = { x: p.x, y: p.y, d: 0.2 + (i % 17) * 0.035 }; } else from.rest.push(p);
-    });
+    matchPeople((snap.people || []).map(v), d => d.t0 < 1.4);
     window.AstridPays.hide(ctx);
     ta = 0;
     // The words wait for the core and its machines to finish crossing from slide 7's place (CROSSED on this clock).
@@ -833,23 +921,18 @@
     // every frame would leave the counter over Pays's returning copy.
     coreLabel.style.transition = count.style.transition = 'none';
     const tc0 = ta - off;
-    const b = root.getBoundingClientRect(), v = (p) => ({ ...p, x: p.x - b.left, y: p.y - b.top });
+    const b = ctx.geometry?.flowers || root.getBoundingClientRect(), v = (p) => ({ ...p, x: p.x - b.left, y: p.y - b.top });
     const sk = snap.k || k, mink = snap.mink ? { x: snap.mink.x - snap.core.x, y: snap.mink.y - snap.core.y } : { x: 4 * sk, y: 8 * sk };
     from = { core: v(snap.core), machines: (snap.machines || []).map(v), mink, rest: [] };
     // Each of its people is carried back by the nearest person in the crowd, as the hand-off matched them.
-    dots.forEach((d) => { delete d.src; }); // (any left from the way in)
-    const free = new Set(dots.filter((d) => tc0 >= d.t0 + 0.6));
-    (snap.people || []).map(v).forEach((p, i) => {
-      let best = null, bd = Infinity;
-      for (const d of free) { const dd = (d.x - p.x) ** 2 + (d.y - p.y) ** 2; if (dd < bd) { bd = dd; best = d; } }
-      if (best) { free.delete(best); best.src = { x: p.x, y: p.y, d: 0.2 + (i % 17) * 0.035 }; } else from.rest.push(p);
-    });
+    dots.forEach((d) => { d.src = null; }); // (any left from the way in)
+    matchPeople((snap.people || []).map(v), d => tc0 >= d.t0 + 0.6);
     ta = BACK7; off = ta - tc0;
     window.AstridPays.holdCore?.(true, ctx); // the core is drawn here until it has landed in slide 7's lens
     reverseCtx.present(slide, 'dt-rewind');
     reverseCtx.present(paysSlide, 'dt-return dt-await');
     back7 = { ctx, tc0, shown: false, since: 0 };
-    const rects = ctx.copyRects(), bnd = root.getBoundingClientRect(), step = 0.01;
+    const rects = ctx.copyRects(), bnd = ctx.geometry?.flowers || root.getBoundingClientRect(), step = 0.01;
     const hit = (x, y, rx, ry = rx) => rects.some((r) => x + bnd.left + rx > r.left && x + bnd.left - rx < r.right && y + bnd.top + ry > r.top && y + bnd.top - ry < r.bottom);
     let clearAt = Infinity;
     const speed = Math.max(Math.abs(from.core.x - core.x), Math.abs(from.core.y - core.y), Math.abs(from.core.w - core.w), Math.abs(from.core.h - core.h)) * 3 / 1.1 * step;
@@ -918,7 +1001,9 @@
     preparedReturn = null;
     if (!prepared) reset();
     entryCtx = ctx;
-    claimSurface(ctx);
+    // Fresh entries measure before painting. Restoring the previous size
+    // first can allocate an entire pre-rotation bitmap for a single task.
+    claimSurface(ctx, prepared);
     let resolve;
     const done = new Promise((r) => { resolve = r; });
     entryDone = { ctx, resolve };
@@ -935,6 +1020,11 @@
     return done;
   };
   const exit = (ctx) => {
+    // An immediate second turn cancels the 700 ms fade timer, sometimes
+    // before hide() runs. Release just the buffer after its grant ends,
+    // preserving the model and snapshot for a step back from slide 9.
+    surfaceOwner = ctx;
+    ctx.defer(() => releaseSurface(ctx));
     slide.classList.remove('fl-arrive');
     const to7 = ctx.to === 6 && ctx.back && !motionOff() && running && !handed && ta - off >= END && ta >= BACK7 && !!window.AstridPays;
     gen++;
@@ -961,7 +1051,10 @@
     else timers.push(window.deckLater(() => { if (ctx.isCurrent() && !slide.classList.contains('on')) reset(); }, 700, ctx));
   };
   let paused = false;
-  const syncMotion = () => {
+  const syncMotion = (event) => {
+    // The settled still already owns its canvas. An overview/visibility
+    // change doesn't invalidate it or require resetting an inactive crowd.
+    if (event && event.type !== 'deck-motion' && motionOff() && window.deckNav?.terminal) return;
     if (motionOff()) {
       end7(); stop(); reset();
       const ctx = entryCtx;
@@ -976,8 +1069,8 @@
   };
   window.addEventListener('deck-overview', syncMotion);
   window.addEventListener('deck-motion', syncMotion);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { paused ||= running; stop(); } else syncMotion();
+  document.addEventListener('visibilitychange', (event) => {
+    if (document.hidden) { paused ||= running; stop(); } else syncMotion(event);
   });
   canvas.addEventListener('contextlost', () => { surfaceLost = true; stop(); });
   canvas.addEventListener('contextrestored', () => {
@@ -1001,11 +1094,11 @@
   const invalidateReturnGeometry = () => { retainedSnapshot = null; };
   window.deckOnResize(invalidateReturnGeometry);
   document.fonts?.addEventListener?.('loadingdone', invalidateReturnGeometry);
-  const restore = (ctx) => {
+  const restore = (ctx, claim) => {
     if (back7) end7();
     if (ctx.to !== 7) return true;
     coreOwner = null; coreHeld = false; handed = false;
-    claimSurface(ctx);
+    claimSurface(ctx, false);
     pool.forEach((p) => { p.el.style.transition = ''; });
     coreLabel.style.transition = count.style.transition = '';
     coreLabel.style.opacity = count.style.opacity = '';
@@ -1013,11 +1106,16 @@
     if (from || ta < END) { from = null; off = 0; ta = END + 0.2; }
     root.classList.add('is-labelled');
     entryCtx = ctx;
-    if (!layout() || surfaceLost) return false;
+    // The controller will rebuild the seeded crowd after the network has
+    // positioned the text. Reconstructing that history twice in one turn
+    // is particularly expensive after a long visit.
+    if (surfaceLost) return false;
+    if (claim?.pairedLayout) return true;
+    if (!layout()) return false;
     draw(); labels(); finishEntry(ctx); start(ctx);
     return true;
   };
-  const resize = (ctx) => {
+  const resize = (ctx, claim) => {
     if (back7) { ta = 0; off = -back7.tc0; }
     end7(); // its people's way back was measured on the old screen
     if (!slide.classList.contains('on')) return true;
@@ -1037,7 +1135,17 @@
       html.classList.add('fl-quiet');
     }
     if (!layout() || surfaceLost) return false;
-    draw(); labels(); start(ctx);
+    const previousCount = counted;
+    draw(); labels();
+    // The caption normally determines the counter's size. An interrupted
+    // landing can change the number during this draw. Preserve the final
+    // exclusion box if the new digits or fallback font exceed the caption.
+    if (claim?.pairedLayout && counted !== previousCount &&
+        (count.offsetWidth !== countBox.w || count.offsetHeight !== countBox.h)) {
+      if (!layout() || surfaceLost) return false;
+      draw(); labels();
+    }
+    start(ctx);
     finishEntry(ctx);
     return true;
   };
@@ -1062,7 +1170,7 @@
       if (snap) {
         timers.forEach(window.deckCancelLater); timers = [];
         retained = false; retainedSnapshot = null; handed = false; coreOwner = ctx; coreHeld = true; entryCtx = ctx;
-        dots.forEach((d) => { delete d.handed; });
+        dots.forEach((d) => { d.handed = false; });
         claimSurface(ctx);
         pool.forEach((p) => { p.el.style.transition = ''; });
         coreLabel.style.transition = count.style.transition = '';
