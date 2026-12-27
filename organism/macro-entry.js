@@ -363,6 +363,29 @@
       if (!released && !approaching) frozenContact = null;
       position(false);
     }
+    // Both the reveal and the spore use the visible artwork. The live rail
+    // can replace the shell while either the fonts or the browser bars settle.
+    function phoneGap() {
+      const cue = document.querySelector('.ui .hero-cue-word')?.getBoundingClientRect();
+      const nav = (document.querySelector('.j-rail:not(.j-rail-preboot) .j-rail-slot[data-chapter="equip"] .j-sym')
+        || document.querySelector('.j-rail-slot[data-chapter="equip"] .j-sym'))?.getBoundingClientRect();
+      return cue?.height && nav?.height && nav.top > cue.bottom
+        ? { top: cue.bottom, bottom: nav.top } : null;
+    }
+    const isNarrow = frame => frame.height > frame.width && frame.width <= 900;
+    let lastOpening;
+    function layoutReady() {
+      const frame = root.getBoundingClientRect();
+      const gap = isNarrow(frame) ? phoneGap() : null;
+      if (!frame.width || !frame.height || (isNarrow(frame) && !gap)) {
+        lastOpening = null;
+        return false;
+      }
+      const sample = [frame.width, frame.height, frame.top, gap?.top ?? 0, gap?.bottom ?? 0];
+      const stable = lastOpening && sample.every((n, i) => Math.abs(n - lastOpening[i]) < .5);
+      lastOpening = sample;
+      return !!stable;
+    }
     function position(reproject = false) {
       if (gone) return;
       lockApproach(time());
@@ -385,7 +408,7 @@
         return;
       }
       if (frozenContact && !(reproject && resized)) return;
-      const narrow = frame.height > frame.width && frame.width <= 900;
+      const narrow = isNarrow(frame);
       let measured = !narrow;
       const shift = shiftAt(frame.width, frame.height);
       skyShiftX = shift.x;
@@ -393,13 +416,11 @@
       applySkyShift();
       landingY = narrow ? .69 : .5 - shift.y;
       if (narrow) {
-        const cue = document.querySelector('.ui .hero-cue-word')?.getBoundingClientRect();
-        const nav = (document.querySelector('.j-rail:not(.j-rail-preboot) .j-rail-slot[data-chapter="equip"] .j-sym')
-          || document.querySelector('.j-rail-slot[data-chapter="equip"] .j-sym'))?.getBoundingClientRect();
-        if (cue?.height && nav?.height && nav.top > cue.bottom) {
+        const gap = phoneGap();
+        if (gap) {
           // Centre the lit spore in the visible gap. Its centre sits above
           // the point of contact and the navigation SVG has inset artwork.
-          landingY = ((cue.bottom + nav.top) / 2 + 4 - frame.top) / frame.height;
+          landingY = ((gap.top + gap.bottom) / 2 + 4 - frame.top) / frame.height;
           measured = true;
         }
       }
@@ -416,7 +437,7 @@
       for (const zl of zoomLayers) zl.style.transformOrigin = dustOrigin;
       site.style.left = originX;
       horizon.style.top = site.style.top = originY;
-      if (approaching || (measured && fontsSettled)) {
+      if (approaching || (measured && fontsSettled && (!narrow || launched))) {
         frozenContact = snapshotContact(frame);
       }
     }
@@ -942,6 +963,9 @@
       // A scrubbing transport already owns every local time.
       if (launched || gone || scrubbing) return;
       launched = true;
+      // The first font read predates the hero DOM. Lock the contact to
+      // the settled frame that will actually fade in.
+      if (!frozenContact) position(false);
       for (const a of layers) {
         a.play();
         a.updatePlaybackRate(hidden ? 0 : 1);
@@ -989,7 +1013,7 @@
       });
     }
     window.__macroEntry = {
-      layout, launch, startupProgress, configure, setRetainOnExit,
+      layout, layoutReady, launch, startupProgress, configure, setRetainOnExit,
       /* THE ENTRY'S AUTHORED SCHEDULE, IN ONE PLACE (§2 of the elegance
          plan). `fall` is the descent, `gatherMs` the convergence pulse that
          carries the canopy from the impact to the release, and `releaseMs`

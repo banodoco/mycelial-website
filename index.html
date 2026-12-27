@@ -355,10 +355,9 @@
        motion ignores the pending class in CSS and is synchronously visible
        from first paint.
 
-       The close-up draws before this block runs. Release the copy and
-       navigation once their fonts settle, leaving them in the final pose.
-       The legacy worker still calls __heroEntryRelease on its first frame
-       and owns the older mobile lift. Both paths have a timeout. -->
+       The close-up holds its first frame until the copy and navigation
+       can appear together. On mobile, check their actual positions across
+       two frames after font layout. Keep a timeout for failed loads. -->
   <script>
     (() => {
       const body = document.body;
@@ -374,8 +373,27 @@
       // Resolve the mobile starting pose before the copy is allowed to paint.
       // Only translate is ours: the entry/journey retains its transform fade.
       const query = new URLSearchParams(location.search);
+      const mobile = matchMedia('(pointer: coarse), (max-width: 900px)').matches;
+      const mobileEntry = mobile && !!window.__macroEntry;
       const skipLift = !!window.__macroEntry || ['nointro', 'capture'].some(key => query.has(key))
         || matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // The close-up keeps the copy high, but needs the same reliable
+      // viewport as the lifted title. On a new iOS tab the visual viewport
+      // can briefly be much shorter than the screen with both bars showing.
+      const openingBounds = (boxHeight, largeHeight) => {
+        const vv = window.visualViewport;
+        const visual = vv && Math.abs(vv.scale - 1) < .01 && vv.height > 0 ? vv.height : boxHeight;
+        // WebKit can round identical svh/lvh values differently by 1/64px.
+        // Never mistake that for the space occupied by real browser bars.
+        const distinct = largeHeight - boxHeight > 1;
+        const minHeight = screen.height * 2 / 3;
+        const inner = window.innerHeight || boxHeight;
+        const shortRead = visual < minHeight && boxHeight >= minHeight;
+        const bounded = shortRead && inner < minHeight ? boxHeight : Math.min(boxHeight, inner);
+        const useSmallViewport = distinct || (shortRead && screen.height - bounded > 1);
+        const visibleHeight = useSmallViewport ? bounded : Math.min(bounded, visual);
+        return { visibleHeight, useSmallViewport, temporary: shortRead && !distinct };
+      };
       // When the lift last moved, so the release can wait for a pose that
       // has held still for a few frames (see requestRelease below).
       let released = false;
@@ -428,11 +446,7 @@
           // Only a distinct svh/lvh pair proves the browser measured its
           // bars. Otherwise use the visible bounds, discounting the brief
           // sub-two-thirds screen reading iOS can send while opening a tab.
-          const visual = vv && Math.abs(vv.scale - 1) < 0.01 && vv.height > 0 ? vv.height : boxHeight;
-          const shortRead = visual < screen.height * 2 / 3 && boxHeight < screen.height;
-          const useSmallViewport = boxHeight < largeHeight || shortRead;
-          const visibleHeight = Math.min(boxHeight, window.innerHeight || boxHeight,
-            useSmallViewport ? boxHeight : visual);
+          const { visibleHeight, useSmallViewport } = openingBounds(boxHeight, largeHeight);
           // Only protect a small-viewport measurement from a transient dip.
           // Using the first full height as a floor masks silent toolbar
           // changes from visible-viewport.js and leaves the opening too low.
@@ -497,32 +511,62 @@
       // bottom can then be below the toolbar even as the centred title
       // is visible. Seed the same inset visible-viewport.js will own,
       // including when reduced motion skips the title measurement.
-      if (matchMedia('(pointer: coarse), (max-width: 900px)').matches) {
+      let awaitingViewport = false;
+      if (mobile) {
         const fixed = document.createElement('span');
         fixed.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none;contain:strict';
+        const small = document.createElement('span');
+        if (mobileEntry) {
+          small.style.cssText = 'display:block;height:100%;height:100svh;max-height:100lvh';
+          fixed.append(small);
+        }
         body.append(fixed);
         const until = performance.now() + 5000;
-        let lastInset;
+        const smallStyle = mobileEntry ? getComputedStyle(small) : null;
+        let lastInset, lastTop, lastHeight, temporaryFloor = false;
         const seedViewport = () => {
-          if (window.__visibleViewport) return fixed.remove();
-          const height = fixed.getBoundingClientRect().height;
+          const live = window.__visibleViewport;
+          // A temporary floor must be retired on the first credible read,
+          // even if the module took over while the tab was opening.
+          if (live && (!mobileEntry || (released && !temporaryFloor))) return fixed.remove();
+          const { width, height } = fixed.getBoundingClientRect();
           const vv = window.visualViewport;
           const visual = vv && Math.abs(vv.scale - 1) < .01 && vv.height > 0;
-          const floor = Number(body.dataset.heroSmallHeight) || 0;
-          const visible = visual ? Math.max(floor, Math.min(innerHeight, vv.height)) : innerHeight;
-          const top = visual ? Math.max(0, vv.offsetTop) : 0;
+          let floor = Number(body.dataset.heroSmallHeight) || 0;
+          if (mobileEntry && visual && (floor || awaitingViewport || vv.height < height || innerHeight < height)) {
+            const phone = width <= 600 && height > width;
+            const bounds = openingBounds(parseFloat(smallStyle.height), parseFloat(smallStyle.maxHeight));
+            temporaryFloor = phone && bounds.temporary;
+            awaitingViewport = temporaryFloor && !bounds.useSmallViewport;
+            const next = phone && bounds.useSmallViewport ? bounds.visibleHeight : 0;
+            if (next !== floor) {
+              floor = next;
+              if (floor) body.dataset.heroSmallHeight = floor;
+              else delete body.dataset.heroSmallHeight;
+              // The module can take over while the fonts are still pending.
+              live?.refresh();
+            }
+          }
+          const visible = Math.min(height, visual ? Math.max(floor, Math.min(innerHeight, vv.height)) : innerHeight);
+          const top = visual ? Math.min(height - visible, Math.max(0, vv.offsetTop)) : 0;
           const bottom = Math.max(0, height - visible - top);
           // Zoomed, neither height describes the screen; leave the inset be.
-          if (bottom !== lastInset && !(vv && Math.abs(vv.scale - 1) >= .01)) {
-            document.documentElement.style.setProperty('--visible-bottom', bottom + 'px');
+          if (!live && (bottom !== lastInset || top !== lastTop || visible !== lastHeight)
+              && !(vv && Math.abs(vv.scale - 1) >= .01)) {
+            const style = document.documentElement.style;
+            style.setProperty('--visible-top', top + 'px');
+            style.setProperty('--visible-bottom', bottom + 'px');
+            style.setProperty('--visible-h', visible + 'px');
+            lastTop = top;
             lastInset = bottom;
+            lastHeight = visible;
           }
           if (performance.now() < until) requestAnimationFrame(seedViewport);
           else fixed.remove();
         };
         seedViewport();
       }
-      const ENTRY_WAIT_CAP = window.__macroEntry ? 350 : 1800;
+      const ENTRY_WAIT_CAP = window.__macroEntry && !mobileEntry ? 350 : 1800;
       const release = (timestamp = performance.now()) => {
         if (released) return;
         // Include font settlement and the timeout path in the final read.
@@ -534,36 +578,45 @@
         performance.mark('hero-entry-start');
         window.__macroEntry?.launch();
       };
-      // THE COPY ALSO WAITS FOR ITS WEB FONTS (fix/load-polish). The faces
-      // are font-display: swap, so a copy revealed while one was still in
-      // flight showed the fallback face and then re-set itself in Cormorant /
-      // DM Sans a moment later: the lines shifted (2 px up here, a layout
-      // shift of 0.012 on a 5 s font fetch) after they were already legible,
-      // which reads as the text loading twice. Whoever asks for the release
-      // (spores' first frame, the cap, a static prelude) now gets it as soon
-      // as the fonts the copy uses have settled, and never later than the
-      // cap. Fonts already in cache are settled by then, so the common
-      // release stays synchronous, in the caller's task.
+      // The fallback face can add a whole line to the description. Let
+      // the opening fonts finish before measuring the gap below Explore.
       const fontsSettled = () => {
         if (!document.fonts) return Promise.resolve();
         void hero.offsetHeight; // make sure layout has asked for the faces
+        if (mobileEntry && document.fonts.status !== 'loaded') {
+          // Wait only for the heading, description, Explore and rail labels.
+          // A failed face can use its fallback without holding up the others.
+          return Promise.allSettled(['400 1em "Mycelial Title"', 'italic 400 1em "Mycelial Title"',
+            '400 1em "DM Sans"', '500 1em "DM Sans"'].map(face => document.fonts.load(face)));
+        }
         return document.fonts.status === 'loaded' ? null : document.fonts.ready;
       };
-      // Nor is it revealed against a height that is still settling: if the
-      // start pose moved in the last few frames, the release waits a frame
-      // and asks again (the cap still has the last word). A settled page,
-      // which is every normal load, passes this in the caller's task.
+      // The older lifted start pose has its own settling interval.
       const LIFT_SETTLE_MS = 50;
-      let capped = false;
+      // Measure the actual cue and middle icon after font layout, including
+      // when the live navigator has already replaced the first-paint shell.
+      let settling = false;
+      const afterFonts = () => {
+        if (released || settling) return;
+        if (!mobileEntry) return release();
+        settling = true;
+        const check = () => {
+          if (released) return;
+          if (!awaitingViewport && window.__macroEntry?.layoutReady?.() !== false) return release();
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      };
       const requestRelease = () => {
+        if (released || settling) return;
         remeasureLift();
-        if (!capped && performance.now() - liftMovedAt < LIFT_SETTLE_MS) {
+        if (performance.now() - liftMovedAt < LIFT_SETTLE_MS) {
           requestAnimationFrame(requestRelease);
           return;
         }
-        const wait = capped ? null : fontsSettled();
-        if (wait === null) release();
-        else wait.then(() => release(), () => release());
+        const wait = fontsSettled();
+        if (wait === null) afterFonts();
+        else wait.then(afterFonts, afterFonts);
       };
       window.__heroEntryRelease = requestRelease;
       if (window.__macroEntry) {
@@ -571,7 +624,7 @@
         window.__macroEntry.layout(hero);
         requestRelease();
       }
-      setTimeout(() => requestAnimationFrame(() => { capped = true; release(); }), ENTRY_WAIT_CAP);
+      setTimeout(() => { if (!released) requestAnimationFrame(() => release()); }, ENTRY_WAIT_CAP);
 
       // This is a visual shell, not a queue for unavailable navigation.
       // The live rail unlocks only after the journey readiness promise resolves.
