@@ -2681,6 +2681,11 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
    stacking context puts it behind every slot; `pointer-events` is forced,
    because the moon-era rule this pseudo-element inherits turns them on for
    a big invisible square whenever the rail is hot.) */
+/* The current rail paints its own gradient. Preboot and retained
+   scripts still have the original pseudo-element. */
+:root { --j-rail-own-scrim: 1; }
+.j-rail .j-rail-list.j-rail-has-scrim::before { content: none !important; }
+.j-rail .j-rail-list > .j-rail-scrim,
 .j-rail .j-rail-list::before {
   content: "";
   position: absolute;
@@ -3393,7 +3398,7 @@ body.j-manifesto-open .ui { z-index: 111; }
    reach is the rail's own geometry (journey/rail.js): the row's seat and
    Purpose's lift, the up-arm (0.95 of a major slot, OWN_REACH_Y), the
    seat above the mark (half a slot + 26px), then 24px of air. */
-body.j-manifesto-open .j-manifesto {
+body .j-manifesto.is-open {
   --manifesto-pad: clamp(1rem, 4vw, 4rem);
   --manifesto-reserve: max(var(--manifesto-pad),
     calc(var(--nav-centre-bottom) + var(--purpose-rail-lift-max)

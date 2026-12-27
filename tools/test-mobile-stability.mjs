@@ -146,7 +146,7 @@ row('M3a', 'only the dedicated scene target has MSAA and depth; post targets mat
 });
 row('M3b', 'scene rendering needs no buffer pin or manual swap', () => {
   assert.doesNotMatch(org, /pinSceneTarget|composer\.swapBuffers/);
-  assert.match(org, /render: \(\) => composer\.render\(\)/);
+  assert.match(org, /render: \(\) => \{\s*renderSceneFrame\(scene, composer\);/);
   assert.equal(taaPass.blendMat.uniforms.uGuard.value, 1);
   const classic = build(renderer, scene, new THREE.Camera(), true, true);
   assert.equal(classic.taaPass.blendMat.uniforms.uGuard.value, 0);
@@ -180,6 +180,39 @@ row('M3c', 'at either parity the scene resolves into the current read buffer bef
   assert.equal(buffers.size, 2);
 });
 composer.dispose();
+const { renderSceneFrame } = await import('../organism/renderer.js');
+row('M3d', 'a hidden chapter skips render traversal and returns with current world matrices', () => {
+  const scene = new THREE.Scene(), chapter = new THREE.Group(), nested = new THREE.Group(), mesh = new THREE.Object3D();
+  scene.add(chapter);
+  chapter.add(nested);
+  nested.add(mesh);
+  chapter.visible = false;
+  scene.position.x = 2;
+  chapter.position.y = 5;
+  nested.position.z = 3;
+  let visits = 0;
+  const update = mesh.updateMatrixWorld.bind(mesh);
+  mesh.updateMatrixWorld = force => { visits++; update(force); };
+  const c = { render() { if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld(); } };
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 0);
+  mesh.updateWorldMatrix(true, false);
+  assert.deepEqual(mesh.matrixWorld.elements.slice(12, 15), [2, 5, 3], 'explicit query still works');
+  nested.position.x = 11;
+  chapter.visible = true;
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 1);
+  assert.deepEqual(mesh.matrixWorld.elements.slice(12, 15), [13, 5, 3]);
+  scene.matrixWorldAutoUpdate = false;
+  renderSceneFrame(scene, c);
+  assert.equal(visits, 1);
+  assert.equal(scene.matrixWorldAutoUpdate, false);
+});
+row('M3e', 'a failed draw restores scene traversal for the next frame', () => {
+  const scene = new THREE.Scene();
+  assert.throws(() => renderSceneFrame(scene, { render() { throw Error('failed draw'); } }), /failed draw/);
+  assert.equal(scene.matrixWorldAutoUpdate, true);
+});
 /* ---- M4 ---- */
 const rend = await readFile(join(root, 'organism/renderer.js'), 'utf8');
 row('M4', 'the canvas is not multisampled: WebGLRenderer({ antialias: false, ... })', () => {

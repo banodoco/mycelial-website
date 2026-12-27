@@ -3,6 +3,26 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createPixelRatioPolicy } from './performance.js';
 import { visibleSize } from '../visible-viewport.js';
 
+// Three updates the entire tree before it checks visibility. Purpose alone
+// has over 500 objects. Limit the automatic render-time traversal to painted
+// branches. Explicit updates for projections, picks and warm draws still use
+// Three's normal methods. Force the whole branch current on its first draw.
+export function renderSceneFrame(scene, composer) {
+  const auto = scene.matrixWorldAutoUpdate;
+  try {
+    if (auto && scene.matrixAutoUpdate && !scene.parent) {
+      scene.updateWorldMatrix(false, false);
+      for (const root of scene.children) {
+        if (root.visible || !root.isGroup) root.updateMatrixWorld(true);
+      }
+      scene.matrixWorldAutoUpdate = false;
+    }
+    composer.render();
+  } finally {
+    scene.matrixWorldAutoUpdate = auto;
+  }
+}
+
 export function createRendererSetup({ panX, container, camY, camZ, targetY, camAzimuth, bg, fov, pinPr }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(bg);
@@ -29,9 +49,11 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
      scene draw (the warm-ups included) binds an offscreen target. Measured
      at 2924x1454 that is a 17 MB depth/stencil buffer nothing read. */
   const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance' });
-  renderer.setSize(view.width, view.height);
   const pixelRatioPolicy = createPixelRatioPolicy(pinPr);
+  // setPixelRatio also resizes the backing buffer. Do it while the
+  // canvas still has its small default dimensions.
   renderer.setPixelRatio(pixelRatioPolicy.initial);
+  renderer.setSize(view.width, view.height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   /* NO SYNCHRONOUS SHADER-ERROR CHECK IN PRODUCTION (2026-10-03 — load lag).
@@ -145,9 +167,13 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
  *        lives here; the registration decision does not.
  */
 export function createViewportSync({ renderer, camera, onSize }) {
+  const logical = new THREE.Vector2();
   function sync() {
     const { width, height } = visibleSize();
-    renderer.setSize(width, height);
+    // Three's setPixelRatio already resized the drawing buffer. Reassigning
+    // canvas.width/height a second time would clear and reallocate it again.
+    renderer.getSize(logical);
+    if (logical.x !== width || logical.y !== height) renderer.setSize(width, height);
     onSize(renderer.getDrawingBufferSize(new THREE.Vector2()), width, height);
   }
   function resize() {

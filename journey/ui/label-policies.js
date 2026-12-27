@@ -29,6 +29,7 @@
  * ==================================================================== */
 
 import { resolveHotspotLabelPolicy, ensureLabelHoverStyles } from './label-policy.js';
+import { contributorLabel } from '../contributor-updates.js';
 
 /**
  *  @param {object} io
@@ -147,6 +148,18 @@ export function createLabelPolicies({ hotspots, chapters }) {
     register(h, declared) {
       if (declared !== undefined) applyLabelPolicy(h, { labelOnHover: declared });
       else pending = true;
+    },
+    // The chip form is fixed at registration, but its accessible name
+    // follows the person occupying that slot after a load or a remix.
+    refreshContributors(rows) {
+      const labels = new Map(rows.map(row => [row.id, contributorLabel(row)]));
+      for (const h of hotspots) {
+        if (!h.policyDone) continue;
+        const label = labels.get(h.id);
+        if (!label || label === h.label) continue;
+        h.label = label;
+        h.btn.setAttribute('aria-label', label);
+      }
     },
     /** The frame door. The latch is checked HERE rather than at the call
      *  site, so `update()` composes a call and not a conditional. */

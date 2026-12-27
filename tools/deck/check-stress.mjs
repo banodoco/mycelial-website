@@ -120,7 +120,7 @@ function problems(s, expected) {
   if (s.onCount !== 1) failures.push(`expected one .slide.on, found ${s.onCount}`);
   if (s.onIndex !== expected) failures.push(`expected slide ${expected}, active ${s.onIndex}`);
   if (s.deckSlide !== expected) failures.push(`expected history.state.deckSlide ${expected}, got ${s.deckSlide}`);
-  if (s.hash !== `#${expected}`) failures.push(`expected current slide hash #${expected}, got ${s.hash}`);
+  if (s.hash) failures.push(`expected the slide fragment to be consumed, got ${s.hash}`);
   if (!s.visible || !s.textNodes || !s.heading) failures.push('blank or hidden narrative');
   if (s.introActive || s.overviewOpen) failures.push('intro or overview still covering the deck');
   return [...failures, ...s.textProblems, ...s.flightProblems];
@@ -227,7 +227,7 @@ async function desktop(browser) {
     });
     await check('final', 11);
   });
-  await run(browser, 'H', 'Current #N and history state agree; arrows add no Back stops', async ({ page, check, rec }) => {
+  await run(browser, 'H', 'History tracks the slide and arrows add no Back stops', async ({ page, check, rec }) => {
     const before = await historyInfo(page);
     await burst(page, 'ArrowRight', 3, 1500); await check('before Back', 4);
     const afterArrows = await historyInfo(page);
@@ -236,20 +236,22 @@ async function desktop(browser) {
     await hash(page, 7); await check('after #7 link', 7);
     const afterLink = await historyInfo(page);
     if (afterLink.length !== afterArrows.length + 1) rec.failures.push(`#7 link should add exactly one entry: ${afterArrows.length} -> ${afterLink.length}`);
-    // Assigning the already-current fragment is a no-op and adds no entry.
+    // Each inbound fragment is consumed, so even a repeat link creates a new entry.
     await hash(page, 7); await check('same-slide #7 link', 7);
     const afterSame = await historyInfo(page);
-    if (afterSame.length !== afterLink.length) rec.failures.push('same-slide #7 added a history entry');
+    if (afterSame.length !== afterLink.length + 1) rec.failures.push('same-slide #7 should add exactly one entry');
     await hash(page, 9); await check('after distinct #9 link', 9);
-    if ((await historyInfo(page)).length !== afterLink.length + 1) rec.failures.push('#9 link should add exactly one entry');
+    if ((await historyInfo(page)).length !== afterSame.length + 1) rec.failures.push('#9 link should add exactly one entry');
+    await page.goBack({ timeout: 15000 }); await check('Back to repeated link', 7);
     await page.goBack({ timeout: 15000 }); await check('Back to first linked slide', 7);
     await page.goBack({ timeout: 15000 }); rec.backURL = page.url();
-    await check('after second Back', 4);
+    await check('after third Back', 4);
     await page.goForward({ timeout: 15000 }); await check('Forward to first linked slide', 7);
+    await page.goForward({ timeout: 15000 }); await check('Forward to repeated link', 7);
     await page.goForward({ timeout: 15000 }); rec.forwardURL = page.url();
-    await check('after second Forward', 9);
+    await check('after third Forward', 9);
   });
-  await run(browser, 'M', '#N deep links on load land on slide N and remain shareable', async ({ page, check, rec }) => {
+  await run(browser, 'M', '#N links land on slide N with a clean URL', async ({ page, check, rec }) => {
     rec.loads = [];
     for (const n of [7, 11, 1]) {
       await page.goto(`${url.origin}${url.pathname}${url.search}#${n}`, { waitUntil: 'load', timeout: 60000 });

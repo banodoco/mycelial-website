@@ -12,7 +12,7 @@ const CHAPTER_FACTORIES = {
   inspire: (sceneApi) => createInspire(sceneApi),
   equip: (sceneApi) => createEquip(sceneApi),
   connect: (sceneApi) => createConnect(sceneApi),
-  owned: (sceneApi) => createOwned(sceneApi, CONTENT),
+  owned: (sceneApi, takeBusts) => createOwned(sceneApi, CONTENT, takeBusts),
   final: (sceneApi) => createFinal(sceneApi),
 };
 
@@ -63,8 +63,8 @@ export function createChapterRegistry() {
 
   // Heavy chapters can yield between pieces of geometry. Resume the same
   // iterator after paint so RNG order and shared scene objects stay intact.
-  function advance(id, sceneApi, budgetMs) {
-    const job = pending[id] || CHAPTER_BUILDERS[id](sceneApi);
+  function advance(id, sceneApi, budgetMs, takeBusts) {
+    const job = pending[id] || CHAPTER_BUILDERS[id](sceneApi, takeBusts);
     if (typeof job.next !== 'function') return job;
     const deadline = performance.now() + budgetMs;
     do {
@@ -80,10 +80,10 @@ export function createChapterRegistry() {
 
   return {
     /** Advance one chapter by a slice; returns how many remain. */
-    prepare(sceneApi, budgetMs = 6) {
+    prepare(sceneApi, budgetMs = 6, takeBusts = null) {
       for (const id of Object.keys(CHAPTER_BUILDERS)) {
         if (!prepared[id]) {
-          prepared[id] = advance(id, sceneApi, budgetMs);
+          prepared[id] = advance(id, sceneApi, budgetMs, takeBusts);
           break;
         }
       }

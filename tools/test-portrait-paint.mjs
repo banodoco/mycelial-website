@@ -129,6 +129,7 @@ const PORTRAITS_REL = 'journey/chapters/owned/portraits.js';
 const PAINT_REL = 'journey/chapters/owned/portrait-paint.js';
 // The paint cluster's SECOND consumer, created by A01a-2. See the census pins.
 const REMIX_REL = 'journey/chapters/owned/portrait-remix.js';
+const WORKER_REL = 'journey/chapters/owned/portrait-worker.js';
 
 /* ==================================================================== *
  * Ledger — self-contained, no dependency on another order's test infra. *
@@ -638,7 +639,8 @@ const LEDGER_SHAPE_ROWS = 3;
 // and not 54 the first time it was written — so a one-for-one exchange is
 // invisible to it by design, and the check-count pin above is what carries
 // the retirement.
-const OWN_SCAN_SITES = 42;
+// Worker import, line and occurrence checks add three call sites.
+const OWN_SCAN_SITES = 45;
 /* PC-2's literal: the number of INPUTS read, not the number of matches. */
 const OWN_SCAN_INPUTS = 1;
 
@@ -718,11 +720,13 @@ function countReachIn(src) {
  *  entry both record: TAU and clamp sit OUTSIDE the :45-632 move range and are
  *  used on both sides, so portrait-paint.js must declare its own. Counted, so
  *  a later reader who deletes one gets a red check pointing at the decision. */
-function countLeafAliases(src) {
+function countLeafAliases(src, worker = false) {
   const stripped = stripComments(src);
   return {
     tau: (stripped.match(/const TAU = Math\.PI \* 2;/g) || []).length,
-    clamp: (stripped.match(/const clamp = THREE\.MathUtils\.clamp;/g) || []).length,
+    clamp: (stripped.match(worker
+      ? /const clamp = \(x, min, max\) => Math\.max\(min, Math\.min\(max, x\)\);/g
+      : /const clamp = THREE\.MathUtils\.clamp;/g) || []).length,
   };
 }
 
@@ -930,49 +934,29 @@ const PRE_MOVE_HOVER_GRADE = Object.freeze({
 //     and NONE left in portraits.js;
 //   * five exported names — ten intended-private symbols have zero outside
 //     references and stay private;
-//   * the factory's reach in is READ-ONLY and unchanged. inventory.md §1 calls
-//     it "seven executable reference points"; four of those seven
-//     (:1172/:1175/:1176/:1177, consecutive uniform declarations) are one
-//     grouped row in that table but four separate LINES, so a line-based
-//     census reads TEN lines / ELEVEN identifier occurrences. Both numbers are
-//     pinned; the occurrence count is what catches :1850, the one site that
-//     reaches in twice on a single line.
+//   * the main thread and worker import only those five names. Count
+//     both lines and occurrences to catch two references on one line.
 const EXPECTED_PAINTER_DECLS_IN_PAINT = 15;
 const EXPECTED_PAINTER_DECLS_IN_PORTRAITS = 0;
-const EXPECTED_REACH_IN_SITES = 10;
-const EXPECTED_REACH_IN_OCCURRENCES = 11;
+const EXPECTED_REACH_IN_SITES = 15;
+const EXPECTED_REACH_IN_OCCURRENCES = 15;
 const EXPECTED_EXPORTS = Object.freeze(['HOVER_GRADE', 'PHOTO_GRADE', 'drawAnonGlyph', 'drawBust', 'drawPhotoCell']);
 const EXPECTED_IMPORT_SPECIFIER = './portrait-paint.js';
 
-/* --- the census after A01a-2, RE-SCOPED rather than re-baselined ---------
- *
- * A01a-2 moved three of the seven reach-in points into `portrait-remix.js`,
- * exactly the three `a01/decision.md` §2 Seam 1 named: `bakeBusts` ->
- * `drawBust`, `bakePhotos` -> `drawPhotoCell`, `bakePhotosHover` ->
- * `drawPhotoCell` + `HOVER_GRADE`. Figures below are taken from A01a-2's own
- * evidence (`../a01a-2/README.md` §10, finding R-A01a2-1), not re-derived.
- *
- *     sites        10 = 7 + 3
- *     occurrences  11 = 7 + 4
- *     names        {PHOTO_GRADE, drawAnonGlyph, drawBust}
- *                U {HOVER_GRADE, drawBust, drawPhotoCell}
- *                = the five EXPECTED_EXPORTS
- *
- * BOTH A01a-1 pins are conserved exactly as sums across the seam, so the
- * totals above are UNCHANGED and stay pinned to their original literals. Only
- * the set of files the census reads has moved.
- *
- * The parts are pinned as well as the sums. A total-only pin would let a later
- * order shuffle reach-in points between the two consumers with the sum intact
- * and nothing going red — the same "a conserved quantity hides a real move"
- * hazard that makes the sum worth having. */
-const EXPECTED_CONSUMERS = 2;
+// A01a-2 split the original ten lines between portraits and remix.
+// Hover setup and its cached and live grades are now separate. The worker
+// also paints bust, photo and hover cells with the original functions.
+// Pin each consumer separately, including the synchronous fallback.
+const EXPECTED_CONSUMERS = 3;
+const EXPECTED_NAMES_IN_WORKER = Object.freeze(['drawBust', 'drawPhotoCell']);
+const EXPECTED_SITES_IN_WORKER = 3;
+const EXPECTED_OCCURRENCES_IN_WORKER = 3;
 const EXPECTED_NAMES_IN_PORTRAITS = Object.freeze(['PHOTO_GRADE', 'drawAnonGlyph', 'drawBust']);
 const EXPECTED_NAMES_IN_REMIX = Object.freeze(['HOVER_GRADE', 'drawBust', 'drawPhotoCell']);
 const EXPECTED_SITES_IN_PORTRAITS = 7;
-const EXPECTED_SITES_IN_REMIX = 3;
+const EXPECTED_SITES_IN_REMIX = 5;
 const EXPECTED_OCCURRENCES_IN_PORTRAITS = 7;
-const EXPECTED_OCCURRENCES_IN_REMIX = 4;
+const EXPECTED_OCCURRENCES_IN_REMIX = 5;
 
 /* ==================================================================== *
  * The provenance fixture-chooser (A01a-1-P1 step 6 / the D44 addendum). *
@@ -1157,9 +1141,11 @@ L.check('5-CTL  the conversion is real, not a relabelling: a comment-only edit i
 // Order is load-bearing: perFile[0] is portraits.js, perFile[1] is
 // portrait-remix.js, and the checks below index them by position.
 const remixSource = readFromWorkingTree(REMIX_REL);
+const workerConsumer = { rel: WORKER_REL, src: readFromWorkingTree(WORKER_REL) };
 const census = paintConsumerCensus([
   { rel: PORTRAITS_REL, src: portraitsSource },
   { rel: REMIX_REL, src: remixSource },
+  workerConsumer,
 ]);
 L.check('6a  portrait-paint.js declares all fifteen painter-cluster symbols',
   countPainterDeclarations(paintSource), EXPECTED_PAINTER_DECLS_IN_PAINT);
@@ -1172,7 +1158,7 @@ L.check('6b  portraits.js declares none of them',
 // exported); neither says it alone, so neither name claims it alone.
 L.check('6c  portrait-paint.js exports exactly the five public names',
   Object.keys(painters).sort(), [...EXPECTED_EXPORTS]);
-/* 6d-6j — the consumer census, RE-SCOPED across both consumers after A01a-2.
+/* Consumer census for portraits, remix and the worker.
  * The parts are asserted first and the conserved sums last, so a failure
  * report reads in the direction that diagnoses it: which file moved, then
  * whether the total survived. */
@@ -1181,19 +1167,19 @@ L.check('6e  every consumer imports from ./portrait-paint.js (the invariant the 
   census.perFile.map((f) => f.specifier), census.perFile.map(() => EXPECTED_IMPORT_SPECIFIER));
 L.check('6f  portraits.js imports its three names', census.perFile[0].names, [...EXPECTED_NAMES_IN_PORTRAITS]);
 L.check('6g  portrait-remix.js imports its three names', census.perFile[1].names, [...EXPECTED_NAMES_IN_REMIX]);
-L.check('6h  the two import lists UNION to exactly the five exports',
+L.check('6g-worker  portrait-worker.js imports only its two painters', census.perFile[2].names, [...EXPECTED_NAMES_IN_WORKER]);
+L.check('6h  the three import lists UNION to exactly the five exports',
   census.union, [...EXPECTED_EXPORTS]);
 L.check('6i  portraits.js reaches in on 7 lines', census.perFile[0].sites, EXPECTED_SITES_IN_PORTRAITS);
-L.check('6j  portrait-remix.js reaches in on 3 lines', census.perFile[1].sites, EXPECTED_SITES_IN_REMIX);
+L.check('6j  portrait-remix.js reaches in on 5 lines', census.perFile[1].sites, EXPECTED_SITES_IN_REMIX);
 L.check('6k  portraits.js reaches in for 7 identifier occurrences', census.perFile[0].occurrences, EXPECTED_OCCURRENCES_IN_PORTRAITS);
-L.check('6l  portrait-remix.js reaches in for 4 occurrences (:1262 reaches in twice on one line)',
+L.check('6j-worker  portrait-worker.js reaches in on 3 lines', census.perFile[2].sites, EXPECTED_SITES_IN_WORKER);
+L.check('6l-worker  portrait-worker.js reaches in for 3 occurrences', census.perFile[2].occurrences, EXPECTED_OCCURRENCES_IN_WORKER);
+L.check('6l  portrait-remix.js reaches in for 5 occurrences',
   census.perFile[1].occurrences, EXPECTED_OCCURRENCES_IN_REMIX);
-// The two conserved sums. These literals are UNCHANGED from before A01a-2 —
-// that is the point. 7 + 3 = 10 and 7 + 4 = 11; the extraction moved reach-in
-// points between files without creating or destroying one.
-L.check('6m  reach-in SITES across all consumers still total ten (7 + 3 — conserved across the A01a-2 seam)',
+L.check('6m  paint references across all consumers occupy 15 lines (7 + 5 + 3)',
   census.sites, EXPECTED_REACH_IN_SITES);
-L.check('6n  reach-in OCCURRENCES across all consumers still total eleven (7 + 4 — conserved)',
+L.check('6n  paint references across all consumers total 15 occurrences (7 + 5 + 3)',
   census.occurrences, EXPECTED_REACH_IN_OCCURRENCES);
 
 /* 6o/6p — S-3 / D67, the property pinned the RIGHT WAY ROUND.
@@ -1299,7 +1285,7 @@ L.check('6p  ...and they are genuinely there — a strings-KEPT strip sees all t
 // DECISION. Pinned on both sides so a later "dedup" is a red check, not a
 // silent behaviour change — and so the decision is discoverable mechanically.
 L.check('7a  portrait-paint.js declares its own TAU', countLeafAliases(paintSource).tau, 1);
-L.check('7b  portrait-paint.js declares its own clamp', countLeafAliases(paintSource).clamp, 1);
+L.check('7b  portrait-paint.js declares the worker-safe scalar clamp', countLeafAliases(paintSource, true).clamp, 1);
 L.check('7c  portraits.js keeps its TAU (2 factory sites: :1064, :1615 pre-move)', countLeafAliases(portraitsSource).tau, 1);
 L.check('7d  portraits.js keeps its clamp (4 factory sites)', countLeafAliases(portraitsSource).clamp, 1);
 
@@ -1320,7 +1306,8 @@ L.check('7d  portraits.js keeps its clamp (4 factory sites)', countLeafAliases(p
 // PIN-C8 retired 5b and 5c — measured unable to fail while 5a passed, in
 // 1,764 of 1,764 mutants — so the pin moves 62 -> 60. A legitimate REMOVAL is
 // a visible row in the diff too, and this is the row that makes it one.
-const EXPECTED_CHECKS = 62;
+// Three additional assertions cover worker imports, sites and occurrences.
+const EXPECTED_CHECKS = 65;
 const checkCountOk = L.count === EXPECTED_CHECKS;
 if (!checkCountOk) {
   console.log(`\n  CHECK-COUNT MISMATCH — the suite pins ${EXPECTED_CHECKS} checks and ran ${L.count}.`);
@@ -1481,7 +1468,7 @@ if (process.argv.includes('--prove-failure')) {
   /* m9d/m9e — the CONSERVED SUMS need mutants of their own, or 6m/6n are two
    * pins nothing can move. m9d adds a reach-in point (the sum rises); m9e is
    * the one that matters — it MOVES a reach-in point from one consumer to the
-   * other, leaving the sum at ten. That is the case a total-only pin cannot
+   * other, leaving the sum at fifteen. That is the case a total-only pin cannot
    * see, and it is why 6i-6l pin the parts as well. m9e therefore proves the
    * PARTS catch what the SUM cannot. */
   await prove('m9d', 'an added reach-in point must move the conserved SITES sum (6m)',
@@ -1489,14 +1476,16 @@ if (process.argv.includes('--prove-failure')) {
     paintConsumerCensus([
       { rel: PORTRAITS_REL, src: mutate(portraitsSource, 'm9d', [['const TAU = Math.PI * 2;', 'const _extra = PHOTO_GRADE.unify;\nconst TAU = Math.PI * 2;']]) },
       { rel: REMIX_REL, src: remixSource },
+      workerConsumer,
     ]).sites);
-  await prove('m9e', 'MOVING a reach-in point between consumers must move a PART pin (6i) while the SUM (6m) stays ten',
+  await prove('m9e', 'MOVING a reach-in point between consumers must move a PART pin (6i) while the SUM (6m) stays fifteen',
     { sites: EXPECTED_SITES_IN_PORTRAITS, sum: EXPECTED_REACH_IN_SITES },
     (() => {
-      // delete one reach-in line from portraits.js, add one to remix: 6+4=10
+      // delete one reach-in line from portraits.js, add one to remix: 6+6+3=15
       const shifted = paintConsumerCensus([
         { rel: PORTRAITS_REL, src: mutate(portraitsSource, 'm9e-a', [['      uSolid: { value: PHOTO_GRADE.hoverSolid },\n', '']]) },
-        { rel: REMIX_REL, src: mutate(portraitsSource === remixSource ? remixSource : remixSource, 'm9e-b', [['import { HOVER_GRADE, drawPhotoCell, drawBust }', 'const _shim = PHOTO_GRADE;\nimport { HOVER_GRADE, drawPhotoCell, drawBust }']]) },
+        workerConsumer,
+        { rel: REMIX_REL, src: mutate(remixSource, 'm9e-b', [['import { HOVER_GRADE, drawPhotoCell, drawBust }', 'const _shim = PHOTO_GRADE;\nimport { HOVER_GRADE, drawPhotoCell, drawBust }']]) },
       ]);
       return { sites: shifted.perFile[0].sites, sum: shifted.sites };
     })());

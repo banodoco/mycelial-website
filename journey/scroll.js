@@ -89,6 +89,7 @@ export { claimInput, releaseInput } from './ownership.js';
    caller owns knowing when a gap happened. */
 export function createScrollModel({ onIntent = null, onWrap = null,
   onScrollAttempt = null, subscribeBlindGap = null } = {}) {
+  const clickOnly = typeof onScrollAttempt === 'function';
   /* ========================================================================
      THE ROAD — the pure, clock-free pixel<->route mapping — is ./road.js.
      `segLens`, `kx`, `ky`, `km`, `invX`, `invY` and the four functions over
@@ -303,6 +304,16 @@ export function createScrollModel({ onIntent = null, onWrap = null,
   // W3-A soft snap) so ?p= deep-scrub QA can park at arbitrary positions.
   // (parsed once, in ../flags.js — THE flag registry)
 
+  // The spline inverse is sampled. Repeating p -> px -> p at a named stop
+  // can alternate between zero velocity and a correction on every frame,
+  // evicting the exact pose from the route cache and waking the camera.
+  // Keep the rounding residue in the existing surface offset, including
+  // across resizes. Scrubs and in-flight positions retain their own policy.
+  function seatSurface(q) {
+    v = scrollFor(q);
+    carry = clickOnly && !lastDir && RESOLVE_P.includes(q) ? q - pAt(v) : 0;
+  }
+
   /** Re-lay the road for the current viewport and keep the visitor where
    *  they were on it.
    *
@@ -322,7 +333,7 @@ export function createScrollModel({ onIntent = null, onWrap = null,
     carry = 0;
     road.resize(h);
     total = road.total;
-    v = scrollFor(keepP);
+    seatSurface(keepP);
   }
 
   /* ---------------- input ---------------- */
@@ -713,6 +724,12 @@ export function createScrollModel({ onIntent = null, onWrap = null,
   /** Fold the resolution's accumulated contribution into the virtual surface.
    *  Exactly one spline round-trip per resolution, at the moment it ends. */
   function fold() {
+    if (clickOnly && !lastDir && intent?.target === p) {
+      // An off-stop deep link can finish its own snap without any gesture.
+      seatSurface(p);
+      driving = false;
+      return;
+    }
     if (!carry) return;
     v = scrollFor(clamp01(pAt(v) + carry));
     carry = 0;
@@ -811,9 +828,9 @@ export function createScrollModel({ onIntent = null, onWrap = null,
      other view of the model — see that file's header for the seam. */
   const transport = createTransport({
     enabled: () => enabled,
-    blocksTravel: () => typeof onScrollAttempt === 'function',
+    blocksTravel: () => clickOnly,
     attempt: (kind) => {
-      if (typeof onScrollAttempt !== 'function') return false;
+      if (!clickOnly) return false;
       onScrollAttempt(kind);
       return true;
     },
@@ -1663,12 +1680,11 @@ export function createScrollModel({ onIntent = null, onWrap = null,
         falls back to the nearest rest from standstill (rests resolve to
         themselves — deep links / ?p= / ?capture= are not disturbed). */
     setProgress(q) {
-      p = clamp01(q); v = scrollFor(p);
-      // scrollFor is a sampled inverse. Keep its residual just as restartGesture
-      // does, or idle frames alternate between the authored landing and a
-      // nearby spline sample, stepping the camera, fog and grade with them.
+      p = clamp01(q);
+      vel = 0; intent = null; lastDir = 0; driving = false;
+      // Preserve even off-stop progress on an explicit placement.
+      v = scrollFor(p);
       carry = p - pAt(v);
-      vel = 0; intent = null; lastDir = 0;
       clearBootGuard('placement'); newGesture();
     },
     /** Milliseconds since the last manual input (QA). The raw number behind

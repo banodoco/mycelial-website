@@ -47,7 +47,6 @@
 //     kept), aberration and halation dropped (streak-class effects are
 //     Tier-1 only, per the donor tier model and the LA-7 proposal).
 import * as THREE from 'three';
-import { visibleViewport } from '../visible-viewport.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { startOf, endOf, restProgress } from './route.js';
 import { SEAM_FOG_DIPS } from './constants.js';
@@ -103,16 +102,16 @@ const GradeShader = {
       vec2 centered = uv - 0.5;
       float dist2 = dot(centered, centered);
 
-      // --- restrained edge-weighted RGB aberration: zero in the central ~45% ---
-      vec3 base;
-      {
+      // The centre and tier 2 sample a single colour. The edge offsets
+      // use the only mip level of this render target explicitly so the
+      // branch never depends on derivatives across its boundary.
+      vec3 raw = texture2D(tDiffuse, uv).rgb;
+      vec3 base = raw;
+      if (dist2 > 0.16 && uAberration != 0.0) {
         float amt = uAberration * smoothstep(0.16, 0.55, dist2) * 1.4;
-        vec2 dir = (dist2 > 1e-7) ? normalize(centered) : vec2(0.0);
-        vec2 off = dir * amt / max(uResolution.y, 1.0);
-        base = vec3(
-          texture2D(tDiffuse, uv + off).r,
-          texture2D(tDiffuse, uv).g,
-          texture2D(tDiffuse, uv - off).b);
+        vec2 off = normalize(centered) * amt / max(uResolution.y, 1.0);
+        base.r = texture2DLodEXT(tDiffuse, uv + off, 0.0).r;
+        base.b = texture2DLodEXT(tDiffuse, uv - off, 0.0).b;
       }
 
       // --- selective warm halation: red-orange bleed around hot cores only,
@@ -177,7 +176,6 @@ const GradeShader = {
       }
 
       // master crossfade back to the untouched hero frame
-      vec3 raw = texture2D(tDiffuse, vUv).rgb;
       color = mix(raw, color, clamp(uAmount, 0.0, 1.0));
 
       gl_FragColor = vec4(max(color, 0.0), 1.0);
@@ -270,19 +268,11 @@ export function createLens(sceneApi) {
   const { composer, renderer, camera } = sceneApi;
 
   const pass = new ShaderPass(GradeShader);
-  const db = renderer.getDrawingBufferSize(new THREE.Vector2());
-  pass.uniforms.uResolution.value = new THREE.Vector2(db.width, db.height);
+  pass.uniforms.uResolution.value = renderer.getDrawingBufferSize(new THREE.Vector2());
   pass.uniforms.uFocusUv.value = new THREE.Vector2(0.5, 0.5);
 
   // Read the temporal result before OutputPass, then swap normally.
   composer.insertFinishingPass(pass);
-
-  // After the scene's own resize (it subscribed first): every change of the
-  // visible viewport, with or without a window `resize` event.
-  visibleViewport.subscribe(() => {
-    const d = renderer.getDrawingBufferSize(new THREE.Vector2());
-    pass.uniforms.uResolution.value.set(d.width, d.height);
-  });
 
   /* ---- reduced motion: grain freezes to a static frame (never removed) ---- */
   const reduceMotion = typeof matchMedia === 'function'
@@ -315,6 +305,9 @@ export function createLens(sceneApi) {
   let focusWorld = null;
   const _fv = new THREE.Vector3();
   sceneApi.addAnimator('journey-lens', (t) => {
+    // The buffer can resize long after a viewport event, or just from an
+    // adaptive DPR change. Three reads cached dimensions into this vector.
+    renderer.getDrawingBufferSize(pass.uniforms.uResolution.value);
     pass.uniforms.uTime.value = t;
     pass.uniforms.uGrainSeed.value = reduceMotion.matches
       ? GRAIN_FROZEN_SEED

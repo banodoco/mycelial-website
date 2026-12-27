@@ -61,8 +61,8 @@ export function registerChapterInteractions(ui, chapters) {
         || id;
       const h = ui.addHotspot({
         id, chapter: chapterId, label,
-        world: () => vis.nodeWorld(id),
-        radius: typeof vis.nodeRadius === 'function' ? () => vis.nodeRadius(id) : undefined,
+        world: out => vis.nodeWorld(id, out),
+        radius: typeof vis.nodeRadius === 'function' ? forMask => vis.nodeRadius(id, forMask) : undefined,
         reveal: typeof vis.nodeReveal === 'function' ? () => vis.nodeReveal(id) : undefined,
         revealDirect: vis.revealDirect === true,
         revealScrub: vis.revealScrub === true,

@@ -56,9 +56,11 @@ const FIGURES = [
 ];
 
 let root = null, panels = [], syls = [], videos = [];
+let lit = null;
 
 /** i = spotlit figure, or null for the vibrant resting state. */
 function light(i) {
+  lit = i;
   root.classList.toggle('ag-hovering', i != null);
   panels.forEach((p, k) => p.classList.toggle('lit', k === i));
   syls.forEach((s, k) => s.classList.toggle('lit', k === i));
@@ -78,6 +80,7 @@ export default {
   build(stage) {
     stage.classList.add('ag');
     root = stage;
+    REDUCE.addEventListener?.('change', () => { if (lit !== null) light(lit); });
     const row = document.createElement('div');
     row.className = 'ag-panels';
     panels = FIGURES.map((f, i) => {
@@ -97,7 +100,10 @@ export default {
       vid.setAttribute('aria-hidden', 'true');
       // the video surfaces only once it actually renders frames — until
       // then (and on any failure) the poster is the panel
-      vid.addEventListener('playing', () => vid.classList.add('playing'));
+      vid.addEventListener('playing', () => {
+        if (lit === i && !vid.paused && !REDUCE.matches) vid.classList.add('playing');
+      });
+      vid.addEventListener('error', () => vid.classList.remove('playing'));
       videos.push(vid);
       fig.append(img, vid);
       fig.addEventListener('pointerenter', () => light(i));

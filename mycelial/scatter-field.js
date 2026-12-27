@@ -198,7 +198,12 @@
     w = nextW; h = nextH; dpr = nextDpr;
     measure();
   };
-  if (text) new ResizeObserver(measure).observe(text); // fonts landing reflow the headline
+  // Fonts can reflow the headline while the field is hidden. Measuring
+  // then writes a portrait mask for a zero-sized stage. Both directions
+  // measure the stage on entry, including the return to the film ring.
+  if (text) new ResizeObserver(() => {
+    if (running && w && h) measure();
+  }).observe(text);
   const sceneResize = (ctx) => {
     if (rewind) endRewind(); // its motes were placed for the old screen
     if (!slide.classList.contains('on')) return;
@@ -333,7 +338,7 @@
     const elapsed = Math.max(0, (clockNow - (last || clockNow)) / 1000);
     const dt = Math.min(0.05, elapsed); // capped integration for camera and motes
     last = clockNow;
-    if (!w || !h) return;
+    if (!gridOnly && (!w || !h)) return;
     const ease = (rate) => 1 - Math.exp(-rate * dt);
 
     holdFor -= elapsed;
@@ -417,23 +422,30 @@
         rewind.globe.setEmerge(emergeProgress);
         rewind.globe.projectTargets(rewind.liveBundle);
       }
-      const left = [];
-      let ink = null;
+      // Rewind keeps every mote until the collage has returned. Only the
+      // outward flight retires particles, compacting in the same order.
+      const t = rewind ? rewind.A - rewind.t : 0;
+      const distance = rewind ? flown(t) : 0;
+      const fade = rewind ? smooth(clamp(rewind.t / 0.24)) : 0;
+      const liveFade = rewind ? smooth(clamp(rewind.t / 0.22)) : 0;
+      let kept = 0, ink = null;
       for (const m of motes) {
         let go;
-        if (rewind) { // the same flight, played backwards: each mote returns along it to its place in its tile
-          const t = rewind.A - rewind.t;
+        if (rewind) {
           go = clamp((t - m.delay) / 0.9);
-          m.z = t > m.delay ? m.z0 - (flown(t) - flown(m.delay)) : m.z0;
+          m.z = t > m.delay ? m.z0 - (distance - m.onset) : m.z0;
         } else {
           m.age += dt;
           go = clamp((m.age - m.delay) / 0.9); // 0: still part of the picture; 1: a star in the field
           if (go > 0) m.z -= dz; // released, it flies with the field
         }
-        const q = place(m);
-        if (!(rewind && (m.grid || m.targetIdx >= 0)) && (m.z < NEAR || (go >= 1 && (q.x < -60 || q.x > w + 60 || q.y < -60 || q.y > h + 60)))) { if (rewind) left.push(m); continue; }
+        // Grid points already have screen coordinates. Their size and
+        // brightness need depth, but never the starfield projection.
+        const q = rewind && m.grid ? null : place(m);
+        if (!(rewind && (m.grid || m.targetIdx >= 0)) && (m.z < NEAR || (go >= 1 && (q.x < -60 || q.x > w + 60 || q.y < -60 || q.y > h + 60)))) { continue; }
+        const depth = q ? q.p : 1 / m.z;
         const e = go * go * (3 - 2 * go);
-        const star = clamp(1.7 * q.p, 0.45, 4) * grain;
+        const star = clamp(1.7 * depth, 0.45, 4) * grain;
         let x, y, mw, mh, alpha, tint;
         if (rewind && rewind.useLive && m.targetIdx >= 0) {
           const ti = m.targetIdx;
@@ -441,7 +453,7 @@
           const ly = rewind.liveBundle.ty[ti] - rewind.base.top;
           const tVis = rewind.liveBundle.tVis[ti];
           const visMul = Math.max(tVis, smooth(clamp((e - 0.14) / 0.34)));
-          if (visMul <= 0.02) { left.push(m); continue; }
+          if (visMul <= 0.02) { continue; }
           const targetSize = rewind.liveBundle.tSize[ti];
           const arc = 4 * e * (1 - e);
           const swell = 1 + 0.28 * (m.zArc || 0.5) * arc;
@@ -450,7 +462,7 @@
           const sy = m.grid ? m.grid.y : q.y;
           x = lx + (sx - lx) * e + (m.bend || 0) * arc;
           y = ly + (sy - ly) * e - (m.lift || 0) * arc;
-          alpha = visMul * (0.88 * (1 - e) + 0.72 * e) * smooth(clamp(rewind.t / 0.22));
+          alpha = visMul * (0.88 * (1 - e) + 0.72 * e) * liveFade;
           tint = m.inks[Math.round(e * INK_STEPS)];
         } else {
           mw = m.cw + (star - m.cw) * e;
@@ -459,8 +471,8 @@
           const arc = rewind && m.grid ? 4 * e * (1 - e) : 0;
           x = m.sx0 + (target.x - m.sx0) * e + (m.bend || 0) * arc;
           y = m.sy0 + (target.y - m.sy0) * e - (m.lift || 0) * arc;
-          const glow = 1 + ((0.09 + 0.6 * clamp(q.p / 1.6)) - 1) * e;
-          alpha = glow * (rewind && m.grid ? 1 : q.a) * (rewind ? smooth(clamp(rewind.t / 0.24)) : clamp((5.6 - m.age) / 2));
+          const glow = 1 + ((0.09 + 0.6 * clamp(depth / 1.6)) - 1) * e;
+          alpha = glow * (rewind && m.grid ? 1 : q.a) * (rewind ? fade : clamp((5.6 - m.age) / 2));
           if (rewind && m.rgb) {
             const src = m.srcRgb || GOLD_RGB;
             const cm = e <= 0 ? 0 : e >= 1 ? 1 : smooth(clamp((e - 0.04) / 0.92));
@@ -470,7 +482,7 @@
             tint = m.inks[Math.round(e * INK_STEPS)];
           }
         }
-        if (alpha <= 0.01) { if (rewind) left.push(m); continue; }
+        if (alpha <= 0.01) { continue; }
         // Filament canvas draws the same motes on paths *toward* the strands.
         // The old starfield's outward flight must not leak through on entry.
         if (!root.filamentSuppressMotes || rewind) {
@@ -478,9 +490,9 @@
           if (tint !== ink) { ink = tint; ctx.fillStyle = ink; }
           ctx.fillRect(x - mw / 2, y - mh / 2, mw, mh);
         }
-        left.push(m);
+        if (!rewind) motes[kept++] = m;
       }
-      motes = left;
+      if (!rewind) motes.length = kept;
       ctx.globalAlpha = 1;
     }
     if (rewind) {
@@ -599,7 +611,9 @@
   // tile now, then released (edges first) to fly at us and thin into stars.
   const collage = document.querySelector('[data-collage]');
   const collageSlide = collage && collage.closest('.slide');
-  const samplers = new Map();
+  // Two views of the seven-film ring plus the shared poster size. A change
+  // of angle or viewport can otherwise retain another canvas for every tile.
+  const samplers = new Map(), SAMPLE_LIMIT = 15;
   let motes = [];
   // The ring's centre, in the stage's px.
   const middle = (base) => {
@@ -624,18 +638,19 @@
     aim();
     shift = { x: mid.x - cx, y: mid.y - cy, age: -0.6 };
     aim();
-    motes = tileMotes(base);
+    motes = tileMotes(base, !!window.FilamentField);
     // The same sampled artwork pixels become the entrance material of the
     // filament field instead of flying out into the old perspective starfield.
     // The reverse samples the collage again at its current position.
     const fieldBox=root.getBoundingClientRect();
+    const { left, top } = base, { left: fx, top: fy } = fieldBox;
     const coloredCount = motes.reduce((n, m) => n + (m.r != null ? 1 : 0), 0);
     const hasGold = coloredCount > 0 && coloredCount < motes.length;
     const stride = hasGold
       ? Math.max(1, Math.ceil((motes.length - coloredCount) / Math.max(400, 1350 - coloredCount)))
       : Math.max(1, Math.ceil(motes.length / 1350));
     root.filamentArtwork=motes.filter((m,i)=>(hasGold&&m.r!=null)||i%stride===0).map((m,i)=>({
-      id:i,angle:m.angle,x:m.sx0+base.left-fieldBox.left,y:m.sy0+base.top-fieldBox.top,
+      id:i,angle:m.angle,x:m.sx0+left-fx,y:m.sy0+top-fy,
       color:m.inks[0],size:Math.min(5,Math.max(1.1,m.cw*.65)),delay:m.delay,
       ...(m.r != null && m.g != null && m.b != null ? { r: m.r, g: m.g, b: m.b } : {}),
     }));
@@ -662,15 +677,18 @@
   const unsampled = Array(INK_STEPS + 1).fill(TYPES.model.color);
   const inksOf = (r, g, b) => {
     const key = (r << 16) | (g << 8) | b;
-    if (inkCache.has(key)) return inkCache.get(key);
+    const saved = inkCache.get(key);
+    if (saved) return saved;
     const hi = Math.max(r, g, b) / 255, lo = Math.min(r, g, b) / 255, l = (hi + lo) / 2, c = hi - lo;
     const sat = c ? c / (1 - Math.abs(2 * l - 1)) : 0;
     const L = 0.7, k = c ? ((1 - Math.abs(2 * L - 1)) * Math.min(sat, 0.42)) / c : 0; // the star: same hue, softer, lighter
-    const star = [r, g, b].map((v) => (L + (v / 255 - l) * k) * 255);
-    const inks = Array.from({ length: INK_STEPS + 1 }, (_, i) => {
+    const delta = v => (L + (v / 255 - l) * k) * 255 - v;
+    const dr = delta(r), dg = delta(g), db = delta(b);
+    const inks = [];
+    for (let i = 0; i <= INK_STEPS; i++) {
       const t = i / INK_STEPS;
-      return `rgb(${[r, g, b].map((v, j) => Math.round(v + (star[j] - v) * t)).join(',')})`;
-    });
+      inks.push(`rgb(${Math.round(r + dr * t)},${Math.round(g + dg * t)},${Math.round(b + db * t)})`);
+    }
     inkCache.set(key, inks);
     return inks;
   };
@@ -682,8 +700,8 @@
   const inside = (pts, x, y) => {
     let sign = 0;
     for (let k = 0; k < pts.length; k++) {
-      const [ax, ay] = pts[k], [bx, by] = pts[(k + 1) % pts.length];
-      const c = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      const a = pts[k], b = pts[(k + 1) % pts.length];
+      const c = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
       if (c && sign && Math.sign(c) !== sign) return false;
       sign = sign || Math.sign(c);
     }
@@ -704,35 +722,134 @@
     const key = `${cols}x${rows}`;
     let sctx = samplers.get(key);
     if (sctx === undefined) {
-      const sampler = document.createElement('canvas');
+      let sampler;
+      if (samplers.size >= SAMPLE_LIMIT) {
+        const oldest = samplers.keys().next().value;
+        sampler = samplers.get(oldest)?.canvas;
+        samplers.delete(oldest);
+      }
+      sampler ??= document.createElement('canvas');
       sampler.width = cols; sampler.height = rows;
       sctx = sampler.getContext('2d', { willReadFrequently: true });
-      samplers.set(key, sctx);
-    }
+    } else samplers.delete(key);
+    samplers.set(key, sctx);
     if (!sctx) return null;
     sctx.clearRect(0, 0, cols, rows);
     try { sctx.drawImage(pic, ...cropOf(pic, w, h, aspect), 0, 0, cols, rows); return sctx.getImageData(0, 0, cols, rows).data; } catch { return null; }
   };
-  // Reading a picture back from the GPU is slow, and slower still while the turn to slide 2 is under way, so each
-  // card's still is read once, ahead of time, in a moment of quiet while slide 1 is up (STILL px square); the
-  // dissolve then reads only a film that is playing. (Once the ring has arrived and settled, so its arrival never drops a frame.)
+  const loadFilmSamples = () => import('./film-samples.js').then(module => module.default);
+  // The first image read can take tens of milliseconds per poster. Start
+  // after the ring lands, taking one still per idle turn. Sample the
+  // playing card last because the dissolve will use its live video frame.
   const STILL = 64, stills = new Map();
-  const readStills = () => {
-    if (collage.inert || collage.activeLens?.() > 0 || !collage.faces || !collageSlide.classList.contains('on')) return;
-    const todo = collage.faces().filter((f) => {
-      const img = f.tile.querySelector('img');
-      return img.complete && img.naturalWidth && stills.get(f.tile)?.src !== img.currentSrc + getComputedStyle(img).objectPosition + f.aspect;
-    });
-    if (!todo.length) return;
-    const f = todo[0], img = f.tile.querySelector('img');
-    const data = grab(img, img.naturalWidth, img.naturalHeight, f.aspect, STILL, STILL);
-    if (data) stills.set(f.tile, { src: img.currentSrc + getComputedStyle(img).objectPosition + f.aspect, data: new Uint8ClampedArray(data) });
-    if (todo.length > 1) whenIdle(readStills);
+  let readingStills = false, stillQueue = null;
+  let samples = null, checkedSamples = false;
+  const sampleKey = (img, aspect, pos) => {
+    const name = aspect === 1 && img.currentSrc.match(/\/assets\/cards\/arca\/([^/]+\.avif)$/)?.[1];
+    return name && [name, pos, img.naturalWidth, img.naturalHeight].join('|');
   };
-  const whenIdle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 400));
+  const unpackSample = (table, key) => {
+    const encoded = table?.[key];
+    if (!encoded) return null;
+    const rgb = atob(encoded);
+    if (rgb.length !== STILL * STILL * 3) return null;
+    const rgba = new Uint8ClampedArray(STILL * STILL * 4);
+    for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+      rgba[j] = rgb.charCodeAt(i);
+      rgba[j + 1] = rgb.charCodeAt(i + 1);
+      rgba[j + 2] = rgb.charCodeAt(i + 2);
+      rgba[j + 3] = 255;
+    }
+    return rgba;
+  };
+  const canReadStills = () => !collage.inert && !(collage.activeLens?.() > 0) && collage.faces && !document.hidden && !motionOff() &&
+    collageSlide.hasAttribute('data-settled') && collageSlide.classList.contains('on') && !document.getElementById('overview')?.classList.contains('on');
+  const readStills = () => {
+    // A late image load can make a skipped tile ready while the next idle
+    // callback is pending. Revisit the list without queuing a second job.
+    stillQueue = null;
+    if (readingStills || !canReadStills()) return;
+    const queue = () => {
+      readingStills = true;
+      if (window.requestIdleCallback) window.requestIdleCallback(next, { timeout: 40 });
+      else setTimeout(next, 25);
+    };
+    const next = () => {
+      readingStills = false;
+      if (!canReadStills()) return;
+      // Copy can settle over a second before the ring. Even a timed-out
+      // idle callback must not decode a poster during arrival or a drag.
+      if (collage.ringMoving?.()) {
+        collage.addEventListener('vc-rest', readStills, { once: true });
+        return;
+      }
+      if (!stillQueue) {
+        stillQueue = collage.faces();
+        const front = collage.frontFilm?.();
+        const live = stillQueue[front] && stillQueue.splice(front, 1)[0];
+        if (!checkedSamples && stillQueue.length > 1) {
+          // Make the first read on the smallest available poster.
+          let least = Infinity, first = 0;
+          stillQueue.forEach(({ tile }, i) => {
+            const img = tile.querySelector('img');
+            const area = img?.naturalWidth * img?.naturalHeight;
+            if (area && area < least) { first = i; least = area; }
+          });
+          if (first) stillQueue.unshift(...stillQueue.splice(first, 1));
+        }
+        if (live) stillQueue.push(live);
+      }
+      while (stillQueue.length) {
+        const { tile, aspect } = stillQueue.shift(), img = tile.querySelector('img');
+        if (!img?.complete || !img.naturalWidth) continue;
+        // Warm the same square crop used by the globe and the ring. Avoid
+        // capturing a live video in the background. It changes every frame.
+        if (collage.tileColorSampler) {
+          if (!tile.classList.contains('is-live')) collage.tileColorSampler.getSample(tile);
+          if (stillQueue.length) queue();
+          return;
+        }
+        const pos = getComputedStyle(img).objectPosition;
+        const src = img.currentSrc + pos + aspect;
+        if (stills.get(tile)?.src === src) continue;
+        const key = sampleKey(img, aspect, pos);
+        const start = key && !checkedSamples ? performance.now() : 0;
+        const data = (key && unpackSample(samples, key))
+          || grab(img, img.naturalWidth, img.naturalHeight, aspect, STILL, STILL);
+        if (data) stills.set(tile, { src, data });
+        // Only fetch the optional table after a costly read. Browsers
+        // downsample AVIF differently. Require the exact same colours on
+        // a real card before using it. Live video always keeps its own path.
+        if (key && data && !checkedSamples && performance.now() - start > 8 && stillQueue.length
+            && !navigator.connection?.saveData && !['2g', 'slow-2g'].includes(navigator.connection?.effectiveType)) {
+          checkedSamples = true;
+          readingStills = true;
+          // A slow optional request must not lock every later visit out of
+          // native warming. A late match can still serve the remaining cards.
+          let waiting = true;
+          const resume = () => {
+            if (!waiting) return;
+            waiting = false;
+            clearTimeout(timeout);
+            readingStills = false;
+            if (canReadStills()) queue();
+          };
+          const timeout = setTimeout(resume, 1200);
+          loadFilmSamples().then(table => {
+            const check = unpackSample(table, key);
+            if (check?.every((value, i) => value === data[i])) samples = table;
+          }).catch(() => {}).finally(resume);
+          return;
+        }
+        if (stillQueue.length) queue();
+        return;
+      }
+    };
+    queue();
+  };
   // The cached still, averaged down to cols × rows.
-  const fromStill = (still, cols, rows) => {
-    const out = new Uint8ClampedArray(cols * rows * 4), d = still.data;
+  const fromStill = (d, cols, rows) => {
+    const out = new Uint8ClampedArray(cols * rows * 4);
     for (let j = 0; j < rows; j++) {
       const y0 = Math.floor((j * STILL) / rows), y1 = Math.max(y0 + 1, Math.floor(((j + 1) * STILL) / rows));
       for (let i = 0; i < cols; i++) {
@@ -746,7 +863,8 @@
     return out;
   };
   const bounds = (q) => [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
-  const tileMotes = (base) => {
+  const tileMotes = (base, artworkOnly = false) => {
+    const { left: baseX, top: baseY } = base;
     const currentLens = collage.activeLens ? collage.activeLens() : (collage.inert ? 1 : 0);
     if (currentLens > 0) {
       const globe = collage.globeParticles?.();
@@ -758,7 +876,7 @@
         const gg = hasRgb ? Math.max(0, Math.min(255, Math.round(g))) : null;
         const bb = hasRgb ? Math.max(0, Math.min(255, Math.round(b))) : null;
         return {
-          sx0: x - base.left, sy0: y - base.top, cw: size, ch: size,
+          sx0: x - baseX, sy0: y - baseY, cw: size, ch: size,
           x: 0, y: 0, z: 2, age: 0, angle,
           ...(hasRgb ? { r: rr, g: gg, b: bb } : {}),
           inks: hasRgb ? inksOf(rr | 7, gg | 7, bb | 7) : inks[i % 3],
@@ -768,7 +886,18 @@
         };
       });
     }
-    const motes = [];
+    // Keep insertion order within each colour and the original lexical
+    // draw order. Only the distinct inks need sorting, not every particle.
+    const bins = new Map();
+    const group = (key, r, g, b) => {
+      let bin = bins.get(key);
+      if (!bin) {
+        const inks = key === -1 ? unsampled : artworkOnly ? [`rgb(${r},${g},${b})`] : inksOf(r, g, b);
+        bin = { inks, motes: [] };
+        bins.set(key, bin);
+      }
+      return bin;
+    };
     const faces = facesOf().map((f) => { const quad = [f.at(0, 0), f.at(1, 0), f.at(1, 1), f.at(0, 1)]; return { ...f, quad, box: bounds(quad) }; });
     for (const f of faces) {
       const { tile, quad } = f, v = tile.querySelector('video'), img = tile.querySelector('img');
@@ -778,53 +907,84 @@
       const cols = Math.max(4, Math.round(across / 8)), rows = Math.max(4, Math.round(down / 8));
       // The nearer cards that overlap this one at all, each tested by its bounds before its outline.
       const nearer = faces.filter((g) => g.depth > f.depth && g.box[0] < f.box[2] && g.box[2] > f.box[0] && g.box[1] < f.box[3] && g.box[3] > f.box[1]);
-      const hidden = (x, y) => nearer.some((g) => x >= g.box[0] && x <= g.box[2] && y >= g.box[1] && y <= g.box[3] && inside(g.quad, x, y));
+      const hidden = (x, y) => {
+        for (const g of nearer) {
+          if (x >= g.box[0] && x <= g.box[2] && y >= g.box[1] && y <= g.box[3] && inside(g.quad, x, y)) return true;
+        }
+        return false;
+      };
       const sampler = collage.tileColorSampler;
       const sharedSample = sampler ? sampler.getSample(tile) : null;
       let px = null;
       if (!sharedSample) {
         // Fallback only if shared sampler has no decoded frame/still yet.
         const live = tile.classList.contains('is-live') && v && v.readyState >= 2 && v.videoWidth;
-        const still = !live && stills.get(tile);
-        if (still && still.src === img.currentSrc + getComputedStyle(img).objectPosition + f.aspect) px = fromStill(still, cols, rows);
-        else if (live) px = grab(v, v.videoWidth, v.videoHeight, f.aspect, cols, rows);
-        else if (img && img.complete && img.naturalWidth) px = grab(img, img.naturalWidth, img.naturalHeight, f.aspect, cols, rows);
+        if (live) px = grab(v, v.videoWidth, v.videoHeight, f.aspect, cols, rows);
+        else if (img?.complete && img.naturalWidth) {
+          const still = stills.get(tile), pos = getComputedStyle(img).objectPosition;
+          // A turn can start after calibration but before the last idle callback.
+          const data = still?.src === img.currentSrc + pos + f.aspect ? still.data
+            : samples && unpackSample(samples, sampleKey(img, f.aspect, pos));
+          px = data ? fromStill(data, cols, rows) : grab(img, img.naturalWidth, img.naturalHeight, f.aspect, cols, rows);
+        }
       }
       // The film as the ring shows it: paled toward its own grey, then dimmed toward the ground (and faded where it
       // passes under the words).
-      const look = (r, g, b, shade) => {
-        const grey = 0.3 * r + 0.59 * g + 0.11 * b;
-        return [r, g, b].map((c, n) => (grey + (c - grey) * f.sat) * shade + BG[n] * (1 - shade));
-      };
+      const channel = (c, grey, shade, bg) => Math.max(0, Math.min(255, Math.round((grey + (c - grey) * f.sat) * shade + bg * (1 - shade))));
+      const center = [0, 0], edge = [0, 0];
       for (let j = 0; j < rows; j++) {
+        const v = (j + 0.5) / rows;
+        let prior = -2, xb, yb;
         for (let i = 0; i < cols; i++) {
-          const k = (j * cols + i) * 4;
-          const u = (i + 0.5) / cols, vCoord = (j + 0.5) / rows;
-          const [x, y] = f.at(u, vCoord);
-          if (hidden(x, y)) continue; // behind a nearer film
-          const [xa, ya] = f.at(i / cols, (j + 0.5) / rows), [xb, yb] = f.at((i + 1) / cols, (j + 0.5) / rows);
-          const [xc, yc] = f.at((i + 0.5) / cols, j / rows), [xd, yd] = f.at((i + 0.5) / cols, (j + 1) / rows);
-          const sx0 = x - base.left, sy0 = y - base.top, cw = Math.hypot(xb - xa, yb - ya), ch = Math.hypot(xd - xc, yd - yc);
-          // Most motes sit close, so they stream past us; a few sit deep and stay on as stars.
-          const z = (1.2 + Math.pow(rnd(), 2) * 3) * (1 + 0.9 * f.far);
-          const xr = ((sx0 - cx) / F) * z, yr = ((sy0 - cy) / F) * z;
+          const k = (j * cols + i) * 4, u = (i + 0.5) / cols;
+          const point = f.at(u, v, center), x = point[0], y = point[1];
+          if (nearer.length && hidden(x, y)) continue;
+          // The last right edge is also the next left edge, except where
+          // a nearer card interrupted the row. Read returned pairs so a
+          // face without scratch support still works.
+          if (prior + 1 !== i) {
+            const left = f.at(i / cols, v, edge);
+            xb = left[0]; yb = left[1];
+          }
+          const right = f.at((i + 1) / cols, v, edge);
+          const sx0 = x - baseX, sy0 = y - baseY, cw = Math.hypot(right[0] - xb, right[1] - yb) + 0.6;
+          xb = right[0]; yb = right[1]; prior = i;
+          const depth = rnd();
           const shade = f.shade * (f.through ? f.through(x, y) : 1);
           const raw = sharedSample
-            ? sampler.sampleColor(sharedSample, u, vCoord, GOLD_RGB[0], GOLD_RGB[1], GOLD_RGB[2])
+            ? sampler.sampleColor(sharedSample, u, v, GOLD_RGB[0], GOLD_RGB[1], GOLD_RGB[2])
             : px ? [px[k], px[k + 1], px[k + 2]] : null;
-          const rgb = raw ? look(raw[0], raw[1], raw[2], shade).map((c) => Math.max(0, Math.min(255, Math.round(c)))) : null;
-          const ink = rgb ? rgb.map((c) => c | 7) : null; // a little coarse, so colours repeat
+          let bin, rgb = null;
+          if (raw) {
+            const grey = 0.3 * raw[0] + 0.59 * raw[1] + 0.11 * raw[2];
+            rgb = [channel(raw[0], grey, shade, BG[0]), channel(raw[1], grey, shade, BG[1]), channel(raw[2], grey, shade, BG[2])];
+            const r = rgb[0] | 7, g = rgb[1] | 7, b = rgb[2] | 7;
+            bin = group((r << 16) | (g << 8) | b, r, g, b);
+          } else bin = group(-1);
+          const channels = rgb ? { r: rgb[0], g: rgb[1], b: rgb[2] } : null;
+          const { motes, inks } = bin;
+          const delay = 0.05 + Math.hypot(i / cols - 0.5, j / rows - 0.5) * 0.5 + rnd() * 0.3;
+          // The forward workflow consumes just the original colour and
+          // width. Keep both random draws and the exact colour sort order
+          // so its sampled particles and the later reverse stay in sync.
+          if (artworkOnly) {
+            motes.push({ sx0, sy0, cw, inks, delay, ...channels });
+            continue;
+          }
+          const top = f.at(u, j / rows, center), bottom = f.at(u, (j + 1) / rows, edge);
+          const ch = Math.hypot(bottom[0] - top[0], bottom[1] - top[1]);
+          const z = (1.2 + Math.pow(depth, 2) * 3) * (1 + 0.9 * f.far);
+          const xr = ((sx0 - cx) / F) * z, yr = ((sy0 - cy) / F) * z;
           motes.push({
-            x: xr * cosR + yr * sinR, y: -xr * sinR + yr * cosR, z, sx0, sy0, cw: cw + 0.6, ch: ch + 0.6, age: 0,
-            rgb,
-            inks: ink ? inksOf(...ink) : unsampled,
-            ...(rgb ? { r: rgb[0], g: rgb[1], b: rgb[2] } : {}),
-            delay: 0.05 + Math.hypot(i / cols - 0.5, j / rows - 0.5) * 0.5 + rnd() * 0.3,
+            x: xr * cosR + yr * sinR, y: -xr * sinR + yr * cosR, z, sx0, sy0, cw, ch: ch + 0.6, age: 0,
+            inks, delay, rgb, ...channels,
           });
         }
       }
     }
-    motes.sort((a, b) => (a.inks[0] < b.inks[0] ? -1 : a.inks[0] > b.inks[0] ? 1 : 0)); // draw colour by colour
+    const sorted = [...bins.values()].sort((a, b) => a.inks[0] < b.inks[0] ? -1 : a.inks[0] > b.inks[0] ? 1 : 0);
+    const motes = [];
+    for (const bin of sorted) for (const mote of bin.motes) motes.push(mote);
     return motes;
   };
 
@@ -888,16 +1048,18 @@
       });
     } else {
       motes = tileMotes(base);
-      // Match each point to its bearing on the workflow ring and store Slide 2 source gold/amber.
+      // Project each source once, even when many motes return to its slot.
+      const targets = grid.map(p => p && ({ x: p.x - base.left, y: p.y - base.top,
+        rgb: parseColorRgb(p.color), color: p.color || GOLD_HEX }));
       motes.forEach((m, i) => {
         m.z0 = m.z;
         const p = grid.length
-          ? grid[((m.angle == null ? i : Math.round((1 + m.angle / (2 * Math.PI)) * grid.length)) % grid.length + grid.length) % grid.length]
+          ? targets[((m.angle == null ? i : Math.round((1 + m.angle / (2 * Math.PI)) * grid.length)) % grid.length + grid.length) % grid.length]
           : null;
         if (p) {
-          m.grid = { x: p.x - base.left, y: p.y - base.top };
-          m.srcRgb = parseColorRgb(p.color);
-          m.srcHex = p.color || GOLD_HEX;
+          m.grid = p;
+          m.srcRgb = p.rgb;
+          m.srcHex = p.color;
         }
         if (!isGlobe) {
           const bend = Math.sin(i * 7.31) * 26;
@@ -906,9 +1068,14 @@
         }
       });
     }
-    const A = motes.length ? Math.max(...motes.map((m) => m.delay + 0.9)) : 0.9;
-    const minDelay = motes.length ? Math.min(...motes.map((m) => m.delay)) : 0;
-    const landed = Math.max(0.4, A - minDelay);
+    let A = -Infinity, first = Infinity;
+    for (const m of motes) {
+      m.onset = flown(m.delay);
+      A = Math.max(A, m.delay + 0.9);
+      first = Math.min(first, m.delay);
+    }
+    if (!motes.length) { A = 0.9; first = 0; }
+    const landed = Math.max(0.4, A - first);
     shift.k = k0; // where the vanishing point is now (home, unless it is still drifting there)
     aim();
     rewind = {
@@ -987,10 +1154,12 @@
     return { named: dots, dust: specks };
   };
 
-  const start = (arriving, ctx = window.deckNav) => {
+  const start = (arriving, ctx = window.deckNav, measured = false) => {
     if (running || !slide.classList.contains('on') || document.getElementById('overview')?.classList.contains('on')) return;
     entryCtx = ctx;
-    resize();
+    // A direct jump to the workflow uses its own snapshot and geometry.
+    // The reverse to the gallery measures the dust canvas in regather().
+    if (!measured && !(ctx?.direct && window.FilamentField)) resize();
     running = true; last = window.deckNow?.() ?? performance.now();
     if (fontHandler) document.fonts?.removeEventListener?.('loadingdone', fontHandler);
     fontHandler = () => { if (ctx?.isCurrent?.() && ctx === entryCtx) { labelSizes.clear(); scheduleFrame(); } };
@@ -1017,10 +1186,11 @@
     const promise = completion(ctx, (fn) => { entryFinish = fn; }, () => stop());
     if (running) stop();
     clearHighlights(); busy = clock - 1;
-    skipOpeningFeature = stage.clientWidth > 760 && !motionOff(); mutedFeature = false;
+    skipOpeningFeature = !window.FilamentField && stage.clientWidth > 760 && !motionOff(); mutedFeature = false;
     tags.forEach((tag) => { tag.el.style.transitionDuration = ''; });
     card.style.transitionDuration = '';
-    if (ctx.from === 0 && !motionOff() && !ctx.rest && !ctx.direct) dissolve(ctx);
+    const fromFilms = ctx.from === 0 && !motionOff() && !ctx.rest && !ctx.direct;
+    if (fromFilms) dissolve(ctx);
     const kind = ctx.from === 0 && !ctx.direct && !ctx.rest ? 'enter-collage'
       : ctx.from === 2 && !ctx.direct && !ctx.rest ? 'enter-gap' : 'rest';
     const useWorkflowClock = kind === 'enter-collage' && Boolean(window.FilamentField?.ownsForwardEntry) && !motionOff();
@@ -1028,7 +1198,7 @@
     const onComplete = useWorkflowClock ? (result) => {
       if (ctx.isCurrent?.()) entryFinish?.(ctx, result);
     } : null;
-    start(!ctx.rest, ctx);
+    start(!ctx.rest, ctx, fromFilms);
     window.FilamentField?.enter(kind, ctx, onComplete);
     return promise;
   };
@@ -1062,9 +1232,13 @@
   };
   window.deckRegisterScene?.([1], { enter: sceneEnter, exit: sceneExit, restore: sceneRestore, resize: sceneResize });
   if (collageSlide) {
-    new MutationObserver(() => { if (collageSlide.classList.contains('on')) setTimeout(() => whenIdle(readStills), 6500); })
-      .observe(collageSlide, { attributes: true, attributeFilter: ['class'] });
-    addEventListener('load', () => setTimeout(() => whenIdle(readStills), 6500), { once: true });
+    const watchStills = new MutationObserver(readStills);
+    watchStills.observe(collageSlide, { attributes: true, attributeFilter: ['data-settled'] });
+    watchStills.observe(collage, { attributes: true, attributeFilter: ['inert'] });
+    collage.addEventListener('load', readStills, true);
+    document.addEventListener('visibilitychange', readStills);
+    window.addEventListener('deck-motion', readStills);
+    window.addEventListener('deck-overview', readStills);
   }
   const syncMotion = () => {
     if (slide.classList.contains('on')) window.FilamentField?.restore({ to:1, rest:true, direct:true });

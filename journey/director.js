@@ -495,5 +495,13 @@ export function createDirector(sceneApi, { steady = false } = {}) {
     get owned() { return owned; },
     get transitioning() { return transitioning; },
     get heroPose() { return hero; },
+    // At an ordinary Mission departure applyHeroPose() writes the snapshot
+    // and setOwned(true) reads its Cartesian coordinates back. Predict that
+    // same conversion for idle sampling, including its rounding. Actual
+    // flights still validate against the live pose after the handoff.
+    get departureHeroPose() {
+      const { x, z } = heroSnapshot.pos;
+      return { ...hero, az: Math.atan2(x, z), r: Math.hypot(x, z) };
+    },
   };
 }

@@ -29,7 +29,7 @@
 //
 // The camera leg — the arc around and in under the cap, and the rest pose it
 // settles on — is chapters/equip/camera.js.
-import { ndcToClientY, visibleSize } from '../../../visible-viewport.js';
+import { innerSize, ndcToClientY, visibleSize } from '../../../visible-viewport.js';
 import * as THREE from 'three';
 import { FIXED_HOTSPOTS } from '../../structure.js';
 import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
@@ -41,7 +41,7 @@ import { capOcclusionFor } from '../../cap-occlusion.js';
 /* The two anatomical anchors                                          */
 /* ------------------------------------------------------------------ */
 // Both are authored in the SWAY group's local frame — the frame the cap and
-// the stipe are both children of — so `localToWorld` returns the point the
+// the stipe are both children of — so `worldOf` returns the point the
 // specimen is actually at this frame, breeze and tap-ringdown included. A
 // world literal would have been correct only in a still frame.
 //
@@ -107,8 +107,10 @@ const GILL_LOCAL = new THREE.Vector3(-0.9, 3.18, -1.2);
 // mid-column.
 const STALK_HIGH_BELOW_W = 1300;
 const STALK_LOCAL_HIGH = new THREE.Vector3(0, 3.2, 0);
-const stalkHigh = () => typeof innerWidth === 'number'
-  && innerWidth < STALK_HIGH_BELOW_W;
+const stalkHigh = () => {
+  const { width } = innerSize();
+  return width > 0 && width < STALK_HIGH_BELOW_W;
+};
 
 // ON A PORTRAIT PHONE THE AGENT RESTS RIGHT ABOVE THE HEADING, AT EVERY
 // VISIBLE HEIGHT (2026-11, owner: "Sometimes on mobile ... [it] ends up below
@@ -130,8 +132,10 @@ const stalkHigh = () => typeof innerWidth === 'number'
 const AGENT_GAP_PX = 24;          // chip bottom -> heading top
 const AGENT_BELOW_ANCHOR_PX = 24; // icon-tab chip: anchor -> chip bottom (35 px pill, 11 above)
 const STALK_Y_MIN = 0.8;   // the stalk runs 0..3.91; 1.6 still clamped at 390x844 (gap 39 px)
-const portraitPhone = () => typeof innerWidth === 'number'
-  && innerWidth < 600 && innerHeight > innerWidth;
+const portraitPhone = () => {
+  const { width, height } = innerSize();
+  return width < 600 && height > width;
+};
 
 /* ------------------------------------------------------------------ */
 /* The arrival ripple                                                  */
@@ -226,25 +230,24 @@ export function createEquip(sceneApi) {
      ResizeObserver and document.fonts.ready so steady frames never force
      layout reads while late font reflows still re-seat cleanly. NaN when
      the block is not laid out. */
-  let headTop = NaN, headKey = '', headDirty = true, headEl = null;
-  let headObserved = null, headBlockObserved = null;
+  let headTop = NaN, headBox = null, headDirty = true, headEl = null, headAt = -Infinity;
   const headObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => { headDirty = true; })
     : null;
   globalThis.document?.fonts?.ready?.then(() => { headDirty = true; });
   function headingTop() {
     const vp = visibleSize();
-    const key = `${vp.width}x${vp.height}`;
-    if (!headDirty && key === headKey && headEl && headEl.isConnected) return headTop;
-    headKey = key;
+    if (!headDirty && vp === headBox && headEl?.isConnected
+        && (headObserver || performance.now() - headAt < 250)) return headTop;
+    headBox = vp;
+    if (!headObserver) headAt = performance.now();
     if (!headEl || !headEl.isConnected) {
+      if (headEl) headObserver?.disconnect();
       headEl = typeof document === 'undefined' ? null
         : document.querySelector('.j-block[data-chapter="equip"] .j-h');
-      if (headObserver && headEl && headEl !== headObserved) {
-        headObserver.disconnect();
-        headObserved = headEl;
+      if (headObserver && headEl) {
         headObserver.observe(headEl);
-        headBlockObserved = headEl.closest?.('.j-block') || null;
+        const headBlockObserved = headEl.closest?.('.j-block') || headEl.parentElement;
         if (headBlockObserved) headObserver.observe(headBlockObserved);
       }
     }
@@ -257,8 +260,7 @@ export function createEquip(sceneApi) {
   const _sa = new THREE.Vector3();
   const _agentPhone = new THREE.Vector3();
   function stalkScreenY(y) {
-    _sa.set(0, y, 0);
-    swayGroup.localToWorld(_sa).project(camera);
+    _sa.set(0, y, 0).applyMatrix4(swayGroup.matrixWorld).project(camera);
     return ndcToClientY(_sa.y);
   }
   /** The stalk-axis point whose chip rests AGENT_GAP_PX above the heading,
@@ -281,9 +283,12 @@ export function createEquip(sceneApi) {
     return _agentPhone.set(0, (lo + hi) / 2, 0);
   }
 
-  function worldOf(local) {
-    _w.copy(local);
-    return swayGroup ? swayGroup.localToWorld(_w) : _w;
+  function worldOf(id) {
+    // Refresh the ancestors once per query. All eighteen phone probes and
+    // the final world point use this same current sway transform.
+    swayGroup?.updateWorldMatrix(true, false);
+    _w.copy(localOf(id) || STALK_LOCAL);
+    return swayGroup ? _w.applyMatrix4(swayGroup.matrixWorld) : _w;
   }
 
   const NODES = FIXED_HOTSPOTS.equip;          // ['agent', 'app']
@@ -328,11 +333,10 @@ export function createEquip(sceneApi) {
   function ring(id, authored = false) {
     const now = seconds();
     if (!authored && now - lastRingAt < RIPPLE_REARM_S) return false;
-    const local = localOf(id);
-    if (!local || typeof sceneApi.pulseFrom !== 'function') return false;
+    if (!LOCAL_OF[id] || typeof sceneApi.pulseFrom !== 'function') return false;
     lastRingAt = now;
     if (authored) revealAt[id] = now;
-    const world = worldOf(local);
+    const world = worldOf(id);
     // Let the marker begin condensing before its light breathes through
     // the anatomy; delaying only the wave preserves the label cadence.
     if (authored && sceneApi.welcomeFrom) sceneApi.welcomeFrom(world, PROFILE_OF[id], id === 'agent' ? 0 : 1, 0.22);
@@ -495,7 +499,7 @@ export function createEquip(sceneApi) {
      *  node when there is one, the stalk otherwise — the stalk is the column
      *  the composition is built around. */
     focus: {
-      world() { return worldOf(localOf(hot) || STALK_LOCAL).clone(); },
+      world() { return worldOf(hot).clone(); },
     },
 
     interaction: null,
@@ -523,7 +527,7 @@ export function createEquip(sceneApi) {
        *  FIXED_HOTSPOTS and a registrar must not be handed an array it might
        *  sort. */
       nodeIds: [...NODES],
-      nodeWorld(id) { return worldOf(localOf(id) || STALK_LOCAL).clone(); },
+      nodeWorld(id) { return worldOf(id).clone(); },
       /** THE REVEAL IS THE LADDER (R3 — this chapter used to declare
        *  `nodeReveal: null` and let both chips ride the copy ease together;
        *  the owner's direction ties each chip's appearance to its own pulse:

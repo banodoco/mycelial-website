@@ -56,6 +56,10 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
      about the other — one shared flag would let a tab that came back into
      view resume rendering into a context that is still lost. */
   let pageVisible = true;
+  // The interval ending with the first frame back can span a suspended
+  // document, a covered view, or a context loss. Keep it out of calibration.
+  let sampleInterrupted = false;
+  let needsFrame = false;
   /* THE THIRD GATE: A HELD FRAME (2026-10-04 — load lag). While the load
      prelude is drawn by its own worker (organism/hero-spores.js) the scene
      has nothing to show: the stream is still the worker's and the growth has
@@ -165,7 +169,7 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
       const every = cadenceSource ? cadenceSource() : 1;
       if (!gridIx) workDt = rafDt;
       const interval = ++gridIx;
-      if (relief && !resized) {
+      if (relief && !resized && !needsFrame) {
         const target = relief === 2 ? 1 / 30 : 2 * refreshDt;
         if (rawDt < target - RELIEF_JITTER_S) return;
       }
@@ -195,10 +199,12 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
           }
         }
       }
-      if (renderEnabled && pageVisible && holdPasses && cadencePasses) {
-        if (held) heldFramesLeft--;
+      sampleInterrupted = held || every === 0;
+      if (renderEnabled && pageVisible && (needsFrame || (holdPasses && cadencePasses))) {
+        if (held && heldFramesLeft > 0) heldFramesLeft--;
         beforeRender();
         render();
+        needsFrame = false;
       }
       // Every animator receives the same previous total, including the draw.
       if (frozenT === null) lastJsMs = performance.now() - jsStart;
@@ -217,7 +223,11 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
        and taken back off by the stop handle below, so this file's attach and
        detach counts move together. */
     const doc = typeof document === 'undefined' ? null : document;
-    const onVisibility = () => { pageVisible = !doc.hidden; };
+    const onVisibility = () => {
+      if (pageVisible === !doc.hidden) return;
+      pageVisible = !doc.hidden;
+      sampleInterrupted = true;
+    };
     if (doc && doc.addEventListener) {
       pageVisible = !doc.hidden;
       doc.addEventListener('visibilitychange', onVisibility);
@@ -242,13 +252,23 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
     addAnimator,
     start,
     isFrozen: () => frozenT !== null,
-    freezeTime(seconds = 0) { frozenT = seconds === null ? null : +seconds || 0; },
+    freezeTime(seconds = 0) {
+      if (frozenT !== null && seconds === null) sampleInterrupted = true;
+      frozenT = seconds === null ? null : +seconds || 0;
+    },
     /** Gate the per-frame `beforeRender()`/`render()` pair. `false` stops
      *  both while the rAF loop, the shared clock and every animator keep
      *  running — see the note at the gate for why the loop stays up. This is
      *  NOT freezeTime(): that one parks the clock for the capture tooling and
      *  leaves the composer rendering every frame. */
-    setRenderEnabled(on) { renderEnabled = !!on; },
+    setRenderEnabled(on) {
+      if (renderEnabled !== !!on) sampleInterrupted = true;
+      renderEnabled = !!on;
+    },
+    canSampleFrame: () => pageVisible && renderEnabled && !held && !sampleInterrupted && frozenT === null,
+    // A delayed resize or pixel-ratio change can clear the canvas even if
+    // its CSS dimensions have already settled.
+    invalidateFrame() { needsFrame = true; },
     /** Install (or clear, with null) the rest-cadence source: a function
      *  called once per frame returning 1 (draw), n > 1 (draw every nth
      *  frame) or 0 (hold the last frame). See the fourth gate above. */
@@ -263,6 +283,7 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
     /** Hold the last rendered frame on the canvas (after `settle` more
      *  renders), or release the hold. See the third gate above. */
     holdRender(on, settle = 3) {
+      if (held !== !!on) sampleInterrupted = true;
       held = !!on;
       heldFramesLeft = held ? Math.max(0, settle | 0) : 0;
       const view = viewSize();

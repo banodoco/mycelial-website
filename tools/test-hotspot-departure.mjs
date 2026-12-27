@@ -7,6 +7,8 @@ import {
   hotspotIconTabOpacity,
 } from '../journey/ui/hotspot-frame.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
+import { createRailMask } from '../journey/ui/rail-mask.js';
+import { createRailExclusion, rowLayout } from '../journey/layout/rail-geometry.js';
 import { restProgress } from '../journey/route.js';
 
 const ticket = {};
@@ -240,5 +242,64 @@ frame.place({ p: restProgress('connect'), dt: 0.016, detail: false,
   excluded: new Set(), geom, now: 2200 });
 assert.equal(paintedMarker.departureLayout, null, 'desktop does not inherit the mobile departure rule');
 assert.equal(paintedMarker.dodgeY, 0, 'desktop collision solving remains unchanged');
+
+// This rail is computed from its pose. It must not flush layout or
+// calculate a second snapshot for additional eligible points.
+{
+  const root = { dataset: { layout: 'chapter' }, style: { getPropertyValue: () => '' } };
+  const railGeom = createRailExclusion({ root });
+  let reads = 0, live = false;
+  const refresh = railGeom.refresh;
+  railGeom.refresh = needed => {
+    if (needed !== false) reads++;
+    return refresh(needed);
+  };
+  globalThis.getComputedStyle = () => { throw Error('unexpected style read'); };
+  const delivered = [];
+  const { innerWidth, innerHeight } = window;
+  const y = 1 - 2 * rowLayout(innerWidth, innerHeight).centreY / innerHeight;
+  const geom = { viewDepth: () => 1, tanHalf: 1, project: () => ({ x: 0, y, z: 0 }) };
+  const node = {
+    id: 'one', chapter: 'example', a: 0,
+    radius: forMask => forMask && !live ? 0 : .1,
+    world: () => ({ clone: () => ({}) }),
+  };
+  const mask = createRailMask({ railGeom, hotspots: [node], chapterIds: ['example'],
+    chapters: { example: { visibility: { setExcludedNodes: ids => delivered.push([...ids]) } } },
+  });
+  mask.refresh({ geom });
+  assert.equal(reads, 0);
+  live = true;
+  assert.ok(mask.refresh({ geom }).has('one'));
+  assert.ok(railGeom.snapshot());
+  live = false;
+  assert.ok(mask.refresh({ geom, copyEase: () => .5 }).has('one'));
+  node.a = .5;
+  assert.ok(mask.refresh({ geom }).has('one'));
+  node.a = 0;
+  mask.refresh({ geom });
+  assert.equal(railGeom.snapshot(), null, 'never hand an opening card a stale snapshot');
+  mask.refresh({ geom, cardOpen: true });
+  assert.ok(railGeom.snapshot());
+  assert.deepEqual(delivered, [[], ['one'], ['one'], ['one'], [], ['one']]);
+  const behind = { ...geom, project: () => ({ x: 0, y: 0, z: 2 }) };
+  reads = 0;
+  node.a = .5;
+  assert.equal(mask.refresh({ geom: behind, copyEase: () => 1 }).size, 0);
+  assert.equal(reads, 0, 'no forced layout while all fading discs project behind the camera');
+  assert.equal(railGeom.snapshot(), null);
+  assert.deepEqual(delivered.at(-1), [], 'release the previous exclusion even if no measurement ran');
+  mask.refresh({ geom: behind, cardOpen: true });
+  assert.ok(railGeom.snapshot(), 'an open card still needs the rail with no visible discs');
+  assert.equal(reads, 1);
+  let point = 0;
+  const mixed = createRailMask({
+    railGeom, hotspots: [node, { ...node, id: 'two' }, { ...node, id: 'three' }], chapterIds: [], chapters: {},
+  });
+  const hits = mixed.refresh({ geom: { ...geom, project: () => ({ x: 0, y, z: point++ ? 1 : 2 }) } });
+  assert.deepEqual([...hits], ['two', 'three']);
+  assert.equal(reads, 2, 'one shared measurement for all eligible discs');
+  delete globalThis.getComputedStyle;
+}
 
 console.log('hotspot direct-departure copy sync and world motion: ok');

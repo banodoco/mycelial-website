@@ -42,12 +42,13 @@ npm run test:runtime
 ```
 
 Stage the changed source and all generated changes together, including
-`assets/contributor-portraits/pool.js`, `deploy/compact/`, `runtime-release.js`,
+`assets/contributor-portraits/pool.js`, `ownership/blurbs.js`, `deploy/compact/`, `runtime-release.js`,
 `runtime-history.json` and additions and removals under `runtime/`.
 The builder's `MAX_RETAINED_RELEASES = 6` keeps the current snapshot and
 the previous five. Leave the contents of retained snapshots intact.
 
-The builder extracts only the four portrait fields used on the homepage.
+The builder extracts the four portrait fields for the homepage and writes
+the public contributor sentences in a separate module for the ledger.
 It compacts application JavaScript with esbuild before hashing the native
 module tree. Vendored code, baked geometry and the portrait sprite retain
 their original bytes. The Python packager serves the compact CSS at its

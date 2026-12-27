@@ -1,4 +1,5 @@
 import { settledPurposeMarks } from '../layout/rail-geometry.js';
+import { innerSize } from '../../visible-viewport.js';
 
 /* THE MANUSCRIPT RUNS THE LENGTH OF THE LEFT SIDE (2026-11-12, owner
    feedback: the desktop text read too small). The desktop composition is
@@ -56,11 +57,7 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
   // so it is part of the key; a press with nothing changed then costs one
   // layout read instead of another size search (2026-11, take-off hitch).
   let fonts = 0;
-  document.fonts?.addEventListener?.('loadingdone', () => { fonts++; });
-  return function fit(force = false) {
-    if (window.innerWidth <= 720) { if (key) release(); return; }
-    if (root.hidden) return;
-    const w = window.innerWidth, h = window.innerHeight;
+  function measureBand(w, h, force) {
     // The logo only ever moves sideways on desktop, so its foot is stable.
     const logo = document.querySelector?.('.ui .logo')?.getBoundingClientRect();
     const top = Math.round(logo && logo.bottom > 0 ? logo.bottom + Math.max(16, h * 0.025) : h * BAND_FRACTION);
@@ -71,7 +68,29 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
     write('--manifesto-desktop-width', `${Math.floor(w * MEASURE_VW - left)}px`);
     const next = `${w}x${h}|${top}|${left}|${fonts}|${!!root.classList.contains?.('is-font-pending')}`;
     if (!force && next === key) return;
-    key = next;
+    const panelStyle = getComputedStyle(panel);
+    const available = Math.max(1, parseFloat(panelStyle.maxHeight)
+      - parseFloat(panelStyle.paddingTop) - parseFloat(panelStyle.paddingBottom));
+    return { left, next, available };
+  }
+  return function fit({ force = false, fontsChanged = false, opening = false } = {}) {
+    // The branch owns the one removable font listener. Invalidate even a
+    // hidden prewarmed result, but wait for an open panel to measure it.
+    if (fontsChanged) fonts++;
+    if (root.hidden) return;
+    const { width: w, height: h } = innerSize();
+    if (w <= 720) { if (key) release(); return; }
+    // The panel is left-aligned and its max-height is set by the viewport
+    // and logo alone. On a cold open keep the words out of both preliminary
+    // layouts. Restore them before the very first actual size probe. Never
+    // detach live ink or a focused link during a resize or late font load.
+    const cold = opening && !key.startsWith(`${w}x${h}|`) && !lines.style.display;
+    let band;
+    if (cold) lines.style.display = 'none';
+    try { band = measureBand(w, h, force); }
+    finally { if (cold) lines.style.display = ''; }
+    if (!band) return;
+    const { left, next, available } = band;
     // The settled marks, as one zone a line must not run into.
     const marks = settledPurposeMarks(w, h);
     const zone = {
@@ -84,9 +103,6 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
       const rect = verse.getBoundingClientRect();
       return rect.bottom > zone.top && rect.top < zone.bottom && rect.right > zone.left;
     };
-    const panelStyle = getComputedStyle(panel);
-    const available = Math.max(1, parseFloat(panelStyle.maxHeight)
-      - parseFloat(panelStyle.paddingTop) - parseFloat(panelStyle.paddingBottom));
     // Lay a size out and judge it. A verse line level with the zone is held
     // short of it, so it wraps; holding one can only push the lines after it
     // down, so each round reads every verse in ONE layout and then writes
@@ -152,5 +168,6 @@ export function createManifestoFit(root, panel, lines, paragraphs) {
     }
     lines.style.setProperty('--lift', '0px');
     lines.classList.remove('is-lifted');
+    key = next;
   };
 }

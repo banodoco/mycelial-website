@@ -24,9 +24,19 @@ const state = page => page.evaluate(() => {
     settled: s.hasAttribute('data-settled'), overlays: s.querySelectorAll('.dt-copy-overlay').length,
     href: a.href, target: a.target, rel: a.rel, failed: s.dataset.deckFailed };
 });
-async function pageFor(options = {}) {
+async function pageFor(options = {}, fallback = true) {
   const page = await browser.newPage(options);
   page.on('pageerror', error => errors.push(error.message));
+  if (!fallback) return page;
+  // Only the original inline heading uses the pseudo-element draw-in.
+  // Leave the overlay registry and the other slides' copy intact.
+  await page.route('**/deck-overlay.js*', async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const body = source.replace("selector: '.as-host'", "selector: '.unused-test-heading'");
+    assert.notEqual(body, source, 'the fixture must skip only the demo heading replacement');
+    await route.fulfill({ response, body });
+  });
   await page.addInitScript(() => {
     const evidence = window.__underlineEvidence = { samples: [], transactions: [], transitions: [], phases: [] };
     addEventListener('deck-transaction', event => evidence.transactions.push({ at: performance.now(), ...event.detail,
@@ -70,6 +80,33 @@ async function verifyArrival(page, label, requireUnsettled = true) {
     phases: evidence.phases.filter(p => p.generation === generation), sampledFrames: samples.length });
 }
 try {
+  // The intermediate layout moves the links under the demo. Narrow
+  // phones keep the links in the heading, moving the roadmap instead.
+  for (const width of [1280, 680, 390]) {
+    const mobile = width < 761;
+    const page = await pageFor({ viewport: { width, height: mobile ? 844 : 900 }, isMobile: mobile, hasTouch: mobile }, false);
+    await page.goto(`${base}#4`); await settled(page, 4);
+    await page.keyboard.press('ArrowRight'); await settled(page, 5);
+    const link = page.locator('.as-host .story-links .as-link:visible');
+    assert.equal(await link.count(), 1);
+    const rendered = await link.evaluate(a => ({
+      mobile: !!a.closest('.as-mobile-links'), color: getComputedStyle(a).color,
+      decoration: getComputedStyle(a).textDecorationLine, thickness: getComputedStyle(a).textDecorationThickness,
+      pseudo: getComputedStyle(a, '::after').display, href: a.href,
+    }));
+    assert.deepEqual(rendered, { mobile: width === 680, color: 'rgb(184, 169, 143)', decoration: 'underline',
+      thickness: '1px', pseudo: 'none', href: 'https://astrid.haus/' });
+    assert.equal(await page.locator('.as-host .as-link.is-underlined').count(), 0);
+    await link.focus();
+    assert.notEqual(await link.evaluate(a => getComputedStyle(a).outlineStyle), 'none');
+    await page.context().route('https://astrid.haus/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Link check</title>' }));
+    const opened = page.waitForEvent('popup');
+    await link.click();
+    const popup = await opened; await popup.waitForLoadState();
+    assert.equal(popup.url(), rendered.href); assert.equal(await page.evaluate(() => window.deckNav.to), 4);
+    results.push({ label: `${width}px story link`, rendered });
+    await popup.close(); await page.close();
+  }
   // Preserve inline text metrics at desktop widths and on the actual narrow layout.
   const before = process.env.UNDERLINE_BASELINE ? await readFile(process.env.UNDERLINE_BASELINE, 'utf8') : null;
   for (const width of [1440, 1280, 1024, 390]) {
@@ -118,7 +155,7 @@ try {
       results.push({ label: `${width}px simulated return`, state: await state(page) });
       await page.locator('.as-host .as-link').focus();
       assert.notEqual(await page.locator('.as-host .as-link').evaluate(a => getComputedStyle(a).outlineStyle), 'none');
-      await page.route('https://astrid.haus/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Astrid link check</title>' }));
+      await page.context().route('https://astrid.haus/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Astrid link check</title>' }));
       const popupPromise = page.waitForEvent('popup');
       await page.locator('.as-host .as-link').click();
       const popup = await popupPromise; await popup.waitForLoadState();

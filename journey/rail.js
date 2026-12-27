@@ -498,10 +498,10 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
    CSSOM write when the string is the one already set, so an unchanged
    value costs no parse and no style invalidation of the rail subtree. */
   const purposeVarsWritten = new Map();
-  const purposeVar = (name, value) => {
+  const purposeVar = (name, value, target = root) => {
     if (purposeVarsWritten.get(name) === value) return;
     purposeVarsWritten.set(name, value);
-    root.style.setProperty(name, value);
+    target.style.setProperty(name, value);
   };
   const elVarsWritten = new WeakMap();
   const memoVar = (el, name, value) => {
@@ -685,6 +685,16 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
 
   const list = el('ul', 'j-rail-list');
   inner.appendChild(list);
+  // Only localize the changing gradient when the loaded CSS supports it.
+  // Retained pages keep their original pseudo-element and root variables.
+  const ownScrim = typeof getComputedStyle === 'function'
+    && getComputedStyle(document.documentElement).getPropertyValue('--j-rail-own-scrim').trim() === '1';
+  const rowScrim = ownScrim ? el('li', 'j-rail-scrim') : root;
+  if (ownScrim) {
+    rowScrim.setAttribute('aria-hidden', 'true');
+    list.classList.add('j-rail-has-scrim');
+    list.appendChild(rowScrim);
+  }
 
   // One ring follows the continuous journey coordinate. Keeping it separate
   // from the links prevents chapter-state class changes from flashing or
@@ -1606,6 +1616,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   /* ------------------------------------------------------------------ */
   let menuIsOpen = false;
   let menuReturn = null;
+  let menuCloseTimer = null;
 
   function focusables() {
     return [...menu.querySelectorAll('a[href], button:not([disabled])')]
@@ -1614,6 +1625,9 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
 
   function openMenu(trigger, { keyboard = false } = {}) {
     if (menuIsOpen) return;
+    // A close after reopening must get its own full fade.
+    clearTimeout(menuCloseTimer);
+    menuCloseTimer = null;
     menuIsOpen = true;
     menuReturn = trigger || menuBtn;
     scrim.hidden = false;
@@ -1684,10 +1698,11 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     // Let the fade play, then leave the box tree. Reduced motion has no fade
     // to protect (the stylesheet drops the transition), so it goes on the tick.
     if (reduceMotion.matches) finishMenuClose();
-    else menuOwner.timer(finishMenuClose, 320);
+    else menuCloseTimer = menuOwner.timer(finishMenuClose, 320);
   }
 
   function finishMenuClose() {
+    menuCloseTimer = null;
     if (menuIsOpen) return;                 // reopened mid-fade
     menu.hidden = true;
     scrim.hidden = true;
@@ -2757,11 +2772,11 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
        the string is the thing being compared. */
     purposeVar(
       '--nav-scrim-extra',
-      `${Math.round(340 * (1 - gatherU))}px`,
+      `${Math.round(340 * (1 - gatherU))}px`, rowScrim,
     );
     purposeVar(
       '--nav-scrim-height',
-      `${Math.round(260 - 20 * gatherU)}px`,
+      `${Math.round(260 - 20 * gatherU)}px`, rowScrim,
     );
     purposeVar(
       '--purpose-peer-open-u',
@@ -2769,7 +2784,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
       // than vanishing while the row is still travelling
       (1 - Math.min(1, horizontalGatherU / 0.92)).toFixed(5),
     );
-    purposeVar('--purpose-scrim-u', navPoseU.toFixed(5));
+    purposeVar('--purpose-scrim-u', navPoseU.toFixed(5), rowScrim);
     // An opened tree that reaches further DOWN than the resting one is paid
     // upward: the row rises by what Ownership's arm gained, so its seat (the
     // lowest thing on screen) stays where it always was — 10px from the

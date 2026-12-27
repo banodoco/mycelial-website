@@ -359,6 +359,7 @@ window.installDeckWorkflow = function (root) {
       if (pointed === i) {
         pointed = -1;
         explain();
+        wake();
       }
     };
     g.addEventListener('focusin', (e) => {
@@ -370,6 +371,7 @@ window.installDeckWorkflow = function (root) {
     g.addEventListener('focusout', () => {
       focused = -1;
       explain();
+      wake();
     });
     b.onclick = () => {
       pinned = i > end ? i : -1;
@@ -379,12 +381,17 @@ window.installDeckWorkflow = function (root) {
     };
   });
   function showCase(n) {
-    example = (n + stories.length) % stories.length;
+    const next = (n + stories.length) % stories.length;
+    const same = next === example && stageIndex >= 0;
+    example = next;
     const story = stories[example];
     end = story.success ? 3 : 2;
     caseTime = still() ? stops[end] : 0;
     stageIndex = -1;
     pointed = focused = pinned = -1;
+    // Re-entry and motion changes restart the clock, but the same example
+    // already has its text, diagram and accessible descriptions in place.
+    if (same) return updateStory();
     // Keep progress and the static guide on the very same clockwise arc from SE.
     const path = story.success
       ? 'M415.96551 415.96551 A164 164 0 1 1 415.96551 184.03449'
@@ -491,20 +498,28 @@ window.installDeckWorkflow = function (root) {
       );
       summaryAnim = anim;
       anim.onfinish = anim.oncancel = () => { if (summaryAnim === anim) summaryAnim = null; };
-      box.classList.remove('wf-switch');
-      void box.offsetWidth;
-      box.classList.add('wf-switch');
+      // Keep the summary in step with the CSS labels while the overview is open.
+      window.deckTrackAnimations?.([anim]);
+      // A rapid repeat needs the switch class to leave computed style.
+      // Share the sweep's layout read when the ring is available.
+      const repeating = box.classList.contains('wf-switch');
+      if (repeating) box.classList.remove('wf-switch');
       startSwitchSweep(by);
+      if (repeating && !switchSweep) void box.offsetWidth;
+      box.classList.add('wf-switch');
     } else {
       clearSweepMask();
     }
     wake();
   }
+  const inside = $('.inside');
+  inside.addEventListener('animationend', (event) => {
+    if (event.target === inside && event.animationName === 'wf-enter') box.classList.remove('wf-switch');
+  });
   $('.wf-prev').onclick = () => change(-1);
   $('.wf-next').onclick = () => change(1);
   const gold = '#e0ab5e';
-  function geometry(count, spread) {
-    const b = route.getBoundingClientRect();
+  function geometry(count, b, spread) {
     const r = (b.width * 164) / 600;
     const cx = b.left + b.width / 2;
     const cy = b.top + b.height / 2;
@@ -524,7 +539,8 @@ window.installDeckWorkflow = function (root) {
     });
   }
   function snapshot() {
-    return { named: geometry(60, false), dust: geometry(260, true) };
+    const b = route.getBoundingClientRect();
+    return { named: geometry(60, b, false), dust: geometry(260, b, true) };
   }
   root.snapshot = snapshot;
   function computeSeOrigin() {
@@ -723,6 +739,11 @@ window.installDeckWorkflow = function (root) {
     }
     wake();
   }
+  // Reading a checkpoint pauses the clock. Resume from a fresh timestamp
+  // on pointer leave or focus out without ticking through that whole hold.
+  function needsFrame() {
+    return mode === 'enter' || switchSweep || (cycle && pointed === -1 && focused === -1);
+  }
   function tick() {
     frame = 0;
     if (!visible()) return;
@@ -742,10 +763,10 @@ window.installDeckWorkflow = function (root) {
         else updateStory();
       }
     } catch (error) { recoverFrame(error); return; }
-    if (!frame && (mode === 'enter' || switchSweep || cycle)) frame = requestAnimationFrame(tick);
+    if (!frame && needsFrame()) frame = requestAnimationFrame(tick);
   }
   function wake() {
-    if (!frame && visible() && (mode === 'enter' || switchSweep || cycle)) {
+    if (!frame && visible() && needsFrame()) {
       last = now();
       frame = requestAnimationFrame(tick);
     }

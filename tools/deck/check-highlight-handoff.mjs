@@ -32,7 +32,8 @@ const gold = async (p, png) => p.evaluate(async src => {
 }, `data:image/png;base64,${png.toString('base64')}`);
 for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
   const browser = await type.launch(engine === 'chromium'
-    ? { channel: 'chrome', headless: true } : { headless: true });
+    ? { ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }), headless: true }
+    : { headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 669 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
     page.on('pageerror', error => errors.push(`${engine}: ${error.message}`));
@@ -43,31 +44,47 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await page.evaluate(n => {
         const original = window.deckCopy.show;
         window.__handoff = { original };
-        window.deckCopy.show = function(slide) {
-          if (slide === document.querySelectorAll('.slide')[n - 1] && slide.classList.contains('on') && slide.querySelector('.dt-copy-overlay')) {
-            window.__handoff.slide = slide; return true;
+        window.deckCopy.show = function(slide, context, state) {
+          if (slide === document.querySelectorAll('.slide')[n - 1] && slide.classList.contains('on') &&
+              slide.querySelector('.dt-copy-overlay, .gap-spreading, .as-spreading')) {
+            // Hold the final reveal for the screenshot. Its recovery timer
+            // must not replace the very paint we are trying to inspect.
+            if (state?.timer) window.deckCancelLater(state.timer);
+            Object.assign(window.__handoff, { slide, context, state });
+            return true;
           }
-          return original.call(this, slide);
+          return original.apply(this, arguments);
         };
       }, n);
       await page.keyboard.press('ArrowRight'); await page.waitForFunction(() => window.__handoff.slide, null, { timeout: 30000 });
       const before = await page.evaluate(() => {
         const s = window.__handoff.slide, col = s.querySelector('.split > :first-child'), overlay = s.querySelector('.dt-copy-overlay');
         const content = col.matches('.gap-copy') ? col.querySelector('.gap-copy-content:not(.dt-copy-overlay)') : col;
-        const r = overlay.querySelector('h1').getBoundingClientRect();
+        const r = (overlay || content).querySelector('h1').getBoundingClientRect();
         const geometry = el => { const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()].filter(r => r.width && r.height).map(r => [r.x, r.y, r.width, r.height]); };
         const ink = el => { const c = getComputedStyle(el); return [c.fontFamily, c.fontSize, c.fontWeight, c.backgroundImage, c.backgroundClip, c.webkitTextFillColor]; };
-        return { canonicalHidden: getComputedStyle(content).visibility === 'hidden', inert: overlay.inert,
-          originalLines: geometry(content.querySelector('h1')), cloneLines: geometry(overlay.querySelector('h1')),
-          originalInk: ink(content.querySelector('h1 em')), cloneInk: ink(overlay.querySelector('h1 em')),
+        window.__handoff.geometry = () => geometry(content.querySelector('h1'));
+        const painted = overlay || content;
+        return { canonicalHidden: getComputedStyle(content).visibility === 'hidden', inert: painted.inert,
+          canonical: !overlay && content.matches('.gap-spreading, .as-spreading'),
+          originalLines: geometry(content.querySelector('h1')), cloneLines: geometry(painted.querySelector('h1')),
+          originalInk: ink(content.querySelector('h1 em')), cloneInk: ink(painted.querySelector('h1 em')),
           clip: { x: Math.max(0, Math.floor(r.x) - 3), y: Math.max(0, Math.floor(r.y) - 3), width: Math.ceil(r.width) + 6, height: Math.ceil(r.height) + 6 } };
       });
-      assert(before.canonicalHidden && before.inert, 'capture must contain only disposable paint');
+      if (n === 3 || n === 5) assert(before.canonical && !before.canonicalHidden, 'radial reveal keeps its semantic surface');
+      else assert(before.canonicalHidden && before.inert, 'capture must contain only disposable paint');
       assert.deepEqual(before.cloneInk, before.originalInk, 'retain typography and gradient');
       assert.equal(before.cloneLines.length, before.originalLines.length, 'retain heading line count');
       before.cloneLines.forEach((r, i) => r.forEach((v, j) => assert(Math.abs(v - before.originalLines[i][j]) < .5, 'retain line geometry')));
       const pre = await gold(page, await page.screenshot({ clip: before.clip }));
-      await page.evaluate(() => { const h = window.__handoff; window.deckCopy.show = h.original; window.deckCopy.show(h.slide); });
+      const after = await page.evaluate(() => {
+        const h = window.__handoff;
+        window.deckCopy.show = h.original;
+        if (!window.deckCopy.show(h.slide, h.context, h.state)) throw Error('lost the current reveal');
+        return h.geometry();
+      });
+      assert.equal(after.length, before.originalLines.length);
+      after.forEach((rect, i) => rect.forEach((v, j) => assert(Math.abs(v - before.originalLines[i][j]) < .5, 'heading shifted at reveal')));
       const post = await gold(page, await page.screenshot({ clip: before.clip }));
       await clean(page, n); await page.waitForTimeout(250);
       const post250 = await gold(page, await page.screenshot({ clip: before.clip }));
@@ -78,10 +95,12 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
     // Existing navigation and lifecycle owners remain authoritative.
     await page.goto(`${base}?lifecycle=1#2`); await clean(page, 2);
     for (const [key, n] of [['ArrowRight', 3], ['ArrowLeft', 2], ['ArrowRight', 3], ['ArrowRight', 4], ['ArrowLeft', 3]]) { await page.keyboard.press(key); await clean(page, n); }
+    // The chart's canonical heading is stationary. Workflow still drifts.
+    await page.keyboard.press('ArrowLeft'); await clean(page, 2);
     const drift = await page.locator('.slide.on .split > :first-child').evaluate(el => el.style.transform);
     await page.waitForFunction(previous => document.querySelector('.slide.on .split > :first-child').style.transform !== previous, drift, { timeout: 5000 });
     await page.goto(`${base}?resize=1#2`); await clean(page, 2); await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('.gap-copy-paint'));
+    await page.waitForFunction(() => document.querySelector('.gap-copy-content.gap-spreading'));
     await page.keyboard.press('o'); await page.waitForTimeout(250);
     assert(await page.locator('#overview').evaluate(el => el.classList.contains('on')));
     await page.keyboard.press('Escape');

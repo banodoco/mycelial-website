@@ -13,7 +13,8 @@ import { createRandomGeometryHelpers } from './random.js';
 import { createAnimationLifecycle } from './animation.js';
 import { createAdaptiveResolution, createCpuReliefPolicy } from './performance.js';
 import { DRAW_GLSL, PULSE_GLSL, SPORE_WAVE_GLSL, SHOOT_GLSL } from './shaders.js';
-import { createRendererSetup, createViewportSync } from './renderer.js';
+import { createHubNeighbors } from './neighbors.js';
+import { createRendererSetup, createViewportSync, renderSceneFrame } from './renderer.js';
 import { NOTAA, TAA_CLASSIC, NOFADE, DBG, PIN_PR, CAPTURE } from '../flags.js';
 import { createRestCadence } from './rest-cadence.js';
 import { visibleViewport, visibleSize } from '../visible-viewport.js';
@@ -2600,40 +2601,11 @@ ctx.groundGroup = groundGroup;
     }
   }
 
-  // No thread can span more than 2.3 units. Visit only the surrounding
-  // nine cells and retain three minima, with the old stable index tie break.
-  const span = 2.3;
-  const cells = new Map();
-  const cellKey = p => Math.floor(p.z / span) * 32 + Math.floor(p.x / span);
-  for (let i = 0; i < hubs.length; i++) {
-    const key = cellKey(hubs[i].p);
-    if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(i);
-  }
-  function connectHub(i) {
-    const hub = hubs[i], key = cellKey(hub.p);
-    const near = [];
-    for (let row = key - 32; row <= key + 32; row += 32) {
-      for (let k = row - 1; k <= row + 1; k++) {
-        const list = cells.get(k);
-        if (!list) continue;
-        for (const j of list) {
-          if (j === i) continue;
-          const d = hubs[j].p.distanceTo(hub.p);
-          if (d > span) continue;
-          let n = 0;
-          while (n < near.length && (near[n].d < d || (near[n].d === d && near[n].j < j))) n++;
-          if (n >= 3) continue;
-          near.splice(n, 0, { d, j });
-          if (near.length > 3) near.pop();
-        }
-      }
-    }
-    for (const { j } of near) wigglyLine(hub.p, hubs[j].p, hub.h, hubs[j].h);
-  }
+  const nearestHubs = createHubNeighbors(hubs, 2.3);
   for (let hubIndex = 0; hubIndex < hubs.length; hubIndex++) {
     if (!(hubIndex % 16)) await yieldBuildFrame();
-    connectHub(hubIndex);
+    const hub = hubs[hubIndex];
+    for (const j of nearestHubs(hubIndex)) wigglyLine(hub.p, hubs[j].p, hub.h, hubs[j].h);
   }
   for (const i of starIdx) {
     const hub = hubs[i];
@@ -2847,6 +2819,8 @@ ctx.groundGroup = groundGroup;
       opacity: 0.45,
       depthWrite: false,
       side: THREE.DoubleSide,
+      // Additive ribbons use both faces without a back-to-front sort.
+      forceSinglePass: true,
     });
     drawAttr(geo, rpos.length / 3); // ribbons stroke in along their length too
     injectDraw(mat, true);
@@ -3152,7 +3126,7 @@ const animationLifecycle = createAnimationLifecycle({
     }
   },
   render: () => {
-    composer.render();
+    renderSceneFrame(scene, composer);
     // A warm-up draw behind the parked entry cannot advance live growth.
     // The first draw after release must still sample the origin.
     if (!heroSpores.ownsFrame || TUNING.enabled) introApi.didRender();
@@ -3377,7 +3351,9 @@ addAnimator('breeze', (t, dt) => {
   // the head trails the stalk: same signals, delayed, so the cap whips a beat
   // late (the tap's delay is a first-order Taylor step back along its motion)
   capBend.rotation.z = -breeze(t - 0.30) * catchWind * 0.013 + (tap.z - 0.30 * tap.vz) * 0.38;
-  swayGroup.updateMatrixWorld(true); // trackers read this matrix later in the frame
+  // Trackers and the spore system need only the cap and its parents.
+  // The render pass updates individual meshes once, just before drawing.
+  mushroom.updateWorldMatrix(true, false);
   ctx.swayCos = Math.cos(z);
   ctx.swaySin = Math.sin(z);
   if (_dbg) _dbg.textContent =
@@ -3589,6 +3565,7 @@ animationLifecycle.start();
 const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
+    animationLifecycle.invalidateFrame();
     sceneTarget.setSize(db.width, db.height);
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
@@ -3709,6 +3686,7 @@ if (PIN_PR === null)
     cpuPolicy: cpuReliefPolicy,
     onCpuBound: (level) => animationLifecycle.setReliefSource(() => level),
     syncSizes: viewport.sync,
+    canSample: animationLifecycle.canSampleFrame,
     calibrateAt: intro > 0 ? intro + 1.4 : 2.5,
     // The macro shot stays visible through calibration. Reallocating
     // its targets here drops a frame and wipes the rim's TAA history.
@@ -4041,6 +4019,7 @@ const sceneApi = {
    *  also resizes the scene, post and bloom targets. */
   invalidateFrameHistory() {
     const db = renderer.getDrawingBufferSize(_taaDb);
+    animationLifecycle.invalidateFrame();
     taaPass.setSize(db.width, db.height);
   },
   /** The spore SYSTEM handle (merge doc §3) — the same dots as

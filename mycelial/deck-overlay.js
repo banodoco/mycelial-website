@@ -86,8 +86,8 @@
       .as-note-card strong { display: block; margin-bottom: 5px; color: #f1d39d; font-weight: 500; font-size: 13px; }
       .as-note-card p { margin: 0; }
       .as-note-pin[hidden], .as-note-card[hidden] { display: none !important; }
-      .as-host.has-demo-notes .as-scene-clip .as-name { left: 30px; }
-      .as-host.has-demo-notes .as-step { padding-right: 34px; }
+      .as.has-demo-notes .as-scene-clip .as-name { left: 30px; }
+      .as.has-demo-notes .as-step { padding-right: 34px; }
       @media (pointer: coarse) { .as-note-pin { width: 44px; height: 44px; } }
       @media (max-width: 1100px) and (min-width: 761px) {
         .story-roadmap-grid { grid-template-columns: max-content 15px max-content; }
@@ -415,6 +415,7 @@
   };
   window.deckStoryPacing = { rate };
   window.deckNow = () => { const now = nativeNow(); elapsed += Math.max(0, now - previous) * rate(); previous = now; return elapsed; };
+  phone?.addEventListener?.('change', () => window.deckRetime?.());
 })();
 
 // Let each card arrive before its chat marker pulses; the matching timeline
@@ -433,7 +434,7 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
   const layer = document.createElement('div'); layer.className = 'as-notes';
   const card = document.createElement('div'); card.id = 'astrid-demo-note'; card.className = 'as-note-card'; card.hidden = true; card.setAttribute('role', 'tooltip');
   const title = document.createElement('strong'), description = document.createElement('p'); card.append(title, description);
-  let active = null, pinned = false, hideTimer = 0, enabled = false, generation = 0;
+  let active = null, pinned = false, hideTimer = 0, enabled = false, generation = 0, notify;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const isHere = () => slide.classList.contains('on') && !root.classList.contains('is-resetting');
   const positionCard = () => {
@@ -445,7 +446,9 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
   const close = () => {
     clearTimeout(hideTimer); hideTimer = 0;
     if (active) { active.button.setAttribute('aria-expanded', 'false'); active.button.removeAttribute('aria-describedby'); }
+    const changed = !!active;
     active = null; pinned = false; card.hidden = true;
+    if (changed) notify?.();
   };
   const show = pin => {
     if (pin.button.hidden) return;
@@ -454,6 +457,7 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
     active = pin; title.textContent = `${pin.index + 1}. ${definitions[pin.index].title}`;
     description.textContent = definitions[pin.index].text; card.hidden = false;
     pin.button.setAttribute('aria-expanded', 'true'); pin.button.setAttribute('aria-describedby', card.id); positionCard();
+    notify?.();
   };
   const scheduleClose = () => {
     clearTimeout(hideTimer);
@@ -475,7 +479,7 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
   };
   const groups = definitions.map((_, index) => ({ chat: makePin(index, 'chat'), editor: makePin(index, 'editor'), row: null, started: false, chatDue: false, due: false, chatTimer: null, editorTimer: null }));
   const reveal = (pin, visible) => {
-    pin.button.hidden = !visible;
+    if (pin.button.hidden === visible) pin.button.hidden = !visible;
     if (!visible) { if (active === pin) close(); return; }
     if (pin.revealed) return;
     pin.revealed = true;
@@ -490,8 +494,11 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
     pin.button.style.top = `${clamp(y - host.top, 12, host.height - 12)}px`;
   };
   const place = () => {
+    // Reset already hides every marker. The first chat reveal, not each
+    // incoming message, needs the editor and chat geometry.
+    if (!enabled || !groups.some(group => group.chatDue)) return;
     const host = root.getBoundingClientRect(), chatBox = msgs.getBoundingClientRect();
-    const visible = enabled && isHere() && host.width > 0 && host.height > 0;
+    const visible = isHere() && host.width > 0 && host.height > 0;
     // Read every anchor before changing the first marker's position or visibility.
     const anchors = groups.map((group, index) => {
       const row = visible && group.chatDue && group.row?.isConnected ? group.row.getBoundingClientRect() : null;
@@ -545,6 +552,9 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
   card.addEventListener('pointerenter', () => clearTimeout(hideTimer)); card.addEventListener('pointerleave', scheduleClose);
   card.addEventListener('click', event => event.stopPropagation()); layer.appendChild(card); root.appendChild(layer);
   root.setAttribute('role', 'group'); slide.classList.add('has-demo-notes');
+  // The animated stack copies the editor root and its panels, without
+  // the slide. Keep the space for note pins there too so rows don't rewrap.
+  root.classList.add('has-demo-notes');
   window.deckOverlay.register({ isOpen: () => active !== null, contains: target => layer.contains(target), close });
   const observer = new ResizeObserver(place); observer.observe(root); observer.observe(msgs); observer.observe(root.querySelector('.as-tl'));
   // Only new top-level rows are observed, not the animated text or our controls.
@@ -561,7 +571,7 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
     place();
   });
   return {
-    update() { enabled = true; sync(); },
+    update() { enabled = true; chatObserver.takeRecords(); sync(); },
     reset() {
       generation++; enabled = false; close();
       // Discard queued old-row notifications when a visit or tour is retired.
@@ -574,5 +584,6 @@ window.createAstridDemoNotes = function createAstridDemoNotes(root, targets) {
       });
     },
     isOpen: () => active !== null,
+    onChange(fn) { notify = fn; },
   };
 };
