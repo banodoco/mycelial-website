@@ -247,12 +247,13 @@
         const savedSeed = seed;
         const cy = .55 - .06 * smooth((viewH / viewW - 1.75) / .55);
         for (const [currentSeed, cx, sx, centre, spread, slope, lift, count] of [
-          // Frame the title at the start of the fall and again as the
-          // planes settle. Leave the centre quieter for the lettering.
-          [2671, .19, .14, .18, .132, -.28, 0,          depth ? 36 : 82],
-          [3673, .81, .14, .21, .140,  .28, 0,          depth ? 40 : 90],
-          [8719, .18, .16, .12, .085,  .24, rise / 100, depth ? 24 : 62],
-          [9721, .80, .15, .12, .073, -.27, rise / 100, depth ? 28 : 70],
+          // Extend the edge currents past the top of the initial crop.
+          // Overlap their tails with the currents that rise into view
+          // so there is no gap as the camera passes the first pockets.
+          [2671, .19, .16, .28, .235, -.28, 0,          depth ? 56 : 126],
+          [3673, .81, .16, .29, .240,  .28, 0,          depth ? 58 : 130],
+          [8719, .18, .16, .12, .147,  .24, rise / 100, depth ? 34 : 76],
+          [9721, .80, .15, .12, .152, -.27, rise / 100, depth ? 36 : 80],
           [7243, .45 + depth * .1, .134, cy,  .037, .32, 0,          depth ? 17 : 46],
           [9151, .45 + depth * .1, .17,  .53, .055, .12, rise / 100, depth ? 30 : 80],
           [5413, .15, .10, .57, .08, -.2, 0,          depth ? 22 : 64],
@@ -289,32 +290,6 @@
     dust(0, portrait ? 490 : 1020, dustRises[0], .88);
     dust(1, portrait ? 214 : 450, dustRises[1], .72);
     dust(2, portrait ? 35 : 74, dustRises[2], .45);
-
-    // A distant layer bridges the moving currents and the live 3D spores.
-    // Bake it once into the hero light so even a stalled first frame has
-    // a continuous sky. It leaves and returns with the Intro copy.
-    const spill = document.querySelector('.spill');
-    if (spill) {
-      const savedSeed = seed;
-      seed = 18841;
-      const coverage = portrait ? .60 : .35;
-      const stars = layer(spill, 'inset:0 auto auto 0;width:100%;height:' + coverage * 100 + '%', width, height * coverage);
-      stars.className = 'hero-dust';
-      stars.setAttribute('aria-hidden', 'true');
-      const c = stars.getContext('2d');
-      const count = portrait ? 328 : 410;
-      for (let i = 0; i < count; i++) {
-        const x = rand(), y = rand();
-        // Leave the central lettering (left column on wide screens)
-        // quieter. Roll off gradually where the cap's own dust takes over.
-        const clear = portrait ? smooth(Math.abs(x - .5) * 3.2) : smooth((x - .22) * 3.4);
-        const light = portrait ? .42 + .58 * clear : .12 + .55 * clear;
-        const alpha = (.37 + rand() * .62) * light * smooth((1 - y) * 2.7);
-        const radius = (portrait ? 3.6 : 1.8) + rand() ** 2 * (portrait ? 6.8 : 4.8);
-        glow(c, x * stars.width, y * stars.height, radius, alpha);
-      }
-      seed = savedSeed;
-    }
 
     // Within this additive overlay black erases only our own atmosphere.
     // The soft edge rides with the ground, behind the roots and in front

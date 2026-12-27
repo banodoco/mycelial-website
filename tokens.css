@@ -20,6 +20,7 @@
   --description-color: var(--muted);
   --description-font: 400 var(--description-size)/var(--description-leading) var(--mycelial-body);
   --label-size: .6875rem;
+  --primary-action-size: .875rem;
   --label-weight: 500;
   --label-tracking: .22em;
   --label-color: #f4c888;
@@ -42,6 +43,7 @@
     --description-leading: 1.9;
     --description-tracking: .16em;
     --label-size: .625rem;
+    --primary-action-size: .75rem;
     --label-tracking: .2em;
   }
 }
