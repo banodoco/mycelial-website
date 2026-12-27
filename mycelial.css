@@ -348,14 +348,14 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
                             .5 + (.992 - .31) / 2 - cap .7
 
    The sub's own leading is in both gaps and cancels to within .02em. */
-/* Use the smaller label for Explore, preserving the arrow and hit area. */
+/* Explore is the primary action. Keep its arrow proportional to its type. */
 .ui .hero .hero-cues {
   --hero-cue-pad: calc(.55rem * var(--hero-text-scale, 1.15));
-  --hero-cue-arrow: calc(.75rem * var(--hero-text-scale, 1.15));
+  --hero-cue-arrow: 1.2em;
   display: flex;
   flex-wrap: wrap;
   gap: 0 calc(2.5rem * var(--hero-text-scale, 1.15));
-  font: var(--label-weight) calc(var(--label-size) * var(--hero-text-scale, 1.15) / 1.15)/1 var(--mycelial-body);
+  font: var(--label-weight) calc(var(--primary-action-size) * var(--hero-text-scale, 1.15) / 1.15)/1 var(--mycelial-body);
   margin-top: calc(var(--hero-title-gap)
     + var(--hero-title-size) * (var(--hero-h1-leading) / 2 - .3185)
     - var(--hero-cue-pad) - (var(--hero-cue-arrow) - 1em) / 2 - .141em);
@@ -1354,25 +1354,6 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
 @media (prefers-reduced-motion: no-preference) {
   body.hero-entry-pending .sound-toggle { visibility: hidden; }
 }
-/* Still captures of the distant .hero-dust canvas at 1440 × 900 and
-   393 × 852. Only create the image on pages without the animated entry. */
-.still[data-chapter="mission"]::before { content: ""; }
-@media (prefers-reduced-motion: reduce) {
-  #stage + .spill:empty::before { content: ""; }
-}
-.still[data-chapter="mission"]::before, #stage + .spill::before {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 35%;
-  background: url(./assets/deco/intro-dust-landscape.webp) center / 100% 100% no-repeat;
-}
-@media (orientation: portrait) and (max-width: 900px) {
-  .still[data-chapter="mission"]::before, #stage + .spill::before {
-    height: 60%;
-    background-image: url(./assets/deco/intro-dust-portrait.webp);
-  }
-}
-
 /* The ground shadow shares the hero light's continuous arrival and
    departure, including a reversed flight between Purpose and Intro. */
 .spill::after {

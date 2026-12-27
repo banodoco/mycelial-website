@@ -495,25 +495,46 @@ test('the stalled phone sky is as alive on the left as on the right', async t =>
   const counts = await sideSpecks(page, [0, 500, 1000, 2500, 6000, 10000]);
   assert.ok(counts.every(({ left, right }) => right > 0 && left >= .6 * right), JSON.stringify(counts));
   assert.ok(counts.every(({ topLeft, topRight }) => Math.min(topLeft, topRight) >= 12), JSON.stringify(counts));
-  const settled = await page.evaluate(() => {
-    window.__macroEntry.dispose();
-    const dust = document.querySelector('.spill .hero-dust');
-    // Sample at displayed size. Counting raw texture pixels misses a blank
-    // strip between the top scatter and the mushroom on high-DPI phones.
-    const canvas = document.createElement('canvas');
-    canvas.width = innerWidth;
-    canvas.height = Math.floor(innerHeight / 2);
-    const ctx = canvas.getContext('2d');
-    const box = dust.getBoundingClientRect();
-    ctx.drawImage(dust, box.left, box.top, box.width, box.height);
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const bands = [0, 0, 0, 0];
-    for (let i = 3; i < pixels.length; i += 4) {
-      if (pixels[i] >= 45) bands[Math.floor(i * bands.length / pixels.length)]++;
-    }
-    return bands;
+  // Check travel as well as density. A stationary layer behind the title
+  // would pass the coverage check while the other specks swept past it.
+  assert.equal(await page.locator('.spill canvas').count(), 0);
+  const travel = await page.evaluate(() => {
+    const field = document.querySelector('.entry-particles');
+    const planes = [...field.querySelectorAll('canvas[data-depth]')];
+    const sample = ms => {
+      for (const a of field.getAnimations({ subtree: true })) a.currentTime = ms;
+      return planes.map(el => el.getBoundingClientRect().top);
+    };
+    const start = sample(300), later = sample(1300);
+    return start.map((y, i) => (y - later[i]) / innerHeight);
   });
-  assert.ok(settled.every(n => n >= 12), 'lit dust pixels in each band after the entry retires: ' + settled);
+  assert.equal(travel.length, 3);
+  assert.ok(travel.every(distance => distance > .10), JSON.stringify(travel));
+});
+
+test('the drifting 3D dust reaches the top of the settled phone view', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  await page.goto(new URL('?nointro=1&nowarm=1&pr=0.4', base).href, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.journey?.atRest, null, { timeout: 80000 });
+  const result = await page.evaluate(async () => {
+    const { scene, steadyProject, camera } = window.sceneApi;
+    const dust = scene.children.find(o => o.material?.defines?.AIR_MOTES);
+    const points = dust.geometry.attributes.position;
+    const v = camera.position.clone();
+    const bands = [0, 0, 0, 0];
+    for (let i = 0; i < points.count; i++) {
+      steadyProject(v.fromBufferAttribute(points, i));
+      if (Math.abs(v.x) > 1 || Math.abs(v.z) > 1 || v.y <= 0 || v.y > 1) continue;
+      bands[Math.floor((1 - v.y) * 4)]++;
+    }
+    const clock = dust.material.uniforms.time;
+    const start = clock.value;
+    for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+    return { bands, moving: dust.visible && !!dust.material.defines.AIR_DRIFT && clock.value !== start };
+  });
+  assert.ok(result.moving && result.bands.every(n => n >= 12), JSON.stringify(result));
 });
 
 test('the landed desktop sky keeps golden dust left of the spore, not over the headline', async t => {

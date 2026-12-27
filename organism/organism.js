@@ -2972,11 +2972,18 @@ await yieldBuildFrame();
   const pp = [], pc = [], ps = [];
   for (let k = 0; k < 850; k++) {
     const x = randRange(-13, 13);
-    const y = Math.pow(rand(), 1.4) * 7 + 0.15;
+    const height = Math.pow(rand(), 1.4) * 7 + 0.15;
     const z = randRange(-6, 7);
-    pp.push(x, y, z);
-    pushC(pc, 0.08 + Math.pow(rand(), 2) * 0.25);
-    ps.push(0.012 + Math.pow(rand(), 2.2) * 0.045);
+    // The tall camera sees well above the cap. Extend this same drifting
+    // volume farther up at the back, narrowing it over the mushroom so
+    // the extra height doesn't thin out the sky. Keep the floor, particle
+    // budget and seed sequence intact.
+    const y = height + Math.max(0, height - 3.8) * (1.43 - .13 * z);
+    const spread = 1 - .74 * THREE.MathUtils.smoothstep(height, 2.6, 4.6);
+    const high = THREE.MathUtils.smoothstep(y, 3.8, 7.5);
+    pp.push(x * spread, y, z);
+    pushC(pc, 0.08 + Math.pow(rand(), 2) * 0.25 + .49 * high);
+    ps.push((0.012 + Math.pow(rand(), 2.2) * 0.045) * (1 + 1.72 * high));
   }
   const motes = makePoints(pp, pc, ps, 0.7);
   motes.material.defines.AIR_MOTES = 1;

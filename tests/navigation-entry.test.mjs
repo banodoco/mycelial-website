@@ -44,7 +44,7 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     const intro = await description('.ui .hero .sub');
     assert.equal(intro.at(-1), 'uppercase');
     const cueSize = await page.locator('.hero-cue').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-    assert.ok(cueSize < parseFloat(intro[1]));
+    assert.equal(cueSize, width <= 600 ? 12 : 14, 'Explore keeps its primary action size');
     await mountLiveRail(page);
     await page.locator('.j-rail-menu').evaluate(el => el.click());
     await checkMenu('.j-menu-is');
