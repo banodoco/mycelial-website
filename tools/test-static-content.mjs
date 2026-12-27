@@ -66,9 +66,9 @@ assert.doesNotMatch(html, /\bid="\/unknown"/);
 assert.equal((html.match(/<[a-z][^>]*\bdata-src="/gi) ?? []).length, 145);
 assert.equal((html.match(/<[a-z][^>]*\bdata-sym="/gi) ?? []).length, 11);
 assert.match(html, /data-src="chapters\.final\.nav">Purpose<\/span>/);
-assert.match(html, /class="menu-no">1\.<\/span><span class="menu-name">Inspiring<\/span>/);
-assert.match(html, /class="menu-no">2\.<\/span><span class="menu-name">Equipping<\/span>/);
-assert.match(html, /class="menu-no">3\.<\/span><span class="menu-name">Connecting<\/span>/);
+assert.doesNotMatch(html, /class="menu-no"/);
+assert.deepEqual([...html.matchAll(/class="menu-name">By <em>([^<]+)<\/em>:<\/span>/g)].map(m => m[1]),
+  ['Inspiring', 'Equipping', 'Connecting']);
 assert.match(html, /We’re working to help the <span class="j-menu-nobreak">open-source<\/span> AI art ecosystem thrive<\/span>/);
 assert.match(html, /The open source ecosystem can accelerate a second Renaissance<\/span>/);
 assert.doesNotMatch(html, /We’re creating a platform that help the community and agents accomplish together/);

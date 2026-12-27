@@ -28,7 +28,18 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     const s = getComputedStyle(el);
     return [s.fontFamily, s.fontSize, s.fontWeight, s.letterSpacing, s.lineHeight, s.color, s.textTransform];
   });
-  const checkMenu = async selector => {
+  const checkMenu = async prefix => {
+    const heading = page.locator(prefix + 'h');
+    assert.equal(await heading.textContent(), 'Mycelial');
+    assert.equal(await heading.evaluate(el => el.offsetHeight), 1, 'keep the menu name visually hidden');
+    assert.deepEqual(await page.locator(prefix + 'name').allTextContents(),
+      ['By Inspiring:', 'By Equipping:', 'By Connecting:']);
+    const titles = await page.locator(prefix + 'il').evaluateAll(elements => elements.map(el => {
+      const style = getComputedStyle(el);
+      return style.textTransform === 'none' && style.color === 'rgb(247, 235, 215)';
+    }));
+    assert.ok(titles.length && titles.every(Boolean), 'project titles retain their own case and cream colour');
+    const selector = prefix + 'is';
     const rows = await page.locator(selector).evaluateAll(async elements => {
       await document.fonts.ready;
       return elements.map(el => {
@@ -47,12 +58,12 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     assert.equal(cueSize, width <= 600 ? 12 : 14, 'Explore keeps its primary action size');
     await mountLiveRail(page);
     await page.locator('.j-rail-menu').evaluate(el => el.click());
-    await checkMenu('.j-menu-is');
+    await checkMenu('.j-menu-');
     await page.goto(base + 'static/#/inspire');
     assert.deepEqual(await description('.chapter.is-current .sub'), intro);
     assert.equal((await description('.manifesto-static .sub')).at(-1), 'none');
     await page.locator('.rail-menu-wrap').evaluate(el => { el.open = true; });
-    await checkMenu('.menu-is');
+    await checkMenu('.menu-');
     await page.locator('.menu-row-link[href="#manifesto"]').click();
     const reading = page.getByRole('region', { name: 'Mycelial Manifesto' });
     await reading.waitFor({ state: 'visible' });

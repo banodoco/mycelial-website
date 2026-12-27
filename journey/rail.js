@@ -1099,15 +1099,15 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
       thesis: 'We’re working to help the open-source AI art ecosystem thrive',
     },
     {
-      id: 'inspire', route: 'inspire', symbol: 'inspire', number: 1, heading: 'Inspiring',
+      id: 'inspire', route: 'inspire', symbol: 'inspire', heading: 'Inspiring',
       items: itemsFor('inspire'),
     },
     {
-      id: 'equip', route: 'equip', symbol: 'equip', number: 2, heading: 'Equipping',
+      id: 'equip', route: 'equip', symbol: 'equip', heading: 'Equipping',
       items: itemsFor('equip'),
     },
     {
-      id: 'connect', route: 'connect', symbol: 'connect', number: 3, heading: 'Connecting',
+      id: 'connect', route: 'connect', symbol: 'connect', heading: 'Connecting',
       items: itemsFor('connect'),
     },
     {
@@ -1140,8 +1140,11 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     mark.appendChild(buildSymbol(section.symbol));
     a.appendChild(mark);
     const txt = el('span', 'j-menu-txt');
-    if (section.number) txt.appendChild(el('span', 'j-menu-no', `${section.number}.`));
-    if (section.heading) txt.appendChild(el('span', 'j-menu-name', section.heading));
+    if (section.heading) {
+      const line = el('span', 'j-menu-name');
+      line.append('By ', el('em', null, section.heading), ':');
+      txt.appendChild(line);
+    }
     if (section.thesis) {
       const line = el('span', 'j-menu-line j-menu-thesis');
       // Keep the compound together on both layouts without changing the text.
