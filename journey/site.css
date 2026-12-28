@@ -528,15 +528,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        hero's Mission-pose gradient, which releases as the journey starts */
     padding: 1.6rem 2rem;
   }
-  /* The copy layer's two animation channels, declared as such. The block's
-     opacity is one envelope (copy-arrival.js paints it every arrival frame)
-     and its children's transforms are the other (`rise = 0.16em * (1 - s)`,
-     one continuous curve). Both are compositor-only, so naming them lets the
-     layers be created once instead of on the first frame that changes them —
-     which is the frame the chapter's words appear on. */
+  /* Keep the shared opacity fade. Permanently promoting each rising line
+     makes Chrome interpolate its glyphs between device rows even after
+     the translateY has settled at zero. */
   .j-block { will-change: opacity; }
-  .j-h,
-  .j-sub { will-change: transform; }
   .j-block::before {
     content: "";
     position: absolute;
@@ -2836,7 +2831,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
      node parks at its origin. */
   transform: translate(calc(var(--active-x, 22px) - 50%), -50%);
   transform-origin: center;
-  will-change: transform;
+  /* A permanent layer for this point makes Safari resample the entire
+     enlarged row, including the labels, even when the point is hidden. */
   display: block;
 }
 
@@ -3697,10 +3693,11 @@ body .j-manifesto.is-open {
             var(--glyph-b, 198),
             var(--glyph-glow, 0.02)
           ));
-  transform: translate3d(
+  /* Keep the fit and optical offsets in 2D so the browser can paint the
+     vector at the row's final scale without upsampling a separate layer. */
+  transform: translate(
                calc(var(--glyph-optical-x) * var(--glyph-fit, 1)),
-               calc(var(--glyph-optical-y) * var(--glyph-fit, 1)),
-               0
+               calc(var(--glyph-optical-y) * var(--glyph-fit, 1))
              ) scale(var(--glyph-fit, 1)) !important;
   transform-origin: center;
   transition: none !important;
@@ -3735,10 +3732,9 @@ body .j-manifesto.is-open {
    vertically as progress advanced; the row keeps every item in a permanent
    slot, so that legacy transform must never reach a glyph here. */
 .j-rail .j-rail-slot.j-rail-recycle .j-rail-mark > .j-sym {
-  transform: translate3d(
+  transform: translate(
                calc(var(--glyph-optical-x) * var(--glyph-fit, 1)),
-               calc(var(--glyph-optical-y) * var(--glyph-fit, 1)),
-               0
+               calc(var(--glyph-optical-y) * var(--glyph-fit, 1))
              ) scale(var(--glyph-fit, 1)) !important;
 }
 

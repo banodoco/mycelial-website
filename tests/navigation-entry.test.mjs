@@ -234,6 +234,56 @@ test('phone navigation clears browser bars before either module graph loads', as
   }
 });
 
+test('hero rail keeps its painted size without forcing separate transform layers for the artwork and copy', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  for (const [width, height, scale, fit, major, centreY] of [
+    [1440, 900, 1.28, .9, 44, 900 * .865],
+    [393, 682, 1.15, .85, 40, 682 - 70],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600 });
+    for (const name of ['main.js', 'hero-spores.js']) {
+      await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    }
+    await page.goto(base + '?nointro=1');
+    // Load the real styles without booting the scene or starting a chapter arrival.
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<div class="j-copy"><div class="j-block"><h2 class="j-h">Equip</h2><p class="j-sub">Copy</p></div></div>'));
+    for (const stage of ['shell', 'live']) {
+      if (stage === 'live') await mountLiveRail(page);
+      const { promoted, threeD, icon, label } = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const row = document.querySelector('.j-rail-list');
+        const box = selector => {
+          const r = row.querySelector('[data-chapter="equip"] ' + selector).getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height };
+        };
+        return {
+          promoted: ['.j-rail-active-ring', '.j-h', '.j-sub'].filter(selector =>
+            getComputedStyle(document.querySelector(selector)).willChange.includes('transform')),
+          // A flattened matrix hides the distinction between translate3d(0,0,0) and translate(0,0).
+          threeD: [...row.querySelectorAll('.j-sym')].filter(svg =>
+            svg.computedStyleMap().get('transform').is2D === false).map(svg => svg.closest('li').dataset.chapter),
+          icon: box('.j-sym'), label: box('.j-rail-name'),
+        };
+      });
+      const context = stage + ' at ' + width;
+      assert.deepEqual(promoted, [], context);
+      assert.deepEqual(threeD, [], context);
+      const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .1,
+        context + ': expected ' + expected + ', got ' + actual);
+      near(icon.width, 30 * fit * scale);
+      near(icon.height, 30 * fit * scale);
+      near(icon.x, width / 2);
+      near(icon.y, centreY);
+      near(label.height, 10 * scale);
+      near(label.x, icon.x);
+      near(label.y, centreY + (major / 2 + 4 + 5) * scale);
+    }
+    await page.close();
+  }
+});
+
 test('phone rail reuses the shadows while moving and preserves tap and focus feedback', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
@@ -439,6 +489,8 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     assert.ok(await sound.isEnabled());
     assert.equal(await sound.getAttribute('aria-pressed'), 'false');
     assert.equal(logos.length, 1);
+    assert.ok(logos[0].endsWith('/mycelial-mark-header.svg'));
+    assert.equal(await page.locator('.mushroom-flat').evaluate(img => img.currentSrc), logos[0]);
     assert.ok(await page.locator('.mushroom-flat').evaluate(img => img.naturalWidth >= 180));
     assert.ok(await page.evaluate(() => document.fonts.check('16px "Mycelial Wordmark"', 'MYCELIAL')));
     const opening = await page.evaluate(() => ['#site-nav', 'h1 .hl', '.sound-toggle'].map(selector => {

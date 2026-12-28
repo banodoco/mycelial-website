@@ -90,10 +90,14 @@ What each step derives:
 `tools/pre-commit` enforces the gates at commit time: any commit touching
 `journey/` or `organism/` runs the bake byte-check and the capture MAE check.
 
-When updating `assets/brand/mycelial-mark.png`, run
-`bash tools/build-header-mark.sh` with ImageMagick 7 and include the
-generated 256 px header PNG. The same file serves all three headers
-at densities up to 4×. The master stays available at its original URL.
+The homepage, static and ownership headers share
+`assets/brand/mycelial-mark-header.svg`. Keep the homepage preload and
+image source in sync. The SVG uses the raster master's original bounds
+so the ring stays in the same position while the wordmark moves.
+
+When updating the raster master `assets/brand/mycelial-mark.png`, run
+`bash tools/build-header-mark.sh` with ImageMagick 7 and include its
+generated thumbnails for existing links.
 
 ## Run the site from LIVE code (skip the baked bundle)
 
