@@ -489,6 +489,8 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     assert.ok(await sound.isEnabled());
     assert.equal(await sound.getAttribute('aria-pressed'), 'false');
     assert.equal(logos.length, 1);
+    assert.ok(logos[0].endsWith('/mycelial-mark-header.svg'));
+    assert.equal(await page.locator('.mushroom-flat').evaluate(img => img.currentSrc), logos[0]);
     assert.ok(await page.locator('.mushroom-flat').evaluate(img => img.naturalWidth >= 180));
     assert.ok(await page.evaluate(() => document.fonts.check('16px "Mycelial Wordmark"', 'MYCELIAL')));
     const opening = await page.evaluate(() => ['#site-nav', 'h1 .hl', '.sound-toggle'].map(selector => {

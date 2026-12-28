@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 1254 1254" shape-rendering="geometricPrecision">
+  <title>Mycelial</title>
+  <defs>
+    <radialGradient id="light">
+      <stop stop-color="#fff"/>
+      <stop offset=".48" stop-color="#fffbed"/>
+      <stop offset=".88" stop-color="#ffdc78"/>
+      <stop offset="1" stop-color="#ffb43b"/>
+    </radialGradient>
+    <radialGradient id="halo">
+      <stop offset=".28" stop-color="#ffb631" stop-opacity=".85"/>
+      <stop offset=".46" stop-color="#ff9e14" stop-opacity=".42"/>
+      <stop offset=".7" stop-color="#f88315" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#f88315" stop-opacity="0"/>
+    </radialGradient>
+    <ellipse id="rim" cx="625" cy="610" rx="453" ry="436"/>
+    <path id="strands" d="
+      M341 490 Q508 450 585 307
+      M585 307 C660 540 595 656 400 823
+      M400 823 C509 678 454 537 341 490
+      M341 490 Q427 497 481 516 C588 555 605 604 685 674 Q774 766 793 881
+      M400 823 C485 738 539 678 629 622 Q744 537 831 383
+      M831 383 Q806 581 959 671
+      M959 671 Q825 748 793 881
+      M793 881 C728 757 556 717 400 823"/>
+    <path id="branches" d="
+      M481 516 Q704 533 831 383
+      M685 674 C785 742 852 663 959 671"/>
+    <g id="nodes">
+      <circle cx="341" cy="490" r="33"/>
+      <circle cx="585" cy="307" r="26"/>
+      <circle cx="831" cy="383" r="62"/>
+      <circle cx="959" cy="671" r="34"/>
+      <circle cx="793" cy="881" r="29"/>
+      <circle cx="400" cy="823" r="52"/>
+    </g>
+  </defs>
+  <g fill="none" stroke="#ffb540">
+    <use href="#rim" stroke-width="46" opacity=".07"/>
+    <use href="#rim" stroke-width="25" opacity=".22"/>
+    <use href="#rim" stroke-width="13" stroke="#ffedb5"/>
+    <use href="#strands" stroke-width="27" opacity=".12"/>
+    <use href="#branches" stroke-width="20" opacity=".12"/>
+    <use href="#strands" stroke-width="14" opacity=".27"/>
+    <use href="#branches" stroke-width="12" opacity=".22"/>
+  </g>
+  <g fill="url(#halo)">
+    <circle cx="341" cy="490" r="88"/>
+    <circle cx="585" cy="307" r="74"/>
+    <circle cx="831" cy="383" r="151"/>
+    <circle cx="959" cy="671" r="92"/>
+    <circle cx="793" cy="881" r="81"/>
+    <circle cx="400" cy="823" r="132"/>
+    <circle cx="619" cy="612" r="77" opacity=".7"/>
+  </g>
+  <g fill="none" stroke="#ffd985" stroke-linecap="round">
+    <use href="#strands" stroke-width="7.5"/>
+    <use href="#branches" stroke-width="5.6"/>
+  </g>
+  <use href="#nodes" fill="url(#light)" stroke="#fff3c1" stroke-width="2.5"/>
+</svg>
