@@ -457,18 +457,110 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 }
 .manifesto-static .go, .error-return { color: var(--label-color); }
 
-/* The five links read as one passage in both versions of the menu.
-   Reserve the first grid column even with the dialog title clipped. */
-.j-menu-links, .menu-links { grid-column: 2; }
+/* Both menus open on the first statement. On touch screens the close
+   button shares its centre line and stays outside the text column. */
+.j-menu, .rail-menu-wrap[open] {
+  --menu-gutter: 2.2rem;
+  --menu-top: 1rem;
+  --menu-opening: 5.5rem;
+  --menu-close: 44px;
+}
+.j-menu, .menu-body {
+  display: flex;
+  flex-direction: column;
+}
+.menu-body { min-height: 100vh; min-height: 100dvh; }
+.j-menu-nav, .menu-nav { flex: none; }
+.j-menu-x, .rail-menu-wrap[open] .rail-menu {
+  top: calc(var(--menu-top) + (var(--menu-opening) - var(--menu-close)) / 2);
+  width: var(--menu-close);
+  height: var(--menu-close);
+  z-index: 4;
+}
+
+/* Place the footer at the foot of a tall panel, or after the last
+   project when the reader needs to scroll. */
+.j-menu-footer, .menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: auto;
+  border-top: 1px solid rgba(217, 164, 65, .16);
+  padding-block: .6rem max(.9rem, env(safe-area-inset-bottom, 0px));
+}
+.j-menu-legal, .menu-legal {
+  margin: 0;
+  font-size: .7rem;
+  line-height: 1.6;
+  color: rgba(201, 191, 168, .6);
+}
+.j-menu-links, .menu-links {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  margin: 0 -.5rem 0 auto;
+}
+:is(.j-menu-links, .menu-links) a {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+  color: rgba(201, 191, 168, .7);
+  text-decoration: none;
+}
+:is(.j-menu-links, .menu-links) svg { width: .75rem; height: .75rem; fill: currentColor; }
+:is(.j-menu-links, .menu-links) [aria-label="X"] svg { width: .6875rem; height: .6875rem; }
+@media (pointer: coarse), (max-width: 720px) {
+  :is(.j-menu-links, .menu-links) a { width: 44px; height: 44px; }
+}
+@media (max-width: 420px) {
+  .j-menu, .rail-menu-wrap[open] { --menu-gutter: .8rem; }
+}
+
 .j-menu-list, .menu-list {
   --menu-mark-width: 28px;
   --menu-gap: .9rem;
   --menu-row-offset: 0px;
   --menu-mark-inset: 4px;
 }
-:is(.j-menu-list, .menu-list) > li + li { border-top: 0; }
-:is(.j-menu-list, .menu-list) > li:first-child,
-:is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) { padding-bottom: 0; }
+:is(.j-menu-list, .menu-list) > li:first-child {
+  position: relative;
+  padding: var(--menu-top) 0 0;
+}
+/* Both desktop rules share the taper. Only the opening carries a spore. */
+@media (min-width: 901px) and (hover: hover) {
+  .j-menu, .rail-menu-wrap[open] {
+    --menu-top: 1.875rem;
+    --menu-rule: linear-gradient(90deg, transparent, #dfa34c88 43% 57%, transparent);
+  }
+  :is(.j-menu-list, .menu-list) > li:first-child::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 7px;
+    height: var(--menu-top);
+    pointer-events: none;
+    background:
+      radial-gradient(circle, #ffdb8d 1px, #e5af5d 1.65px, transparent 2.5px),
+      radial-gradient(circle, #ffc2534f, #f8ab2222 5px, transparent 13px),
+      var(--menu-rule) center / 100% 1px no-repeat;
+  }
+  .j-menu-footer, .menu-footer { border-image: var(--menu-rule) 1; }
+}
+:is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) {
+  min-height: var(--menu-opening);
+  padding-block: .5rem;
+  padding-inline-end: calc(var(--menu-inline-padding, 0px) + var(--menu-close) + .5rem);
+}
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  .j-menu-x, .static-js .rail-menu-wrap[open] .rail-menu { display: none; }
+  .j-menu-scrim.open, .rail-menu-wrap[open] .menu-scrim { cursor: pointer; }
+  :is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) {
+    padding-inline-end: var(--menu-inline-padding, 0px);
+  }
+}
 :is(.j-menu-list, .menu-list) > li:last-child {
   padding-bottom: 1.05rem;
   --menu-mark-inset: 3px; /* The three mushrooms span a wider viewBox area. */
@@ -541,31 +633,52 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 .j-menu-row-link:is(:hover, :focus-visible) .j-menu-is,
 .menu-row-link:is(:hover, :focus-visible) .menu-is { color: inherit; }
 @media (min-width: 621px), (orientation: landscape) {
+  .j-menu-list, .menu-list { --menu-space: clamp(0px, (100vh - 720px) * .056, .9rem); }
+  :is(.j-menu-list, .menu-list) > li + li { margin-block-start: var(--menu-space); }
   .j-menu-item, .menu-item {
-    padding: .85rem var(--menu-inline-padding, 0px) .52rem;
+    padding: .685rem var(--menu-inline-padding, 0px);
     gap: var(--menu-gap);
   }
-  :is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) { padding-top: 1.18rem; }
-  :is(.j-menu-list, .menu-list) > li:nth-child(2) :is(.j-menu-item, .menu-item) { padding-top: 1.1rem; }
-  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: 1rem .85rem; }
+  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .925rem; }
   .j-menu-sub, .menu-sub { padding-inline: 0; }
   .j-menu-row, .menu-row { margin-bottom: .28rem; }
-  .j-menu-row-link, .menu-row-link { min-height: 21px; }
+  .j-menu-row-link, .menu-row-link { min-height: calc(21px + .65 * var(--menu-space)); }
   .j-menu-il::after, .menu-il::after {
     font: 400 .625rem var(--mycelial-body);
     margin-inline: calc(.52rem - var(--menu-gap)) 6px;
   }
-  .j-menu-legal, .menu-legal { margin-top: 1.35rem; }
+}
+@media (max-width: 620px) and (orientation: portrait), (max-height: 560px) and (pointer: coarse) {
+  .j-menu, .rail-menu-wrap[open] {
+    scroll-padding-top: calc(var(--menu-top) + var(--menu-opening));
+  }
+  /* Keep the close button and first statement together when a phone scrolls. */
+  .rail-menu-wrap[open] .rail-menu { position: fixed; }
+  .j-menu-x {
+    position: sticky;
+    right: auto;
+    flex: none;
+    margin: 0 0 calc(-1 * var(--menu-close)) auto;
+  }
+  :is(.j-menu-list, .menu-list) > li:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: #0b0702;
+    margin-inline: calc(-1 * var(--menu-gutter));
+    padding-inline: var(--menu-gutter);
+  }
 }
 @media (max-width: 620px) and (orientation: portrait) {
+  .j-menu, .rail-menu-wrap[open] { --menu-gutter: 1.5rem; }
   .j-menu-list, .menu-list {
     --menu-gap: .85rem;
     --menu-row-offset: -1px; /* Card border */
   }
   :is(.j-menu-txt, .menu-txt) > span { font-size: clamp(1.25rem, 5.75vw, 1.5rem); line-height: 1.18; }
   :is(.j-menu-list, .menu-list) > li + li { padding-bottom: .55rem; }
-  :is(.j-menu-list, .menu-list) > li:nth-child(2) :is(.j-menu-item, .menu-item) { padding-top: .68rem; }
-  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .8rem 1rem; }
+  :is(.j-menu-list, .menu-list) > li:nth-child(2) { padding-top: 0; }
+  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .9rem; }
   .j-menu-row, .menu-row { margin-bottom: .25rem; }
   .j-menu-row-link, .menu-row-link {
     padding-inline-start: 0;
@@ -587,6 +700,11 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 @media (max-width: 360px) and (orientation: portrait) {
   /* Let the chapter and card share the extra space on narrow phones. */
   .j-menu-mark, .menu-mark { margin-inline-start: -6px; }
+  .j-menu-x { margin-inline-end: -8px; }
+  .rail-menu-wrap[open] .rail-menu { right: calc(var(--menu-gutter) - 8px); }
+  :is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) {
+    padding-inline-end: calc(var(--menu-inline-padding, 0px) + var(--menu-close));
+  }
   .j-menu-sub, .menu-sub { margin-inline: -8px; --menu-row-offset: 1px; }
   .j-menu-row-link, .menu-row-link { padding-inline-end: .6rem; }
 }

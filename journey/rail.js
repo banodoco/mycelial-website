@@ -1033,42 +1033,17 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   menu.hidden = true;
   menu.inert = true;
 
-  const menuHead = el('div', 'j-menu-head');
   const menuH = el('h2', 'j-menu-h', 'Mycelial');
   menuH.id = 'j-menu-h';
   menuH.tabIndex = -1;
-  menuHead.appendChild(menuH);
+  menu.appendChild(menuH);
 
-  const menuSocial = el('ul', 'j-menu-links');
-  menuSocial.setAttribute('aria-label', 'Social links');
-  for (const label of SOCIAL_ORDER) {
-    const link = CONTENT.site.social.find((item) => item.label === label);
-    if (!link) continue;
-    const li = el('li');
-    const a = el('a');
-    a.href = link.href || '#';
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.setAttribute('aria-label', link.label);
-    a.title = link.label;
-    a.innerHTML = SOCIAL_ICONS[link.label] || '';
-    menuOwner.listen(a, 'click', () => {
-      engageControl(a, menuOwner);
-    });
-    li.appendChild(a);
-    menuSocial.appendChild(li);
-  }
-  menuHead.appendChild(menuSocial);
-
-  const menuCloseZone = el('div', 'j-menu-close-zone');
   const menuClose = el('button', 'j-menu-x');
   menuClose.type = 'button';
   menuClose.setAttribute('aria-label', 'Close menu');
   menuClose.title = 'Close menu';
   menuClose.innerHTML = CLOSE_ICON;
-  menuCloseZone.appendChild(menuClose);
-  menuHead.appendChild(menuCloseZone);
-  menu.appendChild(menuHead);
+  menu.appendChild(menuClose);
 
   /** A chapter's nodes, in content.js insertion (= narrative) order. */
   function itemsFor(chapterId) {
@@ -1235,7 +1210,29 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   menuNav.appendChild(menuList);
   menu.appendChild(menuNav);
 
-  if (CONTENT.site.legal) menu.appendChild(el('p', 'j-menu-legal', CONTENT.site.legal));
+  const menuFooter = el('footer', 'j-menu-footer');
+  if (CONTENT.site.legal) menuFooter.appendChild(el('p', 'j-menu-legal', CONTENT.site.legal));
+  const menuSocial = el('ul', 'j-menu-links');
+  menuSocial.setAttribute('aria-label', 'Social links');
+  for (const label of SOCIAL_ORDER) {
+    const link = CONTENT.site.social.find((item) => item.label === label);
+    if (!link) continue;
+    const li = el('li');
+    const a = el('a');
+    a.href = link.href || '#';
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.setAttribute('aria-label', link.label);
+    a.title = link.label;
+    a.innerHTML = SOCIAL_ICONS[link.label] || '';
+    menuOwner.listen(a, 'click', () => {
+      engageControl(a, menuOwner);
+    });
+    li.appendChild(a);
+    menuSocial.appendChild(li);
+  }
+  menuFooter.appendChild(menuSocial);
+  menu.appendChild(menuFooter);
 
   document.body.appendChild(menu);
 
@@ -1622,7 +1619,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
 
   function focusables() {
     return [...menu.querySelectorAll('a[href], button:not([disabled])')]
-      .filter(n => n.offsetParent !== null || n === menuClose);
+      .filter(n => n.offsetParent !== null);
   }
 
   function openMenu(trigger, { keyboard = false } = {}) {
@@ -1671,16 +1668,10 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     // The rail is behind the panel and belongs to nobody while it is open.
     root.inert = true;
     collapse();
-    // Keyboard entry lands on the explicit close control and keeps its visible
-    // focus ring. Pointer/touch entry lands on the dialog heading instead: it
-    // announces the panel without painting the close control as preselected.
-    // BOTH ARE STATIC NODES, deliberately: the alternative was
-    // `focusables()[0]`, and `focusables()` filters on `offsetParent`, which
-    // is a forced layout — a second flush inside the very click this function
-    // exists to keep to one. The close control is the first focusable of the
-    // panel anyway (it is built first, above), so this is the same destination
-    // without the read. See the tab trap below, which still needs the list.
-    (keyboard ? menuClose : menuH).focus({ preventScroll: true });
+    // Focus the first visible control for keyboard entry without a second
+    // layout read. Pointer entry announces the panel via its heading.
+    const firstControl = !mobileRail.matches && labelHover.matches ? menuLinks.mission : menuClose;
+    (keyboard ? firstControl : menuH).focus({ preventScroll: true });
   }
 
   function closeMenu({ focusBack = true } = {}) {
@@ -1816,8 +1807,8 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     const first = items[0], last = items[items.length - 1];
     const at = document.activeElement;
     const atControl = items.includes(at);
-    if (e.shiftKey && (at === first || !atControl)) { e.preventDefault(); last.focus({ preventScroll: true }); }
-    else if (!e.shiftKey && (at === last || !atControl)) { e.preventDefault(); first.focus({ preventScroll: true }); }
+    if (e.shiftKey && (at === first || !atControl)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (at === last || !atControl)) { e.preventDefault(); first.focus(); }
   });
 
   /* Escape, in priority order: the menu first (it is modal and it is the thing

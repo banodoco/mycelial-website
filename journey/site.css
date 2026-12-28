@@ -128,8 +128,8 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     right: 0; top: 0; bottom: 0;
     z-index: 7;
     width: min(29rem, 92vw);
-    --menu-inline-padding: 2.2rem;
-    padding: 1rem var(--menu-inline-padding) 1.8rem;
+    --menu-inline-padding: var(--menu-gutter);
+    padding-inline: var(--menu-inline-padding);
     overflow-y: auto;
     overscroll-behavior: contain;
     /* OPAQUE, deliberately. At 0.97 the hero's wordmark ghosted through the
@@ -153,27 +153,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   .j-menu.open { opacity: 1; transform: translateX(0); pointer-events: auto; }
   .j-menu[hidden] { display: none; }
 
-  .j-menu-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 44px;
-    margin: 0 0 0.9rem;
-  }
-  .j-menu-close-zone {
-    display: flex;
-    align-items: center;
-    margin-left: 0.25rem;
-    padding-left: 0.75rem;
-    border-left: 1px solid rgba(217, 164, 65, 0.22);
-  }
   .j-menu-x {
+    position: absolute;
+    right: var(--menu-inline-padding);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.75rem;
-    height: 2.75rem;
     padding: 0;
     background: rgba(217, 164, 65, 0.025);
     border: 1px solid rgba(217, 164, 65, 0.24);
@@ -230,8 +215,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   /* same bare-`nav` reset the rail takes (hero.css `nav {}`) */
   .j-menu-nav { display: block; padding: 0; animation: none; }
   .j-menu-list { margin: 0; padding: 0; list-style: none; }
-  .j-menu-list > li { border-top: 1px solid rgba(217, 164, 65, 0.16); }
-  .j-menu-list > li:last-child { border-bottom: 1px solid rgba(217, 164, 65, 0.16); }
   .j-menu-item {
     display: flex;
     align-items: center;
@@ -445,23 +428,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     font-weight: 600;
   }
 
-  .j-menu-links {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0.25rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   .j-menu-links a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.5rem;
-    height: 2.75rem;
-    color: rgba(201, 191, 168, 0.7);
-    text-decoration: none;
-    border-radius: 50%;
     -webkit-tap-highlight-color: transparent;
     translate: 0 0;
     scale: 1;
@@ -469,26 +436,13 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
                 translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
                 scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .j-menu-links svg { display: block; width: 0.9375rem; height: 0.9375rem; fill: currentColor; }
-  .j-menu-links a[aria-label="X"] svg { width: 0.8125rem; height: 0.8125rem; }
   .j-menu-links a:is(:hover, :focus-visible) {
     color: var(--gold-bright);
     background: rgba(217, 164, 65, 0.06);
   }
 
-  .j-menu-legal {
-    margin: 1rem 0 0;
-    font-size: 0.7rem;
-    line-height: 1.6;
-    color: rgba(201, 191, 168, 0.6);
-  }
-
   @media (max-width: 420px) {
-    .j-menu { --menu-inline-padding: 0.8rem; padding: 0.9rem var(--menu-inline-padding) 1.8rem; }
-    .j-menu-head { gap: 0.25rem; }
     .j-menu-h { font-size: 0.66rem; letter-spacing: 0.18em; }
-    .j-menu-links { gap: 0.25rem; }
-    .j-menu-close-zone { margin-left: 0.15rem; padding-left: 0.55rem; }
   }
 
   /* The phone panel is a reading surface, not the desktop outline squeezed
@@ -497,26 +451,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   @media (max-width: 620px) and (orientation: portrait) {
     .j-menu {
       width: 100vw;
-      --menu-inline-padding: 1.5rem;
-      padding: 1rem var(--menu-inline-padding) 2rem;
       border-left: 0;
       box-shadow: none;
     }
-    .j-menu-head {
-      position: sticky;
-      top: -1rem;
-      z-index: 3;
-      gap: 0.45rem;
-      margin: -1rem -1.5rem 1.15rem;
-      padding: 1rem 1.5rem 0.75rem;
-      background: #0b0702;
-      border-bottom: 1px solid rgba(217, 164, 65, 0.16);
-    }
     .j-menu-h { font-size: 0.72rem; letter-spacing: 0.24em; }
     .j-menu-list > li { padding: 0.35rem 0 0.9rem; }
-    .j-menu-list > li:first-child { padding-top: 0; border-top: 0; }
     .j-menu-item { gap: 0.85rem; padding: 0.72rem var(--menu-inline-padding); }
-    .j-menu-list > li:first-child .j-menu-item { padding: 0.65rem var(--menu-inline-padding) 1rem; }
     .j-menu-list > li:first-child .j-menu-mark { width: 28px; height: 28px; }
     .j-menu-thesis {
       font-size: clamp(1.35rem, 6vw, 1.58rem);
@@ -570,7 +510,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     }
     .j-menu-ia { font-size: 1rem; }
     .j-menu-badge { padding: 0.16em 0.65em; font-size: 0.58rem; }
-    .j-menu-legal { margin-top: 1.25rem; }
   }
 
   /* --- chapter copy: stable at rests, released during major travel --- */
@@ -2184,8 +2123,6 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
        side navigator's own tiles are 44px tall by construction (see
        .j-rail-item) and need nothing from this block. */
     .j-card-link, .j-pop-link { position: relative; }
-    .j-menu-links a { position: relative; }
-    .j-menu-links a::before,
     .j-hot::before,
     .j-card-x::before,
     .j-card-link::before,
@@ -4642,22 +4579,6 @@ a.j-menu-row-link:active .j-menu-pict {
 }
 
 /* ============================================================
-   LANE C (2026-08-30 polish §3B.2) — THE CLOSING TITLE BREATHES
-   LIKE THE OPENING ONE.
-   The panel's two serif theses bookend the outline. The opening
-   statement holds a clear band of its own (nothing follows it
-   inside its section), while the closing thesis had Manifesto and
-   Ownership rows packed straight under its descender line — the
-   same authored paddings, read tighter because content follows
-   instead of a hairline. A little extra air under the final
-   title's own block restores the matched, optically-even band.
-   ============================================================ */
-.j-menu-list > li:last-child .j-menu-item { padding-bottom: 0.82rem; }
-@media (max-width: 620px) and (orientation: portrait) {
-  .j-menu-list > li:last-child .j-menu-item { padding-bottom: 1rem; }
-}
-
-/* ============================================================
    LANE C (2026-08-30 polish §3B) — THE PANEL BELONGS TO THE
    SAME WORLD AS THE SCENE IT COVERS.
    Cohesion, not decoration: the information architecture, the
@@ -4673,10 +4594,6 @@ a.j-menu-row-link:active .j-menu-pict {
        and mesh, felt more than seen. The panel stays fully
        opaque: the wash bottoms out over a solid base colour,
        so the 2026-08-09 "OPAQUE, deliberately" decision holds;
-     · the hairline dividers keep their weight but stop being
-       laser-straight in brightness — alpha wanders along each
-       line like a filament, two phases so adjacent rules never
-       ripple in step;
      · the marks take the initiative picts' stroke weight and
        amber bloom, one drawn-glyph voice for the whole outline
        (the dark scene-contrast rim stays — it is invisible on
@@ -4692,20 +4609,6 @@ a.j-menu-row-link:active .j-menu-pict {
     linear-gradient(rgba(11, 7, 2, 0.93), rgba(11, 7, 2, 0.955)),
     url('../assets/cards/mycelial-underlay.svg') center / cover no-repeat,
     #0b0702;
-}
-.j-menu-list > li {
-  border-image: linear-gradient(90deg,
-    rgba(217, 164, 65, 0.03), rgba(217, 164, 65, 0.2) 11%,
-    rgba(217, 164, 65, 0.09) 34%, rgba(217, 164, 65, 0.24) 52%,
-    rgba(217, 164, 65, 0.07) 72%, rgba(217, 164, 65, 0.19) 89%,
-    rgba(217, 164, 65, 0.04)) 1;
-}
-.j-menu-list > li:nth-child(even) {
-  border-image: linear-gradient(90deg,
-    rgba(217, 164, 65, 0.05), rgba(217, 164, 65, 0.16) 16%,
-    rgba(217, 164, 65, 0.25) 31%, rgba(217, 164, 65, 0.08) 54%,
-    rgba(217, 164, 65, 0.21) 77%, rgba(217, 164, 65, 0.05) 95%,
-    rgba(217, 164, 65, 0.12)) 1;
 }
 /* The phone panel is 100vw and the cover-fit network scales with it, so the
    same wash reads a step brighter there; take it further down and let the
@@ -4739,11 +4642,8 @@ a.j-menu-row-link:active .j-menu-pict {
    Phones keep their own card layout (max-width: 620px), untouched.
    ============================================================ */
 @media (min-width: 621px) {
-  .j-menu { padding: 0.9rem var(--menu-inline-padding) 1.4rem; }
-  .j-menu-head { margin-bottom: 0.6rem; }
   .j-menu-list > li { padding-block: 0.14rem 0.4rem; }
   .j-menu-item { padding-block: 0.52rem 0.4rem; }
-  .j-menu-list > li:last-child .j-menu-item { padding-bottom: 0.6rem; }
   .j-menu-sub { padding-bottom: 0.3rem; }
   .j-menu-row { margin-bottom: 0.2rem; line-height: 1.5; }
   .j-menu-row-link { padding-block: 0.08rem; }
@@ -4753,26 +4653,17 @@ a.j-menu-row-link:active .j-menu-pict {
     line-height: 1.16;
   }
   .j-menu-nobreak { white-space: nowrap; }
-  .j-menu-legal { margin-top: 0.9rem; }
 }
 @media (min-width: 621px) and (min-height: 840px) {
-  .j-menu { padding-top: 1rem; padding-bottom: 1.6rem; }
-  .j-menu-head { margin-bottom: 0.75rem; }
   .j-menu-list > li { padding-block: 0.16rem 0.44rem; }
   .j-menu-item { padding-block: 0.58rem 0.48rem; }
-  .j-menu-list > li:last-child .j-menu-item { padding-bottom: 0.7rem; }
   .j-menu-row { margin-bottom: 0.26rem; }
   .j-menu-row-link { padding-block: 0.09rem; }
-  .j-menu-legal { margin-top: 0.95rem; }
 }
 @media (min-width: 621px) and (min-height: 940px) {
-  .j-menu { padding-bottom: 1.8rem; }
-  .j-menu-head { margin-bottom: 0.9rem; }
   .j-menu-list > li { padding-block: 0.18rem 0.48rem; }
   .j-menu-item { padding-block: 0.62rem 0.55rem; }
-  .j-menu-list > li:last-child .j-menu-item { padding-bottom: 0.82rem; }
   .j-menu-row { margin-bottom: 0.32rem; }
   .j-menu-row-link { padding-block: 0.1rem; }
   .j-menu-thesis { margin: 0.3rem 0 0.2rem; }
-  .j-menu-legal { margin-top: 1rem; }
 }
