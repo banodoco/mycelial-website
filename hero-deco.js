@@ -28,17 +28,17 @@
 
   function decorate(v) {
 
-  const full = 'We’re working to help the open-source AI art ecosystem thrive';
+  const full = 'We’re working to help the open-source AI art ecosystem thrive.';
   const hl = (html, cls = '') => `<span class="hl${cls ? ' ' + cls : ''}">${html}</span>`;
   const W = '<span class="dc" aria-hidden="true"><span class="dc-ink">W</span></span>';
   const nb = 'open&#8209;source';
 
   if (v === 'hairline') {
     h1.innerHTML = hl('We&rsquo;re working') + hl('to help the') + hl(`${nb} AI art`)
-      + hl('ecosystem <em class="thr">thrive<span class="swash" aria-hidden="true"></span></em>');
+      + hl('ecosystem <em class="thr">thrive.<span class="swash" aria-hidden="true"></span></em>');
   } else {
     h1.innerHTML = hl(`${W}e&rsquo;re working`, 'l1') + hl('to help the', 'l2') + hl(nb, 'l3')
-      + hl('AI art ecosystem', 'l4') + hl('<em class="thr">thrive</em>', 'l5');
+      + hl('AI art ecosystem', 'l4') + hl('<em class="thr">thrive.</em>', 'l5');
   }
   h1.setAttribute('aria-label', full);
 

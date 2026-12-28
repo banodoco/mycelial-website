@@ -86,13 +86,14 @@ export const CONTENT = {
     holds: [0, 0, 0, 0, 1, 1, 0, 0],
     get body() { return this.lines.join(' ').replace(/\s*\n\s*/g, ' '); },
   },
-  // Headings use sentence case without a closing period. Descriptions keep
-  // their sentence punctuation and casing here. CSS supplies the capitals.
+  // Chapter headings and the two sidebar statements end in a full stop.
+  // Keep the descriptions in sentence case here. CSS supplies the capitals.
   chapters: {
     mission: {
       nav: 'Intro',
       // Mirrored in the opening copy in index.html and the static journey.
-      heading: 'Helping open-source AI art thrive',
+      heading: 'Helping open-source AI art thrive.',
+      menuHeading: 'We help the open-source AI art ecosystem thrive.',
       sub: 'We build spaces, tools and initiatives for the open-source AI art community.',
     },
     inspire: {
@@ -107,7 +108,7 @@ export const CONTENT = {
       //
       // Hannah owns this copy and overrode that lock knowingly.
       //
-      heading: 'Inspire the movement',
+      heading: 'Inspire the movement.',
       // LOCK OVERRIDE — Hannah, 2026-08-14, same direction. This sub was
       // "approved-in-handoff text" per the W1-D brief and locked by
       // 07-chapter-inspire.md's "Copy (locked)" support line. It is not now.
@@ -165,7 +166,7 @@ export const CONTENT = {
       // ships." Both strings below are the donor's, verbatim, and the archive
       // now records that they have moved rather than claiming to still hold
       // them.
-      heading: 'Equip the ecosystem',
+      heading: 'Equip the ecosystem.',
       sub: 'We build extensible tools that help the community collectively push open models further.',
     },
     connect: {
@@ -187,7 +188,7 @@ export const CONTENT = {
       // block used to have and broke a one-line heading in two. See the
       // CONNECT MEASURE block in journey/site.css — the block widened, the
       // type scale did not move.
-      heading: 'Connect the community',
+      heading: 'Connect the community.',
       // Locked string, unedited — but its LINE COUNT is now a promise: two
       // lines, not three (Hannah, 2026-08-11, same direction: "make the
       // Connect the ecosystem one over two lines as well"). That is a layout
@@ -220,7 +221,7 @@ export const CONTENT = {
       // 'Owned by the ecosystem' set 499.4px against a 480px column at 1440 and
       // broke in two by 19px. This one sets 468px and does not. The measure did
       // not move — the copy came in under it.
-      heading: 'Owned by contributors',
+      heading: 'Owned by contributors.',
       // LOCK OVERRIDE — Hannah, 2026-08-05, direction: "in Owned by the
       // ecosystem, turn this stuff below the header into prose subtext like the
       // other sections."
@@ -417,7 +418,8 @@ export const CONTENT = {
       // below 480px this heading keeps the house scale and runs to four
       // balanced lines instead. See journey/site.css's FINAL HEADING AT PHONE
       // WIDTHS block and journey-v6-plan/24-mobile-pass.md §Final.
-      heading: 'The open source ecosystem can accelerate a 2nd Renaissance',
+      heading: 'The open source ecosystem can accelerate a 2nd Renaissance.',
+      menuHeading: 'The open source ecosystem can accelerate a second Renaissance.',
       // LOCK OVERRIDE — Hannah, 2026-08-11. The sub above was described as
       // "still that locked string" until this date; it is not any more.
       //

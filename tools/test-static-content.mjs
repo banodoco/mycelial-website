@@ -19,15 +19,15 @@ const html = await readFile(resolve(root, 'static/index.html'), 'utf8');
 const chapterIds = JOURNEY_CHAPTER_IDS;
 assert.deepEqual(Object.keys(CONTENT.chapters), chapterIds);
 for (const { heading, sub } of Object.values(CONTENT.chapters)) {
-  assert.doesNotMatch(heading, /\.\s*$/, heading);
+  assert.match(heading, /[^.\s]\.$/, heading);
   assert.match(sub, /^[A-Z].*[a-z].*[.!?]$/, 'Keep sentence punctuation and casing in the description source');
 }
 const landing = await readFile(resolve(root, 'index.html'), 'utf8');
 const intro = landing.match(/<div class="hero">[\s\S]*?<\/p>/)[0];
 const copy = intro.replace(/<[^>]*>/g, '').replaceAll('&#8209;', '-').replace(/\s+/g, ' ').trim();
 assert.equal(copy, CONTENT.chapters.mission.heading + ' ' + CONTENT.chapters.mission.sub);
-assert.match(intro, /<em>thrive<\/em>/);
-assert.match(html, /<em class="mycelial-heading-accent">thrive<\/em><\/h1>/);
+assert.match(intro, /<em>thrive\.<\/em>/);
+assert.match(html, /<em class="mycelial-heading-accent">thrive\.<\/em><\/h1>/);
 assert.match(html, /^<!DOCTYPE html>\n<html lang="en" class="no-js">/);
 assert.match(html, /html\.no-js \{ scroll-behavior: auto; \}/);
 assert.match(html, /document\.documentElement\.classList\.remove\('no-js'\)/);
@@ -63,14 +63,15 @@ assert.doesNotMatch(html, /\bid="\/unknown"/);
 // 145 -> 139: the menu's Who/What/Why primer (six bindings) removed 2026-10-04
 // 139 -> 145: Equip's two nodes gained a body (two paragraphs) and a link label
 // each when they became the Astrid agent and app, 2026-10-26
-assert.equal((html.match(/<[a-z][^>]*\bdata-src="/gi) ?? []).length, 145);
+// The two menu statements now share their copy with the interactive rail.
+assert.equal((html.match(/<[a-z][^>]*\bdata-src="/gi) ?? []).length, 147);
 assert.equal((html.match(/<[a-z][^>]*\bdata-sym="/gi) ?? []).length, 11);
 assert.match(html, /data-src="chapters\.final\.nav">Purpose<\/span>/);
 assert.doesNotMatch(html, /class="menu-no"/);
 assert.deepEqual([...html.matchAll(/class="menu-name">By <em>([^<]+)<\/em>:<\/span>/g)].map(m => m[1]),
   ['Inspiring', 'Equipping', 'Connecting']);
-assert.match(html, /We’re working to help the <span class="j-menu-nobreak">open-source<\/span> AI art ecosystem thrive<\/span>/);
-assert.match(html, /The open source ecosystem can accelerate a second Renaissance<\/span>/);
+assert.match(html, /data-src="chapters\.mission\.menuHeading">We help the <span class="mycelial-compound">open-source<\/span> AI art ecosystem thrive\.<\/span>/);
+assert.match(html, /data-src="chapters\.final\.menuHeading">The open source ecosystem can accelerate a second Renaissance\.<\/span>/);
 assert.doesNotMatch(html, /We’re creating a platform that help the community and agents accomplish together/);
 /* 2026-10-26: Equipping's two rows stopped being concealed teasers when the
    initiatives became the Astrid agent and Astrid app. They are ordinary links

@@ -264,13 +264,16 @@
             const dx = bell() * sx;
             const x = cx + dx;
             const y = centre + dx * slope + bell() * spread + depth * .026;
-            // The dark scrim behind the phone title attenuates these
-            // currents the most. Keep a few bright cores at both depths.
+            // Both the departing and arriving currents cross the phone
+            // title. Keep their grain fine and taper the light towards
+            // the text while leaving the edges of the sky in motion.
             const high = centre < .3;
-            const radius = (depth ? 2 : 1.4) + rand() ** 2 * (high ? 7.6 : 4.2);
+            const radius = (depth ? 2 : 1.4) + rand() ** 2 * 4.2;
             const edge = smooth(Math.min(1.07 - x, x + .07) / .12);
-            const alpha = (high ? .28 + rand() * .6 : (.12 + rand() * .5) * smooth((y - centre + .14) / .12)) * edge;
-            glow(c, (x + .07) * w / 1.14, (y + lift + .1) * h * 100 / extent, radius, alpha);
+            const alpha = high
+              ? (.24 + rand() * .46) * (.35 + .65 * smooth(Math.abs(x - .5) * 3.2))
+              : (.12 + rand() * .5) * smooth((y - centre + .14) / .12);
+            glow(c, (x + .07) * w / 1.14, (y + lift + .1) * h * 100 / extent, radius, alpha * edge);
           }
         }
         seed = savedSeed;

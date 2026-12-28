@@ -491,6 +491,8 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   color: var(--ink);
 }
 :is(.j-menu-txt, .menu-txt) em { color: inherit; font-weight: inherit; }
+/* Keep “AI art” together on the second line, including on wider phones. */
+[data-menu-section="mission"] :is(.j-menu-thesis, .menu-thesis) { max-inline-size: 10em; }
 :is(.j-menu-item, .menu-item):is(:hover, :focus-visible) :is(.j-menu-txt, .menu-txt) > span {
   color: var(--gold-bright);
 }

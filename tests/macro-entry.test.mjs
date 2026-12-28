@@ -456,6 +456,7 @@ function sideSpecks(page, times) {
       for (const a of animations) { a.pause(); a.currentTime = ms; }
       const ground = window.__macroEntry.landingY * view.height;
       const left = new Set(), right = new Set(), topLeft = new Set(), topRight = new Set();
+      const brightBehindCopy = new Set();
       for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
         const bounds = plane.getBoundingClientRect();
         const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
@@ -471,9 +472,15 @@ function sideSpecks(page, times) {
           const cell = Math.floor(x / 10) + ',' + Math.floor(y / 10);
           side?.add(cell);
           if (y < view.height * .2) (x < view.width / 2 ? topLeft : topRight).add(cell);
+          // A bright core spans multiple pixels. Count it once per 10px
+          // patch across the central area occupied by the phone copy.
+          if (data[i] >= 153 && y < view.height * .4 && Math.abs(x / view.width - .5) < .3) {
+            brightBehindCopy.add(cell);
+          }
         }
       }
-      return { ms, left: left.size, right: right.size, topLeft: topLeft.size, topRight: topRight.size };
+      return { ms, left: left.size, right: right.size, topLeft: topLeft.size, topRight: topRight.size,
+        brightBehindCopy: brightBehindCopy.size };
     });
   }, times);
 }
@@ -495,6 +502,7 @@ test('the stalled phone sky is as alive on the left as on the right', async t =>
   const counts = await sideSpecks(page, [0, 500, 1000, 2500, 6000, 10000]);
   assert.ok(counts.every(({ left, right }) => right > 0 && left >= .6 * right), JSON.stringify(counts));
   assert.ok(counts.every(({ topLeft, topRight }) => Math.min(topLeft, topRight) >= 12), JSON.stringify(counts));
+  assert.ok(counts.every(({ brightBehindCopy }) => brightBehindCopy <= 10), JSON.stringify(counts));
   // Check travel as well as density. A stationary layer behind the title
   // would pass the coverage check while the other specks swept past it.
   assert.equal(await page.locator('.spill canvas').count(), 0);
