@@ -4,14 +4,14 @@
     <radialGradient id="light">
       <stop stop-color="#fff"/>
       <stop offset=".48" stop-color="#fffbed"/>
-      <stop offset=".88" stop-color="#ffdc78"/>
-      <stop offset="1" stop-color="#ffb43b"/>
+      <stop offset=".88" stop-color="#ffcb85"/>
+      <stop offset="1" stop-color="#ffa34a"/>
     </radialGradient>
-    <radialGradient id="halo">
-      <stop offset=".28" stop-color="#ffb631" stop-opacity=".85"/>
-      <stop offset=".46" stop-color="#ff9e14" stop-opacity=".42"/>
-      <stop offset=".7" stop-color="#f88315" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#f88315" stop-opacity="0"/>
+    <radialGradient id="halo" r="44%">
+      <stop offset=".28" stop-color="#ffa448" stop-opacity=".85"/>
+      <stop offset=".46" stop-color="#ff911f" stop-opacity=".42"/>
+      <stop offset=".7" stop-color="#ef7420" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#ef7420" stop-opacity="0"/>
     </radialGradient>
     <ellipse id="rim" cx="625" cy="610" rx="453" ry="436"/>
     <path id="strands" d="
@@ -35,10 +35,10 @@
       <circle cx="400" cy="823" r="52"/>
     </g>
   </defs>
-  <g fill="none" stroke="#ffa826">
+  <g fill="none" stroke="#ff973d">
     <use href="#rim" stroke-width="46" opacity=".07"/>
     <use href="#rim" stroke-width="28" opacity=".26"/>
-    <use href="#rim" stroke-width="16" stroke="#ffe6a5" stroke-opacity=".94"/>
+    <use href="#rim" stroke-width="16" stroke="#fac788" stroke-opacity=".84"/>
     <use href="#strands" stroke-width="32" opacity=".13"/>
     <use href="#branches" stroke-width="26" opacity=".12"/>
     <use href="#strands" stroke-width="19" opacity=".27"/>
@@ -53,9 +53,9 @@
     <circle cx="400" cy="823" r="132"/>
     <circle cx="619" cy="612" r="76" opacity=".74"/>
   </g>
-  <g fill="none" stroke="#ffd178" stroke-opacity=".78" stroke-linecap="round">
+  <g fill="none" stroke="#ffc17a" stroke-opacity=".78" stroke-linecap="round">
     <use href="#strands" stroke-width="11.5"/>
     <use href="#branches" stroke-width="9.5"/>
   </g>
-  <use href="#nodes" fill="url(#light)" stroke="#fff3c1" stroke-width="2.5"/>
+  <use href="#nodes" fill="url(#light)" stroke="#ffecca" stroke-width="2.5"/>
 </svg>
