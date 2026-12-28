@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "hash": "e833ab098e635484d4fd367f857be7e78a6631b1577aa46011514964cbe0feaa",
+  "hash": "f73bdd69697c925ac4db0d34b70cfd8f880e8c371202a0ae87e0a037a2827ae6",
   "entries": [
     "main.js",
     "organism/hero-spores.js",
@@ -27,7 +27,7 @@
     },
     {
       "path": "content/content.js",
-      "sha256": "85b020f03e27a8faf13baa68772d27c768a45f86570249fd4d479925c4966e90"
+      "sha256": "c2b0a2f4eaabf36c32437dcac2cadd2043f321434275a1fd1b6352f1c4e8131b"
     },
     {
       "path": "content/manifesto-concepts.js",
@@ -51,7 +51,7 @@
     },
     {
       "path": "hero-deco.js",
-      "sha256": "8c0ab7203ca2c8c2a60e2b4e7f3eb2c776ee533363203677cb8c0b660fd320c8"
+      "sha256": "45bf7745088e26b37e88c7dc5551dcaa80caefdf9a6cf99d967bd3c1dbf6fba3"
     },
     {
       "path": "inspire-exits.js",
@@ -263,7 +263,7 @@
     },
     {
       "path": "journey/chapters/final/index.js",
-      "sha256": "66523d693e9dd351f54e7aafaab7a8315a87a83eeee1d5718d0b78ce7459d7f1"
+      "sha256": "49b911a3fdbab3c9e251b208178d5fcfc856c14814382295f2b0fbc46c3bc38b"
     },
     {
       "path": "journey/chapters/final/interact.js",
@@ -467,7 +467,7 @@
     },
     {
       "path": "journey/journey.js",
-      "sha256": "e9d10e9a968fc64bebb80b7ddaa23571401d0f4f461d21d4f5faae0f85ee31bd"
+      "sha256": "4826544d8549bedd0c8f3b6b67e828d9bea03b72c14e9ff9e656e53dfa94de85"
     },
     {
       "path": "journey/layout/final-composition.js",
@@ -511,7 +511,7 @@
     },
     {
       "path": "journey/manifesto/branch.js",
-      "sha256": "d18fff117b90eaaed0bbfeccc497da5f07f0f83731078fbec3be6e92478d0560"
+      "sha256": "33bcfd8e8169b6eb758b7d4d41f7d43736944f2010cffbc0a4837b632ab2a459"
     },
     {
       "path": "journey/manifesto/colony.js",
@@ -547,7 +547,7 @@
     },
     {
       "path": "journey/navigation-timing.js",
-      "sha256": "019ef7c3f1195bac085c92ab132e6fb0595f5caaaf115b4b1d67ad508ef9ea11"
+      "sha256": "1dadeaf85c89f05c0058e15c7c57959af7a88e7dd4711f4653c9ca672c32ec4a"
     },
     {
       "path": "journey/navigation.js",
@@ -567,7 +567,7 @@
     },
     {
       "path": "journey/rail.js",
-      "sha256": "a8e3075e2cab6629b6de08593d24ac54c73074118f5d3539f58d6ebadf1f10a8"
+      "sha256": "1c7cfafe741562c7b667f44e286c586b3494aed1824c45c38724f9beac99063f"
     },
     {
       "path": "journey/road.js",
@@ -611,7 +611,7 @@
     },
     {
       "path": "journey/transition/controller.js",
-      "sha256": "186f10ff047354bf966135c6fa65ea4e026592279464ea51eff0ff648f029313"
+      "sha256": "98a3eb918c90cd109fc17154713319a0b07dcf89c06760f5470d0badd591d761"
     },
     {
       "path": "journey/transport.js",
@@ -715,7 +715,7 @@
     },
     {
       "path": "main.js",
-      "sha256": "cc17c882b102210d44ffd85cc7e7667ab3e10ab73a305f49db1ad00777152796"
+      "sha256": "595b4484c1a72d443b97b6f850c488358d637eb6470480145781be4b95e6cec7"
     },
     {
       "path": "manifesto-link-tooltip.js",
@@ -735,7 +735,7 @@
     },
     {
       "path": "organism/hero-spores.js",
-      "sha256": "3ae00327df87a9e6946f824bb3837a9f9e8a36fb5c509c7e0b5089d106d757f8"
+      "sha256": "aca1ea9b535eb4b8dd59e756419c5232b2eadde62214a824b85671cdee713e73"
     },
     {
       "path": "organism/ignition.js",
@@ -759,7 +759,7 @@
     },
     {
       "path": "organism/organism.js",
-      "sha256": "4ef4a92fb1ce129ae2b67a1b1e0dd97d66bea19c1d328e6445c448d74c258618"
+      "sha256": "b8873164fb7a253e0fe8ae69f01181e0eda00bccbb226b527c84d65b2a6e43a5"
     },
     {
       "path": "organism/performance.js",
@@ -826,8 +826,8 @@
       "sha256": "952c41fc156f571ca0a100088461fdc6993378762dffb852494211b2451b945a"
     },
     {
-      "path": "_build/shared/B56ZY36L.js",
-      "sha256": "0700899268cfefd27d764c586eecc4ce643ef68380b81a8ceb0b66e59c1db171"
+      "path": "_build/shared/IIFU5KO4.js",
+      "sha256": "137f92f5d82c0545dd4e65a1a55c01349c3fb3568f3148ff286bd5e13b0229ed"
     },
     {
       "path": "_build/shared/4F2M4UHP.js",
@@ -842,8 +842,8 @@
       "sha256": "f5694a9d50344fa1576f66b2f4f474ae6ee15d7c0fe8eb2d94b07a381a07661e"
     },
     {
-      "path": "_build/shared/XACG6GH6.js",
-      "sha256": "027e1607d3199af521d7ad479ed26d9e78167d1411ac0d4b63f3b6c7a6597267"
+      "path": "_build/shared/UEKIXEYO.js",
+      "sha256": "ef70b45b193d26c9672c4663ccf65b3ccfc985a5149ebd9c5998f373a7ca3537"
     },
     {
       "path": "_build/shared/DKONXBKM.js",
@@ -858,8 +858,8 @@
       "sha256": "ee8179edfb2eb418f0c974f8960a51d01ae090dfb20b294be852569aff437c1a"
     },
     {
-      "path": "_build/shared/VJS3PPGM.js",
-      "sha256": "c43cf3ac9ad1f15cb3c2d8a6fd1979111e66ed01af13165099b4ac281a6c0790"
+      "path": "_build/shared/7YAHCGSJ.js",
+      "sha256": "38f82cf53aa2fa29f0aa4944afc07e0c2f445f66cc8505f9f582f5b411329939"
     },
     {
       "path": "_build/shared/IVUTGJMZ.js",
@@ -882,16 +882,16 @@
       "sha256": "53ddda9c94ccfba9743e4ecfaee35b02cd5cfa1f3ca6a5be82c5388a499bd1a8"
     },
     {
-      "path": "_build/shared/QUVW63D7.js",
-      "sha256": "cb8d51ac72be46e2066677bf45e8b70bf16fd756f1cd5c90ceff555d4eeea96b"
+      "path": "_build/shared/SYG2WKO7.js",
+      "sha256": "aca8081e6c6b9f401de299d43e9bd39a587166a0b878f279e2f7fdc56d7cbca1"
     },
     {
-      "path": "_build/shared/YMAEHXZU.js",
-      "sha256": "2affdf917d60d913d9844cfbb4733481dcf9fd81575452bc587f45108f88221c"
+      "path": "_build/shared/W3F2IPBJ.js",
+      "sha256": "2fb595d49a587dcc6e660a45864403bf9125176972c21a121f5f9b046bca7e0b"
     },
     {
-      "path": "_build/shared/B4NAYRDV.js",
-      "sha256": "196bdc9693e743909db9cb9bec6ffe5d031128357be7f5e57fb004340e929a04"
+      "path": "_build/shared/YWD52PT2.js",
+      "sha256": "068243817b99210741e2c27cbe770ccd2db33137b1fe980ad5217af36dbde07d"
     },
     {
       "path": "_build/shared/7OHSVGAW.js",
@@ -902,8 +902,8 @@
       "sha256": "a44cf4297e87d39ec14ba07789e643d47505ab9141b6c81b463dbdf965520eb3"
     },
     {
-      "path": "_build/shared/Y4YFGEHW.js",
-      "sha256": "0b82ba13ea2eed3d0e2bd7536c5cc139e31d0009bc4570c9cf412323d042346b"
+      "path": "_build/shared/PEIN4KA4.js",
+      "sha256": "38e7a2b9ca20d3b4a4a5b08c0812a62cb81d27d83ee95f7cd9d4ac2d3d89ec6c"
     },
     {
       "path": "_build/shared/ACVCKJES.js",
@@ -914,8 +914,8 @@
       "sha256": "5c464ee3761f9f13cf1a7f71fd334a0f0341e2bf34f2cff17565f35269bc3e08"
     },
     {
-      "path": "_build/shared/OGR33DZC.js",
-      "sha256": "86c466a3be289153b023f70d29c824e4056f8b374bf6396bebf9e383eada286e"
+      "path": "_build/shared/7ZXM6UCV.js",
+      "sha256": "b64c16d119efe726d450e0ac041cda09a8420de8cabdebaf45414ff2a9096496"
     }
   ]
 }

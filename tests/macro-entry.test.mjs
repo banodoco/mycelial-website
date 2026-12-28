@@ -348,7 +348,7 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
   assert.equal(await page.locator('#macro-entry').count(), 0);
 });
 
-test('phone entry stays between the fixed Explore cue and navigation', async t => {
+test('phone copy and spore exchange places before growth while tablets retain the fixed cue', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
   for (const [width, height] of [[320, 568], [393, 681], [390, 684], [430, 932], [768, 1024]]) {
@@ -357,33 +357,50 @@ test('phone entry stays between the fixed Explore cue and navigation', async t =
       await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
     }
     await page.goto(base);
+    await page.waitForSelector('body.hero-entry-ready');
     const result = await page.evaluate(async () => {
       await document.fonts.ready;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
-      const heading = () => rect('.ui .hero h1').top;
-      const before = heading();
-      const cue = rect('.ui .hero-cue-word').bottom;
-      const nav = rect('.j-rail-slot[data-chapter="equip"] .j-sym').top;
       const entry = document.querySelector('#macro-entry');
-      const layers = entry.getAnimations({ subtree: true });
-      for (const a of layers) { a.pause(); a.currentTime = 0; }
-      // Count distinct lit patches in the sky between Explore and the
-      // spore, excluding the spore's own halo and the side clusters.
+      const flight = window.__macroEntry;
+      const sample = ms => {
+        flight.renderAt(ms, { released: false });
+        const spore = rect('#macro-entry canvas[width="80"]');
+        return {
+          centre: spore.y + spore.height / 2,
+          title: rect('.ui .hero h1').top,
+          copy: rect('.ui .hero .sub').bottom,
+          cue: +getComputedStyle(document.querySelector('.ui .hero-cue')).opacity,
+        };
+      };
+      const start = sample(0);
+      // A late module configures the desktop shift while the text has moved.
+      // It must not move the already measured phone landing.
+      flight.configure({}, () => null);
+      const hold = sample(1742.5);
+      const header = rect('#site-nav .logo').bottom;
+      const nav = rect('.j-rail-slot[data-chapter="equip"] .j-sym').top;
+      // At the end of the opening hold the spore sits ABOVE the title.
+      // Check the visible sky in the centre half of that gap, clear of the
+      // spore's halo. A separate test checks the sky around the landed spore.
+      const top = rect('#macro-entry canvas[width="80"]').bottom + 12;
+      const bottom = hold.title - 8;
       const cells = new Set();
-      const bottom = rect('#macro-entry canvas[width="80"]').top - 12;
-      for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
+      if (bottom > top) for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
         const bounds = plane.getBoundingClientRect();
         const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
-        const area = plane.getContext('2d').getImageData((innerWidth * .38 - bounds.left) * sx,
-          (cue + 8 - bounds.top) * sy, innerWidth * .28 * sx, (bottom - cue - 8) * sy);
+        const area = plane.getContext('2d').getImageData((innerWidth * .25 - bounds.left) * sx,
+          (top - bounds.top) * sy, innerWidth * .5 * sx, (bottom - top) * sy);
         for (let i = 3; i < area.data.length; i += 4) {
           if (area.data[i] < 45) continue;
           const pixel = (i - 3) / 4;
           cells.add(Math.floor(pixel % area.width / sx / 10) + ',' + Math.floor(pixel / area.width / sy / 10));
         }
       }
-      for (const a of layers) a.currentTime = 5000;
+      const crossing = sample(3600);
+      const landed = sample(flight.fall);
+      const gathered = sample(flight.releaseMs - 1);
+      const cue = rect('.ui .hero-cue-word').bottom;
       const spore = rect('#macro-entry canvas[width="80"]');
       const center = spore.y + spore.height / 2;
       const diameter = parseFloat(getComputedStyle(entry.querySelector('canvas[width="80"]')).width);
@@ -395,14 +412,66 @@ test('phone entry stays between the fixed Explore cue and navigation', async t =
       const projected = field.top + field.height * window.__macroEntry.landingY;
       const frame = rect('#macro-entry');
       const anchor = frame.top + frame.height * window.__macroEntry.landingY;
-      return { speckles: cells.size, anchorOffset: anchor - (cue + nav) / 2, moved: heading() - before, cue, nav, center, rimGap, delta: center - (cue + nav) / 2,
+      return { fall: flight.fall, gather: flight.gatherMs, header, nav, start, hold, crossing, landed, gathered,
+        speckles: cells.size, anchorOffset: anchor - (cue + nav) / 2, rimGap, delta: center - (cue + nav) / 2,
         zoomError: projected - (rect('#macro-entry').top + .82 * rect('#macro-entry').height) };
     });
-    if (width <= 620) assert.ok(result.speckles >= 5, JSON.stringify({ width, ...result }));
-    assert.ok(Math.abs(result.anchorOffset - 4) < .1, JSON.stringify({ width, ...result }));
-    assert.ok(Math.abs(result.zoomError) < .1 && Math.abs(result.delta) < 4 && Math.abs(result.rimGap) < .5 && Math.abs(result.moved) < 1, JSON.stringify({ width, ...result }));
+    const details = JSON.stringify({ width, ...result });
+    const { start, hold, crossing, landed, gathered } = result;
+    assert.equal(result.gather, 1200);
+    if (width <= 620) {
+      assert.equal(result.fall, 5450);
+      assert.ok(Math.abs(start.centre - result.header - (result.nav - start.copy)) < .1, details);
+      assert.ok(start.title - start.centre > 55, details);
+      assert.ok(Math.abs(hold.centre - start.centre) < .1 && Math.abs(hold.title - start.title) < .1, details);
+      assert.ok(crossing.centre > crossing.title && crossing.centre < crossing.copy, details);
+      assert.ok(Math.abs(landed.centre - start.copy) < .1 && Math.abs(landed.title - start.centre) < .1, details);
+      assert.ok(Math.abs(gathered.centre - landed.centre) < .1 && Math.abs(gathered.title - landed.title) < .1, details);
+      assert.ok([start, hold, crossing, landed, gathered].every(frame => frame.cue === 0), details);
+      assert.ok(result.speckles >= 5, details);
+    } else {
+      assert.equal(result.fall, 4950);
+      assert.ok(Math.abs(result.anchorOffset - 4) < .1 && Math.abs(result.delta) < 4, details);
+      assert.ok(Math.abs(landed.title - start.title) < 1, details);
+    }
+    assert.ok(Math.abs(result.zoomError) < .1 && Math.abs(result.rimGap) < .5, details);
     await page.close();
   }
+});
+
+test('phone copy rises with cap growth and early navigation restores the hero', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await stalledPhone(browser, { width: 393, height: 681 });
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const result = await page.evaluate(async () => {
+    const { createHeroMode } = await import('./journey/boot/hero-mode.js');
+    const rest = createHeroMode().viewFor('mobile');
+    const flight = window.__macroEntry;
+    const cue = document.querySelector('.ui .hero-cue');
+    const title = document.querySelector('.ui .hero h1');
+    const cap = { start: .37, end: .842, height: 4.37 };
+    flight.renderAt(flight.releaseMs, { released: false });
+    const samples = Array.from({ length: 101 }, (_, i) => {
+      flight.zoomText(i / 100, rest, cap);
+      return { y: title.getBoundingClientRect().top, alpha: +getComputedStyle(cue).opacity };
+    });
+    flight.zoomText(0, rest, cap);
+    flight.renderAt(2600, { released: false });
+    flight.strike(true);
+    return { samples, after: [title.style.transform, document.querySelector('.hero .sub').style.transform,
+      cue.style.opacity, cue.style.transform, cue.style.visibility, cue.style.pointerEvents],
+      restored: title.getBoundingClientRect().top };
+  });
+  const { samples } = result;
+  assert.ok(samples.every((s, i) => !i || (s.y <= samples[i - 1].y && s.alpha >= samples[i - 1].alpha)));
+  assert.ok(samples[0].y > samples[37].y && samples[66].y > samples[85].y + 5);
+  assert.equal(samples[37].alpha, 0);
+  assert.ok(samples[66].alpha > 0 && samples[66].alpha < 1);
+  assert.equal(samples[85].alpha, 1);
+  assert.ok(result.after.every(value => value === ''));
+  assert.equal(result.restored, samples[100].y);
 });
 
 test('golden specks still surround the phone spore through a stalled load', async t => {
@@ -671,7 +740,7 @@ test('the moving sky is occluded below the earth during a slow load', async t =>
 test('the halo follows the pulse and stops at the soil during a slow load', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
-  for (const [width, height, fall] of [[1280, 800, 4750], [390, 684, 4950]]) {
+  for (const [width, height, fall] of [[1280, 800, 4750], [390, 684, 5450]]) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 500 });
     for (const name of ['main.js', 'hero-spores.js']) {
       await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));

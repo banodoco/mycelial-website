@@ -3893,6 +3893,7 @@ let renderResumeHook = null;
 // 13. PUBLIC API — the object returned by createScene()
 // =====================================================================
 const sceneApi = {
+  openingCap: { start: GROWTH.gills[0], end: GROWTH.dome[1], height: CAP_Y + CAP_H },
   /** The THREE.Scene root — everything else here is also reachable through it. */
   scene,
   /** The THREE.PerspectiveCamera driving the view. */
