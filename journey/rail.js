@@ -1183,6 +1183,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
         if (it.label) {
           label = el('span', 'j-menu-il');
           const icon = el('span', 'j-menu-pict');
+          icon.dataset.menuIcon = it.id;
           if (it.symbol) icon.appendChild(buildSymbol(it.symbol));
           else if (CARD_ICONS[it.id]) icon.innerHTML = CARD_ICONS[it.id];
           if (icon.childNodes.length) label.appendChild(icon);
