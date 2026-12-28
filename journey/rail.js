@@ -1096,7 +1096,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
   const menuSections = [
     {
       id: 'mission', route: 'mission', symbol: 'mission',
-      thesis: 'We’re working to help the open-source AI art ecosystem thrive',
+      thesis: CONTENT.chapters.mission.menuHeading,
     },
     {
       id: 'inspire', route: 'inspire', symbol: 'inspire', heading: 'Inspiring',
@@ -1112,7 +1112,7 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     },
     {
       id: 'final', route: 'final', symbol: 'final',
-      thesis: 'The open source ecosystem can accelerate a second Renaissance',
+      thesis: CONTENT.chapters.final.menuHeading,
       items: [
         {
           id: 'manifesto', label: 'Manifesto',

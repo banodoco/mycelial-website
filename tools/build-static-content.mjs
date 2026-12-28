@@ -120,7 +120,7 @@ function derive(source) {
   }
   // Preserve the actual hyphen for search and the content drift check.
   output = output.replace(
-    /<(?:h1|p)\b[^>]*data-src="chapters\.mission\.(?:heading|sub)"[^>]*>[\s\S]*?<\/(?:h1|p)>/gi,
+    /<(h1|p|span)\b[^>]*data-src="chapters\.mission\.(?:heading|sub|menuHeading)"[^>]*>[\s\S]*?<\/\1>/gi,
     block => block.replaceAll('open-source', compound),
   );
 

@@ -34,6 +34,15 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     assert.equal(await heading.evaluate(el => el.offsetHeight), 1, 'keep the menu name visually hidden');
     assert.deepEqual(await page.locator(prefix + 'name').allTextContents(),
       ['By Inspiring:', 'By Equipping:', 'By Connecting:']);
+    const statements = page.locator(prefix + 'thesis');
+    assert.deepEqual(await statements.allTextContents(), [
+      'We help the open-source AI art ecosystem thrive.',
+      'The open source ecosystem can accelerate a second Renaissance.',
+    ]);
+    assert.equal(await statements.first().evaluate(async el => {
+      await document.fonts.ready;
+      return Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
+    }), 2, 'two lines for the opening statement at ' + page.viewportSize().width);
     const titles = await page.locator(prefix + 'il').evaluateAll(elements => elements.map(el => {
       const style = getComputedStyle(el);
       return style.textTransform === 'none' && style.color === 'rgb(247, 235, 215)';
