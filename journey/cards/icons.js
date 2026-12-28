@@ -40,9 +40,8 @@ const I = (paths) =>
   `<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">${paths}</svg>`;
 
 export const CARD_ICONS = {
-  // a torch — the mark arcagidan.com puts above its own wordmark; the
-  // flame tapers to a point so it cannot read as a keyhole
-  arca: I('<path d="M6 1c.95 1.25 1.4 2.25 1.4 3.05a1.4 1.4 0 0 1-2.8 0C4.6 3.25 5.05 2.25 6 1Z"/><path d="M4.55 6.2h2.9M6 6.2v4.3"/>'),
+  // Arca Gidan’s competition cup. Keep the two handles open at menu and scene sizes.
+  arca: I('<path d="M3.5 1.5h5v2.7C8.5 6.15 7.3 7.5 6 7.5S3.5 6.15 3.5 4.2ZM3.5 2.4H1.3c0 2 .8 3.2 2.7 3.55M8.5 2.4h2.2c0 2-.8 3.2-2.7 3.55M6 7.5v2.8m-2.2 0h4.4"/>'),
   // a bare die — compute, pins out
   artcompute: I('<rect x="3.4" y="3.4" width="5.2" height="5.2" rx="0.8"/><path d="M5 3.4V1.8M7 3.4V1.8M5 10.2V8.6M7 10.2V8.6M3.4 5H1.8M3.4 7H1.8M10.2 5H8.6M10.2 7H8.6"/>'),
   // an open spread — the publication

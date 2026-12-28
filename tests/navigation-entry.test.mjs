@@ -110,6 +110,11 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
       });
     }, prefix);
     assert.deepEqual(misaligned, [], prefix + 'icon edges and text columns at ' + page.viewportSize().width);
+    const arca = page.locator('[data-menu-icon="arca"] svg');
+    assert.ok(await arca.evaluate(svg => [...svg.children].every(shape => {
+      const { a, b, c, d } = shape.getScreenCTM();
+      return Math.abs(Math.hypot(a, b) - Math.hypot(c, d)) < 0.001;
+    })), prefix + 'Arca retains the scene icon proportions at ' + page.viewportSize().width);
   };
   for (const [width, height, openingText] of [
     [320, 568, shortMission], [393, 852, shortMission], [430, 932, fullMission], [1440, 900, fullMission],
