@@ -48,6 +48,30 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
       });
     });
     assert.ok(rows.length && rows.every(Boolean), selector + ' at ' + page.viewportSize().width);
+    const misaligned = await page.locator(prefix + 'sub').evaluateAll((lists, prefix) => {
+      // Match the drawn edge, including the SVG's own whitespace and scale.
+      const rightEdge = svg => {
+        const { x, width } = svg.getBBox();
+        const { a, e } = svg.getScreenCTM();
+        return (x + width) * a + e;
+      };
+      return lists.flatMap(list => {
+        const chapter = list.previousElementSibling;
+        const edge = rightEdge(chapter.querySelector('svg'));
+        const start = chapter.querySelector(prefix + 'txt').getBoundingClientRect().left;
+        const offset = node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return Math.abs(range.getBoundingClientRect().left - start);
+        };
+        return [...list.querySelectorAll(prefix + 'il')].filter(title => {
+          const description = title.parentElement.querySelector(prefix + 'is');
+          return Math.abs(rightEdge(title.querySelector('svg')) - edge) > 1 ||
+            offset(title.lastChild) > 1 || (getComputedStyle(description).gridRowStart === '2' && offset(description) > 1);
+        }).map(title => title.textContent);
+      });
+    }, prefix);
+    assert.deepEqual(misaligned, [], prefix + 'icon edges and text columns at ' + page.viewportSize().width);
   };
   for (const [width, height] of [[320, 568], [393, 852], [1440, 900]]) {
     await page.setViewportSize({ width, height });
