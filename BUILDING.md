@@ -91,8 +91,10 @@ What each step derives:
 `journey/` or `organism/` runs the bake byte-check and the capture MAE check.
 
 The homepage, static and ownership headers share
-`assets/brand/mycelial-mark-header.svg`. Keep the homepage preload and
-image source in sync. The SVG uses the raster master's original bounds
+`assets/brand/mycelial-mark-header.svg`. When it changes, set the `?v=` suffix in
+all three headers and the homepage preload to the first eight hex digits
+of its SHA-256. Safari can reuse the decoded image across reloads.
+The SVG uses the raster master's original bounds
 so the ring stays in the same position while the wordmark moves.
 
 When updating the raster master `assets/brand/mycelial-mark.png`, run

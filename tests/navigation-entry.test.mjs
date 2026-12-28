@@ -1,7 +1,8 @@
 // Run with serve.py up, like tests/soundscape.test.mjs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
@@ -489,7 +490,11 @@ test('the opening waveform responds before sound or scene code has loaded', asyn
     assert.ok(await sound.isEnabled());
     assert.equal(await sound.getAttribute('aria-pressed'), 'false');
     assert.equal(logos.length, 1);
-    assert.ok(logos[0].endsWith('/mycelial-mark-header.svg'));
+    const mark = 'assets/brand/mycelial-mark-header.svg';
+    const version = createHash('sha256').update(readFileSync(new URL('../' + mark, import.meta.url)))
+      .digest('hex').slice(0, 8);
+    assert.equal(logos[0], new URL(mark + '?v=' + version, page.url()).href);
+    assert.equal(await page.locator('link[rel="preload"][as="image"][href*="mycelial-mark-"]').evaluate(el => el.href), logos[0]);
     assert.equal(await page.locator('.mushroom-flat').evaluate(img => img.currentSrc), logos[0]);
     assert.ok(await page.locator('.mushroom-flat').evaluate(img => img.naturalWidth >= 180));
     assert.ok(await page.evaluate(() => document.fonts.check('16px "Mycelial Wordmark"', 'MYCELIAL')));
