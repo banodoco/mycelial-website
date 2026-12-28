@@ -262,6 +262,9 @@ class PackagePublicEndToEndTests(unittest.TestCase):
             path = self.fixture_root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('<link rel="canonical" href="ORIGIN/">\n', encoding="utf-8")
+        with (self.fixture_root / "index.html").open("a", encoding="utf-8") as home:
+            home.write('<link rel="preload" href="./runtime-release.js" as="script">\n'
+                       '<script src="./runtime-release.js"></script>\n')
 
         journey_dir = self.fixture_root / "journey"
         journey_dir.mkdir(parents=True, exist_ok=True)
@@ -438,6 +441,21 @@ class PackagePublicEndToEndTests(unittest.TestCase):
             out = (self.out_dir / relative).read_bytes()
             self.assertIn(b"https://example.test", out, relative)
             self.assertNotIn(b"ORIGIN", out, relative)
+
+    def test_runtime_preload_and_script_follow_bootstrap_bytes(self):
+        source = (self.fixture_root / "index.html").read_bytes()
+        entry = self.fixture_root / "runtime-release.js"
+        for change in (b"", b"// next build\n"):
+            entry.write_bytes(entry.read_bytes() + change)
+            proc = self._run()
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            version = hashlib.sha256(entry.read_bytes()).hexdigest()[:16]
+            html = (self.out_dir / "index.html").read_text()
+            url = f'./runtime-release.js?v={version}'
+            self.assertIn(f'href="{url}"', html)
+            self.assertIn(f'src="{url}"', html)
+            self.assertEqual((self.fixture_root / "index.html").read_bytes(), source)
+            shutil.rmtree(self.out_dir)
 
     def test_compact_css_keeps_its_url(self):
         proc = self._run()
