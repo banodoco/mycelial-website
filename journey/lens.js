@@ -58,6 +58,7 @@ const GradeShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uResolution: { value: null },
+    uViewportScale: { value: new THREE.Vector2(1, 1) },
     uGrainSeed: { value: 0 },
     uGrainAmt: { value: 0.030 },     // linear-space grain amplitude
     uLift: { value: new THREE.Vector3(0.0060, 0.0037, 0.0017) }, // warm near-black
@@ -80,6 +81,7 @@ const GradeShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform vec2 uResolution;
+    uniform vec2 uViewportScale;
     uniform float uGrainSeed;
     uniform float uGrainAmt;
     uniform vec3 uLift;
@@ -99,7 +101,9 @@ const GradeShader = {
 
     void main() {
       vec2 uv = vUv;
-      vec2 centered = uv - 0.5;
+      // Spare render-target space is outside the visible frame.
+      vec2 screenUv = uv * uViewportScale;
+      vec2 centered = screenUv - 0.5;
       float dist2 = dot(centered, centered);
 
       // The centre and tier 2 sample a single colour. The edge offsets
@@ -132,7 +136,7 @@ const GradeShader = {
         float excess = max(luma(acc) - 0.55, 0.0);
         float focusBoost = 1.0;
         if (uFocusOn > 0.5) {
-          focusBoost += smoothstep(0.35, 0.0, distance(uv, uFocusUv)) * 0.7;
+          focusBoost += smoothstep(0.35, 0.0, distance(screenUv, uFocusUv)) * 0.7;
         }
         halation = excess * vec3(1.0, 0.42, 0.15) * 0.55 * uHalation * focusBoost;
       }
@@ -307,7 +311,9 @@ export function createLens(sceneApi) {
   sceneApi.addAnimator('journey-lens', (t) => {
     // The buffer can resize long after a viewport event, or just from an
     // adaptive DPR change. Three reads cached dimensions into this vector.
-    renderer.getDrawingBufferSize(pass.uniforms.uResolution.value);
+    const db = renderer.getDrawingBufferSize(pass.uniforms.uResolution.value);
+    const view = sceneApi.sceneTarget.viewport;
+    pass.uniforms.uViewportScale.value.set(db.x / view.width, db.y / view.height);
     pass.uniforms.uTime.value = t;
     pass.uniforms.uGrainSeed.value = reduceMotion.matches
       ? GRAIN_FROZEN_SEED

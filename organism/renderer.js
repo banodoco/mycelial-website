@@ -128,56 +128,49 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
   return { scene, camera, renderer, controls, pixelRatioPolicy, FOG_NEAR, FOG_FAR, rendererName, dispose };
 }
 
-/**
- * Own the one invariant that keeps a resolution change from tearing: the
- * window, the renderer, and every size-dependent consumer agree, in that
- * order, on every event that can move any of them.
- *
- * TWO SIZE SPACES, AND MIXING THEM IS THE HAZARD. The visible viewport
- * (../visible-viewport.js — the one definition; innerWidth/innerHeight
- * wherever the screen and the layout viewport agree) is in CSS pixels; the drawing buffer is those times the pixel ratio. A
- * consumer tuned in CSS pixels (a bloom radius is a perceived glow width)
- * must be given the CSS size, and a consumer indexing real texels (a render
- * target, a TAA history, a shader's `uRes`) must be given the buffer size.
- * The buffer size is therefore read back FROM the renderer after `setSize`
- * rather than computed here — the renderer applies its own clamping, so its
- * answer is the only authoritative one — and handed to `onSize` alongside the
- * CSS size, so no consumer has to re-derive either and get the space wrong.
- *
- * `sync()` DELIBERATELY DOES NOT TOUCH THE CAMERA. Its two callers want
- * different things: a window resize genuinely changes the aspect ratio, while
- * a pixel-ratio change (the adaptive governor in ./performance.js) re-allocates
- * every buffer at the SAME aspect. Folding `camera.aspect` into `sync()` would
- * make the governor rebuild a projection matrix that did not move — and doing
- * that mid-flight is how a TAA history gets invalidated for no reason. So the
- * camera update lives on the resize path only, above `sync()`, where the aspect
- * has actually changed.
- *
- * @param {object}   deps
- * @param {object}   deps.renderer  The WebGLRenderer to size.
- * @param {object}   deps.camera    Perspective camera whose aspect tracks the window.
- * @param {function} deps.onSize    Called with `(drawingBuffer, cssWidth, cssHeight)`
- *        after the renderer is sized, to bring every other size-dependent
- *        consumer into agreement. Runs on both paths, always after `setSize`.
- * @returns {{sync: function, resize: function, reproject: function}}
- *        `sync` for a pixel-ratio change, `reproject` while the window moves
- *        and `resize` once it settles. THIS FACTORY ATTACHES NO LISTENER: the
- *        window hook is page-lifetime and belongs where the page-lifetime
- *        register can see it, so the caller registers `resize` itself (see the
- *        createScene lifetime classification in ./organism.js). Sizing policy
- *        lives here; the registration decision does not.
- */
-export function createViewportSync({ renderer, camera, onSize }) {
+// A short drag can reuse the same storage for many frames. A fullscreen
+// jump or rotation skips the reserve. Limit the extra work on small screens.
+const resizeStep = size => Math.min(128, Math.ceil(size / 8));
+
+/** CSS dimensions set the bloom radius. Physical pixels set the render
+ *  target sizes. Only the visible part of a target sets line spacing and
+ *  projection, so trimming the spare space cannot rescale the image. */
+export function createViewportSync({ renderer, camera, onSize, onViewport }) {
   const logical = new THREE.Vector2();
-  function sync() {
-    const { width, height } = visibleSize();
-    // Three's setPixelRatio already resized the drawing buffer. Reassigning
-    // canvas.width/height a second time would clear and reallocate it again.
+  const physical = new THREE.Vector2();
+  let activeWidth = 0, activeHeight = 0;
+
+  function fit({ width, height }, live) {
+    if (!(width > 0 && height > 0)) return;
     renderer.getSize(logical);
-    if (logical.x !== width || logical.y !== height) renderer.setSize(width, height);
-    onSize(renderer.getDrawingBufferSize(new THREE.Vector2()), width, height);
+    let w = width, h = height;
+    if (live) {
+      const dx = width - logical.x, dy = height - logical.y;
+      const stepX = resizeStep(width), stepY = resizeStep(height);
+      // A wider shrink threshold avoids reallocating at every reversal.
+      if (dx < stepX && dy < stepY && dx > -2 * stepX && dy > -2 * stepY) {
+        w = logical.x + (dx > 0 ? stepX : 0);
+        h = logical.y + (dy > 0 ? stepY : 0);
+      }
+    }
+    const changed = w !== logical.x || h !== logical.y;
+    if (changed) renderer.setSize(w, h);
+    // setPixelRatio also resizes the canvas, without changing its CSS size.
+    const oldW = physical.x, oldH = physical.y;
+    const db = renderer.getDrawingBufferSize(physical);
+    const resized = changed || db.x !== oldW || db.y !== oldH;
+    if (resized) onSize(db, w, h);
+    const ratio = renderer.getPixelRatio();
+    const vw = Math.min(db.x, Math.floor(width * ratio));
+    const vh = Math.min(db.y, Math.floor(height * ratio));
+    if (resized || vw !== activeWidth || vh !== activeHeight) {
+      activeWidth = vw;
+      activeHeight = vh;
+      onViewport(vw, vh);
+    }
   }
-  function reproject({ width, height } = visibleSize()) {
+
+  function reproject({ width, height }) {
     if (!(width > 0 && height > 0)) return false;
     const aspect = width / height;
     if (camera.aspect === aspect) return false;
@@ -185,9 +178,17 @@ export function createViewportSync({ renderer, camera, onSize }) {
     camera.updateProjectionMatrix();
     return true;
   }
-  function resize() {
-    reproject();
-    sync();
+  function track(next) {
+    const changed = reproject(next);
+    fit(next, true);
+    return changed;
   }
-  return { sync, resize, reproject };
+  function resize() {
+    const next = visibleSize();
+    reproject(next);
+    fit(next, false);
+  }
+  // An adaptive pixel-ratio change alone leaves the camera untouched.
+  function sync() { fit(visibleSize(), false); }
+  return { sync, resize, track };
 }

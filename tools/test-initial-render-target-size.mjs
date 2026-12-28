@@ -56,8 +56,10 @@ for (const [pattern, message] of [
     'TAA must take drawing-buffer dimensions'],
   [/bloom\.setSize\(cssW, cssH\);/,
     'bloom must take CSS dimensions'],
-  [/_denseMats\) m\.uniforms\.uRes\.value\.set\(db\.width, db\.height\);/,
-    'dense-line uRes must take drawing-buffer dimensions'],
+  [/sceneTarget\.viewport\.set\(0, 0, w, h\);/,
+    'only the active scene rectangle is drawn, anchored to the canvas origin'],
+  [/_denseMats\) m\.uniforms\.uRes\.value\.set\(w, h\);/,
+    'dense-line spacing must use the active viewport in physical pixels'],
 ]) {
   assert.match(viewportBlock, pattern, message);
 }
@@ -66,16 +68,13 @@ assert.match(organismSource, /visibleViewport\.subscribe\(viewport\.resize\);/,
 assert.match(organismSource,
   /createAdaptiveResolution\(\{[\s\S]*?syncSizes: viewport\.sync,/,
   'adaptive pixel-ratio changes must route through viewport.sync');
+assert.match(organismSource, /viewport\.track\(next\)/,
+  'a live resize must reach the camera and screen rectangle before the trim');
+assert.match(organismSource, /const db = sceneTarget\.viewport;/,
+  'projection jitter must use visible pixels, excluding spare storage');
 assert.match(rendererSource,
-  // fix/visible-canvas: the CSS size is the visible viewport's (one read,
-  // ../visible-viewport.js), no longer innerWidth/innerHeight directly.
-  /function sync\(\) \{\s*const \{ width, height \} = visibleSize\(\);[\s\S]*?renderer\.getSize\(logical\);[\s\S]*?renderer\.setSize\(width, height\);\s*onSize\(renderer\.getDrawingBufferSize\(new THREE\.Vector2\(\)\), width, height\);\s*\}/,
-  'viewport sync must read authoritative drawing-buffer dimensions after renderer.setSize');
-assert.match(organismSource, /viewport\.reproject\(next\)/,
-  'each live resize must reach the camera before the buffer debounce');
-assert.match(rendererSource,
-  /function resize\(\) \{\s*reproject\(\);\s*sync\(\);\s*\}/,
-  'viewport resize must update camera CSS aspect before shared size synchronization');
+  /renderer\.setSize\(w, h\);[\s\S]*?renderer\.getDrawingBufferSize\(physical\);[\s\S]*?onSize\(db, w, h\);/,
+  'read authoritative physical dimensions after resizing the renderer');
 
 // Load createViewportSync itself with its browser-only imports replaced by
 // inert bindings. This exercises the refactored production function rather
@@ -139,8 +138,9 @@ try {
         this.cssWidth = width;
         this.cssHeight = height;
       },
+      getPixelRatio() { return this.dpr; },
       getDrawingBufferSize(out) {
-        return out.set(this.cssWidth * this.dpr, this.cssHeight * this.dpr);
+        return out.set(Math.floor(this.cssWidth * this.dpr), Math.floor(this.cssHeight * this.dpr));
       },
     };
     const camera = {
@@ -170,7 +170,9 @@ try {
         composer.renderTarget2.setSize(db.x, db.y);
         taa.setSize(db.x, db.y);
         bloom.setSize(cssWidth, cssHeight);
-        uRes.set(db.x, db.y);
+      },
+      onViewport(width, height) {
+        uRes.set(width, height);
       },
     });
 
@@ -234,23 +236,45 @@ try {
     assert.deepEqual([bloom.width, bloom.height], [1200, 800],
       'resize must route CSS dimensions to bloom');
 
-    // The camera follows a live drag while the old buffers stay allocated.
-    const allocations = onSizeCalls.length;
-    for (const [width, height] of [[1680, 800], [936, 706], [700, 960]]) {
+    function drag(width, height) {
       globalThis.innerWidth = width;
       globalThis.innerHeight = height;
-      assert.equal(viewport.reproject(), true);
+      viewport.track({ width, height });
       assert.equal(camera.aspect, width / height);
-      assert.equal(viewport.reproject(), false, 'a duplicate frame preserves projection history');
-      assert.equal(renderer.sizeWrites, 2);
-      assert.equal(onSizeCalls.length, allocations);
+      assert.deepEqual([uRes.x, uRes.y],
+        [Math.floor(width * renderer.dpr), Math.floor(height * renderer.dpr)],
+        'live lines and particles keep their final density, even at fractional DPR');
+      assert.ok(sceneTarget.width >= uRes.x && sceneTarget.height >= uRes.y);
+      assert.deepEqual([bloom.width, bloom.height], [renderer.cssWidth, renderer.cssHeight]);
+      assert.ok(renderer.cssWidth - width <= 256 && renderer.cssHeight - height <= 256);
     }
-    assert.equal(viewport.reproject({ width: 900, height: 0 }), false);
-    assert.equal(camera.aspect, 700 / 960);
+    const allocations = onSizeCalls.length;
+    for (let w = 1201; w <= 1299; w++) drag(w, 800);
+    for (let w = 1298; w >= 1200; w--) drag(w, 800);
+    assert.equal(onSizeCalls.length, allocations + 1,
+      'a slow drag and reversal reuse storage across frames');
     viewport.resize();
-    assert.equal(renderer.sizeWrites, 3);
-    assert.equal(onSizeCalls.length, allocations + 1);
-    assert.equal(camera.projectionUpdates, 4, 'settling reuses the last live lens');
+    assert.deepEqual([renderer.cssWidth, renderer.cssHeight], [1200, 800],
+      'returning to the original size must still release spare capacity');
+
+    drag(1211, 819);
+    assert.ok(renderer.cssWidth > 1211 && renderer.cssHeight > 819);
+    const density = [uRes.x, uRes.y];
+    viewport.resize();
+    assert.deepEqual([uRes.x, uRes.y], density, 'trimming leaves visible pixel density unchanged');
+    assert.deepEqual([renderer.cssWidth, renderer.cssHeight], [1211, 819]);
+    for (const [width, height] of [[1680, 800], [936, 706], [700, 960]]) {
+      drag(width, height);
+      assert.deepEqual([renderer.cssWidth, renderer.cssHeight], [width, height],
+        'a large jump needs no second allocation at rest');
+      const count = onSizeCalls.length, updates = camera.projectionUpdates;
+      assert.equal(viewport.track({ width, height }), false);
+      viewport.resize();
+      assert.equal(camera.projectionUpdates, updates);
+      assert.equal(onSizeCalls.length, count, 'a duplicate frame or settle preserves history');
+    }
+    assert.equal(viewport.track({ width: 900, height: 0 }), false);
+    assert.equal(camera.aspect, 700 / 960);
     assert.deepEqual([renderer.cssWidth, renderer.cssHeight], [700, 960]);
   }
 } finally {

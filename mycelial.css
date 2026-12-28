@@ -633,16 +633,25 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 .j-menu-row-link:is(:hover, :focus-visible) .j-menu-is,
 .menu-row-link:is(:hover, :focus-visible) .menu-is { color: inherit; }
 @media (min-width: 621px), (orientation: landscape) {
-  .j-menu-list, .menu-list { --menu-space: clamp(0px, (100vh - 720px) * .056, .9rem); }
+  .j-menu-list, .menu-list {
+    --menu-space: clamp(0px, (100vh - 720px) * .056, .9rem);
+    --menu-row-gap: .28rem;
+  }
   :is(.j-menu-list, .menu-list) > li + li { margin-block-start: var(--menu-space); }
+  /* The italic headings have long descenders. The closing sentence ends
+     on the baseline. Balance the visible ink within both highlights. */
   .j-menu-item, .menu-item {
-    padding: .685rem var(--menu-inline-padding, 0px);
+    padding: .45rem var(--menu-inline-padding, 0px) .69rem;
     gap: var(--menu-gap);
   }
-  :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .925rem; }
-  .j-menu-sub, .menu-sub { padding-inline: 0; }
-  .j-menu-row, .menu-row { margin-bottom: .28rem; }
-  .j-menu-row-link, .menu-row-link { min-height: calc(21px + .65 * var(--menu-space)); }
+  :is(.j-menu-item, .menu-item)[data-menu-section="final"] { padding-block: .6rem .335rem; }
+  .j-menu-sub, .menu-sub { padding-inline: 0; padding-block-start: var(--menu-row-gap); }
+  .j-menu-row, .menu-row { margin-bottom: var(--menu-row-gap); }
+  .j-menu-row-link, .menu-row-link {
+    min-height: calc(21px + .65 * var(--menu-space));
+    padding-block: .115rem .055rem;
+  }
+  .j-menu-ia, .menu-ia { line-height: 1; }
   .j-menu-il::after, .menu-il::after {
     font: 400 .625rem var(--mycelial-body);
     margin-inline: calc(.52rem - var(--menu-gap)) 6px;
