@@ -217,7 +217,8 @@ test('phone entry waits for the copy and a settled rail across the live handoff'
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const list = rect('.j-rail-list');
     const frame = rect('#macro-entry');
-    const cue = rect('.hero-cue-word').bottom;
+    const copy = rect('.hero .sub').bottom;
+    const mover = document.querySelector('#macro-entry canvas[width="80"]').parentElement.parentElement;
     const nav = rect('.j-rail [data-chapter="equip"] .j-sym').top;
     return {
       pending: document.body.classList.contains('hero-entry-pending'),
@@ -226,8 +227,8 @@ test('phone entry waits for the copy and a settled rail across the live handoff'
       rail: +getComputedStyle(document.querySelector('.j-rail')).opacity,
       flight: window.__macroEntry.elapsedMs(),
       centre: list.top + list.height / 2, height: frame.height,
-      gap: nav - cue, contact: frame.top + frame.height * window.__macroEntry.landingY,
-      target: (cue + nav) / 2 + 4,
+      gap: nav - copy, contact: frame.top + frame.height * window.__macroEntry.landingY,
+      target: copy - parseFloat(getComputedStyle(mover).top),
     };
   });
   // The old 350ms timeout exposed a fallback line break and lifted the
@@ -256,7 +257,7 @@ test('phone entry waits for the copy and a settled rail across the live handoff'
   assert.ok((await read()).pending, 'a moving cue resets the sample');
   await page.clock.runFor(64);
   const first = await read();
-  assert.ok(!first.pending && first.gap > 200);
+  assert.ok(!first.pending && first.gap > 100);
   assert.equal(first.centre, shell.centre);
   assert.ok(Math.abs(first.contact - first.target) < .5, 'contact uses the final copy and live icon');
   await page.clock.runFor(1800);

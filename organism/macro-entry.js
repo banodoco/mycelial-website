@@ -23,7 +23,10 @@
     const viewW = misread ? screen.width : innerWidth;
     const viewH = misread ? screen.height : innerHeight;
     const portrait = viewH > viewW && viewW > 0 && viewW <= 900;
-    const fall = portrait ? 4950 : 4750;
+    const phone = portrait && viewW <= 620;
+    const flightMs = portrait ? 4950 : 4750;
+    const extraMs = phone ? 500 : 0;
+    const fall = flightMs + extraMs;
     const width = Math.min(1800, Math.max(780, viewW * Math.min(devicePixelRatio, 1.4)));
     const height = Math.min(1440, width * viewH / viewW);
     const layers = [];
@@ -94,13 +97,39 @@
     const dustScales = portrait ? [1.06, 1.14, 1.26] : [1.07, 1.17, 1.32];
     const panWeights = [.35, .72, 1.20];
     const dustRises = portrait ? [78, 116, 152] : [90, 120, 156];
+    // Let the sky pass the spore through the fade and a one-second hold.
+    // Stretch only the crossing. Blend into and out of the slower rate over
+    // 200 ms, so the sky keeps moving continuously through both boundaries.
+    const fadeLead = .15;
+    const dropMs = flightMs * fadeLead + 1000;
+    function flightTime(ms) {
+      if (!phone || ms <= dropMs) return ms;
+      if (ms >= fall) return ms - extraMs;
+      const ramp = 200;
+      const blend = t => t ** 3 * (1 - .5 * t / ramp) / (ramp * ramp);
+      const elapsed = ms - dropMs;
+      const span = fall - dropMs - ramp;
+      const weight = elapsed < ramp ? blend(elapsed)
+        : fall - ms < ramp ? span - blend(fall - ms) : elapsed - ramp / 2;
+      return ms - extraMs * weight / span;
+    }
+    // Sample once for native compositor animations. The camera and its
+    // inverse on the spore must use the same keyframe offsets.
+    const offsets = Array.from({ length: 61 }, (_, i) => i / 60);
+    if (phone) {
+      offsets.push(dropMs / fall);
+      offsets.sort((a, b) => a - b);
+    }
+    const flight = offsets.map(offset => {
+      const t = flightTime(offset * fall) / flightMs;
+      return { offset, t, z: 1 - e1(t) };
+    });
     function stage1Frames(scale0, panWeight) {
-      return Array.from({ length: 61 }, (_, i) => {
-        const z = 1 - e1(i / 60);
+      return flight.map(({ offset, z }) => {
         const s = Math.pow(scale0, z);
         const tx = z * pan0X * panWeight;
         const ty = z * pan0Y * panWeight;
-        return { transform: `translate3d(${tx.toFixed(4)}vw,${ty.toFixed(4)}vh,0) scale(${s.toFixed(5)})` };
+        return { offset, transform: `translate3d(${tx.toFixed(4)}vw,${ty.toFixed(4)}vh,0) scale(${s.toFixed(5)})` };
       });
     }
 
@@ -171,7 +200,6 @@
     // On a phone the three planes overlap in very little space. Thin both
     // the base grain and the passing currents at paint time. Keep a little
     // more of the upper currents so the sky reaches the top during the fall.
-    const phone = portrait && viewW <= 620;
     const dustCount = (n, high = false) => phone ? Math.round(n * (high ? .6 : .4)) : n;
     const dustLight = phone ? .75 : 1;
     function dust(depth, count, rise, scale) {
@@ -245,8 +273,8 @@
         }
         seed = savedSeed;
       }
-      // On phones the spore starts below the copy, inside the quiet centre
-      // of the field. Let loose currents pass above it and to its left from
+      // On phones the spore crosses the centre of the field.
+      // Let loose currents pass above it and to its left from
       // the first frame. Paint into the moving planes so they share their
       // drift and pullback. The plane ends its climb `rise` viewport-percent
       // higher. The lifted currents wait that far below and arrive above the
@@ -291,11 +319,17 @@
       // gently to a stop. A little lateral shear separates the currents.
       const sway = [-2.4, 3.6, -4.1][depth];
       const move = t => 'translate3d(' + (sway * (2*t-1)) + '%,-' + (100 * rise * t / extent) + '%,0)';
-      play(plane, [
+      const coast = .69 * (flightMs + 290);
+      const travel = phone ? offsets.map(offset => {
+        const t = flightTime(offset * (fall + 290)) / coast;
+        const u = t <= 1 ? .8 * t : .8 + .2 * cubicBezierY((t - 1) * .69 / .31, .27, .49, .59, .97);
+        return { offset, transform: move(u) };
+      }) : [
         { transform:move(0) },
         { transform:move(.8), offset:.69, easing:'cubic-bezier(.27,.49,.59,.97)' },
         { transform:move(1) },
-      ], fall + 290);
+      ];
+      play(plane, travel, fall + 290);
       play(plane, [{opacity:.82}, {opacity:1}], 2000 + depth * 740, { iterations:Infinity, direction:'alternate' });
 
     }
@@ -309,8 +343,6 @@
     const horizon = layer(root, 'left:0;right:0;height:112vh;margin-top:-8vh;background:linear-gradient(transparent,#000 7%)');
     horizon.className = 'entry-horizon';
     const site = layer(root, 'width:0;height:0');
-    // On phones the stationary copy and the navigation frame the entire
-    // shot. Measure their visible artwork, excluding generous tap padding.
     // Provisional desktop framing before configure() runs: the authored
     // full-weight shift, so the first paint already matches the ESM page's
     // composition and the arrival cannot jump the specimen.
@@ -318,6 +350,7 @@
     let landingX = portrait ? .5 : .69 - provisional.x;
     let landingY = portrait ? .69 : .5 - provisional.y;
     let frozenContact = null;
+    let zoomText, copyAnimations;
     let rootsSnapshot = null;
     let fontsSettled = !document.fonts || document.fonts.status === 'loaded';
     let observer;
@@ -382,7 +415,9 @@
       shiftOf = typeof shift === 'function' ? shift : null;
       if (gone) return;
       lockApproach(time());
-      if (!released && !approaching) frozenContact = null;
+      // Desktop tuning can arrive after the phone exchange has started.
+      // Keep the landing measured before the text moved.
+      if (!released && !approaching && !zoomText) frozenContact = null;
       position(false);
     }
     // Both the reveal and the spore use the visible artwork. The live rail
@@ -404,7 +439,9 @@
         return false;
       }
       const sample = [frame.width, frame.height, frame.top, gap?.top ?? 0, gap?.bottom ?? 0];
-      const stable = lastOpening && sample.every((n, i) => Math.abs(n - lastOpening[i]) < .5);
+      const pair = phone && pairLayout(frame, gap);
+      if (pair) sample.push(pair.firstSpore, pair.lastSpore, pair.headline.top);
+      const stable = lastOpening?.length === sample.length && sample.every((n, i) => Math.abs(n - lastOpening[i]) < .5);
       lastOpening = sample;
       return !!stable;
     }
@@ -440,9 +477,11 @@
       if (narrow) {
         const gap = phoneGap();
         if (gap) {
-          // Centre the lit spore in the visible gap. Its centre sits above
-          // the point of contact and the navigation SVG has inset artwork.
-          landingY = ((gap.top + gap.bottom) / 2 + 4 - frame.top) / frame.height;
+          // On phones the initial lower edge of the copy becomes the spore
+          // centre. On tablets keep the existing gap between Explore and rail.
+          const pair = phone && pairLayout(frame, gap);
+          const contactY = pair ? pair.lastSpore - pair.foot : (gap.top + gap.bottom) / 2 + 4;
+          landingY = (contactY - frame.top) / frame.height;
           measured = true;
         }
       }
@@ -463,7 +502,13 @@
         frozenContact = snapshotContact(frame);
       }
     }
-    const onResize = () => position(true);
+    const onResize = () => {
+      if (zoomText && (innerWidth > 620 || innerWidth >= innerHeight)) {
+        finishOpeningCopy();
+        motion.effect.setKeyframes(route);
+      }
+      position(true);
+    };
     const onLayout = () => position(false);
     const stage = document.getElementById('stage');
     let grain;
@@ -556,7 +601,7 @@
     const horizonFrames = Array.from({ length: 41 }, (_, i) => {
       const v = i / 40;
       const u = .42 + .58 * v;
-      const z = 1 - e1(u);
+      const z = 1 - e1(flightTime(u * fall) / flightMs);
       const panY = z * pan0Y;
       const sSite = Math.pow(siteScale, z);
       const approachY = 58 * (1 - cubicBezierY(v, .27, .37, .58, .96));
@@ -746,10 +791,13 @@
       {transform:'translate(-50%,-50%) rotate(133deg) scaleX(.76)'}], fall);
     // Two unequal breaths, with the surrounding light following the core.
     // Keep breathing through a slow scene load.
-    const breaths = [[0,0], [.17,1], [.47,.08], [.68,.82], [1,0]];
+    // Lengthen the pulse with the crossing, keeping its opening peak
+    // fixed so the next breath still blooms just after touchdown.
+    const pulseMs = 4620 + extraMs;
+    const breaths = [[0,0], [.17 * 4620 / pulseMs,1], [.47,.08], [.68,.82], [1,0]];
     const breathe = (el, delay, pose) => play(el, breaths.map(([offset, u]) => ({
       offset, easing:'ease-in-out', ...pose(u),
-    })), 4620, {delay, iterations:Infinity});
+    })), pulseMs, {delay, iterations:Infinity});
     breathe(kernel, 0, u => ({opacity:.83 + .17*u, transform:'scale(' + (.97 + .065*u) + ')'}));
     breathe(aura, 165, u => ({
       opacity:.62 + .36*u,
@@ -763,7 +811,7 @@
       const y = damp * 2.35 * Math.sin(10 * t + .9) * (portrait ? .58 : 1);
       return { transform:'translate3d(' + x.toFixed(4) + 'vw,' + (-y).toFixed(4) + 'vh,0)' };
     });
-    play(mover, route, fall);
+    const motion = play(mover, route, fall);
     play(mover, [{opacity:1}, {opacity:.76}], 780, {delay:fall, fill:'forwards', easing:'ease-in-out'});
     let finalTime = 0;
     // `parked` (declared with the frame-state block above) is not `gone`: a
@@ -981,6 +1029,114 @@
         if (a.playState === 'running') a.updatePlaybackRate(hidden ? 0 : 1);
       }
     }
+    // Mirror the same two elements inside the same visible bounds.
+    function pairLayout(frame, gap) {
+      const title = document.querySelector('.ui .hero h1');
+      const copy = document.querySelector('.ui .hero .sub');
+      const logo = document.querySelector('#site-nav .logo');
+      if (!title || !copy || !logo || !gap || !isNarrow(frame) || frame.width > 620) return;
+      const header = logo.getBoundingClientRect().bottom;
+      const headline = title.getBoundingClientRect();
+      const last = copy.getBoundingClientRect().bottom;
+      const middle = (header + gap.bottom) / 2;
+      const bodyHeight = last - headline.top;
+      const space = Math.min(frame.height * .118, frame.width * .216);
+      const half = (bodyHeight + space) / 2;
+      // Very short viewports or enlarged system fonts can leave no safe
+      // room to exchange the two elements. Keep the ordinary layout there.
+      const firstSpore = middle - half;
+      if (firstSpore < header + 12 || (!zoomText && firstSpore < headline.top) || bodyHeight <= 0) return;
+      const foot = parseFloat(getComputedStyle(mover).top);
+      return { title, copy, headline, bodyHeight, space, firstSpore, lastSpore: middle + half, foot };
+    }
+
+    // The title and description outlive the flight canvases. Navigation
+    // can take over at any time, including halfway through cap growth.
+    function finishOpeningCopy() {
+      copyAnimations?.forEach(animation => animation.cancel());
+      copyAnimations = null;
+      zoomText?.(1);
+      zoomText = null;
+    }
+    function exchange() {
+      if (!phone || zoomText || dismissing) return;
+      const box = root.getBoundingClientRect();
+      const pair = pairLayout(box, phoneGap());
+      const cue = document.querySelector('.ui .hero-cue');
+      if (!pair || !cue) return;
+      const { title, copy, headline, bodyHeight, space, firstSpore, foot } = pair;
+      const h = box.height;
+      const onGround = firstSpore - headline.top;
+      const drop = box.top + landingY * h + foot - firstSpore;
+      const driftAt = dropMs / flightMs;
+
+      // Frame the falling spore with the text while the three currents
+      // pass by. Join the original rise smoothly during the crossing.
+      const rise = [], descent = [], light = [];
+      for (const { offset, t, z } of flight) {
+        const v = Math.max(0, (t - driftAt) / (1 - driftAt));
+        const u = smooth(v);
+        const riseAt = s5(Math.max(0, (t - fadeLead) / (1 - fadeLead)));
+        const ascent = u + (riseAt - u) * smooth(v / .48);
+        const dy = onGround + space * (1 - ascent);
+        rise.push({ offset, transform: 'translate3d(0,' + dy + 'px,0)' });
+        // The spore already sits inside the panning, scaling camera rig.
+        // Remove that inherited movement to match the copy in screen pixels.
+        const scale = siteScale ** z;
+        const drift = .033 * Math.sin(2 * Math.PI * u);
+        const relative = firstSpore + drop * u - (headline.top + dy);
+        const crossing = smooth((relative + 36) / 40) * (1 - smooth((relative - bodyHeight + 4) / 40));
+        light.push({ offset, opacity: 1 - .45 * crossing });
+        const x = box.width * (drift - z * pan0X / 100) / scale;
+        const y = (foot - drop * (1 - u) - z * pan0Y / 100 * h) / scale - foot;
+        descent.push({ offset, transform: 'translate3d(' + x + 'px,' + y + 'px,0)' });
+      }
+      motion.effect.setKeyframes(descent);
+      play(spark, light, fall, { fill: 'backwards' });
+      copyAnimations = [title, copy].map(element => play(element, rise, fall, { fill: 'backwards' }));
+
+      // The text rides the whole growth, including the gills and crown.
+      // Measure the actual cue artwork while the hero is at its final layout.
+      const cueEdge = Math.max(...[...cue.children].map(child => child.getBoundingClientRect().bottom));
+      const cueHeight = cue.querySelector('.hero-cue-word').getBoundingClientRect().height;
+      const tall = smooth((box.height / box.width - 1.75) / .42);
+      let prev = -1;
+      zoomText = (progress, rest, cap) => {
+        if (prev === progress) return;
+        if (progress >= 1) {
+          prev = progress;
+          title.style.transform = copy.style.transform = cue.style.transform = '';
+          cue.style.opacity = cue.style.visibility = cue.style.pointerEvents = '';
+          return;
+        }
+        prev = progress;
+        const u = Math.min(1, Math.max(0, progress / (cap?.end || 1)));
+        const amount = cubicBezierY(u, .155 - .055 * tall, 0, .85 - .04 * tall, 1);
+        const dy = onGround * (1 - amount);
+        const tx = dy ? 'translate3d(0,' + dy + 'px,0)' : '';
+        title.style.transform = copy.style.transform = cue.style.transform = tx;
+        let reveal = 0;
+        if (rest && cap && progress >= cap.start) {
+          // Leave space for the completed crown even while it is only a rim.
+          // The screen-space gap grows monotonically, so the button can't
+          // flash on above the shoot and then disappear when the dome fills.
+          const distance = Math.hypot(rest.camZ, .15);
+          const aim = Math.atan2(rest.targetY - rest.camY, distance);
+          const tip = Math.atan2(cap.height - rest.camY, distance + .15 * rest.panX / distance);
+          const crown = box.top + .5 * h * (1 - Math.tan(tip - aim) / Math.tan(rest.fov * Math.PI / 360));
+          const room = crown - cueEdge;
+          const clearance = room - dy;
+          const minGap = Math.min(room * .58, Math.max(16, 1.3 * cueHeight));
+          const band = Math.max(1, Math.min(room - minGap, Math.max(25, onGround * .38)));
+          reveal = smooth((clearance - minGap) / band) * smooth((progress - cap.start) / .09);
+        }
+        cue.style.opacity = reveal === 1 ? '' : String(reveal);
+        cue.style.visibility = reveal > 0 ? '' : 'hidden';
+        cue.style.pointerEvents = reveal >= .45 ? '' : 'none';
+      };
+      zoomText(0);
+    }
+
     function launch() {
       // A scrubbing transport already owns every local time.
       if (launched || gone || scrubbing) return;
@@ -988,6 +1144,7 @@
       // The first font read predates the hero DOM. Lock the contact to
       // the settled frame that will actually fade in.
       if (!frozenContact) position(false);
+      exchange();
       for (const a of layers) {
         a.play();
         a.updatePlaybackRate(hidden ? 0 : 1);
@@ -996,7 +1153,9 @@
     // A shortcut can interrupt any point in the descent. Fade what was
     // actually visible, never an assumed full-strength bed.
     function dismiss() {
-      if (gone || dismissing || parked || retainOnExit) return;
+      if (dismissing || parked || retainOnExit) return;
+      finishOpeningCopy();
+      if (gone) return;
       dismissing = true;
       endTrace();
       const from = Number(getComputedStyle(root).opacity);
@@ -1036,6 +1195,8 @@
     }
     window.__macroEntry = {
       layout, layoutReady, launch, startupProgress, configure, setRetainOnExit,
+      zoomText: (progress, rest, cap) => zoomText?.(progress, rest, cap),
+      finishOpeningCopy,
       /* THE ENTRY'S AUTHORED SCHEDULE, IN ONE PLACE (§2 of the elegance
          plan). `fall` is the descent, `gatherMs` the convergence pulse that
          carries the canopy from the impact to the release, and `releaseMs`

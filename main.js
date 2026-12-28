@@ -648,6 +648,8 @@ function openingView(mode, progress, heroScaleOverride, tuningOverride) {
     return { ...pose, fov: scaleFov(heroMode.viewFor(mode, UNSCALED_TUNING).fov, heroScaleOverride) };
   }
   if (heroSpores.mode !== 'macro') return growthView(rest, mode, progress);
+  if (mode === 'mobile') window.__macroEntry?.zoomText?.(progress, rest, sceneApi?.openingCap);
+  else if (progress > 0) window.__macroEntry?.finishOpeningCopy?.();
   const pullback = .82;
   if (progress >= pullback) return { ...rest };
   const narrow = mode === 'mobile' || mode === 'tablet';
@@ -806,6 +808,7 @@ if (sceneApi && !skipIntro && (heroMode.current() === 'mobile' || heroSpores.mod
   };
   releaseTilt = sceneApi.addAnimator('hero-growth-camera', followGrowth);
   sceneApi.releaseIntroCamera = () => {
+    window.__macroEntry?.finishOpeningCopy?.();
     releaseTilt();
     sceneApi.releaseIntroCamera = null;
     return heroMode.viewFor(heroMode.resolve(), liveTuning);
