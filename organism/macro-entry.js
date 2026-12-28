@@ -350,7 +350,7 @@
     let landingX = portrait ? .5 : .69 - provisional.x;
     let landingY = portrait ? .69 : .5 - provisional.y;
     let frozenContact = null;
-    let zoomText, copyAnimations;
+    let zoomText, exchangeAnimations;
     let rootsSnapshot = null;
     let fontsSettled = !document.fonts || document.fonts.status === 'loaded';
     let observer;
@@ -420,14 +420,25 @@
       if (!released && !approaching && !zoomText) frozenContact = null;
       position(false);
     }
+    // On a second measurement the flight already translates the headline
+    // and the growth pose translates Explore. Read their layout positions
+    // without pausing the animations or adding the previous offset again.
+    function openingOffset(element) {
+      if (!zoomText) return 0;
+      const transform = getComputedStyle(element).transform;
+      return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+    }
     // Both the reveal and the spore use the visible artwork. The live rail
     // can replace the shell while either the fonts or the browser bars settle.
     function phoneGap() {
-      const cue = document.querySelector('.ui .hero-cue-word')?.getBoundingClientRect();
+      const button = document.querySelector('.ui .hero-cue');
+      const cue = button?.querySelector('.hero-cue-word')?.getBoundingClientRect();
       const nav = (document.querySelector('.j-rail:not(.j-rail-preboot) .j-rail-slot[data-chapter="equip"] .j-sym')
         || document.querySelector('.j-rail-slot[data-chapter="equip"] .j-sym'))?.getBoundingClientRect();
-      return cue?.height && nav?.height && nav.top > cue.bottom
-        ? { top: cue.bottom, bottom: nav.top } : null;
+      if (!cue?.height || !nav?.height) return null;
+      const cueOffset = openingOffset(button);
+      const top = cue.bottom - cueOffset;
+      return nav.top > top ? { top, bottom: nav.top, cueOffset } : null;
     }
     const isNarrow = frame => frame.height > frame.width && frame.width <= 900;
     let lastOpening;
@@ -440,16 +451,22 @@
       }
       const sample = [frame.width, frame.height, frame.top, gap?.top ?? 0, gap?.bottom ?? 0];
       const pair = phone && pairLayout(frame, gap);
-      if (pair) sample.push(pair.firstSpore, pair.lastSpore, pair.headline.top);
+      if (pair) sample.push(pair.firstSpore, pair.lastSpore, pair.titleTop);
       const stable = lastOpening?.length === sample.length && sample.every((n, i) => Math.abs(n - lastOpening[i]) < .5);
       lastOpening = sample;
       return !!stable;
     }
-    function position(reproject = false) {
+    function position(reproject = false, copyChanged = false) {
       if (gone) return;
-      lockApproach(time());
+      const ms = time();
+      lockApproach(ms);
       const frame = root.getBoundingClientRect();
       if (!(frame.width > 0 && frame.height > 0)) return;
+      const narrow = isNarrow(frame);
+      if (zoomText && (!narrow || frame.width > 620)) {
+        finishOpeningCopy();
+        motion.effect.setKeyframes(route);
+      }
       const resized = !frozenContact
         || Math.abs(frame.width - frozenContact.w) > .5
         || Math.abs(frame.height - frozenContact.h) > .5;
@@ -466,9 +483,10 @@
         }
         return;
       }
-      if (frozenContact && !(reproject && resized)) return;
-      const narrow = isNarrow(frame);
+      const reflow = copyChanged && zoomText && !approaching;
+      if (frozenContact && !(reproject && resized) && !reflow) return;
       let measured = !narrow;
+      let pair;
       const shift = shiftAt(frame.width, frame.height);
       skyShiftX = shift.x;
       skyShiftY = shift.y;
@@ -479,7 +497,7 @@
         if (gap) {
           // On phones the initial lower edge of the copy becomes the spore
           // centre. On tablets keep the existing gap between Explore and rail.
-          const pair = phone && pairLayout(frame, gap);
+          pair = phone && pairLayout(frame, gap);
           const contactY = pair ? pair.lastSpore - pair.foot : (gap.top + gap.bottom) / 2 + 4;
           landingY = (contactY - frame.top) / frame.height;
           measured = true;
@@ -501,14 +519,9 @@
       if (approaching || (measured && fontsSettled && (!narrow || launched))) {
         frozenContact = snapshotContact(frame);
       }
+      if (zoomText && pair && ms < fall) exchange(frame, pair);
     }
-    const onResize = () => {
-      if (zoomText && (innerWidth > 620 || innerWidth >= innerHeight)) {
-        finishOpeningCopy();
-        motion.effect.setKeyframes(route);
-      }
-      position(true);
-    };
+    const onResize = () => position(true);
     const onLayout = () => position(false);
     const stage = document.getElementById('stage');
     let grain;
@@ -534,10 +547,12 @@
       if (typeof ResizeObserver === 'function') {
         observer = new ResizeObserver(entries => {
           const rootChanged = entries.some(entry => entry.target === root);
-          position(rootChanged);
+          const copyChanged = entries.some(entry => entry.target !== root && entry.target !== hero);
+          position(rootChanged, copyChanged);
         });
         observer.observe(root);
         observer.observe(hero);
+        if (phone) hero.querySelectorAll('h1, .sub').forEach(element => observer.observe(element));
       }
       document.fonts?.ready.then(() => { fontsSettled = true; onLayout(); });
     }
@@ -1045,28 +1060,26 @@
       // Very short viewports or enlarged system fonts can leave no safe
       // room to exchange the two elements. Keep the ordinary layout there.
       const firstSpore = middle - half;
-      if (firstSpore < header + 12 || (!zoomText && firstSpore < headline.top) || bodyHeight <= 0) return;
+      const titleTop = headline.top - openingOffset(title);
+      if (firstSpore < header + 12 || (!zoomText && firstSpore < titleTop) || bodyHeight <= 0) return;
       const foot = parseFloat(getComputedStyle(mover).top);
-      return { title, copy, headline, bodyHeight, space, firstSpore, lastSpore: middle + half, foot };
+      return { title, copy, titleTop, bodyHeight, space, firstSpore, lastSpore: middle + half, foot, cueOffset: gap.cueOffset };
     }
 
     // The title and description outlive the flight canvases. Navigation
     // can take over at any time, including halfway through cap growth.
     function finishOpeningCopy() {
-      copyAnimations?.forEach(animation => animation.cancel());
-      copyAnimations = null;
+      exchangeAnimations?.forEach(animation => animation.cancel());
+      exchangeAnimations = null;
       zoomText?.(1);
       zoomText = null;
     }
-    function exchange() {
-      if (!phone || zoomText || dismissing) return;
-      const box = root.getBoundingClientRect();
-      const pair = pairLayout(box, phoneGap());
+    function exchange(box, pair) {
       const cue = document.querySelector('.ui .hero-cue');
-      if (!pair || !cue) return;
-      const { title, copy, headline, bodyHeight, space, firstSpore, foot } = pair;
+      if (!pair || !cue || dismissing) return;
+      const { title, copy, titleTop, bodyHeight, space, firstSpore, foot } = pair;
       const h = box.height;
-      const onGround = firstSpore - headline.top;
+      const onGround = firstSpore - titleTop;
       const drop = box.top + landingY * h + foot - firstSpore;
       const driftAt = dropMs / flightMs;
 
@@ -1084,22 +1097,29 @@
         // Remove that inherited movement to match the copy in screen pixels.
         const scale = siteScale ** z;
         const drift = .033 * Math.sin(2 * Math.PI * u);
-        const relative = firstSpore + drop * u - (headline.top + dy);
+        const relative = firstSpore + drop * u - (titleTop + dy);
         const crossing = smooth((relative + 36) / 40) * (1 - smooth((relative - bodyHeight + 4) / 40));
         light.push({ offset, opacity: 1 - .45 * crossing });
-        const x = box.width * (drift - z * pan0X / 100) / scale;
-        const y = (foot - drop * (1 - u) - z * pan0Y / 100 * h) / scale - foot;
-        descent.push({ offset, transform: 'translate3d(' + x + 'px,' + y + 'px,0)' });
+        // Match stage1Frames' viewport units even when the visible frame
+        // is shorter than 100vh under the phone's browser bars.
+        const x = `calc(${box.width * drift / scale}px - ${z * pan0X / scale}vw)`;
+        const y = `calc(${(foot - drop * (1 - u)) / scale - foot}px - ${z * pan0Y / scale}vh)`;
+        descent.push({ offset, transform: `translate3d(${x},${y},0)` });
       }
-      motion.effect.setKeyframes(descent);
-      play(spark, light, fall, { fill: 'backwards' });
-      copyAnimations = [title, copy].map(element => play(element, rise, fall, { fill: 'backwards' }));
-
       // The text rides the whole growth, including the gills and crown.
       // Measure the actual cue artwork while the hero is at its final layout.
-      const cueEdge = Math.max(...[...cue.children].map(child => child.getBoundingClientRect().bottom));
+      const cueEdge = Math.max(...[...cue.children].map(child => child.getBoundingClientRect().bottom)) - pair.cueOffset;
       const cueHeight = cue.querySelector('.hero-cue-word').getBoundingClientRect().height;
       const tall = smooth((box.height / box.width - 1.75) / .42);
+      // Browser bars can settle after reveal. Reframe the same flight on
+      // its original clock, including the pose handed off to cap growth.
+      motion.effect.setKeyframes(descent);
+      const frames = [light, rise, rise];
+      if (exchangeAnimations) {
+        exchangeAnimations.forEach((animation, i) => animation.effect.setKeyframes(frames[i]));
+      } else {
+        exchangeAnimations = [spark, title, copy].map((element, i) => play(element, frames[i], fall, { fill: 'backwards' }));
+      }
       let prev = -1;
       zoomText = (progress, rest, cap) => {
         if (prev === progress) return;
@@ -1144,7 +1164,10 @@
       // The first font read predates the hero DOM. Lock the contact to
       // the settled frame that will actually fade in.
       if (!frozenContact) position(false);
-      exchange();
+      if (phone) {
+        const frame = root.getBoundingClientRect();
+        exchange(frame, pairLayout(frame, phoneGap()));
+      }
       for (const a of layers) {
         a.play();
         a.updatePlaybackRate(hidden ? 0 : 1);

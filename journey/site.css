@@ -4652,7 +4652,6 @@ a.j-menu-row-link:active .j-menu-pict {
     font-size: clamp(1.15rem, calc(1.15rem + (100vh - 760px) * 0.0133), 1.4rem);
     line-height: 1.16;
   }
-  .j-menu-nobreak { white-space: nowrap; }
 }
 @media (min-width: 621px) and (min-height: 840px) {
   .j-menu-list > li { padding-block: 0.16rem 0.44rem; }

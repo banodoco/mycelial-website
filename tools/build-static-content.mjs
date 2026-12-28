@@ -4,7 +4,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTENT } from '../content/content.js';
+import { CONTENT, menuHeadingExtra } from '../content/content.js';
 import { manifestoLinks } from '../content/manifesto-links.js';
 import { manifestoConcepts } from '../content/manifesto-concepts.js';
 import { manifestoVerse } from '../content/manifesto-verse.js';
@@ -42,8 +42,10 @@ function derive(source) {
   // Match the live Intro's closing emphasis and the three leading verbs.
   // Rebuild the fixed markup from escaped copy on each run.
   const compound = '<span class="mycelial-compound">open-source</span>';
-  // Strip our own wrapping hint before checking the plain text bindings.
-  let output = source.replaceAll(compound, 'open-source').replace(
+  // Strip the wrapping hints before checking the plain text bindings.
+  let output = source.replaceAll(compound, 'open-source')
+    .replace(/<span class="menu-extra">([^<]*)<\/span>/g, '$1');
+  output = output.replace(
     /(<h[12]\b[^>]*\bdata-src="chapters\.(mission|inspire|equip|connect)\.heading"[^>]*>)[^<]*(?:<em class="mycelial-heading-accent">[^<]*<\/em>[^<]*)?(<\/h[12]>)/gi,
     (_match, open, chapter, close) => {
       const heading = escapeText(valueAt(`chapters.${chapter}.heading`));
@@ -112,7 +114,10 @@ function derive(source) {
     /(<([a-z][\w:-]*)\b[^>]*\bdata-src="([^"]+)"[^>]*>)([^<]*)(<\/\2>)/gi,
     (_match, open, _tag, path, _oldText, close) => {
       textCount += 1;
-      return `${open}${escapeText(valueAt(path))}${close}`;
+      const text = escapeText(valueAt(path));
+      const content = path === 'chapters.mission.menuHeading'
+        ? text.replace(escapeText(menuHeadingExtra), '<span class="menu-extra">$&</span>') : text;
+      return `${open}${content}${close}`;
     },
   );
   if (textCount !== bindings.length) {
@@ -120,7 +125,7 @@ function derive(source) {
   }
   // Preserve the actual hyphen for search and the content drift check.
   output = output.replace(
-    /<(h1|p|span)\b[^>]*data-src="chapters\.mission\.(?:heading|sub|menuHeading)"[^>]*>[\s\S]*?<\/\1>/gi,
+    /<(h1|p)\b[^>]*data-src="chapters\.mission\.(?:heading|sub)"[^>]*>[\s\S]*?<\/\1>/gi,
     block => block.replaceAll('open-source', compound),
   );
 

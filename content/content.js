@@ -61,6 +61,10 @@
 // why no node carries a submission/member/grant tally. Real numbers need an
 // automated source with an agreed freshness rule, or they do not ship.
 
+// The rail and the static menu share one sentence. Only the words between
+// “We” and “help” can drop out when the column is narrow.
+export const menuHeadingExtra = '’re working to';
+
 export const CONTENT = {
   manifesto: {
     title: 'Mycelial Manifesto',
@@ -93,7 +97,7 @@ export const CONTENT = {
       nav: 'Intro',
       // Mirrored in the opening copy in index.html and the static journey.
       heading: 'Helping open-source AI art thrive.',
-      menuHeading: 'We help the open-source AI art ecosystem thrive.',
+      menuHeading: `We${menuHeadingExtra} help the open source AI art ecosystem thrive.`,
       sub: 'We build spaces, tools and initiatives for the open-source AI art community.',
     },
     inspire: {
@@ -530,7 +534,7 @@ export const CONTENT = {
       // title where there is room for it. Also the practical cure for the
       // phone-width chip wrapping its icon under a three-word label.
       label: 'Arca Gidan',
-      short: 'Open-source AI art competition',
+      short: 'Open source AI art competition',
       spotlight: {
         title: 'Arca Gidan Prize',
         // Both sentences are banodoco.ai's own Arca Gidan section copy, the

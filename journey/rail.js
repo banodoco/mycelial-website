@@ -120,7 +120,7 @@
 // `expanded()` covers that focus in the release rule too.
 
 import { visibleViewport, visibleSize } from '../visible-viewport.js';
-import { CONTENT } from '../content/content.js';
+import { CONTENT, menuHeadingExtra } from '../content/content.js';
 import { CHAPTERS, chapterAt, restProgress, HERO_END_P } from './route.js';
 import { buildSymbol } from './symbols.js';
 import { controlWrapDirection } from './navigation.js';
@@ -1122,14 +1122,9 @@ export function createRail({ onNav, onIntent = null, ready = true } = {}) {
     }
     if (section.thesis) {
       const line = el('span', 'j-menu-line j-menu-thesis');
-      // Keep the compound together on both layouts without changing the text.
-      const parts = section.thesis.split('open-source');
-      parts.forEach((part, i) => {
-        if (i) {
-          const word = el('span', 'j-menu-nobreak', 'open-source');
-          line.appendChild(word);
-        }
-        if (part) line.appendChild(document.createTextNode(part));
+      section.thesis.split(menuHeadingExtra).forEach((phrase, i) => {
+        if (i) line.append(el('span', 'menu-extra', menuHeadingExtra));
+        line.append(phrase);
       });
       txt.appendChild(line);
     }

@@ -253,7 +253,7 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
 .j-pop .j-pop-s {
   font-size: min(var(--description-size), .6875rem);
 }
-.j-menu-nobreak, .mycelial-compound { white-space: nowrap; }
+.mycelial-compound { white-space: nowrap; }
 .j-manifesto-panel h1 { color: var(--parchment); font-size: clamp(3rem, 5vw, 5rem); }
 .j-manifesto .j-manifesto-line {
   font-family: var(--mycelial-body);
@@ -520,6 +520,7 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 }
 
 .j-menu-list, .menu-list {
+  --menu-heading-size: 1.375rem;
   --menu-mark-width: 28px;
   --menu-gap: .9rem;
   --menu-row-offset: 0px;
@@ -558,11 +559,15 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   .j-menu-x, .static-js .rail-menu-wrap[open] .rail-menu { display: none; }
   .j-menu-scrim.open, .rail-menu-wrap[open] .menu-scrim { cursor: pointer; }
   :is(.j-menu-list, .menu-list) > li:first-child :is(.j-menu-item, .menu-item) {
+    /* Keep the gold rule fixed. Ease in the gap above the opening text
+       once there's enough height for the menu and footer. */
+    margin-block-start: clamp(0px, 100vh - 44rem, .25rem + 1.25 * var(--menu-space));
     padding-inline-end: var(--menu-inline-padding, 0px);
   }
 }
 :is(.j-menu-list, .menu-list) > li:last-child {
-  padding-bottom: 1.05rem;
+  /* Move space from below Ownership to above Manifesto on compact desktops. */
+  padding-bottom: calc(1.05rem - var(--menu-statement-gap, 0px));
   --menu-mark-inset: 3px; /* The three mushrooms span a wider viewBox area. */
 }
 :is(.j-menu-item, .menu-item)[data-menu-section] :is(.j-menu-mark, .menu-mark) {
@@ -576,15 +581,24 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 :is(.j-menu-txt, .menu-txt) > span {
   display: block;
   margin: 0;
-  font: 400 1.375rem/1.17 var(--mycelial-display);
+  font: 400 var(--menu-heading-size)/1.17 var(--mycelial-display);
   letter-spacing: -.012em;
   text-transform: none;
   text-wrap: balance;
   color: var(--ink);
 }
 :is(.j-menu-txt, .menu-txt) em { color: inherit; font-weight: inherit; }
-/* Keep “AI art” together on the second line, including on wider phones. */
-[data-menu-section="mission"] :is(.j-menu-thesis, .menu-thesis) { max-inline-size: 10em; }
+/* Use the text column left after the icon, gutters and close button. The
+   full statement fits two lines at 12em in Cormorant Garamond. */
+[data-menu-section="mission"] :is(.j-menu-txt, .menu-txt) {
+  container: menu-intro / inline-size;
+  flex: 1;
+  font-size: var(--menu-heading-size);
+}
+.menu-extra { display: none; }
+@container menu-intro (min-width: 12em) {
+  .menu-extra { display: inline; }
+}
 /* Follow the link through hover and press, including the menu's closing fade. */
 [data-menu-section]:is(:hover, :focus-visible, :active, .j-rail-engaged) :is(.j-menu-txt, .menu-txt) > span {
   color: inherit;
@@ -644,6 +658,7 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   .j-menu-list, .menu-list {
     --menu-space: clamp(0px, (100vh - 720px) * .056, .9rem);
     --menu-row-gap: .28rem;
+    --menu-statement-gap: .6875rem;
   }
   :is(.j-menu-list, .menu-list) > li + li { margin-block-start: var(--menu-space); }
   /* The italic headings have long descenders. The closing sentence ends
@@ -652,7 +667,11 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
     padding: .45rem var(--menu-inline-padding, 0px) .69rem;
     gap: var(--menu-gap);
   }
-  :is(.j-menu-item, .menu-item)[data-menu-section="final"] { padding-block: .6rem .335rem; }
+  :is(.j-menu-item, .menu-item)[data-menu-section="final"] {
+    padding-block: .6rem .335rem;
+    /* Match the opening statement's separation outside the hover highlight. */
+    margin-block-end: calc(var(--menu-statement-gap) + var(--menu-space));
+  }
   .j-menu-sub, .menu-sub { padding-inline: 0; padding-block-start: var(--menu-row-gap); }
   .j-menu-row, .menu-row { margin-bottom: var(--menu-row-gap); }
   .j-menu-row-link, .menu-row-link {
@@ -689,10 +708,11 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 @media (max-width: 620px) and (orientation: portrait) {
   .j-menu, .rail-menu-wrap[open] { --menu-gutter: 1.5rem; }
   .j-menu-list, .menu-list {
+    --menu-heading-size: clamp(1.25rem, 5.75vw, 1.5rem);
     --menu-gap: .85rem;
     --menu-row-offset: -1px; /* Card border */
   }
-  :is(.j-menu-txt, .menu-txt) > span { font-size: clamp(1.25rem, 5.75vw, 1.5rem); line-height: 1.18; }
+  :is(.j-menu-txt, .menu-txt) > span { line-height: 1.18; }
   :is(.j-menu-list, .menu-list) > li + li { padding-bottom: .55rem; }
   :is(.j-menu-list, .menu-list) > li:nth-child(2) { padding-top: 0; }
   :is(.j-menu-list, .menu-list) > li:last-child :is(.j-menu-item, .menu-item) { padding-block: .9rem; }
