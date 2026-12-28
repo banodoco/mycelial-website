@@ -187,6 +187,13 @@ body, button, input, select, textarea { font-family: var(--mycelial-body); }
   margin-bottom: var(--hero-title-gap);
   text-shadow: none;
 }
+/* The p in “open‑source” descends towards the capitals below it.
+   Balance that gap against the one under “Helping” without moving the
+   outer lines. On two-line layouts these spans are inline, so the
+   vertical margins have no effect. */
+.ui .hero h1 .hl:nth-child(2) {
+  margin-block: -.115em .115em;
+}
 .ui .hero h1 em {
   color: #f3bd7c;
   letter-spacing: -.045em;
@@ -644,9 +651,8 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   letter-spacing: normal;
   text-transform: none;
 }
-/* End-align the artwork, keeping labels on the same axis as the chapter.
-   The offsets are the empty space on the right of each SVG as a fraction
-   of its viewBox. They scale with the icons without measuring at runtime. */
+/* Keep the label column fixed. Start from the SVG's empty right margin,
+   then compensate for narrow tips and pins that carry little visual weight. */
 :is(.j-menu-sub, .menu-sub) :is(.j-menu-pict, .menu-pict) {
   box-sizing: border-box;
   width: calc(var(--menu-mark-width) + var(--menu-row-offset));
@@ -660,12 +666,23 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   aspect-ratio: 1;
   translate: var(--icon-inset, 17.5%) 0;
 }
-[data-menu-icon="arca"] { --icon-inset: 38%; }
+/* Only the menu needs a wider torch. Shape the flame and crossbar
+   around the viewBox centre, preserving the other icons' 1/12 stroke. */
+[data-menu-icon="arca"] { --icon-inset: 24%; }
+[data-menu-icon="arca"] svg path {
+  transform-origin: center;
+  transform: scaleX(2);
+  vector-effect: non-scaling-stroke;
+  stroke-width: calc(16px / 12);
+}
+@media (max-width: 620px) and (orientation: portrait) {
+  [data-menu-icon="arca"] svg path { stroke-width: calc(18px / 12); }
+}
 [data-menu-icon="tworp"] { --icon-inset: 19%; }
-[data-menu-icon="artcompute"] { --icon-inset: 15%; }
-[data-menu-icon="agent"] { --icon-inset: 11%; }
-[data-menu-icon="app"] { --icon-inset: 14%; }
-[data-menu-icon="ados"] { --icon-inset: 23%; }
+[data-menu-icon="artcompute"] { --icon-inset: 18%; }
+[data-menu-icon="agent"] { --icon-inset: 14%; }
+[data-menu-icon="app"] { --icon-inset: 15%; }
+[data-menu-icon="ados"] { --icon-inset: 21%; }
 [data-menu-icon="manifesto"] { --icon-inset: 13.6%; }
 [data-menu-icon="ownership"] { --icon-inset: 7.3%; }
 /* The static page uses its own dot and root artwork. */
