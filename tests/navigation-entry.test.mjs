@@ -43,6 +43,32 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
       await document.fonts.ready;
       return Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
     }), 2, 'two lines for the opening statement at ' + page.viewportSize().width);
+    const layout = await page.locator(prefix + 'list').evaluate((list, prefix) => {
+      const panel = list.closest('.j-menu, .rail-menu-wrap');
+      const rect = selector => panel.querySelector(selector).getBoundingClientRect();
+      const middle = box => box.top + box.height / 2;
+      const opening = rect(prefix + 'item');
+      const close = rect('.j-menu-x, summary.rail-menu');
+      const legal = rect(prefix + 'legal');
+      const socials = [...panel.querySelectorAll(prefix + 'footer a')];
+      return {
+        openingOffset: opening.top - panel.getBoundingClientRect().top,
+        closeGap: close.left - rect(prefix + 'thesis').right,
+        centres: [rect(prefix + 'thesis'), rect(prefix + 'mark'), close]
+          .map(box => Math.abs(middle(box) - middle(opening))),
+        links: socials.map(a => a.getAttribute('aria-label')),
+        aligned: socials.every(a => {
+          const box = a.getBoundingClientRect();
+          // Measure the actual hit box before subpixel translation during entry.
+          return box.left >= legal.right && Math.abs(middle(box) - middle(legal)) < 1 &&
+            a.offsetWidth >= 44 && a.offsetHeight >= 44;
+        }),
+      };
+    }, prefix);
+    assert.ok(layout.openingOffset < 48 && layout.closeGap >= 0, 'close beside opening statement');
+    assert.ok(layout.centres.every(d => d < 1), 'text, mark and close centred on the highlight');
+    assert.deepEqual(layout.links, ['X', 'Discord', 'GitHub']);
+    assert.ok(layout.aligned, 'touch targets beside the copyright at ' + page.viewportSize().width);
     const titles = await page.locator(prefix + 'il').evaluateAll(elements => elements.map(el => {
       const style = getComputedStyle(el);
       return style.textTransform === 'none' && style.color === 'rgb(247, 235, 215)';
@@ -105,6 +131,37 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     assert.equal(await reading.locator('.sub').evaluate(el => getComputedStyle(el).textTransform), 'none');
     await reading.locator('.go').click();
     await page.locator('.chapter.is-current[data-chapter="final"]').waitFor({ state: 'visible' });
+  }
+});
+
+test('desktop sidebar closes from the backdrop or Escape and skips the mobile close control', async t => {
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  for (const name of ['main.js', 'hero-spores.js']) {
+    await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  }
+  for (const live of [true, false]) {
+    await page.goto(base + (live ? '?nointro=1' : 'static/#/inspire'));
+    if (live) await mountLiveRail(page);
+    const opener = page.locator(live ? '.j-rail-menu' : 'summary.rail-menu');
+    const panel = page.locator(live ? '.j-menu.open' : '.rail-menu-wrap[open]');
+    await opener.click();
+    await panel.waitFor();
+    assert.ok(await panel.locator(live ? '.j-menu-x' : '.rail-menu-x').isHidden());
+    await page.mouse.click(80, 360);
+    await panel.waitFor({ state: 'hidden' });
+    await opener.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.dataset.menuSection === 'mission');
+    if (live) {
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'GitHub');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.menuSection), 'mission');
+    }
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.ok(await opener.evaluate(el => document.activeElement === el));
   }
 });
 

@@ -928,7 +928,7 @@ export const CONTENT = {
       { label: 'X', href: 'https://twitter.com/banodoco' },
     ],
     // The detailed ownership statement now lives beside the Owned section's
-    // dedicated page link; the panel footer is copyright only.
+    // dedicated page link. The copyright sits beside the social links.
     legal: '© 2026 Mycelial',
   },
 };
