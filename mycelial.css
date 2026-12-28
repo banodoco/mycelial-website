@@ -570,6 +570,13 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   padding-bottom: calc(1.05rem - var(--menu-statement-gap, 0px));
   --menu-mark-inset: 3px; /* The three mushrooms span a wider viewBox area. */
 }
+/* Keep section symbols brighter than project icons, reserving the full
+   highlight for the current section, hover and keyboard focus. */
+.j-menu-mark, .menu-mark { color: rgba(240, 196, 122, .92); }
+.j-menu-pict, .menu-pict {
+  color: rgba(240, 196, 122, .7);
+  filter: drop-shadow(0 0 4px rgba(240, 170, 60, .18));
+}
 :is(.j-menu-item, .menu-item)[data-menu-section] :is(.j-menu-mark, .menu-mark) {
   display: grid;
   place-items: center;
