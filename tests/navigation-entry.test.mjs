@@ -134,7 +134,7 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
   }
 });
 
-test('desktop sidebar closes from the backdrop or Escape and skips the mobile close control', async t => {
+test('desktop sidebar supports backdrop and Escape, skips the mobile close control and matches press colours', async t => {
   const browser = await chromium.launch({ executablePath });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
@@ -162,6 +162,17 @@ test('desktop sidebar closes from the backdrop or Escape and skips the mobile cl
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
     assert.ok(await opener.evaluate(el => document.activeElement === el));
+
+    await opener.click();
+    const equip = panel.locator('[data-menu-section="equip"]');
+    const colours = () => equip.evaluate(link => [...link.querySelectorAll('svg, em, .j-menu-name, .menu-name')]
+      .map(el => getComputedStyle(el).color));
+    await equip.hover();
+    assert.deepEqual(await colours(), Array(3).fill('rgb(246, 202, 138)'), 'gold on hover');
+    await page.mouse.down();
+    assert.deepEqual(await colours(), Array(3).fill('rgb(247, 235, 215)'), 'icon, heading and italic word press together');
+    await page.mouse.up();
+    await panel.waitFor({ state: 'hidden' });
   }
 });
 
