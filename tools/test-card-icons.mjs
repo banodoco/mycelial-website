@@ -57,10 +57,9 @@
 // LITERAL ANCHOR DECLARATION (D120, and R08's standing recommendation that
 // this program record which suites freeze which production lines). This suite
 // deliberately holds NO copy of the six glyph markup strings. "Markup exact"
-// is proven pre/post against tools/fixtures/u01c-cards-index.pre-move.js.txt —
-// a hash-fenced snapshot of bytes that already shipped, which is frozen by
-// intent and never needs to move again — rather than against retyped literals,
-// which would freeze journey/cards/icons.js against every future glyph edit.
+// is proven against tools/fixtures/u01c-cards-index.pre-move.js.txt after
+// reversing the separately pinned Arca redraw. The current Arca glyph also
+// has to match the independently authored static menu.
 // The literals this file DOES hold, and the production lines they pin:
 //   * the `I()` wrapper string  -> journey/cards/icons.js, the `const I =`
 //     arrow. Editing that wrapper is a deliberate contract change and SHOULD
@@ -81,6 +80,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { undoArcaRedraw } from './arca-icon-contract.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -435,13 +435,19 @@ async function main() {
   check(pre.mapIsIconsOwn === null, 'the pre-move tree has no icons module, so table-identity has no pre-move counterpart (recorded as null, not silently as false)');
   check(post.mapIsIconsOwn === true, 'POST: index.js FORWARDS the glyph owner\'s own CARD_ICONS object rather than copying it');
 
-  console.log('\n-- 4. markup exact, byte for byte, pre vs post --');
+  console.log('\n-- 4. markup exact, including the subsequent Arca redraw --');
+  const restored = await materialise('post', files => {
+    files['icons.js'] = undoArcaRedraw(files['icons.js'], fixture);
+  });
+  const staticIcons = [...read('static/index.html').matchAll(/data-menu-icon="arca"[^>]*>\s*<svg[^>]*>(.*?)<\/svg>/gs)];
+  check(staticIcons.length === 1, 'the static menu has exactly one Arca glyph');
+  const expected = { ...pre.markup, arca: HAND_DERIVED_FACTORY.wrapperOf(staticIcons[0]?.[1]) };
   check(deepEq(Object.keys(pre.markup), Object.keys(post.markup).slice(0, HAND_DERIVED.movedKeys.length)), 'the same six keys carry markup in both trees (post then appends agent and app)');
   let allMarkupEqual = true;
   for (const k of HAND_DERIVED.movedKeys) {
-    const same = pre.markup[k] === post.markup[k];
+    const same = pre.markup[k] === restored.markup[k] && expected[k] === post.markup[k];
     if (!same) allMarkupEqual = false;
-    check(same, `CARD_ICONS.${k} markup is byte-identical pre and post (${(post.markup[k] || '').length} chars)`);
+    check(same, `CARD_ICONS.${k} matches both its historical and current artwork byte for byte`);
   }
   check(allMarkupEqual, 'ALL six glyphs survived the move with no byte changed — "markup exact"');
   // A positive control on the comparison itself: if it could not tell strings
@@ -615,7 +621,7 @@ async function main() {
   if (!reexportStanza.endsWith("export { CARD_ICONS } from './icons.js';\n")) {
     throw new Error('reverse application refused: the shipped index.js does not end with the icons re-export');
   }
-  const iconsBlockShipped = from(iconsSrc, ICONS_REL, '/* Chip glyphs (Hannah, 2026-08-18:');
+  const iconsBlockShipped = from(undoArcaRedraw(iconsSrc, fixture), ICONS_REL, '/* Chip glyphs (Hannah, 2026-08-18:');
   // Cut the 2026-10-26 additions (agent, app) back out: the move proof is about
   // the lines that moved, and those are the ones before them.
   const ADDED_AT = '  // a small robot head — the Astrid agent';

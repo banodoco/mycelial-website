@@ -73,6 +73,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { undoArcaRedraw } from './arca-icon-contract.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -630,7 +631,7 @@ async function main() {
     warmingTail, INDEX_REL,
     '/* Chip glyphs — the `I()` helper and the CARD_ICONS table.\n',
   );
-  const iconsBlockShipped = from(iconsSrc, ICONS_REL, '/* Chip glyphs (Hannah, 2026-08-18:');
+  const iconsBlockShipped = from(undoArcaRedraw(iconsSrc, fixture), ICONS_REL, '/* Chip glyphs (Hannah, 2026-08-18:');
   // The 2026-10-26 agent/app glyphs are not part of the move: cut them back out
   // (the same cut tools/test-card-icons.mjs makes).
   const ADDED_AT = '  // a small robot head — the Astrid agent';

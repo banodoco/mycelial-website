@@ -666,18 +666,7 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   aspect-ratio: 1;
   translate: var(--icon-inset, 17.5%) 0;
 }
-/* Only the menu needs a wider torch. Shape the flame and crossbar
-   around the viewBox centre, preserving the other icons' 1/12 stroke. */
-[data-menu-icon="arca"] { --icon-inset: 24%; }
-[data-menu-icon="arca"] svg path {
-  transform-origin: center;
-  transform: scaleX(2);
-  vector-effect: non-scaling-stroke;
-  stroke-width: calc(16px / 12);
-}
-@media (max-width: 620px) and (orientation: portrait) {
-  [data-menu-icon="arca"] svg path { stroke-width: calc(18px / 12); }
-}
+[data-menu-icon="arca"] { --icon-inset: 10.5%; }
 [data-menu-icon="tworp"] { --icon-inset: 19%; }
 [data-menu-icon="artcompute"] { --icon-inset: 18%; }
 [data-menu-icon="agent"] { --icon-inset: 14%; }
