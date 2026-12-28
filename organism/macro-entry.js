@@ -168,6 +168,12 @@
       [[.79,.38,.11,.08,.63], [.62,.86,.14,.08,-.33], [.91,1.35,.12,.12,-.54]],
     ];
     const zoomLayers = [];
+    // On a phone the three planes overlap in very little space. Thin both
+    // the base grain and the passing currents at paint time. Keep a little
+    // more of the upper currents so the sky reaches the top during the fall.
+    const phone = portrait && viewW <= 620;
+    const dustCount = (n, high = false) => phone ? Math.round(n * (high ? .6 : .4)) : n;
+    const dustLight = phone ? .75 : 1;
     function dust(depth, count, rise, scale) {
       const zoomLayer = layer(field, 'inset:0');
       zoomLayers.push(zoomLayer);
@@ -186,6 +192,8 @@
       const c = plane.getContext('2d');
       c.globalCompositeOperation = 'lighter';
       const w = plane.width, h = plane.height;
+      const paint = (x, at, radius, alpha, soft) => glow(c,
+        (x + .07) * w / 1.14, (at + .1) * h * 100 / extent, radius, alpha * dustLight, soft);
       // Desktop grain, hushed under the headline column. `at` is the speck's
       // place down the oversized plane, in viewport units.
       const speck = (x, at, soft, quiet) => {
@@ -194,11 +202,11 @@
         const alpha = depth === 0 ? .09 + rand() * .58 : depth === 1 ? .12 + rand() * .63 : .04 + rand() * .18;
         // Soften the outermost edge of the overscan as it comes into view.
         const feather = smooth(Math.min(1.07 - x, x + .07, at + .1) / .12);
-        glow(c, (x + .07) * w / 1.14, (at + .1) * h * 100 / extent, r,
-          feather * quiet * alpha * (portrait ? .68 : .86), soft);
+        paint(x, at, r, feather * quiet * alpha * (portrait ? .68 : .86), soft);
       };
       const deskQuiet = x => .09 + .91 * smooth((x - .27) * 3.5);
-      for (let i = 0; i < count; i++) {
+      const grains = dustCount(count);
+      for (let i = 0; i < grains; i++) {
         const clustered = depth < 2 && i % 5 < (depth === 0 ? 4 : 3);
         let x, y;
         if (clustered) {
@@ -260,20 +268,21 @@
           [6121, .16, .10, .42, .09,  .2, rise / 100, depth ? 26 : 70],
         ]) {
           seed = currentSeed + depth;
-          for (let i = 0; i < count; i++) {
+          const high = centre < .3;
+          const grains = dustCount(count, high);
+          for (let i = 0; i < grains; i++) {
             const dx = bell() * sx;
             const x = cx + dx;
             const y = centre + dx * slope + bell() * spread + depth * .026;
             // Both the departing and arriving currents cross the phone
             // title. Keep their grain fine and taper the light towards
             // the text while leaving the edges of the sky in motion.
-            const high = centre < .3;
             const radius = (depth ? 2 : 1.4) + rand() ** 2 * 4.2;
             const edge = smooth(Math.min(1.07 - x, x + .07) / .12);
             const alpha = high
               ? (.24 + rand() * .46) * (.35 + .65 * smooth(Math.abs(x - .5) * 3.2))
               : (.12 + rand() * .5) * smooth((y - centre + .14) / .12);
-            glow(c, (x + .07) * w / 1.14, (y + lift + .1) * h * 100 / extent, radius, alpha * edge);
+            paint(x, y + lift, radius, alpha * edge);
           }
         }
         seed = savedSeed;
