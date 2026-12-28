@@ -456,7 +456,7 @@ function sideSpecks(page, times) {
       for (const a of animations) { a.pause(); a.currentTime = ms; }
       const ground = window.__macroEntry.landingY * view.height;
       const left = new Set(), right = new Set(), topLeft = new Set(), topRight = new Set();
-      const brightBehindCopy = new Set();
+      const lit = new Set(), bright = new Set(), brightBehindCopy = new Set();
       for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
         const bounds = plane.getBoundingClientRect();
         const sx = plane.width / bounds.width, sy = plane.height / bounds.height;
@@ -466,10 +466,14 @@ function sideSpecks(page, times) {
           const pixel = (i - 3) / 4;
           const x = bounds.left + (pixel % plane.width) / sx;
           const y = bounds.top + Math.floor(pixel / plane.width) / sy;
-          // Only sky that can be seen: on screen and above the ground.
-          if (x < 0 || x >= view.width || y < 0 || y >= ground) continue;
-          const side = x < view.width * .35 ? left : x > view.width * .65 ? right : null;
+          if (x < 0 || x >= view.width || y < 0 || y >= view.height) continue;
           const cell = Math.floor(x / 10) + ',' + Math.floor(y / 10);
+          // Before the ground rises, the whole field is visible, including
+          // the bands drifting up behind Explore and the bottom navigation.
+          lit.add(cell);
+          if (data[i] >= 100) bright.add(cell);
+          if (y >= ground) continue;
+          const side = x < view.width * .35 ? left : x > view.width * .65 ? right : null;
           side?.add(cell);
           if (y < view.height * .2) (x < view.width / 2 ? topLeft : topRight).add(cell);
           // A bright core spans multiple pixels. Count it once per 10px
@@ -480,18 +484,32 @@ function sideSpecks(page, times) {
         }
       }
       return { ms, left: left.size, right: right.size, topLeft: topLeft.size, topRight: topRight.size,
-        brightBehindCopy: brightBehindCopy.size };
+        lit: lit.size, bright: bright.size, brightBehindCopy: brightBehindCopy.size };
     });
   }, times);
 }
 
-async function stalledPhone(browser) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+async function stalledPhone(browser, viewport = { width: 390, height: 844 }) {
+  const page = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
   for (const name of ['main.js', 'hero-spores.js']) {
     await page.route('**/' + name, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
   }
   return page;
 }
+
+test('phone entry keeps the moving field sparse across the full viewport', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  // With the browser bars visible, the lower currents cross the copy early.
+  const page = await stalledPhone(browser, { width: 393, height: 681 });
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  const counts = await sideSpecks(page, [0, 500, 950, 1500, 2200, 3200, 4500, 6000, 10000]);
+  for (const sample of counts) {
+    assert.ok(sample.lit <= 280 && sample.bright <= 55, JSON.stringify(sample));
+    assert.ok(Math.min(sample.topLeft, sample.topRight) >= 12, JSON.stringify(sample));
+  }
+});
 
 test('the stalled phone sky is as alive on the left as on the right', async t => {
   const browser = await chromium.launch(launchOptions);
