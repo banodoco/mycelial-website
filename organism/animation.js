@@ -157,7 +157,7 @@ export function createAnimationLifecycle({ beforeRender, render, viewSize = wind
          keeps dt honest. */
       // a resize reallocates (and clears) the canvas: let a finished frame
       // through at the new size before holding again
-      const view = viewSize();
+      const view = viewSize(timestamp);
       const sized = typeof view.width === 'number';
       if (held && sized && (view.width !== heldW || view.height !== heldH)) {
         heldW = view.width; heldH = view.height;

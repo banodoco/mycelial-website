@@ -3125,6 +3125,7 @@ const highlights = createHighlights(ctx);
 // Map's insertion order — behaviors that were in the original monolithic
 // animate() keep the same relative order they always ran in.
 let plumeParked = false;
+let drawnAspect = 0;
 const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
@@ -3177,11 +3178,18 @@ const animationLifecycle = createAnimationLifecycle({
   },
   render: () => {
     renderSceneFrame(scene, composer);
+    // Keep the previous frame proportional until a draw actually replaces
+    // it. During a toolbar ease the camera shows a window on a taller view.
+    const aspect = viewEase ? viewEase.w / viewEase.h : camera.aspect;
+    if (aspect !== drawnAspect && aspect > 0 && Number.isFinite(aspect)) {
+      renderer.domElement.style.setProperty('--frame-aspect', String(aspect));
+      drawnAspect = aspect;
+    }
     // A warm-up draw behind the parked entry cannot advance live growth.
     // The first draw after release must still sample the origin.
     if (!heroSpores.ownsFrame || TUNING.enabled) introApi.didRender();
   },
-  viewSize: visibleSize,
+  viewSize: visibleViewport.getForFrame || visibleSize,
 });
 
 /* ---- THE LANDING FRONT, ONE EVALUATOR (Astra R2; audit B5) ---------------
@@ -3633,15 +3641,9 @@ const viewport = createViewportSync({
 // PAGE-lifetime, in the sense main.js's register uses: installed once, lives
 // until the document does, never taken back off. See the lifetime
 // classification at the head of createScene.
-/* RESIZE REALLOCATES EVERY TARGET (and flushes TAA), so it happens ONCE per
-   burst: RESIZE_SETTLE_MS after the last change of a window drag, a
-   rotation or a visualViewport settling. Until then the canvas keeps its
-   buffers and CSS stretches them over the new box (hero.css: the canvas
-   fills #stage), which on a live drag is invisible and costs nothing. A
-   change that settles to the size already applied reallocates nothing.
-   The one change applied AT ONCE is a phone toolbar settling (height
-   only, small, coarse pointer): it is eased (VIEW_EASE_S), and the ease
-   must start from the frame on screen. */
+/* Track the camera on each visible viewport change. Delay the expensive
+   render-target allocations until the drag settles. Phone toolbar changes
+   keep their immediate resize and view-offset ease (VIEW_EASE_S). */
 const RESIZE_SETTLE_MS = 150;
 // What the canvas actually HAS, not what the box is now: the renderer was
 // sized when it was constructed, and the box may have settled since.
@@ -3680,9 +3682,23 @@ let applySettledResize;
     }
   };
   applySettledResize = apply;
-  viewport.resize = () => {
+  viewport.resize = (next = visibleSize()) => {
     if (timer === null && sizeKey() === lastKey) return;
-    if (timer === null && eases(applied, visibleSize())) apply();
+    if (eases(applied, next)) {
+      if (timer === null) apply();
+    } else if (!viewEase || next.width !== viewEase.w || next.height !== viewEase.h) {
+      // An inset-only change can leave a toolbar ease running. A new
+      // aspect needs a fresh projection in the existing buffers. It invalidates
+      // the old temporal samples and the projection used by DOM anchors.
+      if (viewEase) {
+        viewEase = null;
+        camera.clearViewOffset();
+      }
+      if (viewport.reproject(next)) {
+        _steadyProj.copy(camera.projectionMatrix);
+        taaPass.validHistory = false;
+      }
+    }
     clearTimeout(timer);
     timer = setTimeout(() => { timer = null; apply(); }, RESIZE_SETTLE_MS);
   };

@@ -71,8 +71,10 @@ assert.match(rendererSource,
   // ../visible-viewport.js), no longer innerWidth/innerHeight directly.
   /function sync\(\) \{\s*const \{ width, height \} = visibleSize\(\);[\s\S]*?renderer\.getSize\(logical\);[\s\S]*?renderer\.setSize\(width, height\);\s*onSize\(renderer\.getDrawingBufferSize\(new THREE\.Vector2\(\)\), width, height\);\s*\}/,
   'viewport sync must read authoritative drawing-buffer dimensions after renderer.setSize');
+assert.match(organismSource, /viewport\.reproject\(next\)/,
+  'each live resize must reach the camera before the buffer debounce');
 assert.match(rendererSource,
-  /function resize\(\) \{[\s\S]*?camera\.updateProjectionMatrix\(\);\s*sync\(\);\s*\}/,
+  /function resize\(\) \{\s*reproject\(\);\s*sync\(\);\s*\}/,
   'viewport resize must update camera CSS aspect before shared size synchronization');
 
 // Load createViewportSync itself with its browser-only imports replaced by
@@ -231,6 +233,25 @@ try {
       'resize must route drawing-buffer dimensions to uRes');
     assert.deepEqual([bloom.width, bloom.height], [1200, 800],
       'resize must route CSS dimensions to bloom');
+
+    // The camera follows a live drag while the old buffers stay allocated.
+    const allocations = onSizeCalls.length;
+    for (const [width, height] of [[1680, 800], [936, 706], [700, 960]]) {
+      globalThis.innerWidth = width;
+      globalThis.innerHeight = height;
+      assert.equal(viewport.reproject(), true);
+      assert.equal(camera.aspect, width / height);
+      assert.equal(viewport.reproject(), false, 'a duplicate frame preserves projection history');
+      assert.equal(renderer.sizeWrites, 2);
+      assert.equal(onSizeCalls.length, allocations);
+    }
+    assert.equal(viewport.reproject({ width: 900, height: 0 }), false);
+    assert.equal(camera.aspect, 700 / 960);
+    viewport.resize();
+    assert.equal(renderer.sizeWrites, 3);
+    assert.equal(onSizeCalls.length, allocations + 1);
+    assert.equal(camera.projectionUpdates, 4, 'settling reuses the last live lens');
+    assert.deepEqual([renderer.cssWidth, renderer.cssHeight], [700, 960]);
   }
 } finally {
   globalThis.innerWidth = originalWidth;

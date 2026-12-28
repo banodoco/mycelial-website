@@ -159,8 +159,9 @@ export function createRendererSetup({ panX, container, camY, camZ, targetY, camA
  * @param {function} deps.onSize    Called with `(drawingBuffer, cssWidth, cssHeight)`
  *        after the renderer is sized, to bring every other size-dependent
  *        consumer into agreement. Runs on both paths, always after `setSize`.
- * @returns {{sync: function, resize: function}} `sync` for a pixel-ratio change,
- *        `resize` for a window change. THIS FACTORY ATTACHES NO LISTENER: the
+ * @returns {{sync: function, resize: function, reproject: function}}
+ *        `sync` for a pixel-ratio change, `reproject` while the window moves
+ *        and `resize` once it settles. THIS FACTORY ATTACHES NO LISTENER: the
  *        window hook is page-lifetime and belongs where the page-lifetime
  *        register can see it, so the caller registers `resize` itself (see the
  *        createScene lifetime classification in ./organism.js). Sizing policy
@@ -176,11 +177,17 @@ export function createViewportSync({ renderer, camera, onSize }) {
     if (logical.x !== width || logical.y !== height) renderer.setSize(width, height);
     onSize(renderer.getDrawingBufferSize(new THREE.Vector2()), width, height);
   }
-  function resize() {
-    const { width, height } = visibleSize();
-    camera.aspect = width / height;
+  function reproject({ width, height } = visibleSize()) {
+    if (!(width > 0 && height > 0)) return false;
+    const aspect = width / height;
+    if (camera.aspect === aspect) return false;
+    camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    return true;
+  }
+  function resize() {
+    reproject();
     sync();
   }
-  return { sync, resize };
+  return { sync, resize, reproject };
 }

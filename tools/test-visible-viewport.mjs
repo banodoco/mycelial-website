@@ -40,6 +40,7 @@
  *       layout) is measured only when a cheap source moved; on a coarse
  *       pointer, every read — the phone path is byte-for-byte the old one
  *   V13 large desktop controls and rail geometry share a bounded scale
+ *   V14 a resize reaches the first draw with one read in either rAF order
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,7 +71,7 @@ function world({ lw = 430, lh = 738, vv = { width: 430, height: 738, scale: 1, o
     w.t += ms;
     for (const id of w.timers.filter((x) => x.at <= w.t)) { w.timers = w.timers.filter((x) => x !== id); id.fn(); }
     const q = w.frames.splice(0);
-    for (const fn of q) fn();
+    for (const fn of q) fn(w.t);
     return q.length;
   };
   w.run = (ms) => { let n = 0; for (let t = 0; t < ms; t += 16) n += w.frame(16); return n; };
@@ -345,6 +346,27 @@ row('V13', 'large desktop UI and navigation grow together within both axes', () 
     assert.ok(Math.abs(rail.left + rail.width / 2 - w / 2) < 1e-6);
     assert.ok(Math.abs(h - rail.centreY - (1080 - base.centreY) * expected) < 1e-6);
   }
+});
+
+row('V14', 'scene and poll share the resize sample in either callback order', () => {
+  const w = world({ lw: 1032, lh: 654, vv: null, quickSettle: () => true });
+  w.run(100);
+  const initial = w.reads;
+  assert.equal(w.vp.getForFrame(w.t).width, 1032);
+  assert.equal(w.reads, initial, 'the idle scene never reads layout');
+  w.lw = 1440;
+  w.vp.poke();
+  w.vp.poke();
+  assert.equal(w.reads, initial, 'resize events stay read-free');
+  assert.equal(w.vp.getForFrame(w.t + 16).width, 1440, 'scene runs before poll');
+  w.frame();
+  assert.equal(w.reads, initial + 1);
+  w.lw = 936;
+  w.vp.poke();
+  w.frame();
+  assert.equal(w.vp.getForFrame(w.t).width, 936, 'poll runs before scene');
+  assert.equal(w.reads, initial + 2);
+  assert.equal(w.vp.revision, 2);
 });
 
 if (failed) { console.log(`visible viewport: ${failed} FAILED`); process.exit(1); }

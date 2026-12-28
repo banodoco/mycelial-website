@@ -180,9 +180,19 @@ export function createVisibleViewport({ read, now, raf = null, publish = null,
     }
     return agree;
   }
-  function frame() {
+  // The scene's rAF may already be queued when a resize wakes the poll.
+  // Whichever callback runs first takes the single measurement for this frame.
+  let sampledAt = null, agreed = false;
+  function sampleFrame(timestamp) {
+    if (timestamp == null || timestamp !== sampledAt) {
+      sampledAt = timestamp;
+      agreed = refresh();
+    }
+    return agreed;
+  }
+  function frame(timestamp) {
     polling = false;
-    const agree = refresh();
+    const agree = sampleFrame(timestamp);
     agreeRun = agree ? agreeRun + 1 : 0;
     // a fine pointer, nothing moved in this phase, and the reads agree
     if (agree && quickArmed && agreeRun >= QUICK_FRAMES && quick()) return;
@@ -212,6 +222,10 @@ export function createVisibleViewport({ read, now, raf = null, publish = null,
     /** The current box: {width, height, top, left, bottom, layoutWidth,
      *  layoutHeight, insetBottom, insetRight}. Cached; cheap per frame. */
     get: () => current,
+    getForFrame(timestamp) {
+      if (polling && timestamp != null) sampleFrame(timestamp);
+      return current;
+    },
     get revision() { return revision; },
     get polling() { return polling; },
     poke,
