@@ -585,8 +585,16 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 :is(.j-menu-txt, .menu-txt) em { color: inherit; font-weight: inherit; }
 /* Keep “AI art” together on the second line, including on wider phones. */
 [data-menu-section="mission"] :is(.j-menu-thesis, .menu-thesis) { max-inline-size: 10em; }
-:is(.j-menu-item, .menu-item):is(:hover, :focus-visible) :is(.j-menu-txt, .menu-txt) > span {
-  color: var(--gold-bright);
+/* Follow the link through hover and press, including the menu's closing fade. */
+[data-menu-section]:is(:hover, :focus-visible, :active, .j-rail-engaged) :is(.j-menu-txt, .menu-txt) > span {
+  color: inherit;
+}
+.menu-item:active,
+.menu-item:active .menu-mark,
+.j-menu-item.j-rail-engaged,
+.j-menu-item.j-rail-engaged .j-menu-mark {
+  color: var(--parchment);
+  transition-duration: 60ms;
 }
 .j-menu-il, .menu-il {
   flex-shrink: 0;
