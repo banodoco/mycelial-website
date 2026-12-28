@@ -666,7 +666,8 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   aspect-ratio: 1;
   translate: var(--icon-inset, 17.5%) 0;
 }
-[data-menu-icon="arca"] { --icon-inset: 10.5%; }
+/* Align the bowl optically despite the thin handle at its right edge. */
+[data-menu-icon="arca"] { --icon-inset: 16.75%; }
 [data-menu-icon="tworp"] { --icon-inset: 19%; }
 [data-menu-icon="artcompute"] { --icon-inset: 18%; }
 [data-menu-icon="agent"] { --icon-inset: 14%; }

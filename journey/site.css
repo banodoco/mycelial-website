@@ -1401,6 +1401,13 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     transform-origin: center;
     transition: transform 0.3s ease;
   }
+  /* The cup handles fill more of the viewBox than the other marks.
+     Keep the same line weight, centre and hit area at the smaller size. */
+  .j-hotspots .j-hot.j-hot--icon-tab[data-node="arca"] .j-hot-dot.j-hot-ico svg {
+    width: calc(14 * var(--ui-unit, 1px));
+    height: calc(14 * var(--ui-unit, 1px));
+    stroke-width: calc(16 / 14);
+  }
   .j-hotspots .j-hot.j-hot--icon-tab .j-hot-label {
     position: relative;
     z-index: 1;
