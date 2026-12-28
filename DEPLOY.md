@@ -107,8 +107,11 @@ when that boundary is incomplete or leaks an excluded path.
   need this set explicitly). No other special types (all GLSL is inline).
 - Keep each verified `runtime/<sha256>/` directory intact. The release
   server gives its JS, JSON, geometry and portrait assets one year of
-  immutable caching. The HTML and `runtime-release.js` stay uncached so the
-  next navigation picks up any new build. Unversioned brand and Mycelial
+  immutable caching. The HTML and `runtime-release.js` stay uncached. During
+  packaging the homepage preload and script receive the same `?v=` suffix
+  from the first 16 hex digits of the bootstrap's SHA-256. This prevents
+  Safari reusing an earlier runtime after deployment. Keep both source URLs
+  as `./runtime-release.js`. Unversioned brand and Mycelial
   font files revalidate. Public card artwork, preview clips, fonts and the
   Discord fallback can be reused for five minutes. Source mode keeps its
   no-store policy.

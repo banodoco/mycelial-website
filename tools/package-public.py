@@ -261,6 +261,16 @@ def verify_relative_module_graph(destination: Path) -> None:
         raise ValueError("module imports are absent from public artifact: " + ", ".join(missing))
 
 
+def version_runtime_entry(html: bytes, entry: Path) -> bytes:
+    """Prevent Safari reusing a previous bootstrap when the runtime changes."""
+    url = b'"./runtime-release.js"'
+    if html.count(b'href=' + url) != 1 or html.count(b'src=' + url) != 1:
+        raise ValueError("expected one runtime preload and one runtime script in index.html")
+    version = hashlib.sha256(entry.read_bytes()).hexdigest()[:16]
+    target = f'"./runtime-release.js?v={version}"'.encode("ascii")
+    return html.replace(b'href=' + url, b'href=' + target).replace(b'src=' + url, b'src=' + target)
+
+
 def verify(destination: Path, config: dict,
            copied: list[tuple[Path, Path]], origin: str, revision: str) -> None:
     missing = [path for path in config["required"] if not (destination / path).is_file()]
@@ -300,6 +310,8 @@ def verify(destination: Path, config: dict,
         artifact_bytes = (destination / relative).read_bytes()
         if key in PLACEHOLDER_FILES:
             expected_bytes = source_bytes.replace(b"ORIGIN", origin.encode("utf-8"))
+            if key == "index.html" and "runtime-release.js" in expected:
+                expected_bytes = version_runtime_entry(expected_bytes, destination / "runtime-release.js")
             if b"ORIGIN" in artifact_bytes:
                 unresolved.append(key)
         elif key in DECK_PLACEHOLDER_FILES:
@@ -353,6 +365,8 @@ def main() -> int:
         data = source.read_bytes()
         if relative.as_posix() in PLACEHOLDER_FILES:
             data = data.replace(b"ORIGIN", origin.encode("utf-8"))
+            if relative.as_posix() == "index.html":
+                data = version_runtime_entry(data, ROOT / "runtime-release.js")
         elif relative.as_posix() in DECK_PLACEHOLDER_FILES:
             data = data.replace(b"__OG_IMAGE_URL__", f"{origin}/deck/angel/mycelial-og.jpg".encode("utf-8"))
         target.write_bytes(data)
