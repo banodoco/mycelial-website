@@ -567,7 +567,7 @@ function taaFrame() {
   const easing = applyViewEase();
   // rebuild the clean projection, then push it off-centre by a subpixel step
   camera.updateProjectionMatrix();
-  const db = renderer.getDrawingBufferSize(_taaDb);
+  const db = sceneTarget.viewport;
   // Frozen (M5 ?capture=): one fixed jitter sample. The accumulation then
   // blends identical frames and converges to a single exact image — pixel-
   // stable across any two shutter times — instead of orbiting the 8-sample
@@ -3125,7 +3125,8 @@ const highlights = createHighlights(ctx);
 // Map's insertion order — behaviors that were in the original monolithic
 // animate() keep the same relative order they always ran in.
 let plumeParked = false;
-let drawnAspect = 0;
+let frameSizeDirty = true;
+let settleOnFrame = null;
 const animationLifecycle = createAnimationLifecycle({
   beforeRender: () => {
     taaFrame();
@@ -3178,18 +3179,32 @@ const animationLifecycle = createAnimationLifecycle({
   },
   render: () => {
     renderSceneFrame(scene, composer);
-    // Keep the previous frame proportional until a draw actually replaces
-    // it. During a toolbar ease the camera shows a window on a taller view.
-    const aspect = viewEase ? viewEase.w / viewEase.h : camera.aspect;
-    if (aspect !== drawnAspect && aspect > 0 && Number.isFinite(aspect)) {
-      renderer.domElement.style.setProperty('--frame-aspect', String(aspect));
-      drawnAspect = aspect;
+    // Cover with just the painted rectangle if layout gets ahead of a
+    // slow draw. Never expose the spare pixels above or to the right.
+    if (frameSizeDirty) {
+      const style = renderer.domElement.style;
+      const { width, height } = visibleSize();
+      if (width > 0 && height > 0 && _cssSize.width > 0 && _cssSize.height > 0) {
+        style.setProperty('--frame-aspect', String(_cssSize.width / _cssSize.height));
+        style.setProperty('--frame-scale-x', String(_cssSize.width / width));
+        style.setProperty('--frame-scale-y', String(_cssSize.height / height));
+        frameSizeDirty = false;
+      }
     }
     // A warm-up draw behind the parked entry cannot advance live growth.
     // The first draw after release must still sample the origin.
     if (!heroSpores.ownsFrame || TUNING.enabled) introApi.didRender();
   },
-  viewSize: visibleViewport.getForFrame || visibleSize,
+  viewSize: timestamp => {
+    const view = visibleViewport.getForFrame?.(timestamp) ?? visibleSize();
+    // A slow frame can outlast the resize timer. Give a newer measurement
+    // a chance to cancel the trim before clearing any GPU surfaces.
+    if (timestamp != null && settleOnFrame) {
+      settleOnFrame();
+      settleOnFrame = null;
+    }
+    return view;
+  },
 });
 
 /* ---- THE LANDING FRONT, ONE EVALUATOR (Astra R2; audit B5) ---------------
@@ -3617,33 +3632,31 @@ if (macroEntry && deferIntro) {
 animationLifecycle.start();
 if (composer.warming) composer.warmPost();
 
-// Sizing is owned by ./renderer.js; this file supplies only the list of things
-// that must agree, because it is the only place that knows what they are. The
-// two spaces are load-bearing and the callback receives both: the composer's
-// targets, the TAA history and the dense-line shader's `uRes` index real
-// texels, so they take the drawing-buffer size; bloom's spread is tuned in CSS
-// pixels, so it takes the window's.
+// A point or line must cover the same number of screen pixels before
+// and after a resize settles, or its light and bloom change at that instant.
 const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
     animationLifecycle.invalidateFrame();
+    _cssSize.set(cssW, cssH);
     sceneTarget.setSize(db.width, db.height);
     composer.renderTarget1.setSize(db.width, db.height);
     composer.renderTarget2.setSize(db.width, db.height);
     taaPass.setSize(db.width, db.height);
-    // The histories never pass through the composer, so their viewports are
-    // ours to keep in step with the reallocated surfaces.
     taaPass.onComposerSurfaceSwap();
     bloom.setSize(cssW, cssH);
-    for (const m of _denseMats) m.uniforms.uRes.value.set(db.width, db.height);
+  },
+  onViewport: (w, h) => {
+    // Keep pixel zero fixed across all post-processing passes. The stage
+    // clips the spare pixels above and to the right of this rectangle.
+    sceneTarget.viewport.set(0, 0, w, h);
+    frameSizeDirty = true;
+    for (const m of _denseMats) m.uniforms.uRes.value.set(w, h);
+    taaPass.validHistory = false;
   },
 });
-// PAGE-lifetime, in the sense main.js's register uses: installed once, lives
-// until the document does, never taken back off. See the lifetime
-// classification at the head of createScene.
-/* Track the camera on each visible viewport change. Delay the expensive
-   render-target allocations until the drag settles. Phone toolbar changes
-   keep their immediate resize and view-offset ease (VIEW_EASE_S). */
+// Follow the visible rectangle on every frame, trim spare capacity once
+// the drag settles. Phone toolbars retain their existing view-offset ease.
 const RESIZE_SETTLE_MS = 150;
 // What the canvas actually HAS, not what the box is now: the renderer was
 // sized when it was constructed, and the box may have settled since.
@@ -3683,24 +3696,22 @@ let applySettledResize;
   };
   applySettledResize = apply;
   viewport.resize = (next = visibleSize()) => {
+    settleOnFrame = null;
     if (timer === null && sizeKey() === lastKey) return;
     if (eases(applied, next)) {
       if (timer === null) apply();
     } else if (!viewEase || next.width !== viewEase.w || next.height !== viewEase.h) {
-      // An inset-only change can leave a toolbar ease running. A new
-      // aspect needs a fresh projection in the existing buffers. It invalidates
-      // the old temporal samples and the projection used by DOM anchors.
+      // Even if a drag returns to its starting size it can leave spare
+      // capacity to release. An inset alone need not cancel a toolbar ease.
       if (viewEase) {
         viewEase = null;
         camera.clearViewOffset();
       }
-      if (viewport.reproject(next)) {
-        _steadyProj.copy(camera.projectionMatrix);
-        taaPass.validHistory = false;
-      }
+      lastKey = null;
+      if (viewport.track(next)) _steadyProj.copy(camera.projectionMatrix);
     }
     clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; apply(); }, RESIZE_SETTLE_MS);
+    timer = setTimeout(() => { timer = null; settleOnFrame = apply; }, RESIZE_SETTLE_MS);
   };
 }
 // The visible viewport publishes every change of the screen box, whether or

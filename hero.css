@@ -65,7 +65,7 @@
     container-type: size;
     display: grid;
     grid-template: 100% / 100%;
-    place-items: center;
+    place-items: end start;
     overflow: hidden;
     z-index: 0;
     animation: stage-bloom var(--hero-entry-duration) ease both;
@@ -90,16 +90,16 @@
     animation: none;
     opacity: 0;
   }
-  /* The window can change before WebGL presents its next frame. Centre
-     and crop that last picture using its projected aspect. The backing
-     buffer can still be the size from the start of the drag. */
+  /* Keep the renderer's inline size and clip unused margins at the
+     stage. If layout runs ahead of WebGL, cover with the last frame
+     in proportion until the next draw. */
   #stage canvas {
     display: block;
     cursor: grab;
-    width: 100% !important;
-    height: 100% !important;
-    min-width: calc(100cqh * var(--frame-aspect));
-    min-height: calc(100cqw / var(--frame-aspect));
+    --cover-width: calc(100cqw * var(--frame-scale-x, 1));
+    --cover-height: calc(100cqh * var(--frame-scale-y, 1));
+    min-width: max(var(--cover-width), var(--cover-height) * var(--frame-aspect));
+    min-height: max(var(--cover-height), var(--cover-width) / var(--frame-aspect));
   }
   #stage canvas:active { cursor: grabbing; }
 

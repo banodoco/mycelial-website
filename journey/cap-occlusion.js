@@ -146,12 +146,13 @@ export function capOcclusionFor(sceneApi) {
         // Half the quad radius contains its luminous core; the outer texture
         // halo should not erase otherwise clear-air spores. Convert device
         // pixels through the live lens and cap transform (including scale).
-        sceneApi.renderer.getDrawingBufferSize(bufferSize);
+        const viewHeight = sceneApi.sceneTarget?.viewport.height
+          ?? sceneApi.renderer.getDrawingBufferSize(bufferSize).y;
         const e = worldToCap.elements;
         const localScale = Math.max(Math.hypot(e[0], e[1], e[2]),
           Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
         const corePixelScale = 0.5 * localScale
-          / (bufferSize.y * sceneApi.camera.projectionMatrix.elements[5]);
+          / (viewHeight * sceneApi.camera.projectionMatrix.elements[5]);
         for (const m of mats) {
           m.uniforms.uCapWorldToLocal.value.copy(worldToCap);
           m.uniforms.uCapCorePixelScale.value = corePixelScale;
