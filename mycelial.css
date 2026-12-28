@@ -575,7 +575,25 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 .j-menu-mark, .menu-mark { color: rgba(240, 196, 122, .92); }
 .j-menu-pict, .menu-pict {
   color: rgba(240, 196, 122, .7);
-  filter: drop-shadow(0 0 4px rgba(240, 170, 60, .18));
+  filter: none;
+}
+/* The opaque menu needs no scene contrast rim. Keep the line work on
+   the page and let the existing press rule add its momentary glow. */
+.j-menu-mark, .menu-mark,
+:is(.j-menu-mark, .menu-mark, .j-menu-pict, .menu-pict) > svg {
+  filter: none;
+}
+:is(.j-menu-pict, .menu-pict) > svg[viewBox="0 0 12 12"] {
+  stroke-width: 1;
+}
+@media (min-width: 621px), (orientation: landscape) {
+  :is(.j-menu-sub, .menu-sub) :is(.j-menu-pict, .menu-pict) > svg {
+    height: 16px;
+    align-self: center;
+  }
+  :is(.j-menu-sub, .menu-sub) :is([data-menu-icon="manifesto"], [data-menu-icon="ownership"]) > svg {
+    height: 19px;
+  }
 }
 :is(.j-menu-item, .menu-item)[data-menu-section] :is(.j-menu-mark, .menu-mark) {
   display: grid;
@@ -604,6 +622,8 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 }
 .menu-extra { display: none; }
 @container menu-intro (min-width: 12em) {
+  /* Give the long line 12.5 em even at the first full-copy width. */
+  :is(.j-menu-txt, .menu-txt) > span { font-size: min(var(--menu-heading-size), 8cqi); }
   .menu-extra { display: inline; }
 }
 /* Follow the link through hover and press, including the menu's closing fade. */
@@ -653,9 +673,9 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 .menu-pict[data-menu-icon="ownership"] { --icon-inset: 11.5%; }
 .j-menu-badge, .menu-badge { font-weight: 400; }
 .j-menu-is, .menu-is {
-  font: 400 .625rem/1.65 var(--mycelial-body);
+  font: 500 .65625rem/1.55 var(--mycelial-body);
   text-transform: uppercase;
-  letter-spacing: .108em;
+  letter-spacing: .08em;
   color: var(--description-color);
   text-wrap: balance;
 }
@@ -733,7 +753,7 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
   .j-menu-is, .menu-is {
     grid-column: 1 / -1;
     padding-inline-start: calc(var(--menu-mark-width) + var(--menu-gap) + var(--menu-row-offset));
-    letter-spacing: clamp(.09em, 1vw - 2.3px, .16em);
+    letter-spacing: clamp(.045em, 1vw - 2.75px, .14em);
   }
   .j-menu-ia, .menu-ia,
   .j-menu-row-link > .j-menu-badge, .menu-row-link > .menu-badge {
@@ -758,7 +778,8 @@ p.eyebrow, .node-d .go, .manifesto-static .go, .error-return {
 }
 .j-rail .j-rail-slot.j-rail-purpose-child .j-rail-name,
 .j-rail .j-rail-slot:is([data-chapter="inspire"], [data-chapter="equip"], [data-chapter="connect"]) .j-rail-name {
-  font-size: calc(9 * var(--ui-unit, 1px));
+  font-size: calc(10 * var(--ui-unit, 1px));
+  letter-spacing: .1em;
 }
 
 /* Keep the accessible names and focus targets without repeating the
@@ -1323,12 +1344,9 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   transition: opacity var(--rail-opacity-duration, .45s) ease, --nav-readiness 1.6s ease-in-out;
 }
 .j-rail.is-loading { --nav-readiness: 0; }
-.j-rail .j-rail-item,
-.j-rail .j-rail-menu,
-.j-rail .j-rail-active-ring {
-  filter: opacity(calc(.7 + .3 * var(--nav-readiness)))
-    saturate(calc(.85 + .15 * var(--nav-readiness)));
-}
+/* Fade the group once. A filter on every button kept the text and
+   symbols in filtered layers even when readiness reached 100%. */
+.j-rail .j-rail-inner { opacity: calc(.7 + .3 * var(--nav-readiness)); }
 .j-rail.is-loading .j-rail-item,
 .j-rail.is-loading .j-rail-menu { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
@@ -1673,41 +1691,44 @@ body.j-manifesto-open .j-rail .j-rail-purpose-child .j-rail-name,
   background: radial-gradient(ellipse closest-side, #090501c9 20%, transparent);
 }
 .j-rail .j-rail-slot .j-rail-mark .j-sym { --glyph-optical-x: 0px; --glyph-optical-y: 0px; }
-/* Blurring all five SVGs again on every frame is costly on mobile WebKit.
-   Reuse just the two blurred silhouettes from tools/build-rail-shadows.mjs.
-   Keep the vector strokes and the camera-driven colour, opacity and scale.
-   The press flash and keyboard focus still own their original filters. */
-@media (pointer: coarse) {
-  @supports (mask-image: url("")) {
-    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-sym {
-      filter: none;
-    }
-    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::before,
-    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
-      content: "";
-      position: absolute;
-      pointer-events: none;
-      top: 50%;
-      left: 50%;
-      width: 56px;
-      height: 56px;
-      margin: 0;
-      border: none;
-      border-radius: 0;
-      box-shadow: none;
-      transition: none;
-      transform: translate(-50%, -50%) scale(var(--glyph-fit, 1));
-      mask: url("./assets/brand/rail-shadows.png") calc(var(--i) * 25%) 0 / 500% 200% no-repeat;
-      z-index: -1;
-      background: #090602;
-      opacity: var(--glyph-alpha, 1);
-    }
-    .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
-      mask-position: calc(var(--i) * 25%) 100%;
-      z-index: -2;
-      background: rgb(var(--glyph-r), var(--glyph-g), var(--glyph-b));
-      opacity: calc(var(--glyph-alpha, 1) * var(--glyph-glow, .02));
-    }
+/* The small bookend symbols shrink to 72% on phones. Keep their
+   hairlines as legible as the larger chapter symbols. */
+.j-rail .j-rail-list > .j-rail-minor .j-sym path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.15;
+}
+/* Only the shadows use the cached silhouettes. Keep the SVG itself
+   sharp at every pixel density, including during camera travel.
+   Press and keyboard focus retain their original flash. */
+@supports (mask-image: url("")) {
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-sym {
+    filter: none;
+  }
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::before,
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    top: 50%;
+    left: 50%;
+    width: 56px;
+    height: 56px;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    transition: none;
+    transform: translate(-50%, -50%) scale(var(--glyph-fit, 1));
+    mask: url("./assets/brand/rail-shadows.png") calc(var(--i) * 25%) 0 / 500% 200% no-repeat;
+    z-index: -1;
+    background: #090602;
+    opacity: var(--glyph-alpha, 1);
+  }
+  .j-rail .j-rail-list > .j-rail-slot .j-rail-item:not(:active, .j-rail-engaged, :focus-visible) .j-rail-mark::after {
+    mask-position: calc(var(--i) * 25%) 100%;
+    z-index: -2;
+    background: rgb(var(--glyph-r), var(--glyph-g), var(--glyph-b));
+    opacity: calc(var(--glyph-alpha, 1) * var(--glyph-glow, .02));
   }
 }
 .j-rail .j-rail-menu.j-rail-menu {

@@ -1342,7 +1342,10 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     border: 0;
     border-radius: 999px;
     color: rgba(232, 221, 198, 0.92);
-    text-shadow: 0 1px 6px rgba(4, 2, 0, 0.88);
+    font-size: .6875rem;
+    font-weight: 500;
+    letter-spacing: .16em;
+    text-shadow: none;
     transition: color 0.3s;
   }
   .j-hotspots .j-hot.j-hot--icon-tab .j-hot-hit {
@@ -1381,7 +1384,7 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
     background: transparent;
     box-shadow: none;
     color: rgba(244, 208, 132, 0.88);
-    filter: drop-shadow(0 0 4px rgba(240, 170, 60, 0.4));
+    filter: none;
     opacity: var(--j-hot-icon-in, 1);
     transform: translateY(var(--j-hot-icon-y, 0)) scale(var(--j-hot-icon-scale, 1));
     transform-origin: 50% 50%;
@@ -1394,8 +1397,12 @@ body:not(.free-cam) #stage canvas:active { cursor: default; }
   .j-hotspots .j-hot.j-hot--icon-tab .j-hot-dot.j-hot-ico svg {
     position: relative;
     z-index: 1;
-    width: 100%;
-    height: 100%;
+    /* Give the drawing room inside the existing gap without moving the
+       label or changing the projected hit target. */
+    flex: none;
+    width: calc(16 * var(--ui-unit, 1px));
+    height: calc(16 * var(--ui-unit, 1px));
+    stroke-width: 1;
     transform-origin: center;
     transition: transform 0.3s ease;
   }
