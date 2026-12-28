@@ -110,14 +110,8 @@ const atAzimuth = degrees => {
 // skips alike. That is what makes Equip <-> Purpose (a +-250 deg sweep) fly
 // the row's way, forward clockwise and reverse counterclockwise, instead of
 // the 110 deg short arc that reads against the rest of the row.
-//   ONLY A NEAR-FULL-TURN FALLS BACK. The retired rule forced the row's
-// winding onto EVERY ordered pair, which manufactured revolutions nobody
-// asked for: Connect -> Owned is a genuine few-degree displacement that was
-// flown as +359.05 deg, and Inspire <-> Purpose (a 9.34 deg step) was flown
-// as +350.66 deg, priced at 7.17 s / 7.92 s. A directed sweep past 320 deg is
-// that fault; below it the row's sense wins. `owned` is off the rail entirely,
-// and any interrupted/overtaken flight is a change of mind — both take the
-// shortest signed displacement.
+// The clockwise Inspire -> Purpose reveal is the one exception. Changes of
+// mind, the reverse trip, and reduced motion retain the short route.
 {
   const rad = (deg) => deg * Math.PI / 180;
   const policyDeg = (fromId, toId, overtaken = false) => ordinaryDeltaRad(
@@ -135,20 +129,28 @@ const atAzimuth = degrees => {
       `${toId} -> ${fromId} must be the exact reverse of ${fromId} -> ${toId}`);
   }
   // A SKIP ALONG THE ROW KEEPS THE ROW'S SENSE TOO, up to WIND_CEILING_DEG.
-  // Equip <-> Purpose is the widest leg the rail owns — +-250 deg — and it
+  // Equip <-> Purpose spans +-250 degrees and the camera
   // must fly the row's way (forward clockwise past 180, reverse the mirror),
   // not the 110 deg short arc, so the whole ride reads as one sweep.
   assert.ok(Math.abs(policyDeg('equip', 'final') - 250) < 0.5,
     `Equip -> Purpose must wind +250deg clockwise (got ${policyDeg('equip', 'final').toFixed(2)}deg)`);
   assert.ok(Math.abs(policyDeg('final', 'equip') + 250) < 0.5,
     `Purpose -> Equip must wind -250deg counterclockwise (got ${policyDeg('final', 'equip').toFixed(2)}deg)`);
-  // ...while anything WITHIN the row that would spend most of a whole turn
-  // (the near-full-turn skips) falls back to the shortest arc, exactly as a
-  // pair off the row does.
-  assert.ok(Math.abs(policyDeg('inspire', 'final') + 9.34) < 0.05,
-    `Inspire -> Purpose must read its ~9.34deg step the short way (got ${policyDeg('inspire', 'final').toFixed(2)}deg)`);
-  assert.ok(Math.abs(policyDeg('final', 'inspire') - 9.34) < 0.05,
-    `Purpose -> Inspire is the same short step mirrored (got ${policyDeg('final', 'inspire').toFixed(2)}deg)`);
+  assert.ok(Math.abs(policyDeg('inspire', 'final') - 350.656) < .001,
+    'Inspire -> Purpose takes the clockwise orbit');
+  assert.ok(Math.abs(policyDeg('final', 'inspire') - 9.344) < .001,
+    'Purpose -> Inspire keeps the quieter return');
+  for (const [start, end] of [[99.344, 90], [99.369, 87.834]]) {
+    const turn = (interrupt, reduced) => ordinaryDeltaRad(
+      'inspire', 'final', rad(start), rad(end), interrupt, reduced);
+    const short = rad(end - start);
+    assert.ok(Math.abs(turn(false, false) - (2 * Math.PI + short)) < 1e-9);
+    assert.ok(Math.abs(turn(false, true) - short) < 1e-9, 'reduced motion uses the short arc');
+    assert.ok(Math.abs(turn(true, false) - short) < 1e-9, 'an interrupt never starts a fresh orbit');
+  }
+  assert.equal(ordinaryDeltaRad('inspire', 'final', 0, 0), 0);
+  assert.ok(Math.abs(ordinaryDeltaRad('equip', 'final', rad(99), rad(90)) - rad(-9)) < 1e-9,
+    'the same near-full turn still takes the short way on any other skip');
   // A pair the rail cannot order — Owned, the Manifesto's own section — is not
   // wound at all: the shortest signed displacement, never past a half turn.
   assert.ok(Math.abs(policyDeg('connect', 'owned')) < 180,
@@ -156,10 +158,7 @@ const atAzimuth = degrees => {
   assert.ok(Math.abs(policyDeg('connect', 'owned')) > 0.5
     && Math.abs(policyDeg('connect', 'owned') - shortestDeltaDeg(arcRestAzimuth.connect, arcRestAzimuth.owned)) < 1e-9,
     'Connect -> Owned reads the genuine -0.95deg displacement, never a forced near-360deg lap');
-  // Every pair is bounded: a jump on the row may exceed a half turn (up to
-  // WIND_CEILING_DEG), a jump off it (Owned) or a near-full-turn skip never
-  // does — and every OVERTAKEN flight takes the shortest displacement whatever
-  // the pair, because a change of mind is a step back, not a lap.
+  // Every ordinary pair is bounded. An interruption always takes the short way.
   for (const fromId of Object.keys(arcRestAzimuth)) for (const toId of Object.keys(arcRestAzimuth)) {
     if (fromId === toId) continue;
     const i = PRIMARY_RAIL.indexOf(fromId), j = PRIMARY_RAIL.indexOf(toId);
@@ -167,6 +166,8 @@ const atAzimuth = degrees => {
     if (!onRail) {
       assert.ok(Math.abs(policyDeg(fromId, toId)) <= 180 + 1e-9,
         `${fromId} -> ${toId} touches Owned and must never exceed 180deg`);
+    } else if (fromId === 'inspire' && toId === 'final') {
+      assert.ok(policyDeg(fromId, toId) > 320 && policyDeg(fromId, toId) < 360);
     } else {
       assert.ok(Math.abs(policyDeg(fromId, toId)) <= 320 + 1e-9,
         `${fromId} -> ${toId} is on the rail and must stay inside WIND_CEILING_DEG`);
@@ -195,7 +196,7 @@ const atAzimuth = degrees => {
     'a short step across the seam earns one whole ceremonial turn in its own sense — '
     + 'delete the lap term and both wraps collapse to brisk hops while every duration suite stays green');
   assert.match(src,
-    /const az1 = wrap && isBookendWrap\(fromChapterId, chapterId\)\n\s*\? seamStep \+[^\n]*\n\s*: routeFaithful \? null\n\s*: fromChapterId === chapterId && !overtaken \? null\n\s*: ordinaryDeltaRad\(fromChapterId, chapterId, az0, azDest, !!overtaken\);/,
+    /const az1 = wrap && isBookendWrap\(fromChapterId, chapterId\)\n\s*\? seamStep \+[^\n]*\n\s*: routeFaithful \? null\n\s*: fromChapterId === chapterId && !overtaken \? null\n\s*: ordinaryDeltaRad\(fromChapterId, chapterId, az0, azDest, !!overtaken, reducedMotion\.matches\);/,
     'the ONE ordinary-route decision: wrap takes its authored lap, route-faithful rides the route, '
     + 'a settle declares none, and every other jump asks `ordinaryDeltaRad` — resolved ONCE and '
     + 'reused by duration and interpolation alike');

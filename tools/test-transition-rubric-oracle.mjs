@@ -11,7 +11,8 @@ const clean = { verdict: 'ACCEPT', holds: [], watches: [] };
 function fixture(leg = 'final>connect', mobile = false) {
   const to = leg.split('>')[1];
   const duration = ({ 'final>connect': 3.25, 'equip>connect': 3.5, 'mission>final': 5.33,
-    'connect>final': 4.2, 'owned>mission': 3.1, 'final>manifesto': 8.5 })[leg] ?? 2.8;
+    'connect>final': 4.2, 'owned>mission': 3.1, 'final>manifesto': 8.5,
+    'inspire>final': 4.65, 'final>inspire': 3.12 })[leg] ?? 2.8;
   const ids = { inspire: ['arca', 'artcompute', 'tworp'], equip: ['agent', 'app'], connect: ['hivemind', 'discord', 'ados'] }[to] ?? [];
   const snapshot = () => ({
     headline_rect: [50, 300, 290, 64],
@@ -25,11 +26,13 @@ function fixture(leg = 'final>connect', mobile = false) {
   if (to === 'mission') headline.full = 0.1;
   if (to === 'manifesto') Object.assign(headline, { onset: -8.2, full: -7.5 });
   if (to === 'owned') headline.full = 0.2;
-  const beats = { final: [0, 0.15], owned: [-1.9, -0.5], manifesto: [-7, -6.89] }[to];
+  const beats = { final: leg === 'inspire>final' ? [-2.30, -2.15] : [0, 0.15],
+    owned: [-1.9, -0.5], manifesto: [-7, -6.89] }[to];
   beats?.forEach((time, i) => items.push({ id: to + i, element_onset: time, element_full: time + (to === 'owned' ? 0.7 : 0.9) }));
   return {
     leg, viewport: mobile ? '390x844' : '1440x900', fps: 60, t_click: -duration, duration,
-    azimuth_delta_deg: leg.startsWith('final>') ? -145 : 145,
+    azimuth_delta_deg: leg === 'inspire>final' ? 350.66 : leg === 'final>inspire' ? 9.34
+      : leg.startsWith('final>') ? -145 : 145,
     motion: { reversal: false, jump: false, stall: false, second_start: false },
     headline, items, ...snapshot(), plus3: snapshot(),
     outgoing: { copy_gone: -duration / 2, scene_gone: -duration / 2, max_drop: 0.1, overlap: false, reappeared: false },
@@ -43,7 +46,7 @@ same('SETS', 'directed leg counts', ['connect', 'adjacent', 'minimum', 'all'].ma
 same('SUBSET', 'minimum includes Connect regressions and both Manifesto directions',
   [...RUBRIC_LEGS.connect, 'final>manifesto', 'manifesto>final'].every(leg => RUBRIC_LEGS.minimum.includes(leg)), true);
 for (const leg of ['final>connect', 'mission>inspire', 'inspire>equip', 'equip>connect',
-  'owned>mission', 'connect>final', 'connect>owned', 'final>manifesto']) {
+  'owned>mission', 'connect>final', 'connect>owned', 'final>manifesto', 'inspire>final', 'final>inspire']) {
   same('C-' + leg, 'clean arrival', evaluateLeg(fixture(leg)), clean);
 }
 
@@ -68,6 +71,10 @@ hold('TURN', 'final>connect', t => t.azimuth_delta_deg = 145, /azimuth/);
 hold('FAST', 'equip>connect', t => t.duration = 3.71, /duration/);
 hold('LONG', 'mission>inspire', t => t.duration = 3.31, /duration/);
 hold('REV', 'mission>inspire', t => t.motion.reversal = true, /reversal/);
+hold('FLAT', 'inspire>final', t => t.azimuth_delta_deg = -9.34, /clockwise sweep/);
+hold('DOUBLE', 'inspire>final', t => t.azimuth_delta_deg = 710.66, /clockwise sweep/);
+hold('EARLY', 'inspire>final', t => t.items[0].element_onset = -3.2, /First body/);
+hold('RETURN', 'final>inspire', t => t.azimuth_delta_deg = -350.66, /direction/);
 hold('GAP', 'final>connect', t => t.items[1].label_onset = 0.3, /Label gap/);
 hold('ORDER', 'final>connect', t => t.items.reverse(), /order/);
 hold('POP', 'final>connect', t => t.items[0].label_full = 0.1, /forms/);

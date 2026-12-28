@@ -318,6 +318,7 @@ function compileSteer(src) {
     const guarded = (n, fn) => fn();
     const ui = { setCopyEntryPlay: (p) => log.push('ui.setCopyEntryPlay(' + p + ')') };
     const setHeroEntryPlay = (p) => log.push('hero.play(' + p + ')');
+    const chapterAt = (p) => ({ id: p < 0.5 ? 'mission' : 'final' });
     const setBlending = (on, x, d) => log.push('setBlending(' + on + ',' + x + ',' + d + ')');
 ${src}
     return (blend, dir) => { camBlend = blend; log.length = 0; steerWrapBlend(dir); return [blend.play, log.join('|')]; };
@@ -335,6 +336,7 @@ const STEER_SRC = fnSlice('controller', SRC.controller, A.steer);
 
 const blendFor = (wrapDir, play) => ({
   wrapDir, play, dur: 4, t: 1, dstX: 9, pos0: { x: 3 },
+  homeP: wrapDir > 0 ? 1 : 0, routeTargetP: wrapDir > 0 ? 0 : 1,
 });
 
 /** The grid: lastDir's whole domain against both wrap senses and both play
@@ -641,7 +643,8 @@ pin('E1', 'ENDPOINT — a click blend steps on the camera\'s own eased clock, pu
   { f: compileController(SRC.controller) },
   ['mission.setBlending(true,9.000,1.000)', 'final.setBlending(true,9.000,1.000)',
     'cam.fov', 'lens.setLookOverride(look)',
-    'mid:0.500/0.500/true',
+    // At half time the front-weighted smoothstep has covered 65.9% of the turn.
+    'mid:0.500/0.659/true',
     'lens.setLookOverride(look)',
     'lens.setLookOverride(null)',
     'mission.setBlending(false,undefined,undefined)', 'final.setBlending(false,undefined,undefined)',

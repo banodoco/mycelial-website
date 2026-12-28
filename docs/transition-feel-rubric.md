@@ -12,11 +12,13 @@ Durations and stagger tempos come from source. PASS/HOLD edges are review judgme
 1. **One continuous arc.** Left→right along the nav turns the camera clockwise (azimuth increases);
    right→left turns it counterclockwise. No reversal, stall or second start mid-flight.
    - Rail: Intro → Inspire → Equip → Connect → Purpose.
-   - Shortest way instead: Ownership legs, and any sweep over 320° (e.g. Inspire ↔ Purpose).
+   - Ownership and sweeps over 320° normally take the shortest path.
+   - Inspire → Purpose takes one clockwise orbit of 340–359°. The cap stays in frame throughout.
+     The return, reduced motion and retargets keep the short path.
    - Intro ↔ Purpose flies its own ceremonial lap. Manifesto flies its own path.
 2. **Arrive → hush → copy → ignite.** The destination is recognisable, the frame goes quiet, the headline
-   lands as the camera eases down, then the scene lights up. The headline may finish before `t_settle`;
-   the scene never starts before the headline.
+   lands as the camera eases down, then the scene lights up. The headline may finish before `t_settle`.
+   On the Inspire → Purpose orbit the colony emerges during the turn, before the headline.
 3. **One object, one clock.** A line, spore stream or ripple starts with its own label.
 4. **Leave cleanly.** Departures are quicker than arrivals, and gone before the new headline appears.
 5. **Same story on both screens.** Same order, beats and labels. Only the framing changes.
@@ -39,9 +41,10 @@ Durations and stagger tempos come from source. PASS/HOLD edges are review judgme
 | Ordinary, adjacent or multi-chapter | 1.80–3.10 s | < 1.6 or > 3.3 s |
 | Equip → Connect | up to 3.50 s | > 3.7 s |
 | Connect → Purpose | ~4.20 s | off by > 0.3 s |
-| Purpose → Connect | ~3.75 s | off by > 0.3 s |
+| Purpose → Connect | ~3.25 s | off by > 0.3 s |
 | Purpose → Equip | ~4.00 s | off by > 0.3 s |
-| Inspire ↔ Purpose | ~3.12 s | off by > 0.3 s |
+| Inspire → Purpose | ~4.65 s | off by > 0.3 s |
+| Purpose → Inspire | ~3.12 s | off by > 0.3 s |
 | Ownership → Intro / Connect | ~3.1 / ~2.8 s | off by > 0.3 s |
 | Intro ↔ Purpose (lap) | ~5.33 s | off by > 0.4 s |
 
@@ -99,6 +102,8 @@ The mushroom and shared ground persist by design. They are not leftovers.
 - **Connect** — Order: Hivemind → Discord → ADOS. Line, hub and label read as one object, whichever chapter you came from.
   Check arrivals from Purpose, Inspire and Intro separately. The dark web must not brighten before line 1.
 - **Purpose** — No pills. The first colony body uses the first-element window, then ~0.13–0.18 s per body.
+  On the orbit from Inspire, keep the first half focused on the cap. The first body should appear
+  48–55% into the flight. HOLD before 45% or after 60%. This replaces both first-element windows for this route.
   HOLD if the field appears all at once, or folds away in a snap on departure.
 - **Manifesto** — Judge from the click, not from settle: title onset within 0.5 s, words ~0.11 s apart, each readable in ~0.9 s.
   Background colony follows the coloured accents. Return glide 2.6–6 s. HOLD if words wait for the camera.

@@ -7,7 +7,8 @@ const chapters = [...rail, 'owned', 'manifesto'];
 const both = (a, b) => [a + '>' + b, b + '>' + a];
 const adjacent = rail.slice(1).flatMap((b, i) => both(rail[i], b));
 const laps = both('mission', 'final');
-const short = both('inspire', 'final');
+const orbit = 'inspire>final';
+const returnFromOrbit = 'final>inspire';
 const labels = {
   inspire: ['arca', 'artcompute', 'tworp'],
   equip: ['agent', 'app'],
@@ -18,7 +19,7 @@ export const RUBRIC_LEGS = {
   connect: ['final>connect', 'inspire>connect', 'mission>connect', 'equip>connect'],
   adjacent,
   minimum: [...adjacent, ...laps, 'mission>connect', 'inspire>connect', 'final>equip',
-    ...short, ...both('connect', 'owned'), 'owned>mission', ...both('final', 'manifesto')],
+    orbit, returnFromOrbit, ...both('connect', 'owned'), 'owned>mission', ...both('final', 'manifesto')],
   all: chapters.flatMap(a => chapters.filter(b => a !== b).map(b => a + '>' + b)),
 };
 
@@ -55,7 +56,7 @@ function scorecard() {
 
 const targets = {
   'connect>final': 4.2, 'final>connect': 3.25, 'final>equip': 4,
-  'inspire>final': 3.12, 'final>inspire': 3.12,
+  [orbit]: 4.65, [returnFromOrbit]: 3.12,
   'owned>mission': 3.1, 'owned>connect': 2.8,
   'mission>final': 5.33, 'final>mission': 5.33,
 };
@@ -79,7 +80,7 @@ function flight(s, t, from, to) {
   if (s.requireValue(az, 'azimuth delta')) {
     const expected = motion.expected_delta_deg;
     const branch = [from, to].includes('manifesto');
-    const shortest = [from, to].includes('owned') || short.includes(t.leg);
+    const shortest = [from, to].includes('owned') || t.leg === returnFromOrbit;
     const sense = Math.sign(rail.indexOf(to) - rail.indexOf(from));
     // Reconstruct the directed sweep before applying the 320° exception.
     // Use independent endpoint data where available. A lap has its own path.
@@ -89,9 +90,12 @@ function flight(s, t, from, to) {
     if (branch || laps.includes(t.leg)) {
       direction = finite(expected) ? Math.sign(expected) : 0;
       limit = Infinity;
+    } else if (t.leg === orbit && !t.interrupted) {
+      s.band(az, [340, 359], 'Purpose orbit outside its clockwise sweep (' + rounded(az) + '°).');
+      limit = 359;
     } else if (shortest || directed > 320) {
       direction = finite(expected) ? Math.sign(expected)
-        : short.includes(t.leg) || !shortest ? -sense : 0;
+        : t.leg === returnFromOrbit || !shortest ? -sense : 0;
       limit = 180;
     }
     if ((direction && az * direction <= 0) || Math.abs(az) > limit + epsilon) {
@@ -167,6 +171,11 @@ function headline(s, t, to) {
 
 function firstElement(s, t, first) {
   if (!finite(first)) return;
+  if (t.leg === orbit && !t.interrupted && t.duration > 0) {
+    const fraction = 1 + first / t.duration;
+    s.band(fraction, [.48, .55, .45, .60], 'First body at ' + rounded(100 * fraction) + '% of the orbit.');
+    return;
+  }
   s.band(first, [-0.5, 0.5, -1, 1], 'First element onset at ' + signed(first) + ' relative to settle.');
   if (finite(t.headline?.onset)) {
     const gap = first - t.headline.onset;
