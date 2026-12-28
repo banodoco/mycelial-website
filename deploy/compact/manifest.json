@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "hash": "6aa2b54df3821170f8192bebd4177ad0b10d9d5f24a707cd298a76eff6366758",
-  "sourceHash": "89c2207c789cfcec452c3e61fa8759b085a697051b5c59e006aa212939a7272e",
+  "hash": "35c29b277b6206fda34e4b2ac8289f17429d01d1e951006f6c40917b9758e0e7",
+  "sourceHash": "9abef47356eb25e37eb40b78afcd57f8cba8dde5fc9f9474933b917ce380ea60",
   "styles": {
     "tokens.css": {
       "sourceSha256": "4d3051e18fd1382346598960edc05de14331dd64252f83c538c59deea902f1f8",
       "sha256": "10119ffef2b32b40bb342f3a9c45fd37862587e0d68b7eeeabb6be4c66fb7c22"
     },
     "hero.css": {
-      "sourceSha256": "64fd28e00a486eefaee63f5ccb0cff51fce5d8c11e3f47f560b9bdf5820309b4",
-      "sha256": "f8f38069103778751a838106350b7fbdd52b9881ebdf5e7f28b21696f60a61c7"
+      "sourceSha256": "8fbcaab9748b6270368daf3516facd1be4abfd925613d82c7b2a54a6b4375b8c",
+      "sha256": "ad45e652caf24d16b63006eed0fcfbd96ae118561475e082a1ce390238f6b2a9"
     },
     "journey/site.css": {
       "sourceSha256": "7cd237dad88e9fb671f1d63d00a6a19b2ccdf60244565c9064b4ad4d8f5c4ae3",

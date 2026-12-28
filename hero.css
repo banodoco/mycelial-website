@@ -62,6 +62,11 @@
     bottom: var(--visible-bottom, 0px);
     left: var(--visible-left, 0px);
     right: var(--visible-right, 0px);
+    container-type: size;
+    display: grid;
+    grid-template: 100% / 100%;
+    place-items: center;
+    overflow: hidden;
     z-index: 0;
     animation: stage-bloom var(--hero-entry-duration) ease both;
   }
@@ -85,11 +90,17 @@
     animation: none;
     opacity: 0;
   }
-  /* The canvas fills the stage whatever its buffers are: a window drag
-     reallocates them once, after it settles (organism.js RESIZE_SETTLE_MS),
-     and until then the old frame is stretched over the new box. At rest
-     this is exactly the size the renderer gave it. */
-  #stage canvas { display: block; cursor: grab; width: 100% !important; height: 100% !important; }
+  /* The window can change before WebGL presents its next frame. Centre
+     and crop that last picture using its projected aspect. The backing
+     buffer can still be the size from the start of the drag. */
+  #stage canvas {
+    display: block;
+    cursor: grab;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: calc(100cqh * var(--frame-aspect));
+    min-height: calc(100cqw / var(--frame-aspect));
+  }
   #stage canvas:active { cursor: grabbing; }
 
   /* --- light spill: the page's one ambient light ---
