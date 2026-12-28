@@ -41,7 +41,7 @@ Durations and stagger tempos come from source. PASS/HOLD edges are review judgme
 | Ordinary, adjacent or multi-chapter | 1.80–3.10 s | < 1.6 or > 3.3 s |
 | Equip → Connect | up to 3.50 s | > 3.7 s |
 | Connect → Purpose | ~4.20 s | off by > 0.3 s |
-| Purpose → Connect | ~3.75 s | off by > 0.3 s |
+| Purpose → Connect | ~3.25 s | off by > 0.3 s |
 | Purpose → Equip | ~4.00 s | off by > 0.3 s |
 | Inspire → Purpose | ~4.65 s | off by > 0.3 s |
 | Purpose → Inspire | ~3.12 s | off by > 0.3 s |
