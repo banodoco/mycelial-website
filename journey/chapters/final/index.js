@@ -964,7 +964,7 @@ export function* createFinal(sceneApi) {
   /** Construct an immutable trajectory leg from the current visual state `lit`
    *  and capture rendered boundary residuals so mid-arrival wraps (R1) and
    *  mid-flight reversals/redirects never produce a 1-frame step. */
-  function armLeg(destinationId, durationS, isWrap, play = 1) {
+  function armLeg(destinationId, durationS, isWrap, play = 1, revealAt = 0) {
     const arriving = destinationId === 'final';
     const from = lit ?? (wasVisible ? pullOf(localCamX()) : 0);
     lit = from;
@@ -973,8 +973,10 @@ export function* createFinal(sceneApi) {
     const fromCost = band.cost(from);
     const toCost = arriving ? band.total : 0;
 
-    const holdS = arriving && isWrap && from === 0
-      ? RETIRE_SPAN * durationS
+    // Let the camera clear the back of the cap before lighting the colony.
+    // Only a dark field can wait. A redirect keeps the light already visible.
+    const holdS = arriving && from === 0
+      ? (isWrap ? RETIRE_SPAN : revealAt) * durationS
       : 0;
 
     // A departure toward `connect` folds out on its own, shorter window so the
@@ -1766,7 +1768,7 @@ export function* createFinal(sceneApi) {
      *  the frame loop rather than on edges, so there is no state to get out of
      *  step with scroll.js. See the `gliding` branch in the animator. */
     setGliding(on) { gliding = !!on; },
-    setBlending(on, _dstCamX, durS, destinationId, isWrap = false, play = 1) {
+    setBlending(on, _dstCamX, durS, destinationId, isWrap = false, play = 1, _final, revealAt) {
       // A Manifesto descent to Mission relights the floor as `stay` retires
       // the field; a departure hold would defer that until after touchdown.
       heroGroundDim.setFlight(on, isWrap
@@ -1785,7 +1787,7 @@ export function* createFinal(sceneApi) {
         lit = wasVisible ? uniforms.uPull.value : 0;
       }
       const dur = typeof durS === 'number' && durS > 0 ? durS : 0;
-      armLeg(destinationId, dur, !!isWrap, play);
+      armLeg(destinationId, dur, !!isWrap, play, revealAt);
       depArm = !leg.arriving && leg.isWrap
         ? (heroDimActive ? lastReach : 0)
         : null;

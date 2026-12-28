@@ -416,6 +416,39 @@ assert.ok(maxStep < 3, `the bend is a glide, not a swing (largest step ${maxStep
   }
   desktopAway.destroy(); camera.aspect = 390/844;
 }
+// On a first visit the field can take several frames to prepare. The
+// director places Purpose again before each frame of the climb.
+{
+  const anchor = { position: vec(15, 2.73, 0), target: vec(2.66, .83, 2.46),
+    fov: 45.5, roll: 0, fogNear: 14, fogFar: 61 };
+  const departFrom = { position: vec(-2, 2.6, 11), target: vec(-2.4, 2.6, 0),
+    fov: 38, roll: 0, fogNear: 7, fogFar: 20 };
+  let slices = 3;
+  const field = {
+    get isPreparing() { return slices > 0; },
+    advancePrepare() { slices--; },
+    setManifesto(progress, _seconds, prepare) {
+      if (progress !== null && !prepare) assert.equal(slices, 0, 'only draw a prepared colony');
+    },
+  };
+  const cold = createManifestoBranch(
+    { camera, controls, groups: { sway: { traverse() {} } }, scene: { fog } }, { field });
+  cold.begin({ anchor, departFrom });
+  for (let frame = 0; frame < 3; frame++) {
+    camera.position.copy(anchor.position);
+    controls.target.copy(anchor.target);
+    camera.fov = anchor.fov;
+    fog.near = anchor.fogNear; fog.far = anchor.fogFar;
+    cold.update(1 / 60);
+    const values = snapshot();
+    const coords = [...values.slice(0, 4), ...values.slice(5, 10)];
+    const start = [-2, 2.6, 11, 38, -2.4, 2.6, 0, 7, 20];
+    assert.ok(coords.every((v, i) => Math.abs(v - start[i]) < .001),
+      'keep the departure camera and fog through preparation and the first moving frame');
+  }
+  assert.equal(cold.flightClock().elapsed, 1 / 60);
+  cold.destroy();
+}
 // Mobile retains the desktop reveal rhythm in a continuous native scroller,
 // gently following each reveal until native reader input takes ownership.
 window.innerWidth = 390;

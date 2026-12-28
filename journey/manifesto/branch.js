@@ -434,7 +434,6 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     return { position: { ...pose.position }, target: { ...pose.target }, forward: view.f, up: view.U, fov: pose.fov };
   }
   function apply(value, frameSeconds = 0) {
-    if (field?.isPreparing) return;
     const descending = direction < 0 && glide;
     const climb = manifestoPose(from, value * CAMERA_SECONDS, camera.aspect);
     let pose = climb;
@@ -512,6 +511,7 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
     // Landing elsewhere, Purpose's world recedes while the camera is still
     // high, before its background proxies become close foreground objects.
     // Purpose's own return retains its destination through the field lease.
+    if (field?.isPreparing) return;
     const stay = descending ? glideFrom.stay + (stayTo - glideFrom.stay) * smoother(e / 0.4) : 1;
     const fieldPresence = descending ? glideFrom.presence * fieldPresenceAt(e) : 1;
     lastStay = stay; lastPresence = fieldPresence;
@@ -1091,7 +1091,12 @@ export function createManifestoBranch(sceneApi, { onTravelLock = () => {}, onRet
       if (direction < 0) { landing = null; exit(); return; }
       lastWall = null;
       field.advancePrepare?.();
-      if (field.isPreparing) return;
+      if (field.isPreparing) {
+        // The director has already placed Purpose behind this flight.
+        // Hold the view we left until the colony can take its first step.
+        if (depart) apply(0);
+        return;
+      }
     }
     let frameSeconds = 0;
     // The normal director still composes before this hook each frame. Reapply

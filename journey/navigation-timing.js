@@ -47,17 +47,12 @@ export const NAV = Object.freeze({
   ramp: 0.18,                // the shared trapezoid (lib/ease.js RAMP)
 });
 
-/** Signed shortest angular displacement from `from` to `to`, in degrees,
- *  on [-180, +180]. THE ONE route decision for ordinary jumps: resolved
- *  once, then used for the duration, the interpolation and any diagnostic.
- *  A forced long way round is never a per-pair special case any more —
- *  Equip -> Connect used to spin +227.67deg where -132.33deg is the same
- *  arrival. */
+/** Signed shortest angular displacement in degrees, on [-180, +180]. */
 export function shortestDeltaDeg(from, to) {
   return ((to - from + 540) % 360 + 360) % 360 - 180;
 }
 
-/** The two bookend wraps are the only moves that keep an authored route:
+/** The two bookend wraps have their own route:
  *  Mission <-> Purpose crosses the rail's hidden seam on a full ceremonial
  *  lap. navSense/controlWrapDirection in navigation.js own that clause;
  *  this is the same pair, stated where the timing reads it. */
@@ -81,24 +76,14 @@ export function isBookendWrap(fromId, toId) {
    enough to need it, and it now winds CW forward / CCW reverse, crisply
    capped by NAV.maxSeconds).
 
-   ONLY A NEAR-FULL-TURN FALLS BACK TO SHORTEST. The retired rule forced the
-   row's winding onto EVERY ordered pair, which manufactured revolutions
-   nobody asked for: mobile Connect -> Owned is a genuine -0.95 deg
-   displacement and was flown as +359.05 deg, and Inspire -> Purpose (a
-   9.34 deg step on the rail's own geometry) was flown as +350.66 deg, priced
-   at 7.17 s / 7.92 s. Both are the same fault — a wind that would spend most
-   of a whole turn to travel a few degrees — so the guard is stated where the
-   arc is: a directed sweep past 320 deg is a silly spin, and that jump (and
-   only that jump) takes the shortest signed displacement instead. */
+   Inspire -> Purpose deliberately takes the clockwise gap. The short arc
+   changes the viewing angle by only a couple of degrees, hiding the depth
+   of the colony. Keep the short way home and on a change of destination. */
 export const PRIMARY_RAIL = Object.freeze([
   'mission', 'inspire', 'equip', 'connect', 'final',
 ]);
 
-/** The directed sweep past which a jump stops winding and takes the shortest
- *  way instead. 320 deg leaves the entire authored row — whose widest leg is
- *  Equip <-> Purpose at +-250 deg — winding the row's way, and catches only
- *  the near-full-turn skips (Inspire <-> Purpose, Connect <-> Owned) that
- *  would otherwise fly 350-359 deg to arrive a few degrees away. */
+/** Limit an ordinary skip to less than a full turn. */
 export const WIND_CEILING_DEG = 320;
 
 /** The signed azimuth displacement, in RADIANS, an ordinary jump should
@@ -108,12 +93,13 @@ export const WIND_CEILING_DEG = 320;
  *  touching `owned` (deliberately off the rail), a near-full-turn skip, and
  *  any interrupted/overtaken flight. THE ONE route decision —
  *  interpolation, duration and diagnostics all read this one value. */
-export function ordinaryDeltaRad(fromId, toId, fromAz, toAz, overtaken = false) {
+export function ordinaryDeltaRad(fromId, toId, fromAz, toAz, overtaken = false, reducedMotion = false) {
   const i = PRIMARY_RAIL.indexOf(fromId);
   const j = PRIMARY_RAIL.indexOf(toId);
   if (!overtaken && i >= 0 && j >= 0) {
     const directed = windDeltaRad(fromAz, toAz, j > i);
-    if (Math.abs(directed) * 180 / Math.PI <= WIND_CEILING_DEG) return directed;
+    const reveal = fromId === 'inspire' && toId === 'final' && !reducedMotion;
+    if (reveal || Math.abs(directed) * 180 / Math.PI <= WIND_CEILING_DEG) return directed;
   }
   return shortestDeltaDeg(fromAz * 180 / Math.PI, toAz * 180 / Math.PI) * Math.PI / 180;
 }

@@ -55,6 +55,9 @@ import { createManifestoBranch, DEPART_SECONDS as MANIFESTO_DEPART_SECONDS } fro
 
 import { compileForFrame, prepareGpuWarmup } from './boot/hero-gpu.js';
 import { navCopyDeparture, ticketClock } from './ui/bands.js';
+import { mediaQuery, REDUCE_MOTION } from './ui/media.js';
+
+const reducedMotion = mediaQuery(REDUCE_MOTION);
 
 const journeyRegistry = createChapterRegistry();
 export function prepareChapter(sceneApi, budgetMs, takeBusts) { return journeyRegistry.prepare(sceneApi, budgetMs, takeBusts); }
@@ -262,9 +265,8 @@ let WRAP_TURN = 0;       // 0 = the law's sense (each wrap continues its own
    than an arc. Leg-specific SHAPING — the wrap's bow/rise, the flyby's
    skim, pacing seconds — stays with its leg below. */
 
-/* The mushroom cap, the subject the Equip -> Connect climb carries across the
-   screen (camera-path.js anchorGaze). */
-const EQUIP_CONNECT_ANCHOR = Object.freeze({ x: 0, y: 3.3, z: 0 });
+/* Both the climb from Equip and the Purpose orbit frame the same cap. */
+const CAP_ANCHOR = Object.freeze({ x: 0, y: 3.3, z: 0 });
 
 /* The Connect -> Final flyby's authored numbers (see directJumpTo's FLYBY
    block). `let`, and reachable through window.journey.flybyTuning, only so the
@@ -356,11 +358,8 @@ const REVERSE_EXTRA_S = Object.freeze({
        entry below, so each leg's number here is its whole authored addition
        — and the ceiling moves with the leg so the ordinary 3.10 s ceiling
        can never clamp this pair back down.
-     · PURPOSE <-> INSPIRE (final <-> inspire), ~3.12 s each way. Only 9.34
-       deg apart, so the rubric is floored by NAV.minSeconds (1.80 s) and the
-       arrival read as a snap — the Purpose mushroom field folded down too
-       fast. The extra seconds give the fold-out its own unhurried beat, and
-       DRAMATIC_ARC below adds the graceful float the same ask names.
+     · PURPOSE -> INSPIRE and the reduced-motion approach use the short
+       arc. Give the close views time to unfold even at the duration floor.
      · PURPOSE -> EQUIP (final -> equip), ~12% longer, one way only. The
        rubric prices this 250 deg counterclockwise sweep at ~3.58 s and the
        ordinary ceiling holds it at 3.10 s; the owner wants ~4.00 s, so the
@@ -368,8 +367,7 @@ const REVERSE_EXTRA_S = Object.freeze({
        on Connect <-> Purpose. Only the REVERSE (Purpose -> Equip) is
        re-timed — Equip -> Purpose keeps the ~3.10 s the family gives it.
 
-   FORWARD AND REVERSE ARE BOTH AUTHORED HERE, so a pair reads as one
-   mirrored move; an OVERTAKEN leg (a mid-flight change of mind) is not an
+   An OVERTAKEN leg (a mid-flight change of mind) is not an
    ordinary click and takes none of this — it keeps the rubric's own price,
    exactly as it keeps the shortest displacement. */
 const DRAMATIC_LEG = Object.freeze({
@@ -392,24 +390,16 @@ const DRAMATIC_LEG = Object.freeze({
   // sampled skim's ~2.87 s. Ceiling 4.40 -> 4.10 so the leg is still priced
   // by its own rubric and never clamped by the ordinary 3.10 s band.
   'final>connect': { extraSeconds: 0.54, maxSeconds: 4.10 },
-  'final>inspire': { extraSeconds: 1.32, maxSeconds: 3.20 },   // 1.80 + 1.32 -> ~3.12 s
-  'inspire>final': { extraSeconds: 1.32, maxSeconds: 3.20 },   // the same move mirrored
+  'final>inspire': { extraSeconds: 1.32, maxSeconds: 3.20, bow: 2, rise: 1.5 },
+  'inspire>final': { extraSeconds: 1.32, maxSeconds: 3.20, bow: 2, rise: 1.5 },
   'final>equip': { extraSeconds: 0.42, maxSeconds: 4.05 },     // 3.583 + 0.42 -> ~4.00 s
 });
 
-/* The graceful arc the SAME ask gives Purpose <-> Inspire: a subtle
-   vertical/radial breathing swell (the wrap's own bow/rise family, at a
-   fraction of its size) so the mushroom field folds out and the overhead
-   view settles instead of snapping between two compositions 9.34 deg apart.
-   Positive bow pushes the path FURTHER from the axis and positive rise lifts
-   it, so neither can clip the cap: the path's radius never falls below
-   min(10.35, 14.97) = 10.35 (the cap rim is 2.65) and its height never falls
-   below the lower rest (2.73). Both swells are sin(PI*e) on the position's
-   own ease (arcLerp), so they start and end at zero velocity and every
-   settled frame is byte-identical to the un-swung path. */
-const DRAMATIC_ARC = Object.freeze({
-  'final>inspire': { bow: 2.0, rise: 1.5 },
-  'inspire>final': { bow: 2.0, rise: 1.5 },
+// Keep the cap in view as the spores sweep past. The small inward bend
+// slows the initial pullback without reversing it, even on a narrow phone.
+// The colony starts to emerge as the turn eases past the far side.
+const PURPOSE_ORBIT = Object.freeze({
+  maxSeconds: 4.65, bow: -0.58, rise: 0.4, anchor: CAP_ANCHOR, revealAt: 0.48,
 });
 
 /* EQUIP_CONNECT_EXTRA_S IS RETIRED (Part A, 2026-12-21). It existed to slow a
@@ -1475,19 +1465,6 @@ export function boot(opts = {}) {
          all. */
       const seamSense = WRAP_TURN || wrap;
       const seamStep = wrap ? azTurn(pos0, cam.position, seamSense) : null;
-      /* WHERE THE ORDINARY SENSE COMES FROM (Arc C, 2026-12-21). It is no
-         longer decided here at all: `ordinaryDeltaRad` (navigation-timing.js)
-         owns it, beside the duration that prices the arc it chooses, and it
-         states the one policy in one place — an ADJACENT primary-rail pair
-         (Mission/Inspire/Equip/Connect/Purpose) winds the row's way, forward
-         clockwise and backward counterclockwise, which is the single
-         uninterrupted sweep the five rests are authored around; everything
-         else — a skip, a jump touching `owned` (the Manifesto's own branch,
-         deliberately off the rail), and any interrupted/overtaken flight —
-         takes the geometry's shortest signed displacement, the arc a visitor
-         reads as motion.
-           The row's own two ends never reach it: Intro <-> Purpose is the
-           ceremonial wrap (isBookendWrap, the branch az1 takes first). */
       /* WHICH WAY THE INTERPOLATION GOES, clause by clause:
            · a SETTLE (a click into the chapter the camera is already painted
              inside) declares no az1 — a few degrees of adjustment have no
@@ -1512,23 +1489,14 @@ export function boot(opts = {}) {
         ? seamStep + (Math.abs(seamStep) < Math.PI ? seamSense * 2 * Math.PI : 0)
         : routeFaithful ? null
         : fromChapterId === chapterId && !overtaken ? null
-        : ordinaryDeltaRad(fromChapterId, chapterId, az0, azDest, !!overtaken);
-      /* NO OUTWARD BOW ON ANY EQUIP LEG (Part A, 2026-12-21 — see THE INSPIRE
-         <-> EQUIP LEG IS ONE CONTINUOUS MOVEMENT above). The bow and the gaze
-         dip were R3's answer to a real reading — at radius 9 an azimuth sweep
-         is mostly a translation, so the swing did not read as going around —
-         but the cure cost the leg its continuity: the camera stayed out at
-         distance through the turn and then dived. Both swells are now zero on
-         every equip leg, so azimuth, radius, height, FOV and gaze all ride
-         arcLerp's single `e` and arrive together. Nothing else wears a bow:
-         the wrap keeps WRAP_BOW/WRAP_RISE (its own authored lap, untouched by
-         this pass) and every non-equip leg has always been 0. */
-      const dramaticArc = !wrap && !overtaken
-        ? DRAMATIC_ARC[`${fromChapterId}>${chapterId}`] : null;
-      const rise = wrap ? WRAP_RISE : (dramaticArc ? dramaticArc.rise : 0);
-      const bow = wrap ? WRAP_BOW : (dramaticArc ? dramaticArc.bow : 0);
-      // Equip -> Connect already pitches down ~100 degrees as it climbs.
-      // Keep only a hint of the dip so the gaze doesn't dive during the turn.
+        : ordinaryDeltaRad(fromChapterId, chapterId, az0, azDest, !!overtaken, reducedMotion.matches);
+      // Only a full approach from Inspire earns the orbit. A short arc
+      // (including reduced motion) keeps the original 3.12 s composition.
+      const leg = `${fromChapterId}>${chapterId}`;
+      const dramatic = wrap || overtaken ? null
+        : leg === 'inspire>final' && az1 > Math.PI ? PURPOSE_ORBIT : DRAMATIC_LEG[leg];
+      const rise = wrap ? WRAP_RISE : dramatic?.rise ?? 0;
+      const bow = wrap ? WRAP_BOW : dramatic?.bow ?? 0;
       // Look up through the soil before the cap comes into view. Only lift
       // the gaze if the previous flight actually reached the roots.
       const emerging = fromChapterId === 'owned' && chapterId === 'mission' && pos0.y < 0;
@@ -1560,10 +1528,9 @@ export function boot(opts = {}) {
         depth: FLYBY_DEPTH * flybyShare, lift: FLYBY_LIFT * flybyShare,
         gx: 0, gy: FLYBY_GAZE_Y, gz: 0,
       } : null;
-      // Equip -> Connect frames the cap (see anchorGaze). An overtaken leg
-      // departs from a painted pose that may not show it, so keeps the plain arc.
-      const anchor = !wrap && !overtaken && fromChapterId === 'equip' && chapterId === 'connect'
-        ? EQUIP_CONNECT_ANCHOR : null;
+      // An interruption may start with the cap off screen.
+      const anchor = !wrap && !overtaken && leg === 'equip>connect'
+        ? CAP_ANCHOR : dramatic?.anchor ?? null;
       // A route-faithful flight presents its route coordinate along the path it
       // actually rides (buildRoutePace above), not along the cylindrical arc it
       // no longer follows — the same "measured along the path actually
@@ -1665,13 +1632,9 @@ export function boot(opts = {}) {
               // keeps the rubric's own price; an overtaken leg is a change of
               // mind, not an ordinary click, and takes neither.
               flybyExtra: (skim ? FLYBY_EXTRA_S * flybyShare : 0)
-                + (overtaken ? 0 : REVERSE_EXTRA_S[`${fromChapterId}>${chapterId}`] || 0)
-                + (overtaken ? 0 : DRAMATIC_LEG[`${fromChapterId}>${chapterId}`]?.extraSeconds || 0),
-              // A dramatic leg authors its own ceiling too, so the ordinary
-              // 3.10 s band can never clamp Connect <-> Purpose or
-              // Purpose <-> Inspire back down (see DRAMATIC_LEG).
-              maxSeconds: overtaken
-                ? undefined : DRAMATIC_LEG[`${fromChapterId}>${chapterId}`]?.maxSeconds,
+                + (overtaken ? 0 : REVERSE_EXTRA_S[leg] || 0)
+                + (dramatic?.extraSeconds || 0),
+              maxSeconds: dramatic?.maxSeconds,
             });
       // Pair the camera stepper's elapsed seconds with the actual flight duration.
       if (wrapTicket) wrapTicket.dur = dur;
@@ -1725,6 +1688,7 @@ export function boot(opts = {}) {
       const look1 = lens.lookOf(targetP);
       transition.beginBlend({ t: 0, dur, play: 1, pos0, tgt0, fov0, roll0, fog, fogN0, fogF0, fogN1, fogF1,
         az1, bow, rise, tgtDip, skim, anchor, look0, look1, look: { ...look1 },
+        purposeRevealAt: dramatic?.revealAt,
         // The direct descent passes through Inspire's rail coordinates,
         // but never visits its plumes. Keep their buffers out of this shot.
         directRoots: chapterId === 'owned' && fromChapterId === 'mission' && !overtaken,

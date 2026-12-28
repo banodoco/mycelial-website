@@ -347,7 +347,8 @@ export function createTransitionController({
     for (const id in chapters) {
       const mod = chapters[id];
       if (mod.setBlending)
-        guarded(`chapter:${id}.setBlending`, () => mod.setBlending(on, dstCamX, durS, dest, wrap, play, chapters.final));
+        guarded(`chapter:${id}.setBlending`, () => mod.setBlending(
+          on, dstCamX, durS, dest, wrap, play, chapters.final, camBlend?.purposeRevealAt));
     }
   }
 
