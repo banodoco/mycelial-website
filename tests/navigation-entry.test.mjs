@@ -7,6 +7,8 @@ import { chromium } from 'playwright-core';
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   ['/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 const base = process.env.TEST_URL || 'http://localhost:8137/';
+const shortMission = 'We help the open source AI art ecosystem thrive.';
+const fullMission = 'We’re working to help the open source AI art ecosystem thrive.';
 
 const mountLiveRail = page => page.evaluate(async () => {
   const { createRail } = await import(window.__runtimeBase + 'journey/rail.js');
@@ -28,15 +30,15 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     const s = getComputedStyle(el);
     return [s.fontFamily, s.fontSize, s.fontWeight, s.letterSpacing, s.lineHeight, s.color, s.textTransform];
   });
-  const checkMenu = async prefix => {
+  const checkMenu = async (prefix, openingText) => {
     const heading = page.locator(prefix + 'h');
     assert.equal(await heading.textContent(), 'Mycelial');
     assert.equal(await heading.evaluate(el => el.offsetHeight), 1, 'keep the menu name visually hidden');
     assert.deepEqual(await page.locator(prefix + 'name').allTextContents(),
       ['By Inspiring:', 'By Equipping:', 'By Connecting:']);
     const statements = page.locator(prefix + 'thesis');
-    assert.deepEqual(await statements.allTextContents(), [
-      'We help the open-source AI art ecosystem thrive.',
+    assert.deepEqual(await statements.allInnerTexts(), [
+      openingText,
       'The open source ecosystem can accelerate a second Renaissance.',
     ]);
     assert.equal(await statements.first().evaluate(async el => {
@@ -108,7 +110,9 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     }, prefix);
     assert.deepEqual(misaligned, [], prefix + 'icon edges and text columns at ' + page.viewportSize().width);
   };
-  for (const [width, height] of [[320, 568], [393, 852], [1440, 900]]) {
+  for (const [width, height, openingText] of [
+    [320, 568, shortMission], [393, 852, shortMission], [430, 932, fullMission], [1440, 900, fullMission],
+  ]) {
     await page.setViewportSize({ width, height });
     await page.goto(base + '?nointro=1');
     const intro = await description('.ui .hero .sub');
@@ -117,12 +121,12 @@ test('Intro matches the static Inspire description and sidebar rows fit at norma
     assert.equal(cueSize, width <= 600 ? 12 : 14, 'Explore keeps its primary action size');
     await mountLiveRail(page);
     await page.locator('.j-rail-menu').evaluate(el => el.click());
-    await checkMenu('.j-menu-');
+    await checkMenu('.j-menu-', openingText);
     await page.goto(base + 'static/#/inspire');
     assert.deepEqual(await description('.chapter.is-current .sub'), intro);
     assert.equal((await description('.manifesto-static .sub')).at(-1), 'none');
     await page.locator('.rail-menu-wrap').evaluate(el => { el.open = true; });
-    await checkMenu('.menu-');
+    await checkMenu('.menu-', openingText);
     await page.locator('.menu-row-link[href="#manifesto"]').click();
     const reading = page.getByRole('region', { name: 'Mycelial Manifesto' });
     await reading.waitFor({ state: 'visible' });
@@ -149,6 +153,19 @@ test('desktop sidebar supports backdrop and Escape, skips the mobile close contr
     await opener.click();
     await panel.waitFor();
     assert.ok(await panel.locator(live ? '.j-menu-x' : '.rail-menu-x').isHidden());
+    const opening = panel.locator('[data-menu-section="mission"]');
+    await page.evaluate(() => document.fonts.ready);
+    // Vary the actual text column without changing the viewport or reopening.
+    for (const [width, expected] of [['266px', fullMission], ['232px', shortMission], ['', fullMission]]) {
+      const { text, lines } = await opening.evaluate((link, width) => {
+        const column = link.querySelector('.j-menu-txt, .menu-txt');
+        column.style.maxWidth = width;
+        const line = column.firstElementChild;
+        return { text: line.innerText, lines: Math.round(line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight)) };
+      }, width);
+      assert.equal(text, expected);
+      assert.equal(lines, 2, `opening text at ${width || 'normal width'}`);
+    }
     await page.mouse.click(80, 360);
     await panel.waitFor({ state: 'hidden' });
     await opener.press('Enter');

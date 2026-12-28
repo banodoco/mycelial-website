@@ -70,7 +70,7 @@ assert.match(html, /data-src="chapters\.final\.nav">Purpose<\/span>/);
 assert.doesNotMatch(html, /class="menu-no"/);
 assert.deepEqual([...html.matchAll(/class="menu-name">By <em>([^<]+)<\/em>:<\/span>/g)].map(m => m[1]),
   ['Inspiring', 'Equipping', 'Connecting']);
-assert.match(html, /data-src="chapters\.mission\.menuHeading">We help the <span class="mycelial-compound">open-source<\/span> AI art ecosystem thrive\.<\/span>/);
+assert.match(html, /data-src="chapters\.mission\.menuHeading">We<span class="menu-extra">’re working to<\/span> help the open source AI art ecosystem thrive\.<\/span>/);
 assert.match(html, /data-src="chapters\.final\.menuHeading">The open source ecosystem can accelerate a second Renaissance\.<\/span>/);
 assert.doesNotMatch(html, /We’re creating a platform that help the community and agents accomplish together/);
 /* 2026-10-26: Equipping's two rows stopped being concealed teasers when the

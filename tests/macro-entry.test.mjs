@@ -439,6 +439,64 @@ test('phone copy and spore exchange places before growth while tablets retain th
   }
 });
 
+test('phone browser bars can settle after reveal without stranding the headline near the rail', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await stalledPhone(browser);
+  await page.goto(base);
+  await page.waitForSelector('body.hero-entry-ready');
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) { a.pause(); a.currentTime = 1020; }
+  });
+  const sample = () => page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const rect = s => document.querySelector(s).getBoundingClientRect();
+    const ball = rect('#macro-entry canvas[width="80"]');
+    return {
+      spore: ball.top + ball.height / 2,
+      header: rect('#site-nav .logo').bottom,
+      rail: rect('.j-rail-slot[data-chapter="equip"] .j-sym').top,
+      title: rect('.ui .hero h1').top,
+      bottom: rect('.ui .hero .sub').bottom,
+      elapsed: window.__macroEntry.elapsedMs(),
+    };
+  });
+  const checkOpening = async () => {
+    const start = await sample();
+    const { spore, header, rail, title, bottom, elapsed } = start;
+    assert.ok(Math.abs((spore - header) - (rail - bottom)) < 1, JSON.stringify(start));
+    assert.ok(title - spore > 70 && rail - bottom > 100, JSON.stringify(start));
+    assert.ok(Math.abs(elapsed - 1020) < .1, 'keep the flight clock');
+    return start;
+  };
+  for (const height of [670, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await checkOpening();
+  }
+  // A late font can change the line count without resizing the viewport.
+  const normal = await sample();
+  const description = page.locator('.ui .hero .sub');
+  await description.evaluate(el => { el.style.maxWidth = '215px'; });
+  const taller = await checkOpening();
+  assert.ok(taller.bottom - taller.title > normal.bottom - normal.title + 10);
+  await description.evaluate(el => { el.style.maxWidth = ''; });
+  await checkOpening();
+  // iOS can also change the visual viewport alone, with 100vh still 844px.
+  await page.evaluate(async () => {
+    Object.defineProperty(VisualViewport.prototype, 'height', { get: () => 670 });
+    await import('/visible-viewport.js');
+    window.__visibleViewport.refresh();
+  });
+  const start = await checkOpening();
+  assert.ok(start.rail < 600, 'the lower toolbar moved the rail');
+  await page.evaluate(() => window.__macroEntry.renderAt(window.__macroEntry.fall, { released: false }));
+  const landed = await sample();
+  assert.ok(Math.abs(landed.title - start.spore) < 1 && Math.abs(landed.spore - start.bottom) < 1,
+    JSON.stringify({ start, landed }));
+});
+
 test('phone copy rises with cap growth and early navigation restores the hero', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
