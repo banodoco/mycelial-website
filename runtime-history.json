@@ -2,11 +2,11 @@
   "version": 1,
   "about": "Retain up to MAX_RETAINED_RELEASES (6) snapshots, oldest first, including the current build. Older pre-cleanup ?rt= snapshots are in git tag archive/pre-cleanup-2026-12-22.",
   "releases": [
-    {"hash": "6aa2b54df3821170f8192bebd4177ad0b10d9d5f24a707cd298a76eff6366758", "date": "2026-12-28T12:59:08Z", "release": true, "label": "", "manifestSha256": "6aa62c239e50a5c05473cea620b29d1455af5ce004bbe6845051f278cc7d4a28"},
     {"hash": "35c29b277b6206fda34e4b2ac8289f17429d01d1e951006f6c40917b9758e0e7", "date": "2026-12-28T13:31:34Z", "release": true, "label": "", "manifestSha256": "a01ad874204d78116f1b641739cdbab22ade03c4db10814e6d7b93b1938b6b87"},
     {"hash": "fa0be9232d28017c19ed9872da8b102c6d56f40c6a86f725ac239c62e969127e", "date": "2026-12-28T14:03:42Z", "release": true, "label": "", "manifestSha256": "3932b9dec11b2cef88643a943c29463bb0c2c98546b07afea77524b07fd8f8d7"},
     {"hash": "be65148d35f28560a56ac4525045eb51929531e4343f3900affbf5b3a46b434a", "date": "2026-12-28T16:10:21Z", "release": true, "label": "", "manifestSha256": "08839769a4b7110f564eb5216e0685f23b948f8fe2db11e99e02b3a947329890"},
     {"hash": "fa1323f41848421c8410ab6e783e6e3129fc7d9f2ec78c732a4114e569b10d8c", "date": "2026-12-28T20:29:43Z", "release": true, "label": "", "manifestSha256": "30d9983f9398c2839d8550bdec064ef5c8f5b0cf403d9fa9f5464ea0439d795a"},
-    {"hash": "dc2b93639141c9b856baa4eb9f0bf3dd7eda4ff1e2f231bfe2fff516b43af819", "date": "2026-12-29T03:18:37Z", "release": true, "label": "", "manifestSha256": "914aafb20806a1c03e5c62b62503d74725dd168c2c8f3ae434ccb48003f532e9"}
+    {"hash": "dc2b93639141c9b856baa4eb9f0bf3dd7eda4ff1e2f231bfe2fff516b43af819", "date": "2026-12-29T03:18:37Z", "release": true, "label": "", "manifestSha256": "914aafb20806a1c03e5c62b62503d74725dd168c2c8f3ae434ccb48003f532e9"},
+    {"hash": "f38fb6835ca4d49d0deec7b96036a110700e88974f708e8e78c0d0c40dcbd3db", "date": "2026-12-29T04:15:34Z", "release": true, "label": "", "manifestSha256": "d8f110c181957dae317ede337e7ea88867446ca2b1533a34038116b36576c6d3"}
   ]
 }

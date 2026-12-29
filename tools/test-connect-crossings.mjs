@@ -31,7 +31,7 @@ const { restProgress } = await import('../journey/route.js');
 const { createFramePublisher } = await import('../journey/frame/publication.js');
 const { createHotspotFrame } = await import('../journey/ui/hotspot-frame.js');
 const { createConnect } = await import('../journey/chapters/connect/index.js');
-const { connectEntryLeadS, CONNECT_LABEL_LEAD_S } = await import('../journey/chapters/connect/entry-timing.js');
+const { connectEntryLeadS, CONNECT_SCRUB_LABEL_LEAD_S } = await import('../journey/chapters/connect/entry-timing.js');
 const { FRONT_SOFT, FRONT_TIP } = await import('../journey/chapters/connect/tendrils.js');
 const { createOwned } = await import('../journey/chapters/owned/index.js');
 const { createFinal } = await import('../journey/chapters/final/index.js');
@@ -45,8 +45,8 @@ function build(generator) {
 const routes = ['hivemind', 'discord', 'ados'];
 const ORDER_ROUTE = [1, 2, 0]; // the same three as route-uniform indices
 
-// Exercise the real placement and opacity code with unobstructed copy. As in
-// the recorder, the text opacity includes both the button and its label span.
+// Measure the button and its children together. Navigation fades the
+// pictograph and name as one, while scrubbed reveals stagger them.
 function makeLabels(connect, camera) {
   const hotspots = routes.map(id => ({
     id, chapter: 'connect', iconTab: true, a: 0, hitR: 0, armAt: null,
@@ -67,6 +67,9 @@ function makeLabels(connect, camera) {
       copyEase: () => 1, excluded, geom, railFlight });
     return hotspots.map(({ id, btn: { style }, pendX, pillW }) => {
       const opacity = style.opacity * style['--j-hot-label-in'];
+      if (entryChapterId === 'connect') {
+        assert.equal(style.opacity * style['--j-hot-icon-in'], opacity, id + ' icon and name diverged');
+      }
       if (opacity > 0.015) {
         const left = pendX - 11; // .j-hot's fixed horizontal margin
         assert.ok(left >= 0 && left + pillW <= innerWidth, id + ' clipped at x=' + left);
@@ -92,12 +95,11 @@ function checkArrival(leg, samples, { allowPhoneEdgeLag = false, firstHubFramedL
     const label = crossing(id + ' label', s => s.labels[i]);
     const form = crossing(id + ' label', s => s.labels[i], 0.95) - label;
     const message = leg + ' ' + id;
-    // A name may run ahead of its tip, but never before its light has left
-    // the base.
+    // Nothing should appear over an unlit stretch of the route.
     for (const s of samples) {
       if (s.labels[i] <= 0.015) continue;
-      assert.ok(s.hubLead[i] > -s.hubAlong[i],
-        message + ' label up before its light left the base at ' + s.time);
+      assert.ok(s.hubLead[i] >= -FRONT_TIP / 2,
+        message + ' marker visible before the leading edge reached the hub at ' + s.time);
     }
     if (i === 0) {
       first = { line, hub, label };
@@ -114,16 +116,14 @@ function checkArrival(leg, samples, { allowPhoneEdgeLag = false, firstHubFramedL
       assert.ok(Math.abs(gap - 0.70) <= (allowPhoneEdgeLag && i === 1 ? 0.65 : 0.10), message + ' label gap ' + gap);
     }
     assert.equal(hub, line, message + ' hub and line must cross 10% together');
-    /* The name blooms as its line reaches the hub: it reads the arrival
-       CONNECT_LABEL_LEAD_S ahead, so its first tenth leads the tip by most of
-       that and it is half formed about on contact. Where the camera has not
-       yet framed the first hub, the name can only follow the framing. */
+    // At contact the tip must still be visible through the marker. The
+    // first hub can enter the frame later on a climb from below.
     const hit = samples.find(s => s.time >= line && s.hubLead[i] >= 0).time;
     const half = crossing(id + ' label', s => s.labels[i], 0.5);
-    assert.ok(label - hit >= -CONNECT_LABEL_LEAD_S, message + ' label ran ahead ' + (label - hit));
+    assert.ok(label >= hit, message + ' label ran ahead ' + (label - hit));
     if (!(firstHubFramedLate && i === 0)) {
-      assert.ok(label - hit <= -0.18, message + ' label late for its line ' + (label - hit));
-      assert.ok(Math.abs(half - hit) <= 0.08, message + ' label half formed ' + (half - hit));
+      assert.ok(label - hit <= 0.05 + dt, message + ' label late for its line ' + (label - hit));
+      assert.ok(Math.abs(half - hit - 0.22) <= 0.05, message + ' label half formed ' + (half - hit));
     }
     assert.ok(form >= 0.3 && form <= 0.70 + 1e-9, message + ' label formation ' + form);
     onsets.push(line, hub, label);
@@ -380,7 +380,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
 
   /* THE SCROLL PATH. A hard flick runs the fronts at their pace floor, so the
      names' lead is deterministic there: each is up just before its tip lands,
-     never more than CONNECT_LABEL_LEAD_S ahead, and never over a route the
+     never more than CONNECT_SCRUB_LABEL_LEAD_S ahead, and never over a route the
      light has not left the base of. */
   {
     pose(rest('connect'), rest('connect'), 1);
@@ -417,7 +417,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
       const ink = frames.find(f => f.shown[n] > 0.015);
       const up = frames.find(f => f.shown[n] >= 0.10 * settled);
       assert.ok(hit && ink && up, width + ' scroll ' + routes[n] + ' never arrived');
-      assert.ok(hit.t - ink.t <= CONNECT_LABEL_LEAD_S,
+      assert.ok(hit.t - ink.t <= CONNECT_SCRUB_LABEL_LEAD_S,
         width + ' scroll ' + routes[n] + ' label ran ahead ' + (hit.t - ink.t));
       assert.ok(up.t <= hit.t, width + ' scroll ' + routes[n] + ' label '
         + ((up.t - hit.t) * 1000).toFixed(0) + 'ms after its line landed');
