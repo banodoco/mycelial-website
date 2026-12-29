@@ -7,15 +7,10 @@
  * catch that in the right kind of navigation way because there's a lot of
  * different nuances."
  *
- * WHAT THE FIELD IS. organism/hero-spores.js paints a broad current of
- * spores across the frame before `three` has finished downloading, and at
- * scene boot organism.js ADOPTS that live layer as a THREE.Points
- * (createHeroSporeField) — same particles, same offsets, same phase, no
- * particle moving across the seam. It is world-static and it deliberately
- * takes no draw window, which is exactly why it used to be the one thing
- * on stage that every chapter inherited. Round 2's owner feedback asked
- * for it to survive the load; this ruling scopes that survival to the
- * first section, which is where the entry it is made of happened.
+ * The macro entry hands the sky to the scene's existing drifting dust.
+ * Its uHeroAir uniform controls just the extra light during the opening
+ * and at home. Other entry paths have a dedicated spore field with its
+ * own colour buffer. Both follow the same chapter presence.
  *
  * ---------------------------------------------------------------------
  * THIS FILE INVENTS NO TEMPO.
@@ -69,7 +64,7 @@
  *     ever constructs this, and `set()` is never called.
  *
  * ---------------------------------------------------------------------
- * WHY THE COLOUR ATTRIBUTE, AND NOT uOpacity.
+ * WHY THE DEDICATED FIELD USES THE COLOUR ATTRIBUTE.
  * ---------------------------------------------------------------------
  * journey/chapters/final/index.js's `collectHeroGround` walks the scene's
  * DIRECT Points children and takes a `base` off each one's uOpacity the
@@ -95,15 +90,21 @@
 
 /** The gate onto the adopted hero spore field's presence.
  *
- *  @param {object} sceneApi  the organism's scene handle. The field is
- *         published on it as `groups.heroField` by organism.js at the
- *         adoption call site — a named handle rather than a shape-match
- *         over the scene graph, so this file does not have to know how to
- *         recognise the field and cannot mistake a sibling cloud for it.
+ *  @param {object} sceneApi  the organism's scene handle with its
+ *         opening particles at `groups.heroField`.
  *  @returns {{ set: (a: number) => void, shown: number }}
  */
 export function createHeroFieldGate(sceneApi) {
   const points = sceneApi && sceneApi.groups && sceneApi.groups.heroField;
+  // The macro entry shares the permanent ambient dust. Gate just its
+  // opening light, leaving the other chapters' particles and opacity alone.
+  const air = points?.material?.uniforms?.uHeroAir;
+  if (air) {
+    return {
+      set(a) { air.value = Math.max(0, Math.min(1, a || 0)); },
+      get shown() { return air.value; },
+    };
+  }
   const colour = points && points.geometry && points.geometry.attributes
     && points.geometry.attributes.color;
 

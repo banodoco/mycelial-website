@@ -940,6 +940,16 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       varying float vFogDepth;
       varying float vBlur;
       uniform float time;
+      #ifdef OPENING_DUST
+        // xy = settled position, signed diameter distinguishes soft flecks,
+        // w = plane index + the grain's original alpha.
+        attribute vec4 aFleck;
+        uniform vec3 uCurrents[3];
+        uniform mat4 uAirToWorld;
+        uniform vec2 uAirDepth;
+        uniform float uHeroAir;
+        uniform float uAirRatio;
+      #endif
       uniform vec3 uGroundAdosDelta;
       uniform float uGroundEntryLead;
       uniform vec4 uLandingPulse;
@@ -951,21 +961,46 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
       ${PULSE_GLSL}
       void main() {
         vec3 placed = position + uGroundAdosDelta * aGroundAdosW;
+        #ifdef OPENING_DUST
+          bool carried = aFleck.z != 0.0 && uHeroAir > 0.15 && uCurrents[0].z > 0.0;
+          if (carried) {
+            vec3 current = uCurrents[int(aFleck.w)];
+            vec2 uv = current.xy + aFleck.xy * current.z;
+            vec4 world = uAirToWorld * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), uAirDepth.x, 1.0);
+            placed = world.xyz / world.w;
+          }
+        #endif
         #ifdef AIR_DRIFT
           // The hanging dust is never quite still: each mote rides two slow,
           // unequal swells, sharing a broad current with its neighbours.
           float airA = time * 0.71 + position.x * 0.32 + position.z * 0.47;
           float airB = time * 0.47 + pseed;
-          placed += vec3(
+          vec3 driftOffset = vec3(
             0.11 * sin(airA) + 0.06 * sin(airB),
             0.06 * sin(airA * 0.83 + 1.9) + 0.035 * cos(airB * 1.21),
             0.05 * cos(airA) );
+          #ifdef OPENING_DUST
+            if (carried) driftOffset *= smoothstep(0.30, 0.60, uProg);
+          #endif
+          placed += driftOffset;
         #endif
         vColor = color;
         #ifdef SPORE_PLUME
           vColor *= aSporeFade;
         #endif
-        vDraw = drawAt(placed);
+        #ifdef OPENING_DUST
+          // Crossfade the motes into the descending sky without a
+          // drawn stroke's bright moving tip.
+          float drift = (uProg - uWin.x) / (uWin.y - uWin.x);
+          vDraw = smoothstep(0.0, 0.68, drift - 0.32 * aDraw);
+          if (aFleck.z != 0.0) {
+            // Fade through zero as a chapter takes over the original dust.
+            vDraw = carried ? smoothstep(0.15, 1.0, uHeroAir) * smoothstep(0.0, 0.36, uProg)
+                            : vDraw * (1.0 - smoothstep(0.0, 0.15, uHeroAir));
+          }
+        #else
+          vDraw = drawAt(placed);
+        #endif
         vTw = 0.85 + 0.15 * sin(time * 1.4 + pseed * 7.0);
         // energy pulses travel outward along the network from the mushroom
         if (pdist > 0.01) {
@@ -1008,6 +1043,31 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
           vDraw *= ground;
           sz *= ground;
         #endif
+        gl_Position = projectionMatrix * mv;
+        #ifdef OPENING_DUST
+          // Carry a soft core through the pullback. Keep the same world
+          // positions, drift, fog and lens falloff as the underlying dust.
+          vec2 uv = gl_Position.xy / max(vFogDepth, 0.01) * 0.5 + 0.5;
+          float portrait = smoothstep(0.9, 1.2, projectionMatrix[0][0] / projectionMatrix[1][1]);
+          float edge = smoothstep(0.08, 0.42, abs(uv.x - 0.5));
+          float openSky = mix(smoothstep(0.27, 0.52, uv.x),
+            1.0 - (1.0 - edge) * smoothstep(0.40, 0.61, uv.y), portrait);
+          float light = uHeroAir * (0.06 + 0.94 * openSky);
+          float grain = pseed / 6.2831853;
+          // A few of the larger grains diffuse into warm, softer flecks.
+          float soft = smoothstep(0.89, 1.0, grain) * (1.0 - 0.72 * portrait);
+          float core = (3.3 + 5.8 * grain * grain + 5.0 * soft) * (1.0 - 0.25 * portrait) * uAirRatio * vTw;
+          sz = mix(sz, core + 0.55 * min(sz, 6.0), light);
+          vColor = mix(vColor, vec3(1.0, 0.53, 0.19) * (0.46 + 0.43 * grain - 0.48 * soft), light);
+          if (carried) {
+            float zoom = uAirDepth.y / max(0.1, vFogDepth);
+            float diameter = abs(aFleck.z) * zoom;
+            float halo = aFleck.z < 0.0 ? 1.0 : 0.0;
+            sz = max(2.65, diameter * (0.81 + 0.15 * halo)) * uAirRatio;
+            float lightAtDepth = mix(0.72, 1.5, smoothstep(0.32, 0.94, zoom));
+            vColor = vec3(1.0, 0.55, 0.21) * fract(aFleck.w) * lightAtDepth * (1.0 - 0.32 * halo);
+          }
+        #endif
         #ifdef AIR_MOTES
           // On the orbit into Inspire, nearby dust can cross the whole
           // frame in a few ticks. Dissolve it before it fills the lens.
@@ -1018,7 +1078,6 @@ function makePoints(positions, colors, sizes, opacity = 1.0, dists = null) {
         vShrink = 1.0;
         if (sz < MIN_PT) { vShrink = (sz * sz) / (MIN_PT * MIN_PT); sz = MIN_PT; }
         gl_PointSize = sz;
-        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
@@ -2501,6 +2560,7 @@ function groundY(x, z) {
 // targeted as a unit — for highlight collection now, and later for things
 // like a scroll-driven camera dive past/through the network.
 const groundGroup = new THREE.Group();
+let rootStrands;
 scene.add(groundGroup);
 ctx.groundGroup = groundGroup;
 
@@ -2761,7 +2821,9 @@ ctx.groundGroup = groundGroup;
       }
     }
   }
-  groundGroup.add(makeLines(rlp, rlc, 0.42, true));
+  rootStrands = makeLines(rlp, rlc, 0.42, true);
+  rootStrands.name = 'stem-root-strands';
+  groundGroup.add(rootStrands);
 
   await yieldBuildFrame();
 
@@ -2967,6 +3029,7 @@ ctx.groundGroup = groundGroup;
 // =====================================================================
 // 9. AMBIENT MOTES — faint dust hanging in the whole air volume
 // =====================================================================
+let openingDust, projectOpeningDust;
 await yieldBuildFrame();
 {
   const pp = [], pc = [], ps = [];
@@ -2987,6 +3050,31 @@ await yieldBuildFrame();
   }
   const motes = makePoints(pp, pc, ps, 0.7);
   motes.material.defines.AIR_MOTES = 1;
+  if (macroEntry && heroSpores.dustField) {
+    openingDust = motes;
+    const { grains, planes } = heroSpores.dustField;
+    const flecks = new Float32Array(ps.length * 4);
+    flecks.set(grains.slice(0, flecks.length));
+    motes.geometry.setAttribute('aFleck', new THREE.BufferAttribute(flecks, 4));
+    motes.material.defines.OPENING_DUST = 1;
+    const uniforms = motes.material.uniforms;
+    uniforms.uHeroAir = { value: 1 };
+    uniforms.uAirRatio = { value: renderer.getPixelRatio() };
+    uniforms.uCurrents = { value: planes };
+    uniforms.uAirToWorld = { value: new THREE.Matrix4() };
+    uniforms.uAirDepth = { value: new THREE.Vector2() };
+    // Through the overlap the canvas dictates the exact positions. Once
+    // it leaves, the last projection stays fixed in the world and these
+    // grains drift with the rest of the air as the camera moves on.
+    const foot = new THREE.Vector3();
+    projectOpeningDust = () => {
+      if (!heroSpores.projectingDust) return;
+      foot.set(0, groundY(0, 0), 0).applyMatrix4(camera.matrixWorldInverse);
+      const startDepth = -foot.z * planes[2];
+      uniforms.uAirDepth.value.set(foot.applyMatrix4(_steadyProj).z, startDepth);
+      uniforms.uAirToWorld.value.multiplyMatrices(_steadyProj, camera.matrixWorldInverse).invert();
+    };
+  }
   if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) motes.material.defines.AIR_DRIFT = 1;
   scene.add(motes);
 }
@@ -3145,18 +3233,23 @@ const animationLifecycle = createAnimationLifecycle({
        untouched (macro mode replaces its `onBeforeCompile` on the stalk core,
        organism.js:1814), so `shaders.js` `DRAW_GLSL` S1–S4 stay byte-exact. */
     if (shoot) {
-      // Spread first, accelerate into the climb, then uncurl at the throat
-      // as the first gills open. Follow the actual intro, even on a skip.
-      const rise = THREE.MathUtils.clamp((progress - .024) / (GROWTH.gills[0] - .024), 0, 1);
+      // Start inside the seed. Ease in the original delay as the base
+      // spreads so the climb rejoins its old curve well before the gills.
+      const spread = THREE.MathUtils.smoothstep(progress, 0, .198);
+      const rise = THREE.MathUtils.clamp((progress - .024 * spread) / (GROWTH.gills[0] - .024), 0, 1);
       const height = capThroat.y * rise * rise * (2.14 - 1.14 * rise);
-      const spread = THREE.MathUtils.smoothstep(progress, .025, .154);
       const settle = THREE.MathUtils.smoothstep(progress, GROWTH.gills[0] - .010, GROWTH.stem[1] + .012);
-      shoot.set(height, spread, THREE.MathUtils.smoothstep(progress, .025, .08), settle);
+      shoot.set(height, spread, THREE.MathUtils.smoothstep(progress, .005, .08), settle);
+      // These roots start partway up the mature stem, 0.32 units off axis.
+      // Let the traced filaments carry the light until the base reaches them.
+      // The chapters own opacity, so modulate only the line colour here.
+      rootStrands.material.color.setScalar(THREE.MathUtils.smoothstep(spread, .66, 1));
     }
     const groundStart = GROWTH.ground[0] * intro;
     const groundSpan = Math.max(.01, (GROWTH.ground[1] - GROWTH.ground[0]) * intro);
     const landingSeconds = Math.max(0, elapsed - groundStart);
     heroSpores.syncCamera(camera, _steadyProj, landingSeconds, groundSpan);
+    if (projectOpeningDust) projectOpeningDust();
     evaluateLanding(landingSeconds, groundSpan);
     writeSporeDrawAt(introApi.growthSeconds);
     // Let the hidden frame warm the real plume. Keep its physics live
@@ -3226,13 +3319,14 @@ function evaluateLanding(seconds, groundSpan) {
       // Half-speed (~6.2s) unhurried radial crawl from (0, 0) out to r = 13.
       const sweepT = Math.min(1, (s - 0.12) / 6.20);
       const glide = 0.55 * (sweepT * sweepT * (3 - 2 * sweepT)) + 0.45 * (1 - Math.pow(1 - sweepT, 1.75));
-      // The wake itself lights the web even without crest amplification.
-      // Ease both from zero on the same painted-time envelope.
-      const rise = THREE.MathUtils.smoothstep(s, 0.12, 0.45);
+      // The wake already lights the web. Let it grow through the traced
+      // roots before the brighter crest spreads to the surrounding hubs.
+      const rise = THREE.MathUtils.smoothstep(s, 0.12, 1.05);
       const rPulse = 13.0 * glide * rise;
       const width = 0.85 + 0.22 * rPulse;
+      const crest = THREE.MathUtils.smoothstep(s, 0.12, 1.40);
       const decay = 1 - THREE.MathUtils.smoothstep(s, 1.40, 6.20);
-      const amp = 0.88 * rise * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(s, 5.50, 6.65));
+      const amp = 0.88 * crest * (0.30 + 0.70 * decay) * (1 - THREE.MathUtils.smoothstep(s, 5.50, 6.65));
       const active = 1 - THREE.MathUtils.smoothstep(s, 5.75, 6.45);
       landingPulse.value.set(rPulse, width, amp, active);
     } else if (landingPulse.value.w !== 0) {
@@ -3333,7 +3427,8 @@ ctx.animators = animators;
 ctx.holdRender = animationLifecycle.holdRender;
 ctx.addAnimator = addAnimator;
 
-/* ---- THE THROUGH-CURRENT WAS ALREADY HERE (Lane B; hero-loading v3) --
+/* The macro shot already uses the drifting motes above. Only the
+   separate, non-macro entry adopts its preload particles here.
    organism/hero-spores.js has been carrying a broad current of spores
    across the frame — in off the top-left, out past the right edge, with
    a few hero spores peeling away to land on the specimen's own ground —
@@ -3500,7 +3595,7 @@ if (macroEntry && deferIntro) {
     if (!filaments) {
       const traced = heroSpores.takeRoots();
       if (!traced?.paths.length || !traced.lastArrival) return;
-      const {paths, rootAge, lastArrival, unit, origin} = traced;
+      const {paths, rootAge, lastArrival, unit} = traced;
       const view = new THREE.Matrix4().multiplyMatrices(_steadyProj, camera.matrixWorldInverse);
       const foot = new THREE.Vector3(0, groundY(0, 0), 0);
       const centre = foot.clone().applyMatrix4(view);
@@ -3518,7 +3613,9 @@ if (macroEntry && deferIntro) {
         for (let i = 0; i < path.length; i++) {
           const [x, y] = path[i];
           if (!Number.isFinite(x) || !Number.isFinite(y)) { chain = -1; continue; }
-          ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * (y - origin) * unit * aspect, 0)
+          // The path already includes the ridge offset on portrait screens.
+          // Removing it lifts the 3D copy above the canvas at touchdown.
+          ray.set(centre.x + 2 * side * x * unit, centre.y - 2 * y * unit * aspect, 0)
             .applyMatrix4(unproject).sub(camera.position);
           // During an interrupted entrance or low pitch, skip invalid,
           // skyward, or unbounded horizon rays per vertex and break the
@@ -3558,11 +3655,11 @@ if (macroEntry && deferIntro) {
       scene.add(filaments);
       landingRoots = filaments;
     }
-    const sink = THREE.MathUtils.smoothstep(u, 0, .16);
-    filaments.position.y = -.085 * sink;
+    const sink = THREE.MathUtils.smoothstep(u, .085, .25);
+    filaments.position.y = -.044 * sink;
     filaments.scale.set(1 - .032 * sink, 1, 1 - .032 * sink);
     filaments.material.color.setRGB(1, 1 - .42 * sink, 1 - .80 * sink);
-    filaments.material.opacity = .68 * (1 - THREE.MathUtils.smoothstep(u, .055, .24));
+    filaments.material.opacity = .60 * (1 - THREE.MathUtils.smoothstep(u, .085, .255));
   };
 }
 // Gills open outward from the stalk; the dome then rises inward from the
@@ -3638,6 +3735,7 @@ const viewport = createViewportSync({
   renderer, camera,
   onSize: (db, cssW, cssH) => {
     animationLifecycle.invalidateFrame();
+    if (openingDust) openingDust.material.uniforms.uAirRatio.value = renderer.getPixelRatio();
     _cssSize.set(cssW, cssH);
     sceneTarget.setSize(db.width, db.height);
     composer.renderTarget1.setSize(db.width, db.height);
@@ -3947,9 +4045,6 @@ const sceneApi = {
   steadyProject,
   /** Top-level scene-graph groups, for anything that wants to target one part of the specimen —
    *  e.g. a scroll-driven dive that moves the camera through `groups.ground` toward the roots. */
-  /* `heroField` is the preload stream after adoption (see the THROUGH-CURRENT
-     block above) — a THREE.Points, like `spores`, not a Group. Its one reader
-     is journey/hero-field.js. */
   setGroundEntryLead(seconds) {
     // The macro shot already has a living network. Let the wider web
     // emerge around it at the same pace even after a long loading pause.
@@ -3964,7 +4059,9 @@ const sceneApi = {
   },
   groups: {
     mushroom, stem: stemGroup, sway: swayGroup, ground: groundGroup,
-    spores: sporePts, heroField: heroSporeField && heroSporeField.points,
+    spores: sporePts,
+    // Macro entry lights the ambient dust. Other entries have a dedicated field.
+    heroField: heroSporeField?.points ?? openingDust,
   },
   /** Place the hero ground's seeded ADOS junction at an x/z world target.
    *  Passing null restores the undisturbed hero web. The local attachment

@@ -4,6 +4,18 @@ import { Float32BufferAttribute } from '../vendor/three/three.module.js';
 import { createHeroFieldGate } from '../journey/hero-field.js';
 
 {
+  const uHeroAir = { value: 1 }, uOpacity = { value: .7 };
+  const heroField = { material: { uniforms: { uHeroAir, uOpacity } } };
+  const gate = createHeroFieldGate({ groups: { heroField } });
+  for (const a of [1, .4, 0, .35, 1]) {
+    gate.set(a);
+    assert.equal(gate.shown, a);
+    assert.equal(uHeroAir.value, a);
+    assert.equal(uOpacity.value, .7, 'leaving the opening keeps the ambient light intact');
+  }
+}
+
+{
   const color = new Float32BufferAttribute([1, .5, .25], 3);
   const heroField = { geometry: { attributes: { color } }, userData: {} };
   const gate = createHeroFieldGate({ groups: { heroField } });

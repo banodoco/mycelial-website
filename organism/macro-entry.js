@@ -174,12 +174,15 @@
     // A closed, lopsided breeze loop, sampled so linear playback stays curved.
     // It starts at rest sideways but not vertically, and never stops on both.
     function breeze(el, x, y, duration, property = 'transform') {
+      const path = [];
       play(el, Array.from({ length: 25 }, (_, i) => {
         const a = i / 24 * 2 * Math.PI;
         const dx = (x * (1 - Math.cos(a))).toFixed(3) + '%';
         const dy = (y * (Math.sin(a) + .25 * Math.sin(2 * a))).toFixed(3) + '%';
+        path.push(parseFloat(dx) / 100, parseFloat(dy) / 100);
         return { [property]: property === 'translate' ? dx + ' ' + dy : 'translate(' + dx + ',' + dy + ')' };
       }), duration, { iterations:Infinity });
+      return { path, duration };
     }
     // `translate` composes with the descent's transform on the same wash.
     breeze(air, -1.6, 1.3, 11300, 'translate');
@@ -197,6 +200,10 @@
       [[.79,.38,.11,.08,.63], [.62,.86,.14,.08,-.33], [.91,1.35,.12,.12,-.54]],
     ];
     const zoomLayers = [];
+    // Keep the recognisable grains, in their own plane's coordinates. The
+    // 3D dust can then take over these same lights as the canvas recedes.
+    const currents = [];
+    const dustField = { grains: [], planes: new Float32Array(9) };
     // On a phone the three planes overlap in very little space. Thin both
     // the base grain and the passing currents at paint time. Keep a little
     // more of the upper currents so the sky reaches the top during the fall.
@@ -212,7 +219,8 @@
       // the overscan, so it never uncovers an edge the fall did not.
       // Shares of the frame, so a wide screen takes less to move as gently.
       const reach = portrait ? 1 : .65;
-      breeze(current, reach * [2.4, -3, 3.5][depth], reach * [1.6, -2, 2.5][depth], 9500 - 1650 * depth);
+      currents.push(breeze(current, reach * [2.4, -3, 3.5][depth], reach * [1.6, -2, 2.5][depth], 9500 - 1650 * depth));
+      const sway = [-2.4, 3.6, -4.1][depth];
       const extent = 120 + rise;
       const plane = layer(current, 'width:114%;height:' + extent + '%;left:-7%;top:-10%',
         width * scale, height * scale * extent / 110);
@@ -220,8 +228,17 @@
       const c = plane.getContext('2d');
       c.globalCompositeOperation = 'lighter';
       const w = plane.width, h = plane.height;
-      const paint = (x, at, radius, alpha, soft) => glow(c,
-        (x + .07) * w / 1.14, (at + .1) * h * 100 / extent, radius, alpha * dustLight, soft);
+      const paint = (x, at, radius, alpha, soft) => {
+        const light = alpha * dustLight;
+        glow(c, (x + .07) * w / 1.14, (at + .1) * h * 100 / extent, radius, light, soft);
+        const u = x + 1.14 * sway / 100, v = at - rise / 100;
+        if (u < -.04 || u > 1.04 || v < -.06 || v > (portrait ? .62 : .48)) return;
+        // Select in texture space so resolution changes cannot promote
+        // hundreds of faint grains as they converge behind the stem.
+        if (radius * light / scale < (phone ? .96 : 1.32)) return;
+        const diameter = 2 * radius * 1.14 * viewW / w;
+        dustField.grains.push(u, v, soft ? -diameter : diameter, depth + light);
+      };
       // Desktop grain, hushed under the headline column. `at` is the speck's
       // place down the oversized plane, in viewport units.
       const speck = (x, at, soft, quiet) => {
@@ -317,7 +334,6 @@
       }
       // Follow the camera through the last part of the fall, then coast
       // gently to a stop. A little lateral shear separates the currents.
-      const sway = [-2.4, 3.6, -4.1][depth];
       const move = t => 'translate3d(' + (sway * (2*t-1)) + '%,-' + (100 * rise * t / extent) + '%,0)';
       const coast = .69 * (flightMs + 290);
       const travel = phone ? offsets.map(offset => {
@@ -336,6 +352,24 @@
     dust(0, portrait ? 490 : 1020, dustRises[0], .88);
     dust(1, portrait ? 214 : 450, dustRises[1], .72);
     dust(2, portrait ? 35 : 74, dustRises[2], .45);
+
+    // The descent is over, but each plane still rides its own breeze.
+    // Sample its actual compositor keyframes, including a late arrival or
+    // a rewind, without reading layout or iterating over individual flecks.
+    function projectDust(dx, dy, scale) {
+      const ms = time();
+      const { planes } = dustField;
+      for (let d = 0; d < currents.length; d++) {
+        const { path, duration } = currents[d];
+        const tick = (ms % duration) / duration * 24;
+        const i = 2 * Math.floor(tick), f = tick % 1;
+        const bx = path[i] + (path[i + 2] - path[i]) * f;
+        const by = path[i + 1] + (path[i + 3] - path[i + 1]) * f;
+        planes[3 * d] = dx - skyShiftX + bx * scale;
+        planes[3 * d + 1] = dy - skyShiftY + by * scale;
+        planes[3 * d + 2] = scale;
+      }
+    }
 
     // Within this additive overlay black erases only our own atmosphere.
     // The soft edge rides with the ground, behind the roots and in front
@@ -373,6 +407,7 @@
        numbers rather than keeping a second copy of them (see §2 of the
        elegance plan: `fall` and the 1200 ms gather are the entry's own). */
     const gatherMs = 1200;
+    const settleMs = 980;
     const releaseMs = fall + gatherMs;
     /* The post-release growth span. It belongs to the PAGE (main.js derives
        it from T.growthDur) and is only ever handed in through grow(); until
@@ -547,7 +582,9 @@
       if (typeof ResizeObserver === 'function') {
         observer = new ResizeObserver(entries => {
           const rootChanged = entries.some(entry => entry.target === root);
-          const copyChanged = entries.some(entry => entry.target !== root && entry.target !== hero);
+          // The visible height can settle one frame after a phone resize.
+          // The hero's padding then moves the title without resizing the text.
+          const copyChanged = entries.some(entry => entry.target !== root);
           position(rootChanged, copyChanged);
         });
         observer.observe(root);
@@ -713,8 +750,16 @@
     const clock = play(ground, [{opacity:1}, {opacity:.78}, {opacity:1}], 3680,
       {delay:fall + 1300, iterations:Infinity, easing:'ease-in-out', fill:'forwards'});
 
-    function paintThreads(age, sink = 0) {
+    function paintThreads(age) {
       pen.clearRect(-830, -32, 1660, 320);
+      // The first tips borrow the spore's light at the contact point. Keep
+      // it on the clipped root canvas so it travels and fades with the roots.
+      if (age > 0) {
+        const press = smooth(age / settleMs);
+        const reach = (portrait ? 1.35 : 1) * (18 + 104 * press);
+        pen.globalAlpha = smooth(age / 170) * (.93 - .19 * press);
+        pen.drawImage(ember, -reach, surface(0) - .42 * reach, 2 * reach, .90 * reach);
+      }
       for (const {path, side, light, arrival, ink, order} of paths) {
         if (age <= arrival[0]) continue;
         const intensity = light * smooth((age - arrival[0]) / 95);
@@ -747,14 +792,6 @@
         pen.lineWidth = order === 0 ? 1.7 : order === 1 ? 1.05 : .72;
         pen.stroke();
       }
-      if (sink > .001) {
-        pen.save();
-        pen.globalCompositeOperation = 'source-atop';
-        pen.globalAlpha = Math.min(1, sink) * .64;
-        pen.fillStyle = '#c46212';
-        pen.fillRect(-830, -32, 1660, 320);
-        pen.restore();
-      }
     }
 
     // Trace the same ridge as the soil and roots, once. The clip rises with
@@ -785,10 +822,10 @@
     play(focus, [{opacity:.64}, {offset:.32,opacity:1}, {offset:.74,opacity:.5}, {opacity:.64}],
       3040, {delay:fall, iterations:Infinity, easing:'ease-in-out'});
 
-    const spark = layer(ridgeClip, 'width:0;height:0');
+    const spark = layer(ridgeClip, 'width:0;height:0;transform-origin:0 ' + toVw(ridgeAt(0, 0)));
     approachGround(spark, -1);
     // At its final tilt the lower rim sits .44 diameters below centre.
-    const mover = layer(spark, 'width:0;height:0;--diameter:clamp(9px,1.35vmin,18px);top:calc('
+    const mover = layer(spark, 'width:0;height:0;--diameter:clamp(9px,1.35vmin,18px);transform-origin:0 calc(var(--diameter) * .44);top:calc('
       + toVw(ridgeAt(0, 0)) + ' - var(--diameter) * .44)');
     const aura = layer(mover, 'width:clamp(128px,23vmin,300px);aspect-ratio:1;background:radial-gradient(closest-side,#ffd16d90,#ffad403d 13%,#ef852417 42%,transparent)');
     aura.className = 'entry-aura';
@@ -820,14 +857,20 @@
     }));
     const route = Array.from({length:61}, (_,i) => {
       const t = i / 60;
-      // Pure organic wind-bob damped to 0 at endpoints; cameraRig carries Stage 1 drift.
+      // Ease out of the wind into a downward glide. The last oscillation
+      // otherwise pulls the spore up and sideways as the ridge reaches it.
       const damp = Math.sin(t * Math.PI);
-      const x = damp * 3.6 * Math.sin(7.7 * t + .7) * (portrait ? 1.15 : 1);
-      const y = damp * 2.35 * Math.sin(10 * t + .9) * (portrait ? .58 : 1);
+      const x = damp * 3.6 * Math.sin(7.7 * t + .7) * (portrait ? 1.15 : 1) * (1 - smooth((t - .78) / .22));
+      const wind = Math.sin(10 * t + .9);
+      const y = damp * 2.35 * (wind + (damp - wind) * smooth((t - .72) / .18)) * (portrait ? .58 : 1);
       return { transform:'translate3d(' + x.toFixed(4) + 'vw,' + (-y).toFixed(4) + 'vh,0)' };
     });
     const motion = play(mover, route, fall);
-    play(mover, [{opacity:1}, {opacity:.76}], 780, {delay:fall, fill:'forwards', easing:'ease-in-out'});
+    // Let the lower rim take the weight as the first threads spread beneath it.
+    play(mover, [
+      {opacity:1, scale:'1', translate:'0px'},
+      {opacity:.76, scale:'1 .58', translate:'0 calc(var(--diameter) * .10)'},
+    ], settleMs, {delay:fall, fill:'forwards', easing:'cubic-bezier(.25,0,.38,1)'});
     let finalTime = 0;
     // `parked` (declared with the frame-state block above) is not `gone`: a
     // parked entry keeps every layer, path, handle and backing store so any
@@ -1199,6 +1242,9 @@
     document.addEventListener('visibilitychange', visibility);
     visibility();
     const DEFAULT_GROUND_SPAN = .64 * 5.775;
+    // A seek paints the full gather on the canvas even if the live root
+    // clock never ran. Project those same tips into the first 3D frame.
+    const handoffAge = () => scrubbing ? gatherMs : rootAge;
     function buildRootsSnapshot() {
       const clonedPaths = Object.freeze(paths.map(({ path, side, light, arrival, order }) => Object.freeze({
         path: Object.freeze(path.map(pt => Object.freeze([pt[0], pt[1]]))),
@@ -1210,10 +1256,9 @@
       // Each side spans half of threadWidth (vw) in 830 drawing units.
       return Object.freeze({
         paths: clonedPaths,
-        rootAge,
+        rootAge: handoffAge(),
         lastArrival,
         unit: threadWidth / (2 * 830 * 100),
-        origin: surface(0),
       });
     }
     window.__macroEntry = {
@@ -1225,7 +1270,7 @@
          carries the canopy from the impact to the release, and `releaseMs`
          their sum. tune-transport.js defines its timeline from THESE numbers
          rather than keeping a second copy that can drift. */
-      fall, gatherMs, releaseMs,
+      fall, gatherMs, releaseMs, dustField,
       // A late transport adopts the frame the visitor has actually seen.
       elapsedMs() {
         if (gone || parked) return 0;
@@ -1353,7 +1398,7 @@
           site.style.left = (100 * landingX) + '%';
           horizon.style.top = site.style.top = (100 * landingY) + '%';
           for (const el of [site, field, contact]) el.style.removeProperty('transform');
-          threads.style.transform = 'translate(-50%,-10%)';
+          spark.style.removeProperty('scale');
           soilPulse.style.setProperty('opacity', '0');
           for (const el of [site, spark, root, contact, threads, bed])
             el.style.removeProperty('opacity');
@@ -1462,11 +1507,10 @@
         // Drive all post-release fades from the single GROWTH.ground schedule
         // so 2D soil stays visible until 3D ground coverage arrives.
         const handoffU = .32 / spanOf(span);
-        const sink = smooth(u / .16);
+        // Keep both traces registered through the crossfade. Only the
+        // projected roots sink, once they own the drawing.
         if (u < handoffU) {
-          paintThreads(Math.min(lastArrival, (scrubbing ? gatherMs : rootAge) + seconds * 1000), sink);
-          threads.style.transform = 'translate(-50%,calc(-10% + ' + (sink * 14).toFixed(2)
-            + 'px)) scale(' + (1 - .032 * sink).toFixed(4) + ',' + (1 - .10 * sink).toFixed(4) + ')';
+          paintThreads(Math.min(lastArrival, handoffAge() + seconds * 1000));
         }
         const sceneMix = smooth(u / handoffU);
         // Beat 2: unhurried, graceful golden-amber pulse breathing outward from (0, 0).
@@ -1484,20 +1528,25 @@
            rewind returns to the prelude (whose renderAt re-parks it). */
         releaseStage(sceneMix);
         threads.style.opacity = String(1 - sceneMix);
-        const gatherScale = 1 + .08 * smooth((u - .02) / .08);
+        const gatherScale = 1 + .15 * smooth(u / .10);
         contact.style.transform = 'translateY(' + (sceneMix * 3.5).toFixed(2) + 'px) scale(' + gatherScale.toFixed(4) + ')';
-        contact.style.opacity = String(1 - smooth((u - .02) / (handoffU * 1.25)));
+        contact.style.opacity = String(1 - smooth((u - .015) / .135));
         if (grain) grain.style.opacity = String(.017 + .028 * smooth(u / .487));
         site.style.transform = 'scale(' + scale + ')';
         root.style.opacity = String(1 - smooth(u / .635));
         site.style.opacity = String(1 - smooth((u - .20) / .40));
         bed.style.opacity = String(1 - smooth((u - .15) / .35));
-        spark.style.opacity = String(1 - sceneMix);
+        // The seed swells up from its point of contact. Keep its light
+        // through the first fibres instead of fading it with the canvas.
+        const bud = smooth((u - .025) / .075);
+        spark.style.scale = (1 + .30 * bud).toFixed(4) + ' ' + (1 + .46 * bud).toFixed(4);
+        spark.style.opacity = String(1 - bud);
         // depth ratio times (P - original foot). This scales both fleck
         // diameters and separation together, even during a slow frame.
         const dx = (x - scale * anchorX) * 100;
         const dy = (y - scale * anchorY) * 100;
         field.style.transform = 'translate3d(' + dx + '%,' + dy + '%,0) scale(' + scale + ')';
+        projectDust(dx / 100, dy / 100, scale);
     }
     performance.mark('macro-first-frame');
   } catch (error) {
