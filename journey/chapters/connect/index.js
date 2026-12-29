@@ -63,7 +63,7 @@ import { railDock } from '../../layout/rail-geometry.js';
 import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
 import { createPlumeFade } from '../../plume-fade.js';
 import {
-  CONNECT_ENTRY_DURATION_S, CONNECT_BEAT_S, CONNECT_LABEL_LEAD_S,
+  CONNECT_ENTRY_DURATION_S, CONNECT_BEAT_S, CONNECT_SCRUB_LABEL_LEAD_S,
   connectMarkerGain, connectEntryLeadS,
 } from './entry-timing.js';
 
@@ -1190,9 +1190,7 @@ export function createConnect(sceneApi) {
   let entryReveal = 1;
   let replaying = false;
   const hubIgnite = [0, 0, 0];
-  // The signs' own view of the arrival, CONNECT_LABEL_LEAD_S ahead of the
-  // drawn light: each hub's ignition and its front's distance along the route.
-  const labelIgnite = [0, 0, 0];
+  // The UI reads these positions before the strand uniforms update.
   const labelHead = [0, 0, 0];
   const coreGlow = [0, 0, 0];
   // One envelope for the strands, glints and cores, including the last
@@ -1380,9 +1378,8 @@ export function createConnect(sceneApi) {
         // Scroll has no clock, so the lead is the road the front covers in
         // that time at its paced tempo. Position-pure: reverse mirrors it.
         labelHead[i] = headAlong(hm.route, frontAt(hm.route,
-          litShownT + LIGHT_PACE_RATE * CONNECT_LABEL_LEAD_S,
-          Math.min(1, adosU + CONNECT_LABEL_LEAD_S / ADOS_MIN_S)));
-        labelIgnite[i] = hubRamp(hm.along, labelHead[i]);
+          litShownT + LIGHT_PACE_RATE * CONNECT_SCRUB_LABEL_LEAD_S,
+          Math.min(1, adosU + CONNECT_SCRUB_LABEL_LEAD_S / ADOS_MIN_S)));
       }
       const core = net.cores[i];
       const a = amt[hm.id];
@@ -1540,19 +1537,17 @@ export function createConnect(sceneApi) {
   // Project only when a front first sounds. nodeWorld returns a safe copy.
   function hubX(id) { return sceneApi.steadyProject(nodeWorld(id)).x; }
 
-  /** Per-node chip gate: the drawn amount, the hub's ignition and the ground
-   *  under it, the latter two read CONNECT_LABEL_LEAD_S ahead of the drawn
-   *  light so the name blooms as its line lands. The line must have left the
-   *  base on screen first. On a departing flight the dissolve's drawn amount
-   *  stands in (THE NETWORK DISSOLVES ON THE FLIGHT), so chips and cores leave
-   *  with the paths. */
+  /** Navigation fades each marker with its hub once the bright tip reaches
+   *  it. Scrubbing uses the spatial ramp for both ignition and contact.
+   *  On departure the markers dissolve with the paths. */
   function nodeReveal(id) {
     const i = HUB_IDS.indexOf(id);
     if (i < 0) return 0;
     const { route, along } = net.hubMeta[i];
     if (!(U.uLit.value.getComponent(route) > 0)) return 0;
     const drawn = dissolveDrawn !== null ? dissolveDrawn : amount * resolve * entryReveal;
-    return drawn * labelIgnite[i] * hubRamp(along, labelHead[i]);
+    const contact = hubRamp(along, labelHead[i]);
+    return drawn * (replaying ? hubIgnite[i] : contact) * contact;
   }
 
   /** The spatial ignition ramp: closed until the bright tip's leading edge
@@ -1725,7 +1720,6 @@ export function createConnect(sceneApi) {
       entryReveal = 0;
       replaying = true;
       hubIgnite.fill(0);
-      labelIgnite.fill(0);
       labelHead.fill(0);
       // Owned is below the floor and Purpose already dims it more deeply.
       // Keep at least Connect's rest treatment until its fronts take over.
@@ -1753,14 +1747,12 @@ export function createConnect(sceneApi) {
       entryReveal = sm(0, onsetS, elapsed);
       litPureT = entryLegT(elapsed);
       adosU = entryAdosU(elapsed);
-      // The signs sample the same schedule CONNECT_LABEL_LEAD_S later.
-      const ahead = elapsed + CONNECT_LABEL_LEAD_S;
-      const aheadT = entryLegT(ahead), aheadU = entryAdosU(ahead);
+      // Sample the same front the shader will draw this frame, including
+      // the slower ADOS route. The marker must leave the tip visible.
       for (let n = 0; n < LIGHT_ORDER.length; n++) {
         const route = LIGHT_ORDER[n];
         hubIgnite[route] = connectMarkerGain(elapsed - n * CONNECT_BEAT_S, onsetS);
-        labelIgnite[route] = connectMarkerGain(ahead - n * CONNECT_BEAT_S, onsetS);
-        labelHead[route] = headAlong(route, frontAt(route, aheadT, aheadU));
+        labelHead[route] = headAlong(route, frontAt(route, litPureT, adosU));
       }
       updateAdosExclusion();
     },
