@@ -114,30 +114,26 @@ test('a reveal in a hidden tab waits for the tab before flying', () => {
   assert.ok(run.animations.every(a => a.playbackRate === 1));
 });
 
-test('airborne effects run independently of the 700 ms ground reveal', () => {
+test('the approach needs no JavaScript opacity updates, root strokes or seeks', () => {
   const run = flightClock();
   const { entry, horizon, animations, light, aura } = run;
   for (let el = aura; el; el = el.parentElement) assert.notEqual(el, light);
   run.paint();
-  run.advance(entry.fall * .42 - 1);
-  run.paint();
-  assert.equal(+horizon.style.opacity, 0);
-  run.advance(675);
-  run.paint();
-  assert.ok(+light.style.opacity > 0 && +light.style.opacity < .01);
-  for (let i = 0; i < 10; i++) { run.advance(31.8); run.paint(); }
-  assert.ok(Math.abs(+light.style.opacity - .5) < 1e-6);
-  assert.equal(light.style.opacity, horizon.style.opacity);
-  for (let i = 0; i < 14; i++) { run.advance(25); run.paint(); }
-  assert.equal(+horizon.style.opacity, 1);
+  run.advance(entry.fall * .42);
+  for (let i = 0; i < 9; i++) {
+    run.advance(210);
+    run.paint();
+    assert.equal(horizon.style.opacity, undefined);
+    assert.equal(light.style.opacity, undefined);
+  }
   assert.equal(run.paints(), 0);
   assert.equal(run.writes(), 0);
   assert.ok(animations.every(a => a.playState === 'running' && a.currentTime > 3000));
 });
 
-test('native flight survives a blocked frame without seeking or flashing the ground', () => {
+test('a blocked frame preserves the root gather without seeking the native flight', () => {
   const run = flightClock();
-  const { entry, stage, horizon, animations } = run;
+  const { entry, stage, animations } = run;
   entry.layout();
   run.paint();
   const anchor = entry.contact;
@@ -146,7 +142,6 @@ test('native flight survives a blocked frame without seeking or flashing the gro
   entry.configure({}, () => ({ x: .1, y: .1 }));
   assert.deepEqual(entry.contact, anchor, 'late configuration moved the landing');
   run.paint();
-  assert.ok(+horizon.style.opacity > 0 && +horizon.style.opacity < .01);
   assert.equal(entry.takeRoots().rootAge, 32);
   assert.equal(entry.gather(), entry.gatherMs - 32);
   for (const a of animations.slice(-2)) {
@@ -154,7 +149,6 @@ test('native flight survives a blocked frame without seeking or flashing the gro
   }
   for (let i = 0; i < 39; i++) { run.advance(30); run.paint(); }
   assert.equal(entry.gather(), 0, 'already painted roots must not delay a late renderer');
-  assert.equal(+horizon.style.opacity, 1);
   run.hide(true);
   assert.ok(animations.every(a => a.playbackRate === 0));
   run.hide(false);
@@ -171,8 +165,7 @@ test('a stall past release still leaves the whole unpainted gather', () => {
   run.advance(run.entry.releaseMs + 500);
   assert.equal(run.entry.gather(), run.entry.gatherMs);
   run.entry.strike();
-  assert.equal(+run.light.style.opacity, 1);
-  assert.equal(+run.horizon.style.opacity, 1);
+  assert.equal(run.entry.takeRoots().rootAge, 0);
 });
 
 test('early disposal fades the stage over painted frames without restarting bloom', () => {
@@ -195,7 +188,6 @@ test('the tuning transport alone can hold and rewind the entire flight', () => {
   entry.setRetainOnExit(true);
   entry.renderAt(entry.releaseMs + 160, { x: .6, y: .7, scale: .8, released: true });
   assert.equal(+stage.style.opacity, .5);
-  assert.equal(+horizon.style.opacity, 1);
   entry.stop();
   assert.ok(entry.parked);
   assert.ok(entry.renderAt(750, { released: false }));
@@ -203,7 +195,6 @@ test('the tuning transport alone can hold and rewind the entire flight', () => {
   run.hide(false);
   run.advance(500);
   run.paint();
-  assert.equal(+horizon.style.opacity, 1, 'seeks use only the authored animation delays');
   assert.equal(horizon.style.top, 100 * entry.contact.y + '%');
   assert.equal(stage.style.opacity, '');
   assert.ok(animations.every(a => a.playState === 'paused' && a.currentTime === 750));
@@ -391,6 +382,7 @@ test('phone copy and spore exchange places before growth while tablets retain th
         flight.renderAt(ms, { released: false });
         const spore = rect('#macro-entry canvas[width="80"]');
         return {
+          x: spore.x + spore.width / 2,
           centre: spore.y + spore.height / 2,
           title: rect('.ui .hero h1').top,
           copy: rect('.ui .hero .sub').bottom,
@@ -401,14 +393,14 @@ test('phone copy and spore exchange places before growth while tablets retain th
       // A late module configures the desktop shift while the text has moved.
       // It must not move the already measured phone landing.
       flight.configure({}, () => null);
-      const hold = sample(1742.5);
+      const tracked = [500, 1000].map(sample);
       const header = rect('#site-nav .logo').bottom;
       const nav = rect('.j-rail-slot[data-chapter="equip"] .j-sym').top;
-      // At the end of the opening hold the spore sits ABOVE the title.
+      // Check at one second, before the gap narrows appreciably.
       // Check the visible sky in the centre half of that gap, clear of the
       // spore's halo. A separate test checks the sky around the landed spore.
       const top = rect('#macro-entry canvas[width="80"]').bottom + 12;
-      const bottom = hold.title - 8;
+      const bottom = tracked[1].title - 8;
       const cells = new Set();
       if (bottom > top) for (const plane of entry.querySelectorAll('canvas[data-depth]')) {
         const bounds = plane.getBoundingClientRect();
@@ -421,6 +413,7 @@ test('phone copy and spore exchange places before growth while tablets retain th
           cells.add(Math.floor(pixel % area.width / sx / 10) + ',' + Math.floor(pixel / area.width / sy / 10));
         }
       }
+      tracked.push(...[1500, 2000, 2500, 3000].map(sample));
       const crossing = sample(3600);
       const landed = sample(flight.fall);
       const gathered = sample(flight.releaseMs - 1);
@@ -435,22 +428,40 @@ test('phone copy and spore exchange places before growth while tablets retain th
       const projected = field.top + field.height * window.__macroEntry.landingY;
       const frame = rect('#macro-entry');
       const anchor = frame.top + frame.height * window.__macroEntry.landingY;
-      return { fall: flight.fall, gather: flight.gatherMs, header, nav, start, hold, crossing, landed, gathered,
+      return { fall: flight.fall, gather: flight.gatherMs, header, nav, start, tracked, crossing, landed, gathered,
         speckles: cells.size, anchorOffset: anchor - (cue + nav) / 2, rimGap, depth, delta: landed.centre - (cue + nav) / 2,
         zoomError: projected - (rect('#macro-entry').top + .82 * rect('#macro-entry').height) };
     });
     const details = JSON.stringify({ width, ...result });
-    const { start, hold, crossing, landed, gathered } = result;
+    const { start, tracked, crossing, landed, gathered } = result;
     assert.equal(result.gather, 1200);
     if (width <= 620) {
       assert.equal(result.fall, 5450);
       assert.ok(Math.abs(start.centre - result.header - (result.nav - start.copy)) < .1, details);
       assert.ok(start.title - start.centre > 55, details);
-      assert.ok(Math.abs(hold.centre - start.centre) < .1 && Math.abs(hold.title - start.title) < .1, details);
+      const offsets = tracked.slice(0, 4).map(frame => frame.x - width / 2);
+      assert.ok(Math.max(...offsets) > width * .01 && Math.min(...offsets) < -width * .01, details);
+      assert.ok(offsets.every(x => Math.abs(x) < width * .02), details);
+      // A slight, balanced approach in the first second, accelerating
+      // through the former hold and into the text without a second start.
+      const firstSecond = tracked[1];
+      const down = firstSecond.centre - start.centre;
+      const up = start.title - firstSecond.title;
+      assert.ok(down > .5 && down < 2 && Math.abs(up - down) < .3, details);
+      let previous = start, closed = 0;
+      for (const frame of tracked) {
+        const fall = frame.centre - previous.centre;
+        const rise = previous.title - frame.title;
+        assert.ok(Math.abs(previous.copy - frame.copy - rise) < .1, details);
+        assert.ok(fall > 0 && rise > 0 && fall + rise > closed, details);
+        closed = fall + rise;
+        previous = frame;
+      }
       assert.ok(crossing.centre > crossing.title && crossing.centre < crossing.copy, details);
+      assert.ok(Math.abs(landed.x - width / 2) < .1, details);
       assert.ok(Math.abs(landed.centre - start.copy) < .1 && Math.abs(landed.title - start.centre) < .1, details);
       assert.ok(Math.abs(gathered.title - landed.title) < .1, details);
-      assert.ok([start, hold, crossing, landed, gathered].every(frame => frame.cue === 0), details);
+      assert.ok([start, ...tracked, crossing, landed, gathered].every(frame => frame.cue === 0), details);
       assert.ok(result.speckles >= 5, details);
     } else {
       assert.equal(result.fall, 4950);
@@ -513,8 +524,13 @@ test('phone browser bars can settle after reveal without stranding the headline 
     await import('/visible-viewport.js');
     window.__visibleViewport.refresh();
   });
-  const start = await checkOpening();
-  assert.ok(start.rail < 600, 'the lower toolbar moved the rail');
+  const moving = await checkOpening();
+  assert.ok(moving.rail < 600, 'the lower toolbar moved the rail');
+  // The text and spore are already approaching at 1020 ms. Their original
+  // positions still define the swapped positions at touchdown.
+  await page.evaluate(() => window.__macroEntry.renderAt(0, { released: false }));
+  const start = await sample();
+  assert.ok(moving.spore > start.spore && moving.title < start.title);
   await page.evaluate(() => window.__macroEntry.renderAt(window.__macroEntry.fall, { released: false }));
   const landed = await sample();
   assert.ok(Math.abs(landed.title - start.spore) < 1 && Math.abs(landed.spore - start.bottom) < 1,
@@ -837,6 +853,71 @@ test('an upright phone that cold-loads reporting a 980px viewport still paints p
   assert.ok(left > 0 && left >= .6 * right, JSON.stringify({ left, right }));
 });
 
+function maxDelta(page, before, after) {
+  return page.evaluate(async images => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const pixels = [];
+    for (const src of images) {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + src;
+      await image.decode();
+      ctx.drawImage(image, 0, 0);
+      pixels.push(ctx.getImageData(0, 0, image.width, image.height).data);
+    }
+    return pixels[0].reduce((max, v, i) => Math.max(max, Math.abs(v - pixels[1][i])), 0);
+  }, [before.toString('base64'), after.toString('base64')]);
+}
+
+test('the phone ridge is visible before impact even if no JS frames run during the approach', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await stalledPhone(browser, { width: 393, height: 681 });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.goto(base);
+  await page.evaluate(() => document.fonts.ready);
+  await page.clock.runFor(500);
+  await page.waitForSelector('body.hero-entry-ready');
+  // Hold rAF at startup. Advance only the native effects, never renderAt(),
+  // which explicitly paints the roots for the tuning transport.
+  const samples = await page.evaluate(async () => {
+    const animations = document.getAnimations();
+    await Promise.all(animations.map(a => { a.pause(); return a.ready.then(() => true); }));
+    const { fall } = window.__macroEntry;
+    const bed = document.querySelector('.entry-soil canvas');
+    const horizon = document.querySelector('.entry-horizon');
+    function sample(ms) {
+      for (const a of animations) a.currentTime = ms;
+      // The canvas can be fully painted yet invisible through an ancestor.
+      let opacity = 1;
+      for (let el = bed; el; el = el.parentElement) opacity *= +getComputedStyle(el).opacity;
+      return { opacity, horizon: +getComputedStyle(horizon).opacity };
+    }
+    const start = sample(fall * .42);
+    const midpoint = sample(fall * .42 + 350);
+    const impact = sample(fall);
+    const settled = sample(fall + 1120);
+    const approach = sample(fall - 450);
+    const crest = document.querySelector('.entry-above-ground > div').getBoundingClientRect();
+    return { start, midpoint, approach, impact, settled, y: crest.top };
+  });
+  const { start, midpoint, approach, impact, settled, y } = samples;
+  assert.ok(approach.opacity > .6 && approach.opacity < impact.opacity,
+    `ridge opacity before contact was ${approach.opacity}, at contact ${impact.opacity}`);
+  assert.equal(start.horizon, 0);
+  assert.ok(Math.abs(midpoint.horizon - .5) < .001);
+  assert.equal(midpoint.opacity, 0);
+  assert.equal(approach.horizon, 1);
+  assert.ok(Math.abs(impact.opacity - .78) < .001);
+  assert.ok(Math.abs(settled.opacity - .39) < .001);
+  // Compare the painted crest away from the spore to the same frozen
+  // frame with just the soil removed.
+  const crop = () => page.screenshot({clip:{x:52, y:Math.floor(y) - 10, width:105, height:34}});
+  const ridge = await crop();
+  await page.evaluate(() => { document.querySelector('.entry-soil').style.visibility = 'hidden'; });
+  assert.ok(await maxDelta(page, ridge, await crop()) > 8, 'missing soil texture on approach');
+});
+
 test('the moving sky is occluded below the earth during a slow load', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
@@ -944,20 +1025,8 @@ test('the halo follows the pulse and stops at the soil during a slow load', asyn
     // Metal can round the plus-lighter composite by one 8-bit step even
     // outside the clip. Compare every channel, with the same noise floor
     // for both the positive control and the occluded region.
-    const maxDelta = async (before, after) => page.evaluate(async images => {
-      const ctx = document.createElement('canvas').getContext('2d');
-      const pixels = [];
-      for (const src of images) {
-        const image = new Image();
-        image.src = 'data:image/png;base64,' + src;
-        await image.decode();
-        ctx.drawImage(image, 0, 0);
-        pixels.push(ctx.getImageData(0, 0, image.width, image.height).data);
-      }
-      return pixels[0].reduce((max, v, i) => Math.max(max, Math.abs(v - pixels[1][i])), 0);
-    }, [before.toString('base64'), after.toString('base64')]);
-    assert.ok(await maxDelta(near, await crop(-30)) > 1, 'halo must light the sky');
-    assert.ok(await maxDelta(below, await crop(9)) <= 1, 'light spilled through the crest');
+    assert.ok(await maxDelta(page, near, await crop(-30)) > 1, 'halo must light the sky');
+    assert.ok(await maxDelta(page, below, await crop(9)) <= 1, 'light spilled through the crest');
     await page.close();
   }
 });

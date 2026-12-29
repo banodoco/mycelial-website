@@ -97,7 +97,7 @@
     const dustScales = portrait ? [1.06, 1.14, 1.26] : [1.07, 1.17, 1.32];
     const panWeights = [.35, .72, 1.20];
     const dustRises = portrait ? [78, 116, 152] : [90, 120, 156];
-    // Let the sky pass the spore through the fade and a one-second hold.
+    // Let the sky pass the spore through the fade and the first second.
     // Stretch only the crossing. Blend into and out of the slower rate over
     // 200 ms, so the sky keeps moving continuously through both boundaries.
     const fadeLead = .15;
@@ -597,8 +597,7 @@
     // Keep this unlit surface separate from the living filaments.
     const cameraRig = layer(site, 'width:0;height:0');
     play(cameraRig, stage1Frames(siteScale, 1), fall);
-    const terrain = layer(cameraRig, 'width:0;height:0');
-    const soil = layer(terrain, 'width:0;height:0');
+    const soil = layer(cameraRig, 'width:0;height:0');
     soil.className = 'entry-soil';
     const bedWidth = portrait ? 137 : 76;
     const bed = layer(soil, 'width:' + bedWidth + 'vw'
@@ -660,10 +659,17 @@
       return { transform: `translateY(${(panY + sSite * approachY).toFixed(4)}vh)` };
     });
     play(horizon, horizonFrames, fall * .58, { delay: GROUND_IN });
+    // Keep the horizon and soil on the spore's native flight clock. A busy
+    // main thread can miss every callback between approach and touchdown.
+    // With linear x this curve is the same 700 ms smoothstep as before.
+    play(horizon, [{opacity:0}, {opacity:1}], 700,
+      {delay:GROUND_IN, easing:'cubic-bezier(.333333,0,.666667,1)'});
     approachGround(soil);
-    play(soil, [{opacity:0}, {opacity:.78}], fall * .44, {delay:fall * .56});
-    play(soil, [{opacity:.78}, {opacity:.39}], 1120, {delay:fall,fill:'forwards',easing:'ease-out'});
-    const ground = layer(terrain, 'width:0;height:0');
+    const approachMs = fall * .44;
+    const soilMs = approachMs + 1120;
+    play(soil, [{opacity:0}, {offset:approachMs / soilMs, opacity:.78, easing:'ease-out'}, {opacity:.39}],
+      soilMs, {delay:fall - approachMs});
+    const ground = layer(cameraRig, 'width:0;height:0');
     const threadWidth = portrait ? 124 : 77;
     // Convert the exact earth profile into filament canvas coordinates.
     // The topmost threads skim it while the later branches descend.
@@ -811,8 +817,7 @@
     const ridgeClip = layer(cameraRig, 'width:1px;height:1px;clip-path:polygon(' + edgePoints.join(',') + ')');
     ridgeClip.className = 'entry-above-ground';
     approachGround(ridgeClip);
-    // The light and spore share the ridge clip. Only the light belongs
-    // under the reveal veil, so the spore stays visible throughout flight.
+    // The light and spore share the ridge clip. Only the light waits for impact.
     const above = layer(ridgeClip, 'width:0;height:0;top:' + toVw(ridgeAt(0, 0)));
     const contact = layer(above, 'width:0;height:0');
     const focus = layer(contact, 'width:38vmin;height:15vmin;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#ffe2a994,#ffb74752 5%,#f2832120 23%,transparent 69%)');
@@ -885,23 +890,12 @@
       lastFrame = now;
       return dt;
     }
-    // A long frame can carry the native flight past the approach. Let
-    // the ground light catch up over painted frames without seeking WAAPI.
-    const revealMs = 700;
-    let veil = 0;
-    function setReveal(age) {
-      veil = Math.min(revealMs, age);
-      const alpha = String(smooth(veil / revealMs));
-      for (const el of [terrain, horizon, above]) el.style.setProperty('opacity', alpha);
-    }
-    setReveal(0);
+    // Only the growing threads need painted time. Never skip their first
+    // strokes if a long frame spans the landing.
     function traceRoots(now) {
       if (released || gone || parked || scrubbing || dismissing) return;
       const ms = time(), dt = frameStep(now);
-      if (ms >= GROUND_IN) {
-        lockApproach(ms);
-        if (veil < revealMs) setReveal(Math.min(ms - GROUND_IN, veil + dt));
-      }
+      lockApproach(ms);
       if (ms >= fall) {
         const age = Math.min(lastArrival, rootAge + dt, ms - fall);
         if (age > rootAge) {
@@ -1047,7 +1041,6 @@
         anim.currentTime = ms;
       }
       lockApproach(ms);
-      if (veil < revealMs) setReveal(revealMs);
     }
     /* THE TRANSPORT'S HOLD (Astra R2; audit B8/B9). While tune-transport.js
        owns the timeline, LIVE playback must not fight it: macro.grow() — the
@@ -1069,7 +1062,6 @@
       if (!frozenContact) frozenContact = snapshotContact(root.getBoundingClientRect());
       if (!rootsSnapshot) rootsSnapshot = buildRootsSnapshot();
       if (!released) finalTime = time();
-      if (veil < revealMs) setReveal(revealMs);
       released = true;
       return true;
     }
@@ -1126,27 +1118,39 @@
       const drop = box.top + landingY * h + foot - firstSpore;
       const driftAt = dropMs / flightMs;
 
-      // Frame the falling spore with the text while the three currents
-      // pass by. Join the original rise smoothly during the crossing.
+      // Gradually let the spore outrun the camera. Integrating a linear
+      // speed ramp over twice the former hold gives the same distance and
+      // velocity as the original descent at the join.
+      const rampEnd = 2 * driftAt;
       const rise = [], descent = [], light = [];
       for (const { offset, t, z } of flight) {
-        const v = Math.max(0, (t - driftAt) / (1 - driftAt));
-        const u = smooth(v);
+        const elapsed = t < rampEnd ? t * t / (2 * rampEnd) : t - driftAt;
+        const progress = elapsed / (1 - driftAt);
+        const travel = smooth(progress);
+        // Initially share the closing distance equally so the pair stays
+        // centred. The spore then travels farther as it passes the title.
+        const shared = (drop + space) * .5 * travel;
+        const blend = smooth(progress / .48);
         const riseAt = s5(Math.max(0, (t - fadeLead) / (1 - fadeLead)));
-        const ascent = u + (riseAt - u) * smooth(v / .48);
-        const dy = onGround + space * (1 - ascent);
+        const down = shared + (drop * travel - shared) * blend;
+        const up = shared + (space * riseAt - shared) * blend;
+        const dy = onGround + space - up;
         rise.push({ offset, transform: 'translate3d(0,' + dy + 'px,0)' });
         // The spore already sits inside the panning, scaling camera rig.
         // Remove that inherited movement to match the copy in screen pixels.
         const scale = siteScale ** z;
-        const drift = .033 * Math.sin(2 * Math.PI * u);
-        const relative = firstSpore + drop * u - (titleTop + dy);
+        // Keep the breeze independent of the vertical acceleration.
+        const v = Math.max(0, (t - driftAt) / (1 - driftAt));
+        const sway = .016 * Math.sin(4 * Math.PI * t);
+        const arc = .033 * Math.sin(2 * Math.PI * smooth(v));
+        const drift = sway + (arc - sway) * smooth(3 * v);
+        const relative = firstSpore + down - (titleTop + dy);
         const crossing = smooth((relative + 36) / 40) * (1 - smooth((relative - bodyHeight + 4) / 40));
         light.push({ offset, opacity: 1 - .45 * crossing });
         // Match stage1Frames' viewport units even when the visible frame
         // is shorter than 100vh under the phone's browser bars.
         const x = `calc(${box.width * drift / scale}px - ${z * pan0X / scale}vw)`;
-        const y = `calc(${(foot - drop * (1 - u)) / scale - foot}px - ${z * pan0Y / scale}vh)`;
+        const y = `calc(${(foot - drop + down) / scale - foot}px - ${z * pan0Y / scale}vh)`;
         descent.push({ offset, transform: `translate3d(${x},${y},0)` });
       }
       // The text rides the whole growth, including the gills and crown.
