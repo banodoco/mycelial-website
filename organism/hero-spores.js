@@ -1108,6 +1108,8 @@ function macroPreload(entry) {
   return {
     mode: 'macro',
     get contact() { return entry.contact; },
+    dustField: entry.dustField,
+    get projectingDust() { return entry.released && !entry.gone && !entry.parked; },
     takeRoots: () => entry.takeRoots?.(),
     boot() { performance.mark('hero-spores-live'); },
     get ownsFrame() { return !entry.released && !entry.gone; },

@@ -316,7 +316,9 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui #site-nav { --header-left: 6vw; padding: 2.1rem var(--header-left); }
   .ui .logo { --brand-width: 180px; }
   .ui .logo .wordmark { font-size: 16px; }
-  .ui .hero { padding: calc(var(--visible-h, 100vh) * 0.035) 6vw 0; text-align: center;
+  /* The spore exchange measures this resting position. Give the copy more
+     space below the header as the visible gap above the cap grows. */
+  .ui .hero { padding: clamp(0px, (var(--visible-h, 100vh) - 620px) * .075, 20px) 6vw 0; text-align: center;
     --hero-h1-size: min(10.65vw, 3.8rem); --hero-h1-leading: .97;
     --hero-copy-gap: 1.3rem; --hero-title-gap: var(--hero-copy-gap); }
   .ui .hero h1 { width: calc(100% + 6vw); margin: 0 -3vw var(--hero-title-gap); text-wrap: balance; }
@@ -324,9 +326,6 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
   .ui .hero .sub { margin: 0 auto; }
   .j-manifesto-panel h1 { font-size: 2.8rem; }
   .j-manifesto .j-manifesto-line { font-size: 16px; line-height: 1.9; letter-spacing: .015em; }
-}
-@media (max-height: 740px) and (max-width: 600px) {
-  .ui .hero { padding-top: 0; }
 }
 
 /* Explore leads the eye to the navigator and fades in with the copy.
@@ -426,11 +425,8 @@ body:has(.manifesto-static) .manifesto-static .sub { font-size: 17px; line-heigh
 @media (pointer: coarse), (max-width: 720px), (max-width: 900px) and (orientation: portrait) {
   .ui .hero .hero-cue-explore { --cue-aim: 90deg !important; }
 }
-/* Phones: the specimen's cap rises to just under the copy, so the row stays
-   slim; the 44px pad above still makes the touch box. The block starts
-   higher instead (the header keeps its own padding). */
+/* Keep the row slim above the cap. The 44px touch target is set above. */
 @media (max-width: 600px) {
-  .ui .hero { padding-top: 0; }
   .ui .hero .hero-cues { --hero-cue-pad: .2rem; justify-content: center; gap: 0 2rem; }
 }
 @media (prefers-reduced-motion: no-preference) {

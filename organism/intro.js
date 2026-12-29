@@ -237,9 +237,10 @@ export function* buildIntro(ctx) {
       [rim, G.rim[0], G.rim[1]], [rimPts, G.rim[0] + 0.015, G.rim[1] + 0.015],
       [capMesh, G.dome[0], G.dome[1]], [overlay, G.dome[0] + 0.018, G.dome[1] + 0.020], [overlayPts, G.dome[0] + 0.030, G.dome[1] + 0.030],
       [capBeads, G.dome[0] + 0.012, G.dome[1] + 0.022],
-      // the air: motes while it grows, then the shed — the longest single
-      // window, still settling as everything else finishes
-      [motes, 0.200, 0.550], [spores, G.spores[0], G.spores[1]],
+      // Overlap the descending sky, which fades out by 41% of growth.
+      // The independent shed still starts when the cap is ready.
+      ctx.macroEntry ? [motes, 0.000, 0.330] : [motes, 0.200, 0.550],
+      [spores, G.spores[0], G.spores[1]],
     ];
     for (const [obj, a, b] of WINDOWS) drawWin(obj).value.set(a, b);
     // which cap strokes open outward (with the gills) and which close inward

@@ -209,6 +209,25 @@ test('the tuning transport alone can hold and rewind the entire flight', () => {
   assert.ok(animations.every(a => a.playState === 'paused' && a.currentTime === 750));
 });
 
+test('a scrub hands the painted gather to the 3D roots and rewinds the budding seed', () => {
+  const { entry, stage, aura } = flightClock('?tune=1');
+  const spark = aura.parentElement.parentElement;
+  const sample = ms => entry.renderAt(entry.releaseMs + ms,
+    { ...entry.contact, released: ms >= 0 });
+  sample(160);
+  assert.equal(entry.takeRoots().rootAge, entry.gatherMs, 'the 3D trace must not start over');
+  assert.equal(+stage.style.opacity, .5);
+  const overlap = +spark.style.opacity;
+  assert.ok(overlap > .5 && overlap < 1, 'keep the seed lit while the shoot emerges');
+  sample(500);
+  assert.equal(+spark.style.opacity, 0);
+  sample(-50);
+  assert.equal(spark.style.opacity, '');
+  assert.equal(spark.style.scale, '');
+  sample(160);
+  assert.equal(+spark.style.opacity, overlap);
+});
+
 test('desktop entry tracks the spore at mid-height before the scene loads', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
@@ -255,8 +274,9 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
       }
       const { x, y, width, height } = spore.getBoundingClientRect();
       const contact = root.querySelector('.entry-above-ground').firstElementChild.getBoundingClientRect();
+      const diameter = parseFloat(getComputedStyle(spore).width);
       return { x: (x + width / 2) / innerWidth, y: (y + height / 2) / innerHeight,
-        rimGap: contact.top - (y + height / 2 + .44 * parseFloat(getComputedStyle(spore).width)),
+        diameter, rimGap: contact.top - (y + height / 2 + .44 * diameter),
         ground: +getComputedStyle(root.querySelector('.entry-soil')).opacity,
         roots: +getComputedStyle(root.querySelector('.entry-roots')).opacity,
         ...entry.status() };
@@ -336,7 +356,11 @@ test('desktop entry tracks the spore at mid-height before the scene loads', asyn
   assert.ok(Math.abs(impact.x - samples.anchor.x) < .001, `impact ${impact.x} vs contact ${samples.anchor.x}`);
   assert.ok(Math.abs(impact.y - .5) < .057, `impact y ${impact.y}`);
   assert.ok(Math.abs(impact.rimGap) < .5, 'the lower rim should touch the crest');
-  assert.ok(samples.result[3].rimGap > 0 && Math.abs(samples.result[6].rimGap) < .5);
+  const approach = samples.result[3], pressing = samples.result[5], settled = samples.result[6];
+  assert.ok(approach.rimGap > 0 && approach.y < impact.y, 'the spore should descend into contact');
+  assert.ok(pressing.rimGap < 0 && settled.rimGap < pressing.rimGap, 'the spore should settle into the crest');
+  const depth = -settled.rimGap / settled.diameter;
+  assert.ok(depth > .2 && depth < .35, 'the spore should stay partially visible through a late load');
   assert.equal(samples.result[0].ground, 0);
   assert.ok(samples.result[3].ground > 0);
   assert.equal(samples.result[3].roots, 0);
@@ -401,10 +425,9 @@ test('phone copy and spore exchange places before growth while tablets retain th
       const landed = sample(flight.fall);
       const gathered = sample(flight.releaseMs - 1);
       const cue = rect('.ui .hero-cue-word').bottom;
-      const spore = rect('#macro-entry canvas[width="80"]');
-      const center = spore.y + spore.height / 2;
       const diameter = parseFloat(getComputedStyle(entry.querySelector('canvas[width="80"]')).width);
-      const rimGap = rect('.entry-above-ground > :first-child').top - center - .44 * diameter;
+      const rimGap = rect('.entry-above-ground > :first-child').top - landed.centre - .44 * diameter;
+      const depth = (gathered.centre - landed.centre) / diameter;
       document.querySelector('.ui .hero').style.setProperty('--hero-growth-progress', '1');
       window.__macroEntry.strike();
       window.__macroEntry.grow(.5, .82, .46, 1.4);
@@ -413,7 +436,7 @@ test('phone copy and spore exchange places before growth while tablets retain th
       const frame = rect('#macro-entry');
       const anchor = frame.top + frame.height * window.__macroEntry.landingY;
       return { fall: flight.fall, gather: flight.gatherMs, header, nav, start, hold, crossing, landed, gathered,
-        speckles: cells.size, anchorOffset: anchor - (cue + nav) / 2, rimGap, delta: center - (cue + nav) / 2,
+        speckles: cells.size, anchorOffset: anchor - (cue + nav) / 2, rimGap, depth, delta: landed.centre - (cue + nav) / 2,
         zoomError: projected - (rect('#macro-entry').top + .82 * rect('#macro-entry').height) };
     });
     const details = JSON.stringify({ width, ...result });
@@ -426,7 +449,7 @@ test('phone copy and spore exchange places before growth while tablets retain th
       assert.ok(Math.abs(hold.centre - start.centre) < .1 && Math.abs(hold.title - start.title) < .1, details);
       assert.ok(crossing.centre > crossing.title && crossing.centre < crossing.copy, details);
       assert.ok(Math.abs(landed.centre - start.copy) < .1 && Math.abs(landed.title - start.centre) < .1, details);
-      assert.ok(Math.abs(gathered.centre - landed.centre) < .1 && Math.abs(gathered.title - landed.title) < .1, details);
+      assert.ok(Math.abs(gathered.title - landed.title) < .1, details);
       assert.ok([start, hold, crossing, landed, gathered].every(frame => frame.cue === 0), details);
       assert.ok(result.speckles >= 5, details);
     } else {
@@ -434,6 +457,7 @@ test('phone copy and spore exchange places before growth while tablets retain th
       assert.ok(Math.abs(result.anchorOffset - 4) < .1 && Math.abs(result.delta) < 4, details);
       assert.ok(Math.abs(landed.title - start.title) < 1, details);
     }
+    assert.ok(result.depth > .2 && result.depth < .35, details);
     assert.ok(Math.abs(result.zoomError) < .1 && Math.abs(result.rimGap) < .5, details);
     await page.close();
   }
@@ -690,6 +714,73 @@ test('the drifting 3D dust reaches the top of the settled phone view', async t =
   assert.ok(result.moving && result.bands.every(n => n >= 12), JSON.stringify(result));
 });
 
+test('the opening dust still paints light during the pullback and above the finished mushroom', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  for (const [width, height] of [[390, 844], [1120, 700]]) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width < height });
+    await page.goto(new URL('?tune=1&nowarm=1&pr=1', base).href, { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__tuneTransport?.ready, null, { timeout: 80000 });
+    let first;
+    for (const ms of [900, 1600, 2400, 5300]) {
+      await page.evaluate(t => window.__tuneTransport.scrub(window.__macroEntry.releaseMs + t), ms);
+      await page.waitForFunction(s => Math.abs(window.sceneApi.landingPulseSec() - s) < 1e-6, ms / 1000);
+      const lit = await page.evaluate(overlap => {
+        const { renderer, camera, groups, scene } = window.sceneApi;
+        const dust = scene.children.find(o => o.material?.defines?.AIR_MOTES);
+        if (!dust?.visible || dust !== groups.heroField) return { top: 0, sky: 0 };
+        // Projected point counts miss subpixel grains that emit no visible
+        // light. Read just the air pass so the plume cannot satisfy this test.
+        const gl = renderer.getContext();
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const pixels = new Uint8Array(w * h * 4);
+        const target = renderer.getRenderTarget();
+        renderer.setRenderTarget(null);
+        renderer.render(dust, camera);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        renderer.setRenderTarget(target);
+        const top = new Set(), sky = new Set();
+        for (let y = Math.floor(h * .42); y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (pixels[i] < 15 || pixels[i + 1] < 6) continue;
+            const cell = Math.floor(y / 10) * w + Math.floor(x / 10);
+            sky.add(cell);
+            if (y >= .8 * h) top.add(cell);
+          }
+        }
+        // Check real pixels at the original moving canvas positions. An
+        // unrelated cloud can fill the sky yet drop every familiar fleck.
+        const matches = [];
+        if (overlap) {
+          const { grains } = window.__macroEntry.dustField;
+          const planes = [...document.querySelectorAll('canvas[data-depth]')]
+            .map(el => el.parentElement.getBoundingClientRect());
+          for (let i = 0; i < grains.length; i += 4) {
+            const rect = planes[Math.floor(grains[i + 3])];
+            const x = Math.floor((rect.left + rect.width * grains[i]) * w / innerWidth);
+            const y = h - 1 - Math.floor((rect.top + rect.height * grains[i + 1]) * h / innerHeight);
+            if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) continue;
+            let peak = 0;
+            for (let j = y - 2; j <= y + 2; j++) {
+              for (let k = x - 2; k <= x + 2; k++) peak = Math.max(peak, pixels[4 * (j * w + k)]);
+            }
+            if (peak >= 6) matches.push(i);
+          }
+        }
+        return { top: top.size, sky: sky.size, matches };
+      }, ms <= 1600);
+      if (ms === 900) first = new Set(lit.matches);
+      if (ms === 1600) {
+        const tracked = lit.matches.filter(i => first.has(i)).length;
+        assert.ok(tracked >= 12, JSON.stringify({ width, tracked, initial: first.size }));
+      }
+      if (ms >= 1600) assert.ok(lit.top >= 3 && lit.sky >= 14, JSON.stringify({ width, ms, lit }));
+    }
+    await page.close();
+  }
+});
+
 test('the landed desktop sky keeps golden dust left of the spore, not over the headline', async t => {
   const browser = await chromium.launch(launchOptions);
   t.after(() => browser.close());
@@ -823,10 +914,24 @@ test('the halo follows the pulse and stops at the soil during a slow load', asyn
       };
       const rest = sample(0), peak = sample(785), echo = sample(950);
       const landed = sample(fall + 350), waiting = sample(fall + 1000);
+      const soil = root.querySelector('.entry-roots canvas');
+      const firstLight = age => {
+        window.__macroEntry.renderAt(fall + age, { released: false });
+        const crest = root.querySelector('.entry-above-ground').firstElementChild.getBoundingClientRect();
+        const box = soil.getBoundingClientRect();
+        const y = Math.ceil((crest.y - box.y) * soil.height / box.height);
+        const alpha = (dx, dy) => soil.getContext('2d').getImageData(soil.width / 2 + dx, y + dy, 1, 1).data[3];
+        return { below: alpha(0, 2), above: alpha(0, -3), away: alpha(30, 2) };
+      };
+      const touch = firstLight(0), rooted = firstLight(45);
       window.__macroEntry.renderAt(fall + 1000, { released: false });
       const crest = root.querySelector('.entry-above-ground').firstElementChild.getBoundingClientRect();
-      return { rest, peak, echo, landed, waiting, x: crest.x, y: crest.y };
+      return { rest, peak, echo, landed, waiting, touch, rooted, x: crest.x, y: crest.y };
     }, fall);
+    assert.equal(light.touch.below, 0);
+    assert.ok(light.rooted.below > 0, 'light enters the soil where the first thread starts');
+    assert.equal(light.rooted.above, 0);
+    assert.equal(light.rooted.away, 0);
     assert.ok(light.peak.scale > light.rest.scale && light.peak.scale / light.rest.scale < 1.08);
     assert.ok(light.echo.width > light.peak.width && light.echo.scale < light.peak.scale);
     assert.ok(light.waiting.width > light.landed.width);
@@ -923,6 +1028,45 @@ test('the phone grows a stalk even while the optional film grade is pending', as
   assert.ok(adult.height >= sprout.height && adult.compiled);
   await page.evaluate(() => window.sceneApi.intro.finish());
   await page.waitForFunction(() => window.sceneApi.spores.sporePts.visible, null, { timeout: 5000 });
+});
+
+test('the first shoot and projected roots meet the lit seed before the wider web wakes', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+  await page.goto(new URL('?tune=1&nowarm=1&pr=0.5', base).href, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__tuneTransport?.ready, null, { timeout: 80000 });
+  const sample = async ms => {
+    await page.evaluate(offset => window.__tuneTransport.scrub(window.__macroEntry.releaseMs + offset), ms);
+    // The transport seeks immediately. The next painted frame updates the
+    // stalk, projected filaments and pulse together.
+    await page.waitForFunction(s => Math.abs(window.sceneApi.landingPulseSec() - s) < 1e-6, ms / 1000);
+    return page.evaluate(() => {
+      const { scene, steadyProject, groups, groundY } = window.sceneApi;
+      const trace = scene.getObjectByName('landing-filaments');
+      const p = trace.position.clone().fromBufferAttribute(trace.geometry.attributes.position, 0);
+      steadyProject(trace.localToWorld(p));
+      const crest = document.querySelector('.entry-above-ground > :first-child').getBoundingClientRect();
+      const spark = document.querySelector('.entry-aura').parentElement.parentElement;
+      const { uShoot, uLandingPulse } = groups.stem.children.find(o => o.isPoints).material.uniforms;
+      return {
+        offset: Math.hypot((1 + p.x) * innerWidth / 2 - crest.x, (1 - p.y) * innerHeight / 2 - crest.y),
+        seed: +getComputedStyle(spark).opacity,
+        height: uShoot.value.x - groundY(0, 0),
+        light: uShoot.value.z,
+        wave: uLandingPulse.value.x,
+        raised: groups.ground.getObjectByName('stem-root-strands').material.color.r,
+      };
+    });
+  };
+  const bud = await sample(200), shoot = await sample(480);
+  assert.ok(bud.offset < 1, `the 3D trace doubled the canvas roots by ${bud.offset}px`);
+  assert.ok(bud.seed > 0 && bud.light > 0 && bud.height > 0, 'the seed went dark before the tip emerged');
+  assert.ok(shoot.seed === 0 && shoot.height > bud.height && shoot.light > bud.light);
+  assert.ok(shoot.wave > bud.wave && shoot.wave < shoot.height, 'the ground flashed ahead of the sprout');
+  assert.equal(shoot.raised, 0, 'raised roots must wait for the stem to reach their attachment points');
+  const opened = await sample(860);
+  assert.ok(opened.raised > 0 && opened.raised < 1, 'raised roots must join the web gradually');
 });
 
 test('each root starts behind its parent tip and keeps growing past the crossover', async t => {
