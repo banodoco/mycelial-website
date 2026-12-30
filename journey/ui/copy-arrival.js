@@ -653,17 +653,25 @@ const blockPaint = new WeakMap();
       const phase = Math.max(0, Math.min(1, Number(inAir.ticket.phase) || 0));
       if (inAir.id === id) {
         const clock = ticketClock(inAir.ticket);
-        const fromIntro = id === 'inspire' && clock && inAir.ticket.fromP < 0.2;
+        const fromIntro = clock && ((id === 'inspire' && inAir.ticket.fromP < 0.2)
+          || (id === 'equip' && inAir.ticket.fromP === 0));
         inAir.lead = fromIntro ? ARRIVE_WITH_CAMERA_LEAD_S : undefined;
         const arrival = inAir.ticket.manifestoHeroReturn
           ? smoothA((phase - 0.4) / 0.55)
           : clock ? navCopyArrival(clock.t, clock.dur, inAir.lead)
             : smoothA((phase - (1 - NAV_COPY_FADE_PHASE)) / NAV_COPY_FADE_PHASE);
+        const shown = inAir.from + (1 - inAir.from) * arrival;
+        // Equip's direct flight passes under the cap long before the heading.
+        // Let its entry read the painted heading as Inspire's cascade does.
+        if (fromIntro && id === 'equip') {
+          inAir.gate = shown;
+          return shown;
+        }
         const env = FLIGHT_ENVELOPES[COPY_SURFACES[id].flightLead];
         const gateLead = smoothA((phase - env.onset) / (1 - env.onset));
         const gateLanding = Math.max(inAir.gateFrom, env.land);
         inAir.gate = inAir.gateFrom + (gateLanding - inAir.gateFrom) * gateLead;
-        return inAir.from + (1 - inAir.from) * arrival;
+        return shown;
       }
       const departure = Number(inAir.departure[id]) || 0;
       const clock = ticketClock(inAir.ticket);

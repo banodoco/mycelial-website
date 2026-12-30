@@ -5,6 +5,8 @@ import { EXITS, EXIT_SLOT } from '../inspire-exits.js';
 import { HOTSPOT_OUT_K } from '../journey/constants.js';
 import assert from 'node:assert/strict';
 import { navigationSeconds, shortestDeltaDeg } from '../journey/navigation-timing.js';
+import { startChapterEntry } from '../journey/chapter-entry.js';
+import { applyChapterFrame } from '../journey/frame-application.js';
 import { blendEase } from '../journey/camera-blend.js';
 import { restProgress } from '../journey/route.js';
 import { createCopyArrival } from '../journey/ui/copy-arrival.js';
@@ -205,6 +207,53 @@ for (const id of ['equip', 'mission']) {
   }
   assert.equal(copy.ease('inspire'), 0);
 }
+// Intro -> Equip reaches the underside well before the final approach.
+// Run the entry and UI in production order, without advancing wall time.
+// Both icons must form on scene time even when rendering stalls.
+const { createEquip } = await import('../journey/chapters/equip/index.js');
+const { Scene, PerspectiveCamera, Group } = await import('three');
+for (const hz of [20, 60, 120]) {
+  const dt = 1 / hz;
+  const copy = fixture();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1, 6);
+  const pulses = [];
+  const equip = createEquip({
+    scene: new Scene(), camera, groups: { sway: new Group() }, frame: () => ({ dt }),
+    pulseFrom() {}, welcomeFrom(_point, _profile, slot) { pulses.push(slot); },
+  });
+  const ticket = { fromP: 0, targetP: restProgress('equip'), dur: 3.1, elapsed: 0, phase: 0 };
+  copy.step({ chapterId: 'mission', dt: 0, travelP: 0 });
+  equip.visibility.bindCopyEase(() => copy.ease('equip'));
+  equip.setArmed(true);
+  equip.noteArrival('mission');
+  let entry = startChapterEntry('equip', equip);
+  let heading = null;
+  const values = () => equip.visibility.nodeIds.map(id => equip.visibility.nodeReveal(id));
+  for (let frame = 0; frame < 5 * hz; frame++) {
+    const t = frame / hz;
+    const step = frame ? dt : 0;
+    ticket.elapsed = Math.min(t, ticket.dur);
+    ticket.phase = blendEase(ticket.elapsed / ticket.dur);
+    const flight = t < ticket.dur ? ticket : null;
+    entry = applyChapterFrame({ equip }, entry, ticket.targetP, step, false, (_name, fn) => fn());
+    copy.step({ chapterId: 'equip', dt: step, travelP: ticket.targetP * ticket.phase, railFlight: flight });
+    if (heading === null && copy.debug.bands.equip.eased >= INSPIRE_COPY_VISIBLE) heading = t;
+    // The chapter reads the previous UI frame's heading, so the first
+    // positive step follows the threshold crossing by one frame.
+    const elapsed = heading === null ? 0 : t - heading;
+    values().forEach((value, i) => {
+      const u = Math.max(0, Math.min(1, (elapsed - INSPIRE_ONSETS_S[i]) / INSPIRE_FORM_S));
+      assert.ok(Math.abs(value - u * u * (3 - 2 * u)) < 1e-8, `Equip beat ${i} at ${t}s, ${hz}Hz`);
+    });
+    if (elapsed === 0) assert.deepEqual(pulses, [], 'no early ripple under the cap');
+  }
+  assert.ok(Math.abs((ticket.dur - heading) - (intro.dur - intro.heading)) <= dt,
+    'both headings arrive at the same point before touchdown');
+  assert.deepEqual(pulses, [0, 1]);
+  assert.deepEqual(values(), [1, 1]);
+}
+
 const placement = fixture();
 placement.step({ chapterId: 'inspire', dt: 0, travelP: targetP });
 assert.equal(placement.ease('inspire'), 1, 'direct placement stays settled');
