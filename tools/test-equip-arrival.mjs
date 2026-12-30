@@ -14,6 +14,9 @@ try {
   await page.goto(`${process.env.TEST_URL || 'http://localhost:8137'}/?nointro=1&nowarm=1&pr=.4`);
   const landed = () => page.waitForFunction(() => window.journey?.atRest, null, { timeout: 120000 });
   await landed();
+  // On software Chromium keep the camera, shader clocks and DOM running
+  // without drawing the WebGL scene on every timing sample.
+  if (process.env.CHROME_BIN) await page.evaluate(() => window.sceneApi.setRenderEnabled(false));
   for (const source of ['mission', 'inspire', 'final', 'owned']) {
     if (source !== 'mission') {
       await page.evaluate(id => window.journey.flyTo(id), source);
