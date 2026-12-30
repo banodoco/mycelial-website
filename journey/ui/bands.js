@@ -77,7 +77,7 @@ const DEPART_S = 1.0;
 const DEPART_MIN_S = 0.8;
 const ARRIVE_S = 0.8;
 const ARRIVE_LEAD_S = 1.3;
-/* Intro -> Inspire only (copy-arrival.js passes it): the words are the last
+/* Intro -> Inspire or Equip (copy-arrival.js passes it): the words are the last
    thing to settle, finishing just before touchdown instead of 0.5 s ahead of
    it, so heading and camera read as one arrival rather than two. */
 export const ARRIVE_WITH_CAMERA_LEAD_S = 0.85;

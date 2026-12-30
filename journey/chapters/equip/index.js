@@ -32,7 +32,8 @@
 import { innerSize, ndcToClientY, visibleSize } from '../../../visible-viewport.js';
 import * as THREE from 'three';
 import { FIXED_HOTSPOTS } from '../../structure.js';
-import { HOTSPOT_ARRIVAL } from '../../constants/copy.js';
+import { INSPIRE_COPY_VISIBLE, INSPIRE_FORM_S, INSPIRE_ONSETS_S } from '../../constants/copy.js';
+import { smooth01 } from '../../lib/ease.js';
 import { restProgress } from '../../route.js';
 import { createPlumeFade } from '../../plume-fade.js';
 import { capOcclusionFor } from '../../cap-occlusion.js';
@@ -140,44 +141,13 @@ const portraitPhone = () => {
 /* ------------------------------------------------------------------ */
 /* The arrival ripple                                                  */
 /* ------------------------------------------------------------------ */
-// THE TWO BEATS ARE AUTHORED IN SECONDS, and the gate that starts them is
-// dimensionless. That split is deliberate and it is the conversion this file
-// declares (CONTRIBUTING.md §5): the ARRIVAL GATE decides WHEN the sequence may
-// begin — it is the chapter's own eased copy opacity while scrolling and the
-// nav entry's 0..1 clock while flying, both of which mean "how far this arrival
-// has come" and neither of which is a duration — and the GAP between the two
-// rings is a wall-clock interval, because what it buys is a viewer reading one
-// ring before the next one starts. Priced in gate units it would have run at
-// whatever rate the wheel happened to turn.
-const RIPPLE_GATE_ON = 0.30;    // arrival gate at which the stalk rings
-/* THE NAV ENTRY'S OWN ONSET, IN SECONDS OF ITS CLOCK (2026-12-21).
-   driveEntry is handed `chapterEntry.f`, which frame-application.js writes as
-   smootherstep(elapsed / entryDuration) — so a gate-unit onset would price
-   the entry's first beat against a curve whose opening stretch is nearly flat
-   (gate 0.015 is 268 ms into the 2.2 s clock). The requested "one crisp beat
-   sooner" is a WALL-CLOCK quantity, so it is authored as one: the stalk rings
-   ENT_STALK_ONSET_S into the entry clock, and the gate that reaches it is
-   derived from the same smootherstep rather than guessed. 2026-12-21 brings
-   this in one beat (RIPPLE_ENTRY_BEAT_S) from the old ~280 ms, so both chips
-   appear ~180 ms sooner on a nav landing while the ~0.8 s beat between them —
-   and the copy-readiness gate the scroll path still reads — are untouched. */
-const RIPPLE_ENTRY_BEAT_S = 0.18;   // one crisp beat, shaved off the entry onset
-const ENT_STALK_ONSET_S = 0.28 - RIPPLE_ENTRY_BEAT_S;   // = 0.10 s into the 2.2 s entry clock
-/** The nav entry clock's own length in seconds — the same value the contract
- *  member `entryDuration` reports, named here because the onset gate above is
- *  derived against it rather than against a copy of the literal. */
+// Intro shares Inspire's heading cue, first two beats and formation curve.
+// The other routes keep their camera cue and original spacing.
+const RIPPLE_GATE_ON = 0.30;   // copy threshold for manual scrolling
+const ENT_STALK_ONSET_S = 0.10;
 const ENTRY_DURATION_S = 2.2;
-// Each marker forms with its own expanding welcome. Independent wave slots
-// let the stalk finish naturally while the gills begin their next beat.
 const RIPPLE_GAP_S = 0.80;
-// A POINTER ring may not be re-triggered faster than this. The wave itself
-// decays over about 8 s (organism.js's 'tap-pulse' parks pulseT there) and
-// there is exactly ONE pointer wave, so a hover that re-armed on every
-// enter would let a wobbling pointer restart the same ring forever and it
-// would read as a strobe rather than as an answer. The AUTHORED ladder is
-// exempt (ring's `authored` flag): its two beats are the introduction itself,
-// spaced by RIPPLE_GAP_S above, and holding the second beat to a hover
-// throttle would detach it from the chip it answers.
+// Only hover uses this throttle. Each authored welcome has its own slot.
 const RIPPLE_REARM_S = 1.10;
 // Authored welcomes reach farther through the anatomy than a pointer tap.
 // Speed stays gentle; lower spatial falloff makes the expanding front readable,
@@ -308,93 +278,51 @@ export function createEquip(sceneApi) {
   let hot = null;
   let selected = null;
 
-  // The arrival ladder. `stage` counts rings already spent (0 = none, 1 = the
-  // stalk has rung, 2 = both). THE CLOCK IS READ, NOT ACCUMULATED: neither
-  // `drive` nor `driveEntry` is handed a dt (frame-application.js passes p and
-  // the entry fraction and nothing else), so the gap between the two rings is
-  // measured off the wall clock the wave itself already runs on rather than
-  // off a dt this seat does not receive.
-  let stage = 0;
-  let stalkRangAt = -Infinity;
+  // The shader advances by frame dt. Wall time is only for the pointer
+  // throttle: it can run far ahead of the scene on a slow frame.
   let lastRingAt = -Infinity;
-  // When each chip's AUTHORED ring fired — the clock its label stands up on
-  // (nodeReveal below). null = not yet this arrival (label held at zero);
-  // -Infinity = settled by a dt = 0 placement (label standing, no replay).
-  // A hover ring never writes these: it re-sounds the wave, it does not
-  // re-introduce the subject.
-  const revealAt = { agent: null, app: null };
-  // Seconds a label takes to stand up after its ring — the chip's rise
-  // (hotspot-frame reads the same clock through h.a). Matches
-  // HOTSPOT_ARRIVAL.formMs, the site's marker-formation tempo.
-  const RISE_S = HOTSPOT_ARRIVAL.formMs / 1000;
+  let nextFromIntro = false;
+  let fromIntro = false;
+  let stage = 0;
+  let arrivalAgeS = 0;
+  let gapS = RIPPLE_GAP_S;
 
-  const seconds = () => performance.now() / 1000;
+  function resetIntro() {
+    stage = 0;
+    arrivalAgeS = 0;
+    gapS = RIPPLE_GAP_S;
+  }
 
   function ring(id, authored = false) {
-    const now = seconds();
-    if (!authored && now - lastRingAt < RIPPLE_REARM_S) return false;
-    if (!LOCAL_OF[id] || typeof sceneApi.pulseFrom !== 'function') return false;
+    const now = performance.now() / 1000;
+    if (!authored && now - lastRingAt < RIPPLE_REARM_S) return;
+    if (!LOCAL_OF[id] || typeof sceneApi.pulseFrom !== 'function') return;
     lastRingAt = now;
-    if (authored) revealAt[id] = now;
     const world = worldOf(id);
     // Let the marker begin condensing before its light breathes through
     // the anatomy; delaying only the wave preserves the label cadence.
     if (authored && sceneApi.welcomeFrom) sceneApi.welcomeFrom(world, PROFILE_OF[id], id === 'agent' ? 0 : 1, 0.22);
     else sceneApi.pulseFrom(world, (authored ? PROFILE_OF : HOVER_PROFILE_OF)[id]);
-    return true;
   }
 
-  /** The entry-clock gate that ENT_STALK_ONSET_S reaches, read off the
-   *  smootherstep frame-application.js writes into `gate` (f = smootherstep
-   *  of elapsed/entryDuration) — the inverse at the onset's own fraction of
-   *  the clock, so the authored seconds and the played gate can never drift. */
-  function entryOnsetGate() {
-    const u = Math.min(1, Math.max(0, ENT_STALK_ONSET_S / ENTRY_DURATION_S));
-    return u * u * u * (u * (u * 6 - 15) + 10);
-  }
-
-  /** Advance the arrival ladder against one dimensionless gate. Called from
-   *  both drive() (scrolled arrival, gate = the copy ease) and driveEntry()
-   *  (nav landing, gate = the camera-ready entry clock). Both share the
-   *  same two beats; navigation needs no second copy-readiness wait. */
-  function advanceIntro(gate, entering = false) {
-    if (!armed || (blendOwned && !entering)) return;
-    // Navigation already waits for the visible under-cap camera. Begin its
-    // first marker ENT_STALK_ONSET_S into the entry clock, while the final
-    // camera settle continues — the gate that reaches that instant is read off
-    // the SAME smootherstep frame-application.js writes into `gate`, so the
-    // beat is authored in seconds and lands on the second it names.
-    // Manual scrolling retains the copy-readiness gate and blend protection.
-    const onset = entering ? entryOnsetGate() : RIPPLE_GATE_ON;
-    if (gate < onset * 0.5) {
-      // Left the arrival: re-arm so coming back rings again — and the labels
-      // sit back down with their rings, so the return is a whole replay.
-      // Half the onset, not the onset itself, so a gate hovering on the
-      // threshold cannot ring-reset-ring.
-      stage = 0;
-      revealAt.agent = revealAt.app = null;
-      return;
-    }
+  // The label and its one-shot ripple start on the same beat. Keep this
+  // clock across touchdown; a hover can ring again without moving it.
+  function advanceIntro(elapsed) {
+    arrivalAgeS = elapsed;
     if (stage === 0) {
-      if (gate < onset) return;
       stage = 1;
-      stalkRangAt = seconds();
       ring('agent', true);
-      return;
     }
-    if (stage === 1 && seconds() - stalkRangAt >= RIPPLE_GAP_S) {
-      // The second beat is AUTHORED: it bypasses the pointer re-arm throttle
-      // (see RIPPLE_REARM_S) so it lands on its own chip's rise rather than
-      // 1.1 s late — and it is never dropped, because an arrival that spent
-      // its first ring is still mid-introduction, and losing the gills beat
-      // would leave the chapter introducing one of its two subjects.
-      if (ring('app', true)) stage = 2;
+    if (stage === 1 && arrivalAgeS >= gapS) {
+      stage = 2;
+      ring('app', true);
     }
   }
 
   function entryReady() {
     const p = camera.position;
-    return Math.hypot(p.x, p.z) < 8.0 && p.y > 0 && p.y < 2.6;
+    return Math.hypot(p.x, p.z) < 8.0 && p.y > 0 && p.y < 2.6
+      && (!fromIntro || copyEase() >= INSPIRE_COPY_VISIBLE);
   }
 
   return {
@@ -406,54 +334,21 @@ export function createEquip(sceneApi) {
       on = !!on;
       if (on === armed) return;
       armed = on;
-      if (!on) { stage = 0; revealAt.agent = revealAt.app = null; }
+      if (!on) resetIntro();
     },
     get armed() { return armed; },
 
-    /** The dt = 0 PLACEMENT settle. A deep link, a capture or a QA scrollTo
-     *  must render the chapter's finished state in one frame, and the finished
-     *  state of the arrival ladder is "both rings already spent" — NOT "ring
-     *  twice right now". Firing here would put a travelling wave into a frame
-     *  that is supposed to be still, and every capture of this pose would catch
-     *  the wave at whatever radius the frozen clock happened to hold.
-     *
-     *  AND IT SETTLES TO WHAT *THIS* PLACEMENT'S GATE SAYS, NOT TO "ARRIVED"
-     *  OUTRIGHT (2026-08-31, the owner: "when I load the page, the stuff shows
-     *  in the hero for some reason — the 2 labels"). journey.js places EVERY
-     *  cold load through `placeAt(0)`, and `snapChapters()` runs `snap()` on
-     *  every chapter there, not on the placed one — so an unconditional settle
-     *  parked `revealAt` at -Infinity at p = 0 and `nodeReveal` answered 1 at
-     *  the hero. The gate below it could not close: a chip with its own reveal
-     *  is read against `revealBand`, whose lo edge ui.js opens to the -1
-     *  sentinel by construction, because the reveal it was built for (Connect's
-     *  hub ignition) is a SCENE LIGHT and is therefore already 0 before its
-     *  chapter. This ladder is not a scene light, it is a CLOCK, and a clock
-     *  has no opinion about where the route is — so the p-awareness has to come
-     *  from here. It comes from the ladder's own gate, at the ladder's own
-     *  onset threshold, which is what makes this a settle rather than a second
-     *  rule: `snap()` now lands exactly where `advanceIntro` would have left
-     *  the ladder had it been driven to this p. A real placement snaps its copy
-     *  in the applyFrame that runs BEFORE snapChapters (copy-arrival: `dt === 0
-     *  && !railFlight` returns the band target outright), so the read is the
-     *  settled gate and a ?p=/?capture= still of the Equip rest lands with both
-     *  chips standing exactly as before. A nav click never reaches here — it
-     *  places with `snap: false`. */
+    // Placements visit every chapter, even at the hero. Only a placement
+    // inside Equip's copy band should show settled labels, without ripples.
     snap() {
-      const arrived = copyEase() >= RIPPLE_GATE_ON;
-      stage = arrived ? 2 : 0;
-      stalkRangAt = -Infinity;
-      revealAt.agent = revealAt.app = arrived ? -Infinity : null;
+      resetIntro();
+      if (copyEase() >= RIPPLE_GATE_ON) {
+        stage = 2;
+        arrivalAgeS = Infinity;
+      }
     },
 
-    /** NO LANDING SETTLE, AND IT MUST STAY null.
-     *
-     *  snapChapterLandings (chapter-entry.js) runs at EVERY camera landing. If
-     *  this settled the ladder it would spend both rings the instant the camera
-     *  stopped — which is exactly the state beginEntry() zeroes so the rings
-     *  can play AFTER the arrival, in their authored order, with the gap
-     *  between them a viewer can read. The introduction would die on every nav
-     *  landing and no capture could see it, because captures are taken at
-     *  dt = 0 with the ladder already settled by snap() above. */
+    // The second beat can still be pending when the camera lands.
     snapLanding: null,
 
     /* ---- the duck-typed entry/drive lifecycle (chapter-entry.js,
@@ -464,24 +359,31 @@ export function createEquip(sceneApi) {
      *  copy-arrival.js holds it down while |dp/dt| is high and breathes it in
      *  once the ride is inside COPY_SETTLE_LO. Gating the rings on it means the
      *  ripple cannot fire past a scrubbing finger. */
-    drive(p) { plumeFade.drive(p); advanceIntro(copyEase()); },
+    drive(p) {
+      plumeFade.drive(p);
+      if (!armed || blendOwned) return;
+      const gate = copyEase();
+      if (gate < RIPPLE_GATE_ON * 0.5) resetIntro();
+      else if (stage === 0 && gate >= RIPPLE_GATE_ON) advanceIntro(0);
+      else if (stage && arrivalAgeS < gapS + INSPIRE_FORM_S) {
+        advanceIntro(arrivalAgeS + sceneApi.frame().dt);
+      }
+    },
 
-    /** A nav landing replays the introduction from the top — labels included:
-     *  they sit back down so each can rise again on its own ring. */
-    beginEntry() { stage = 0; revealAt.agent = revealAt.app = null; plumeFade.enter(); },
-    /** The nav entry's own 0..1 clock, smootherstepped by frame-application. */
-    driveEntry(f) { advanceIntro(f, true); },
-    /** CAMERA-PURE, and it has to be: the entry clock must not start while the
-     *  flight is still out at Inspire's radius, or the stalk would ring into a
-     *  frame the stipe is barely in. "Under the cap" is a place, and the two
-     *  bounds below say so without naming a chapter or reading p — the eye is
-     *  inside 8.0 of the stipe axis (the Inspire rest stands at 11.0 and the
-     *  Connect rest at 9.01, so neither neighbour's rest can satisfy it) and
-     *  above the ground and below 2.6, under the lowest cap geometry at 2.47.
-     *  The lower bound keeps Ownership departures from spending both welcomes
-     *  underground before the stalk is visible. These bounds hold across the
-     *  portrait fold at 744x1133 and 430x932 — checked, because journey/
-     *  portrait.js's dolly is what could have lifted the eye back out. */
+    noteArrival(source) { nextFromIntro = source === 'mission'; },
+    beginEntry() {
+      resetIntro();
+      fromIntro = nextFromIntro;
+      nextFromIntro = false;
+      if (fromIntro) gapS = INSPIRE_ONSETS_S[1];
+      plumeFade.enter();
+    },
+    // The entry clock counts only frames with the camera under the cap.
+    // From Intro it also waits for the heading, then starts immediately.
+    driveEntry(_f, elapsed) {
+      const onset = fromIntro ? 0 : ENT_STALK_ONSET_S;
+      if (armed && elapsed > 0 && elapsed >= onset) advanceIntro(elapsed - onset);
+    },
     entryReady,
     /** Seconds. Long enough to carry both rings and the gap between them with
      *  room after the second, so the entry does not finish mid-answer. */
@@ -528,30 +430,9 @@ export function createEquip(sceneApi) {
        *  sort. */
       nodeIds: [...NODES],
       nodeWorld(id) { return worldOf(id).clone(); },
-      /** THE REVEAL IS THE LADDER (R3 — this chapter used to declare
-       *  `nodeReveal: null` and let both chips ride the copy ease together;
-       *  the owner's direction ties each chip's appearance to its own pulse:
-       *  "the items should appear going UP, and minor pulses sent through the
-       *  thing they're pointing at"). Each label's clock starts the moment
-       *  its AUTHORED ring fires (revealAt, written in ring()), so a chip
-       *  rises out of the same instant its anatomy answers — the Connect and
-       *  Inspire precedent, where nodeReveal ties each label to the event it
-       *  names. The old design's settle guarantee is inherited rather than
-       *  lost: the ladder itself only advances on the copy ease / entry clock
-       *  (advanceIntro), so a ring — and therefore a label — still cannot
-       *  fire past a scrubbing finger. A dt = 0 placement INSIDE the arrival
-       *  lands settled: snap() parks both revealAt at -Infinity there, and
-       *  now - (-Infinity) clamps to a standing label with no wave in frame.
-       *  A placement outside it lands at null — this function is a clock and
-       *  not a scene light, so nothing below it is p-aware and the whole
-       *  answer at p = 0 is the one snap() left here (see snap()). A hover
-       *  ring never writes revealAt — it re-sounds the wave, it does not
-       *  re-run the entrance. */
       nodeReveal(id) {
-        const at = revealAt[id];
-        if (at === null) return 0;
-        const t = Math.min(1, Math.max(0, (seconds() - at) / RISE_S));
-        return t * t * (3 - 2 * t);
+        if (stage === 0) return 0;
+        return smooth01((arrivalAgeS - (id === 'agent' ? 0 : gapS)) / INSPIRE_FORM_S);
       },
       nodeRadius: null,
       labelPolicy: null,
